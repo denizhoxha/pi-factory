@@ -1,0 +1,154 @@
+{
+ "name": "cube-sample",
+ "contract": "factory/CONTRACT.md",
+ "approved": [
+  "factory/CONTRACT.md",
+  "factory/plan.json",
+  "factory/acceptance/**"
+ ],
+ "locked": [
+  "factory/**"
+ ],
+ "maxAttempts": 4,
+ "parallel": 3,
+ "checker": true,
+ "budget": {
+  "minutes": 20,
+  "turns": 40,
+  "tokens": 40000,
+  "maxOverruns": 2
+ },
+ "cap": {
+  "runTokens": 300000
+ },
+ "pipeline": [
+  {
+   "id": "review",
+   "title": "Review",
+   "kind": "agent",
+   "prompt": "review.md",
+   "blocking": true
+  },
+  {
+   "id": "e2e",
+   "title": "End to end",
+   "kind": "command",
+   "run": "node tools/e2e.mjs {milestone}",
+   "blocking": true,
+   "fixCycles": 2
+  },
+  {
+   "id": "security",
+   "title": "Security",
+   "kind": "agent",
+   "prompt": "security.md",
+   "blocking": false,
+   "only": [
+    "M5"
+   ]
+  }
+ ],
+ "tryout": {
+  "kind": "web",
+  "start": "static",
+  "url": "/index.html"
+ },
+ "humanGates": [
+  "The cube renders and each button turns the expected face.",
+  "Shuffle then Auto Solve returns to the solved cube."
+ ],
+ "milestones": [
+  {
+   "id": "M1",
+   "goal": "Pure logic core: the 12 moves and isSolved()",
+   "gate": "node factory/acceptance/m1-core.test.mjs",
+   "steps": [
+    {
+     "id": "cube-state",
+     "goal": "Implement the cube state and the 12 moves in js/logic.js",
+     "files": [
+      "js/logic.js"
+     ]
+    },
+    {
+     "id": "unit-tests",
+     "goal": "Unit tests for the moves",
+     "files": [
+      "test/logic.test.js"
+     ],
+     "needs": [
+      "cube-state"
+     ],
+     "check": "node --test"
+    }
+   ]
+  },
+  {
+   "id": "M2",
+   "goal": "Shuffle and move history",
+   "gate": "node factory/acceptance/m2-shuffle.test.mjs",
+   "steps": [
+    {
+     "id": "shuffle",
+     "goal": "shuffle(count, rng) with an injectable rng",
+     "files": [
+      "js/logic.js"
+     ]
+    },
+    {
+     "id": "history",
+     "goal": "Record every move for the solver",
+     "files": [
+      "js/logic.js",
+      "js/history.js"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "M3",
+   "goal": "Auto Solve: replay the history backwards",
+   "gate": "node factory/acceptance/m3-solve.test.mjs",
+   "steps": [
+    {
+     "id": "solver",
+     "goal": "solve() applies the inverse moves",
+     "files": [
+      "js/solve.js"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "M4",
+   "goal": "3D view of the cube",
+   "gate": "node factory/acceptance/m4-view.test.mjs",
+   "approach": true,
+   "steps": [
+    {
+     "id": "render",
+     "goal": "Draw the cube with CSS 3D",
+     "files": [
+      "js/view.js",
+      "css/cube.css"
+     ]
+    },
+    {
+     "id": "animate",
+     "goal": "Animate a turn",
+     "files": [
+      "js/animate.js"
+     ],
+     "needs": [
+      "render"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "M5",
+   "goal": "Page: 12 move buttons, Shuffle, Auto Solve",
+   "gate": "node factory/acceptance/m5-page.test.mjs"
+  }
+ ]
+}

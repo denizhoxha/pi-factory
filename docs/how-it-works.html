@@ -71,6 +71,8 @@
   <tr><td>Review</td><td>A read-only agent reads the change against the contract. A must-fix goes to a fixer, and another reviewer checks the fix. You are asked only if findings stay open.</td><td>Model</td></tr>
   <tr><td>Commit</td><td>One commit per delivered milestone, on the branch <code>factory/&lt;project&gt;</code>.</td><td>Code</td></tr>
 </table>
+<p>The <b>Flow</b> tab draws this pipeline for every milestone, with its steps, the order code derived for them, and both loops: a red gate sends only the blamed steps back to the build, and a finding goes to a fixer and is checked again, each with its limit.</p>
+<figure><img src="img/05b-flow-running.png" alt="The Flow graph of one milestone during a run: two steps, the gate, Review and End to end with their fixer loops, and Commit." width="2880" height="1800"><figcaption><b>One milestone in the Flow tab, during a run.</b> Notice the order of the steps, the dotted loops with their limits, and which node is running now.</figcaption></figure>
 <p>After the last milestone a <b>checker</b> can run: a read-only agent whose only job is to refute that the work meets the contract.</p>
 <p>The pipeline is yours to change. The <b>Pipeline</b> tab adds stages between gate and commit, for example a security review or an end-to-end test command, and says for each whether it blocks the commit or only advises.</p>
 <p>The run also watches itself. Two or more signs that the <i>plan</i> is wrong, rather than the work, pause it before another worker starts: workers that report blockers, rework rounds without a single new passing test, files changed that no step lists.</p>

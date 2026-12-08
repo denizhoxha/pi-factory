@@ -41,6 +41,28 @@ page('04-testcheck', { ...blank, exists: common.exists, tests: common.tests, pla
   tcRuns: tcs.slice(-12).map((e) => ({ at: e.at, ok: !!e.ok, rate: e.rate || 0, mutants: e.mutants || 0, failing: e.failing || 0 })) }, "tab = 'testcheck';");
 // 5. Flow: what a run will do, before you approve.
 page('05-flow', { ...done, approvals: { ok: false, problems: ['not approved yet'] }, build: null }, "tab = 'flow';");
+// 5b. Flow during a run: this project rewound to a moment of its own build. Events and sessions after that moment are left out,
+// and the sessions that were working then are shown working, with the clock of the page stopped at that moment. Nothing is invented.
+{
+  const recsAll = B.readRecs(root).filter((r) => r.role === 'worker' && !r.rework && r.ended);
+  const per = new Map(); for (const r of recsAll) per.set(r.milestone, [...(per.get(r.milestone) || []), r]);
+  const idx = (id) => plan.milestones.findIndex((m) => m.id === id);   // the milestone with the most steps; of equals, the later one
+  const [mid, ws] = [...per].sort((a, b) => new Set(b[1].map((r) => r.step)).size - new Set(a[1].map((r) => r.step)).size || idx(b[0]) - idx(a[0]))[0] || [];
+  if (mid) {
+    const last = ws.reduce((a, r) => (r.started > a.started ? r : a)); const T = Math.round(last.started + (last.ended - last.started) / 2);
+    const rw = join(out, '.rewind'); mkdirSync(join(rw, 'factory'), { recursive: true });
+    writeFileSync(join(rw, 'factory/plan.json'), JSON.stringify(plan));
+    writeFileSync(join(rw, 'factory/progress.jsonl'), events.filter((e) => Date.parse(e.at) <= T).map((e) => JSON.stringify(e)).join('\n') + '\n');
+    const then = B.readRecs(root).filter((r) => r.started <= T).map((r) => (r.ended && r.ended > T ? { ...r, ended: undefined, verdict: undefined, now: 'working' } : r));
+    writeFileSync(join(rw, 'factory/agents.jsonl'), then.map((r) => JSON.stringify(r)).join('\n') + '\n');
+    const cur = plan.milestones.findIndex((m) => m.id === mid); const busy = then.filter((r) => !r.ended);
+    const st = { ...ui.buildState(rw, plan, { running: true, scanning: false, current: cur, approvals: { ok: true, problems: [] } }), ...common, hasPlan: true, running: true, currentId: mid, planning: { active: false, idea: done.planning.idea }, flow: pl.flowPreview(plan),
+      build: B.buildView(rw, plan, { running: true, current: cur, working: false, agents: busy, branch, gateWatch: null, mainId: '', awaiting: '', cap: plan.cap?.runTokens || 0 }) };
+    page('05b-flow-running', st, `Date.now = () => ${T}; tab = 'flow';`);
+  }
+}
+// 10. Pipeline: the chain every milestone passes, drawn above the list you edit.
+page('10-pipeline', done, "tab = 'pipeline';");
 // 7. Try it: the harness really starts the product and checks that it loads.
 const spec = T.tryoutOf(plan, root); await T.tryStart(root, spec, () => {});
 const tr = T.tryState(); T.tryStop();
