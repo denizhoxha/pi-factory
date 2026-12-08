@@ -727,7 +727,7 @@ export default async function (pi: any) {
     if (planning.rework && planning.stage !== "approve") {
       if (planning.problems.length) return ctx.ui.notify(`factory: the reworked plan is not valid yet:\n- ${planning.problems.join("\n- ")}`, "warning");
       if (planning.quick?.state === "running") return ctx.ui.notify("factory: the quick check of the tests is still running; the approval opens when it is done", "info");
-      const q = await runQuick(ctx); if (!planning?.active || !planning.rework || planning.stage === "approve") return;
+      const q = await runQuick(ctx); if (!planning?.active || !planning.rework || (planning.stage as string) === "approve") return;
       if (!q || q.findings.length) return ctx.ui.notify(`factory: the quick check still finds tests that cannot pass:\n- ${(q?.findings || ["no answer"]).join("\n- ")}`, "warning");
       for (const st of STAGES) recordAccepted(st.id);
       planning.stage = "approve"; planning.problems = []; planning.autoFix = undefined; savePlanning(); log("planning", { stage: "approve", rework: planning.rework.milestone });

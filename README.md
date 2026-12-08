@@ -37,6 +37,27 @@ The file and command checks stop honest mistakes, not a determined attacker. Run
 
 pi-factory adapts the ideas of Gojko Adzic's [lights-on software factory](https://github.com/gojko/lights-on-software-factory) to the [pi](https://github.com/earendil-works/pi) agent created by Mario Zechner, with planning practices from Matt Pocock's [skills](https://github.com/mattpocock/skills). The window is drawn with [Glimpse](https://github.com/hazat/glimpse). The [acknowledgements](https://denizhoxha.github.io/pi-factory/acknowledgements.html) say what was taken from whom.
 
+## Working on pi-factory
+
+```bash
+npm ci --ignore-scripts
+npm test                 # unit and harness tests, with the coverage policy
+npm run test:e2e         # one project from an idea to a delivered milestone (slow)
+npm run test:mutation    # mutation score of the pure modules
+npm run typecheck && npm run lint
+```
+
+No model is called: pi and its workers are replaced by a fake pi and a fake worker. CI runs all of this on every push and pull request, on macOS (supported) and Linux (reported only), with Node 22 and the newest Node.
+
+The coverage policy is enforced by code (`test/coverage.json`):
+
+- `regulator.ts`, `decide.ts`, `planning.ts`, `metrics.ts`, `build.ts`, `tryout.ts` and `starter/lint.mjs` stay at **100%** of lines, branches and functions.
+- `index.ts`, `ui.ts` and `db.ts` have a stored floor that may only go up. `npm run test:update` raises it after an improvement.
+- Every coverage exclusion carries its reason on the same line, and CI lists them.
+- The mutation score of the pure modules is at least 80% and may only go up (`test/mutation.json`).
+
+[CONTRIBUTING.md](CONTRIBUTING.md) explains the fake pi, the fake worker, and how to add a test or a coverage exclusion.
+
 ## Working on the documentation
 
 The site in `docs/` is plain files. Page bodies are in `docs/_src/`; `node scripts/build-docs.mjs` wraps them with the shared navigation. `scripts/doc-shots.mjs` rebuilds the pages the screenshots are taken from, out of a real finished project.

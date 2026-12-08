@@ -1,0 +1,210 @@
+import { test, describe } from "node:test";
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { project, read, write } from "../helpers.ts";
+import { DEFAULT_PIPELINE, RECS, STAGE_TEMPLATES, buildView, gatePassCount, healthSignals, pipelineOf, readRecs, saveRec, type Rec } from "../../build.ts";
+
+const T0 = Date.parse("2026-01-01T00:00:00Z");
+const iso = (s: number) => new Date(T0 + s * 1000).toISOString();
+const rec = (over: Partial<Rec>): Rec => ({ id: "r", run: 1, label: "l", role: "worker", milestone: "M1", stage: "build", model: "m", started: T0, turns: 1, tokensIn: 1, tokensOut: 10, cost: 0.1, lines: ["a", "b", "c", "d"], now: "x", ...over });
+const events = (dir: string, evs: any[]) => write(dir, { "factory/progress.jsonl": evs.map((e) => JSON.stringify(e)).join("\n") + "\n" });
+const live = (over: any = {}) => ({ running: false, current: -1, working: false, agents: [], branch: "", gateWatch: null, mainId: "main-1", ...over });
+const plan = (over: any = {}) => ({ name: "p", budget: { tokens: 500 }, cap: { runTokens: 9000 }, milestones: [
+  { id: "M1", goal: "one", gate: "g1", steps: [{ id: "a" }, { id: "b" }] }, { id: "M2", goal: "two", gate: "g2", approach: true }, { id: "M3", goal: "three", gate: "g3", steps: [{ id: "c" }] }], ...over });
+
+test("pipelineOf: the plan's pipeline, or the default review", () => {
+  assert.deepEqual(pipelineOf({ pipeline: [STAGE_TEMPLATES.e2e] }), [STAGE_TEMPLATES.e2e]);
+  assert.equal(pipelineOf({}), DEFAULT_PIPELINE); assert.equal(pipelineOf(null), DEFAULT_PIPELINE);
+  assert.deepEqual(DEFAULT_PIPELINE.map((s) => s.id), ["review"]);
+});
+
+test("saveRec appends the last twelve lines; readRecs keeps the last write of each id", () => {
+  const dir = project();
+  saveRec(dir, rec({ id: "a", lines: Array.from({ length: 20 }, (_, i) => String(i)), tokensOut: 1 }));
+  saveRec(dir, rec({ id: "b" })); saveRec(dir, rec({ id: "a", tokensOut: 2 }));
+  write(dir, { [RECS]: read(dir, RECS) + "{}\nnot json\n" });
+  const got = readRecs(dir);
+  assert.deepEqual(got.map((r) => [r.id, r.tokensOut]), [["a", 2], ["b", 10]]);
+  const first = JSON.parse(read(dir, RECS).split("\n")[0]);
+  assert.deepEqual(first.lines, Array.from({ length: 12 }, (_, i) => String(i + 8)));
+  const other = join(project(), "own.jsonl"); saveRec(dir, rec({ id: "z" }), other);
+  assert.equal(readRecs(dir).length, 2);
+});
+
+test("gatePassCount counts passing lines of the usual test reporters", () => {
+  assert.equal(gatePassCount("PASS a\nok 1 - b\nFAIL d\nnot ok 2\nokay"), 2);
+  assert.equal(gatePassCount(""), 0);
+});
+
+describe("healthSignals", () => {
+  test("two stuck workers that said why are a blocker report", () => {
+    const s = healthSignals([rec({ verdict: "blocked", summary: "x\nBLOCKED: no api" }), rec({ verdict: "deviation", summary: "DEVIATION: other lib" })], [1], 0);
+    assert.deepEqual(s, [{ title: "2 workers reported a blocker", detail: "DEVIATION: other lib" }]);
+  });
+  test("workers that never acted are named by what happened", () => {
+    const s = healthSignals([rec({ verdict: "timed out" }), rec({ verdict: "hung" }), rec({ verdict: "hung", guard: "nothing came from it" }), rec({ verdict: "done" })], [], 0);
+    assert.deepEqual(s, [{ title: "3 workers did not finish (1 timed out, 2 hung)", detail: "nothing came from it" }]);
+    assert.equal(healthSignals([rec({ verdict: "no report", summary: "just text" }), rec({ verdict: "over budget" })], [], 0)[0].detail, "");
+    assert.equal(healthSignals([rec({ verdict: "thinking loop", summary: "s".repeat(300) }), rec({ verdict: "no report" })].reverse(), [], 0)[0].detail, "s".repeat(220));
+    assert.deepEqual(healthSignals([rec({ verdict: "blocked" })], [], 0), []);
+  });
+  test("no gate progress after rework, and changes outside the plan", () => {
+    assert.deepEqual(healthSignals([], [3, 2], 1), [{ title: "No gate progress", detail: "1 rework round, still 2 tests passing" }]);
+    assert.deepEqual(healthSignals([], [1, 1, 1], 2), [{ title: "No gate progress", detail: "2 rework rounds, still 1 test passing" }]);
+    assert.deepEqual(healthSignals([], [1, 2], 1), []);
+    assert.deepEqual(healthSignals([], [1, 1], 0), []);
+    assert.deepEqual(healthSignals([], [1], 1), []);
+    const off = healthSignals([rec({ offPlan: ["x.js", "y.js"] }), rec({ offPlan: ["x.js"] }), rec({})], [], 0);
+    assert.deepEqual(off, [{ title: "Changes outside the plan", detail: "2 files no step lists: x.js, y.js" }]);
+    assert.equal(healthSignals([rec({ offPlan: ["z"] })], [], 0)[0].detail, "1 file no step lists: z");
+  });
+});
+
+describe("buildView", () => {
+  test("an empty project: the stages, idle, nothing built", () => {
+    const v = buildView(project(), plan(), live());
+    assert.deepEqual(v.stages.map((s: any) => s.id), ["build", "gate", "review", "commit"]);
+    assert.deepEqual(v.now, { state: "idle", title: "The plan is locked. Nothing is running", sub: "Run starts the build. Delivered milestones are skipped" });
+    assert.equal(v.revision, 0); assert.equal(v.runs, 0); assert.equal(v.stopped, null); assert.equal(v.light, false);
+    assert.deepEqual(v.milestones[0].stages.gate, { status: "none", note: "", at: undefined });
+    assert.deepEqual(v.milestones[0].stages.build, { status: "none", note: "2 steps" });
+    assert.deepEqual(v.milestones[1].stages.build, { status: "none", note: "main session" });
+    assert.deepEqual(v.milestones[2].stages.build, { status: "none", note: "1 step" });
+    assert.deepEqual(v.totals, { tokensOut: 0, cost: 0, cap: 9000, planCap: 9000, capUsed: 0, ms: 0 });
+    assert.deepEqual(v.git, { branch: "", commits: [] }); assert.equal(v.mainId, "main-1");
+    const bare = buildView(project(), { milestones: [] }, live({ cap: 5 }));
+    assert.deepEqual([bare.totals.cap, bare.totals.planCap], [5, 0]);
+    assert.deepEqual(buildView(project(), {}, live()).milestones, []);
+  });
+
+  test("a run in progress: sessions, stages, revisions and the live line", () => {
+    const dir = project();
+    events(dir, [
+      { at: iso(0), event: "approved" }, { at: iso(1), event: "run" },
+      { at: iso(2), event: "gate", milestone: "M1", pass: false, out: "ok 1\nnot ok 2" },
+      { at: iso(3), event: "approved" }, { at: iso(4), event: "run" }, { at: iso(5), event: "git", branch: "factory/p" },
+      { at: iso(6), event: "gate", milestone: "M1", pass: false, out: "PASS a\nFAIL b\nFAIL c" },
+      { at: iso(7), event: "stage", milestone: "M1", stage: "review", pass: false, mustFix: 2, notes: 1 },
+      { at: iso(8), event: "stage", milestone: "M3", stage: "review", status: "waived", notes: 3 },
+      { at: iso(9), event: "fanout", milestone: "M1" }, { at: iso(10), event: "rework", milestone: "M1", round: 1 },
+    ]);
+    saveRec(dir, rec({ id: "old", started: T0 - 5000 }));
+    saveRec(dir, rec({ id: "w1", started: T0 + 1000, ended: T0 + 2000, tokensOut: 100, cost: 1 }));
+    saveRec(dir, rec({ id: "tri", role: "triage", stage: "triage", started: T0 + 1000 }));
+    saveRec(dir, rec({ id: "plan", role: "main", stage: "planning", started: T0 + 1000 }));
+    saveRec(dir, rec({ id: "m1", role: "main", milestone: "M1", started: T0 + 4000, ended: T0 + 5000, tokensOut: 50 }));
+    const w2 = rec({ id: "w2", started: T0 + 9000, step: "b", now: "writing b.js" });
+    const w3 = rec({ id: "w3", started: T0 + 9500, step: "a", now: "a".repeat(200), lines: ["1", "2", "3", "4", "5"] });
+    const v = buildView(dir, plan(), live({ running: true, current: 0, working: true, agents: [w2, w3], gateWatch: { id: "M1", pass: false, at: Date.now() - 3000 }, branch: "" }));
+    assert.equal(v.revision, 2); assert.equal(v.runs, 1);
+    assert.deepEqual(v.sessions.map((s: any) => [s.id, s.rev]), [["w1", 1], ["m1", undefined], ["w2", undefined], ["w3", undefined]]);
+    assert.equal(v.sessions[0].task, undefined); assert.deepEqual(v.sessions[0].lines, ["b", "c", "d"]); assert.equal(v.sessions[3].lines.length, 5);
+    const m1 = v.milestones[0];
+    assert.deepEqual(m1.stages.gate, { status: "none", note: "not built yet · 1 of 3 pass", at: iso(6) });
+    assert.deepEqual(m1.stages.build, { status: "run", note: "2 steps" });
+    assert.deepEqual(m1.stages.review, { status: "fail", note: "2 must-fix, 1 note" });
+    assert.deepEqual(v.milestones[2].stages.review, { status: "waived", note: "3 notes, accepted by you" });
+    assert.equal(m1.tokensOut, 100 + 50 + 10 + 10); assert.equal(m1.gateOut, "PASS a\nFAIL b\nFAIL c");
+    assert.match(v.now.title, /^M1 · Build · a: a+$/); assert.equal(v.now.title.length, 150);
+    assert.match(v.now.sub, /^2 sessions working · rework round 1 of 2 · gate red \d s ago$/);
+    assert.equal(v.git.branch, "factory/p");
+    assert.deepEqual(v.totals.capUsed, 50 + 10 + 10);
+    assert.equal(v.health, null); assert.equal(v.blocked, null); assert.equal(v.escalate, null);
+  });
+
+  test("the live line while the main session builds, writes an approach, or the harness checks", () => {
+    const dir = project();
+    events(dir, [{ at: iso(0), event: "approved" }, { at: iso(1), event: "run" }, { at: iso(2), event: "gate", milestone: "M2", pass: false, out: "" }]);
+    saveRec(dir, rec({ id: "main-M2", role: "main", milestone: "M2", started: T0 + 3000, ended: T0 + 4000 }));
+    const writing = buildView(dir, plan(), live({ running: true, current: 1, working: true, awaiting: "M2" }));
+    assert.deepEqual(writing.now, { state: "run", title: "M2 · pi is writing how it wants to build this, for your approval", sub: "No code is written yet. When the note is ready, this screen pauses and asks you. Chat shows it thinking." });
+    const main: any = writing.sessions.find((s: any) => s.id === "main-M2");
+    assert.deepEqual([main.ended, main.approach, main.now], [undefined, true, "writing its approach for your approval"]);
+    assert.equal(writing.milestones[1].waitsApproach, true);
+    assert.deepEqual(writing.milestones[1].stages.build, { status: "run", note: "approach note first, then main session" });
+    assert.deepEqual(writing.milestones[1].stages.gate, { status: "none", note: "not built yet · 0 of 0 pass", at: iso(2) });
+    const building = buildView(dir, plan(), live({ running: true, current: 1, working: true }));
+    assert.deepEqual(building.now, { state: "run", title: "M2 · the main session is building", sub: "See Chat for what it writes" });
+    assert.equal(building.sessions.find((s: any) => s.id === "main-M2")!.now, "building");
+    const checking = buildView(dir, plan(), live({ running: true, current: 1 }));
+    assert.deepEqual(checking.now, { state: "run", title: "M2 · the harness is checking", sub: "No model call" });
+    assert.equal(checking.milestones[1].stages.gate.status, "fail", "built by the main session since the gate ran");
+    const scan = buildView(dir, plan(), live({ running: true, current: -1 }));
+    assert.deepEqual(scan.now.title, "The harness is checking the gates");
+    const worker = rec({ id: "x", milestone: "M3", stage: "review", step: undefined, role: "reviewer" });
+    const one = buildView(dir, plan(), live({ running: true, current: 2, agents: [worker], gateWatch: { id: "M1", pass: true, at: Date.now() + 5000 } }));
+    assert.deepEqual(one.now, { state: "run", title: "M3 · Review · reviewer: x", sub: "" });
+    assert.deepEqual(one.milestones[2].stages.review.status, "run");
+    const green = buildView(dir, plan(), live({ running: true, current: 2, agents: [rec({ id: "y", milestone: "M3" })], gateWatch: { id: "M3", pass: true, at: Date.now() + 5000 } }));
+    assert.equal(green.now.sub, "gate green 0 s ago");
+    const noWatch = buildView(dir, plan(), live({ running: true, current: 2, agents: [rec({ id: "y", milestone: "M3", stage: "custom" })] }));
+    assert.equal(noWatch.now.title, "M3 · custom · worker: x");
+  });
+
+  test("paused: escalation, plan health, review findings, stops; and done", () => {
+    const pausedFor = (evs: any[], p = plan()) => { const dir = project(); events(dir, [{ at: iso(0), event: "approved" }, { at: iso(1), event: "run" }, ...evs]); return buildView(dir, p, live()); };
+    const esc = pausedFor([{ at: iso(2), event: "escalate", milestone: "M1", reasons: [{ title: "t" }] }]);
+    assert.deepEqual(esc.escalate, { milestone: "M1", reasons: [{ title: "t" }] }); assert.equal(esc.now.title, "Paused for you · this is bigger than a light task");
+    assert.deepEqual(pausedFor([{ at: iso(2), event: "escalate", milestone: "M1" }]).escalate!.reasons, []);
+    const h = pausedFor([{ at: iso(2), event: "plan-health", milestone: "M1", signals: [{ title: "s" }] }]);
+    assert.deepEqual(h.health, { milestone: "M1", signals: [{ title: "s" }] }); assert.equal(h.now.title, "Paused for you · M1: the plan may be wrong");
+    assert.deepEqual(pausedFor([{ at: iso(2), event: "plan-health", milestone: "M1" }]).health!.signals, []);
+    assert.equal(pausedFor([{ at: iso(2), event: "plan-health", milestone: "M1" }, { at: iso(3), event: "plan-health-waived" }]).health, null);
+    const b = pausedFor([{ at: iso(2), event: "stage-blocked", milestone: "M1", stage: "review", title: "Review", text: "MUST-FIX: x" }]);
+    assert.deepEqual(b.blocked, { milestone: "M1", stage: "review", title: "Review", text: "MUST-FIX: x" }); assert.equal(b.now.title, "Paused for you · M1: Review did not pass");
+    assert.equal(pausedFor([{ at: iso(2), event: "stage-blocked", milestone: "M1" }]).blocked!.text, "");
+    const s = pausedFor([{ at: iso(2), event: "stop", reason: "M3 used its budget 2 times and is still red, so it needs the human\nmore" }]);
+    assert.deepEqual(s.stopped, { kind: "budget used up", reason: "M3 used its budget 2 times and is still red, so it needs the human", milestone: "M3" });
+    assert.equal(s.now.title, "Stopped · M3 used its budget 2 times and is still red, so it needs the human");
+    const noReason = pausedFor([{ at: iso(2), event: "delivered", milestone: "M1" }, { at: iso(3), event: "stop" }]);
+    assert.deepEqual(noReason.stopped, { kind: "other", reason: "", milestone: "M2" });
+    const allDel = [{ at: iso(2), event: "delivered", milestone: "M1", commit: "abc" }, { at: iso(3), event: "delivered", milestone: "M2", commit: "" }, { at: iso(4), event: "delivered", milestone: "M3", commit: "def" }];
+    const done = pausedFor(allDel);
+    assert.deepEqual(done.now, { state: "done", title: "Every milestone is delivered", sub: "Next: try the product yourself. Nothing is merged yet" });
+    assert.deepEqual(done.git.commits, [{ id: "M1", hash: "abc" }, { id: "M3", hash: "def" }]);
+    assert.deepEqual(done.milestones[0].stages.commit, { status: "pass", note: "abc" });
+    const stopAll = pausedFor([...allDel, { at: iso(5), event: "stop", reason: "all 3 gates are green" }]);
+    assert.equal(stopAll.stopped!.milestone, "");
+    const ran = pausedFor([{ at: iso(2), event: "stop", reason: "x" }, { at: iso(3), event: "run" }]);
+    assert.equal(ran.stopped, null); assert.equal(ran.now.state, "idle");
+  });
+
+  test("custom pipelines: advisory, only some milestones, passed, light", () => {
+    const pipeline = [{ id: "sec", title: "Security", kind: "agent", blocking: false }, { id: "e2e", title: "E2E", kind: "command", only: ["M2"] }];
+    const dir = project();
+    events(dir, [{ at: iso(1), event: "stage", milestone: "M1", stage: "sec", pass: false }, { at: iso(2), event: "stage", milestone: "M2", stage: "e2e", pass: true, mustFix: 0, notes: 1 },
+      { at: iso(3), event: "gate", milestone: "M1", pass: true, out: "" }]);
+    const v = buildView(dir, plan({ pipeline, light: true }), live());
+    assert.deepEqual(v.stages.slice(2, 4), [{ id: "sec", title: "Security", kind: "agent", advisory: true, only: undefined }, { id: "e2e", title: "E2E", kind: "command", advisory: false, only: ["M2"] }]);
+    assert.deepEqual(v.milestones[0].stages.sec, { status: "advisory", note: "" });
+    assert.deepEqual(v.milestones[0].stages.e2e, { status: "skip", note: "" });
+    assert.deepEqual(v.milestones[1].stages.e2e, { status: "pass", note: "1 note" });
+    assert.deepEqual(v.milestones[0].stages.gate, { status: "pass", note: "", at: iso(3) });
+    assert.deepEqual(v.milestones[0].stages.build, { status: "pass", note: "2 steps" });
+    assert.equal(v.light, true); assert.equal(v.revision, 0);
+  });
+
+  test("a red gate after work on another milestone is a failure, and old sessions count as built", () => {
+    const dir = project();
+    events(dir, [{ at: iso(0), event: "approved" }, { at: iso(5), event: "gate", milestone: "M1", pass: false, out: "" }]);
+    saveRec(dir, rec({ id: "w", started: T0 + 1000, ended: T0 + 4500 }));
+    saveRec(dir, rec({ id: "open", started: T0 + 1000 }));
+    const v = buildView(dir, plan(), live({ running: true, current: 2 }));
+    assert.deepEqual(v.milestones[0].stages.gate.status, "fail");
+    assert.deepEqual(v.milestones[0].stages.build.status, "fail");
+    assert.equal(v.milestones[0].ms >= 3500, true);
+    const sparse = project();
+    events(sparse, [{ at: iso(5), event: "gate", milestone: "M1", pass: false }]);
+    saveRec(sparse, { ...rec({ id: "main", role: "main", started: T0 + 1000, ended: T0 + 9000 }), tokensOut: undefined, cost: undefined, tokensIn: undefined } as any);
+    const sv = buildView(sparse, plan({ budget: undefined }), live({ running: true, current: 0 }));
+    assert.deepEqual([sv.milestones[0].budget, sv.milestones[0].gateOut, sv.milestones[0].tokensOut, sv.totals.tokensOut, sv.totals.capUsed], [0, "", 0, 0, 0]);
+    assert.equal(sv.milestones[0].stages.gate.status, "none", "the main session does not build a milestone that has steps");
+    const cur = buildView(dir, plan(), live({ running: true, current: 0 }));
+    assert.deepEqual(cur.milestones[0].stages.gate.status, "fail", "the worker ended after the gate ran (within a second)");
+  });
+});
+
+// Bug: `\b` after ✓ or ✗ needs a word character next, so "✓ name" and "✗ name" lines are never counted.
+test("gatePassCount counts ✓ lines", { todo: "bug #13" }, () => {
+  assert.equal(gatePassCount("  ✓ adds\n  ✓ subtracts"), 2);
+});

@@ -3,6 +3,17 @@
   "version": "0.2.0",
   "description": "Deterministic harness for pi: human-approved contracts and acceptance tests, locked files, gates run by code, model called only for red gates.",
   "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "test": "node scripts/coverage.mjs",
+    "test:update": "node scripts/coverage.mjs --update",
+    "test:e2e": "node --test --test-timeout=300000 \"test/e2e/*.test.ts\"",
+    "test:mutation": "node scripts/mutation.mjs",
+    "typecheck": "tsc --noEmit -p .",
+    "lint": "node scripts/lint-repo.mjs"
+  },
   "pi": {
     "extensions": [
       "./index.ts"
@@ -11,5 +22,9 @@
   "license": "MIT",
   "dependencies": {
     "glimpseui": "^0.8.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
   }
 }

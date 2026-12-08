@@ -1,0 +1,42 @@
+// The harness loaded inside a worker it started: PI_FACTORY_WORKER_FILES limits what this process may write,
+// and PI_FACTORY_LOG marks it as spawned (no human to interrupt it). Both are read when index.ts loads.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { makeProject, plan } from "./setup.ts";
+import { events, loadHarness } from "./fake-pi.ts";
+
+const dir = makeProject(plan());
+process.env.PI_FACTORY_WORKER_FILES = JSON.stringify(["a.js"]);
+process.env.PI_FACTORY_LOG = join(dir, "factory/progress.jsonl");
+
+test("a worker may write only its own files and scratch/", async () => {
+  const f = await loadHarness();
+  const c = f.ctx(dir);
+  await f.emit("session_start", {}, c);
+  const call = async (toolName: string, input: any) => (await f.emit("tool_call", { toolName, input }, c))[0];
+  assert.equal(await call("write", { path: "a.js" }), undefined);
+  assert.equal(await call("write", { path: "scratch/try.mjs" }), undefined);
+  const no = await call("edit", { path: join(dir, "b.js") });
+  assert.equal(no.reason, "Your step may write only: a.js (and scratch/). b.js is not on that list.");
+  assert.deepEqual(events(dir, "off-list").map((e) => e.path), ["b.js"]);
+});
+
+test("a spawned agent's shell commands are regulated", async () => {
+  const f = await loadHarness();
+  const c = f.ctx(dir);
+  await f.emit("session_start", {}, c);
+  const bash = async (command: string, timeout?: number) => { const input: any = { command, timeout }; const r = (await f.emit("tool_call", { toolName: "bash", input }, c))[0]; return { r, input }; };
+  assert.match((await bash("while true; do sleep 5; done")).r.reason, /This loop only sleeps \(for ever\)/);
+  assert.match((await bash("for i in $(seq 1 20); do sleep 2; done")).r.reason, /This loop only sleeps \(40 s\)/);
+  assert.match((await bash("find / -name x")).r.reason, /searches the whole disk/);
+  assert.match((await bash("rm -rf /etc/x")).r.reason, /^\/etc\/x is outside the project/);
+  assert.match((await bash("python3 x.py")).r.reason, /`python3` is not a command an agent may run in this project/);
+  assert.match((await bash("git commit -m x")).r.reason, /^Agents only read from git/);
+  const ok = await bash("node tools/lint.mjs a.js", 999);
+  assert.equal(ok.r, undefined); assert.equal(ok.input.timeout, 120, "no command of a spawned agent runs without an end");
+  const short = await bash("ls", 5); assert.equal(short.input.timeout, 5);
+  assert.deepEqual(events(dir, "regulated").map((e) => e.rule), ["bare-wait-loop", "bare-wait-loop", "disk-scan", "delete-outside", "not-allowed", "not-allowed"]);
+  assert.equal(events(dir, "gate").length, 0, "a worker process never runs the build loop");
+  assert.equal(await f.emit("agent_before_settle", { entries: [] }, c).then((x) => x[0]), undefined);
+});

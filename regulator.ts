@@ -95,6 +95,7 @@ const GIT_READ = /^git\s+(?:-C\s+\S+\s+|--no-pager\s+)*(?:status|diff|log|show|l
 const NPM_RUN = /^npm\s+(?:test|t|run|run-script|start|ls|list|-v|--version)\b/;
 
 const strip = (p: string) => { let t = p.trim(); for (let i = 0; i < 6 && KEYWORD.test(t); i++) t = t.replace(KEYWORD, ""); return t; };
+/* node:coverage ignore next */ // why: every part reaching headOf is trimmed and non-empty, so the regex always matches
 const headOf = (p: string) => ((/^(\S+)/.exec(p) || [])[1] || "").replace(/^["']|["']$/g, "");
 /** The commands each part of a shell command really runs, wrappers removed. null when the command cannot be read. */
 function ran(cmd: string): string[] | null {

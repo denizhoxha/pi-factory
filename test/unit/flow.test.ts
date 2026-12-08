@@ -1,8 +1,8 @@
 // The Flow graph is drawn from flowPreview(): every edge with its reason, and every plan fault at the step it concerns.
-// Run: node --experimental-strip-types --test test/
+// Run: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { flowPreview } from "../planning.ts";
+import { flowPreview } from "../../planning.ts";
 
 const plan = (steps: any[], extra: any = {}) => ({ maxAttempts: 3, milestones: [{ id: "M1", goal: "g", gate: "node factory/acceptance/m1.test.mjs", steps }], ...extra });
 const ms = (p: any) => flowPreview(p).data.milestones[0];

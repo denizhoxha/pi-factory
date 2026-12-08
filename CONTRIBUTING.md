@@ -1,0 +1,97 @@
+# Contributing to pi-factory
+
+pi-factory promises that code enforces what the human approved. The test suite is how the factory holds itself to the same promise. This page explains how it works and how to extend it.
+
+## Running the tests
+
+```bash
+npm ci --ignore-scripts      # TypeScript and Node types; no native build is needed for the tests
+npm test                     # unit + harness tests, then the coverage policy
+npm run test:e2e             # slow: one project from an idea to a delivered milestone
+npm run test:mutation        # mutation score of the pure modules (several minutes)
+npm run typecheck            # tsc --noEmit
+npm run lint                 # this repository, linted with the starter linter every project gets
+```
+
+Node 22.18 or newer runs the `.ts` files directly; Node's built-in test runner and coverage are used, so there is no test framework to install. No test calls a model or needs a network.
+
+## Layout
+
+| Folder | What is in it |
+|---|---|
+| `test/unit/` | One file per module. The pure modules are tested as plain functions. |
+| `test/harness/` | `index.ts` driven through the fake pi, with the fake worker in place of pi workers. |
+| `test/e2e/` | One small project from `/factory new` to a delivered milestone with a commit. |
+| `test/fixtures/` | The fake worker (`fake-pi.mjs`). |
+| `test/helpers.ts` | Temp project folders, a valid plan, a contract. |
+| `test/coverage.json` | The coverage policy: which files must stay at 100%, and the stored floors of the others. |
+| `test/mutation.json` | The mutation policy: the test files of each pure module, and the stored scores. |
+
+## The fake pi
+
+`test/harness/fake-pi.ts` builds the object pi hands an extension: `on`, `registerTool`, `registerCommand`, `exec` (which really runs the command, so gates and git are real), `sendUserMessage` and `sendMessage` (recorded in `sent` and `messages`). `ctx(dir)` gives the context a hook or command receives; `ui.notify` is recorded in `notes`.
+
+```ts
+const f = await loadHarness();                    // a fresh copy of the harness in a fake pi
+await f.factory("approve", f.ctx(dir, { hasUI: true }));
+await f.factory("run", f.ctx(dir));
+const r = await f.emit("agent_before_settle", { entries: [] }, f.ctx(dir));   // pi's events, as pi would send them
+```
+
+`index.ts` reads some settings from the environment when it loads (worker mode, read-only mode). A test that needs one sets the variable at the top of its own file: the test runner runs every file in its own process. See `worker-mode.test.ts`.
+
+## The fake worker
+
+The harness starts each worker as `node <process.argv[1]> --mode json -p … <prompt>`. `useFakeWorker(rules, dir)` points `process.argv[1]` at `test/fixtures/fake-pi.mjs`, which speaks pi's `--mode json` event stream and makes scripted edits. The first rule whose `match` (a regex) is found in the prompt, and that has uses left, decides what it does:
+
+```ts
+useFakeWorker([
+  { match: "^Step M1/b:", times: 1, write: { "b.js": "wrong\n" }, text: "DONE" },   // the first attempt is wrong
+  { match: "^Step M1/b:", write: { "b.js": "B\n" }, text: "DONE" },                // the rework fixes it
+  { match: "^You are the reviewer", text: "MUST-FIX: …" },
+], dir);
+```
+
+Other fields: `tokens` (output tokens it reports), `exit`, `sleepMs`, `think` (characters of thinking), `stopReason`, `stderr`, `cost`. `log()` returns one line per worker that ran: which rule, which step, its folder, and whether it was limited to files or read-only.
+
+## Recording fixtures from a real pi
+
+The worker streams in the fake are written by hand, after pi 1.8's `--mode json` output. To check them against a real pi, run a worker yourself and compare the event types and fields the harness reads (`message_update`, `tool_execution_start`, `message_end` with `usage`):
+
+```bash
+pi --mode json -p "Write hello.txt with the word hi, then say DONE" > /tmp/stream.jsonl
+```
+
+When the minimum pi version changes, compare again and update `fake-pi.mjs`.
+
+## Coverage policy
+
+`npm test` runs the suite with Node's coverage and then `scripts/coverage.mjs` checks `test/coverage.json`:
+
+- Files under `full` must stay at 100% of lines, branches and functions.
+- Files under `ratchet` must not fall below their stored floor. After you raise their coverage, run `npm run test:update` and commit the new floors.
+- A new source file must be added to one of the two lists.
+
+Node counts lines coarsely in this code base (many statements share a line), so branches are the number to watch.
+
+## Adding a coverage exclusion
+
+A line that cannot be reached is deleted. If it must stay (a guard, a timeout too slow for the suite), exclude it with Node's comment and say why on the same line:
+
+```ts
+/* node:coverage ignore next */ // why: the 45 s wait for a product that never answers is too slow for the suite
+```
+
+`scripts/coverage.mjs` fails on an exclusion without `why:`, counts them, and lists them in the CI job summary, so every exclusion is visible in review.
+
+## Mutation testing
+
+`npm run test:mutation` uses the factory's own mutation engine (`listMutants` in `planning.ts`): every mechanical change it can make to a pure module (`===` to `!==`, `<` to `>=`, `&&` to `||`, a number plus one, …) is applied in a scratch copy, and the module's unit tests must fail. The score must reach the stored one in `test/mutation.json`, and never less than 80%. CI runs it nightly and on pull requests labelled `mutation`. `--update` stores a higher score.
+
+## Bugs found by tests
+
+A test may show a bug in the harness. Do not change behaviour in the same pull request as the tests: file an issue, and keep the test as a `todo` test that names it, so the suite stays green and the bug stays visible:
+
+```ts
+test("bareWait sees `while :;` as an endless loop", { todo: "bug #11" }, () => { … });
+```

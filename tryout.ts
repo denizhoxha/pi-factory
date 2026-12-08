@@ -59,6 +59,7 @@ const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js
 /** The harness's own file server: the project folder, read-only, on this machine only. Hidden files are not served. */
 function serveFiles(root: string): Server {
   return createServer((req, res) => {
+/* node:coverage ignore next */ // why: req.url is always set by node:http; the "/" fallback is a guard
     let p = "/"; try { p = decodeURIComponent((req.url || "/").split(/[?#]/)[0]); } catch { /* keep / */ }
     if (p.endsWith("/")) p += "index.html";
     const f = join(root, normalize(p)); let st; try { st = statSync(f); } catch { st = null; }
@@ -70,7 +71,9 @@ function serveFiles(root: string): Server {
 }
 
 export function tryStop(why = "") {
+/* node:coverage ignore next */ // why: the fallbacks run only when the process group is already gone between two lines
   if (proc?.pid) { try { process.kill(-proc.pid, "SIGTERM"); } catch { try { proc.kill("SIGTERM"); } catch { /* gone */ } } }
+/* node:coverage ignore next */ // why: close() on a server does not throw; the catch is a guard
   try { server?.close(); (server as any)?.closeAllConnections?.(); } catch { /* closed */ }
   proc = null; server = null;
   if (run.state === "on" || run.state === "starting") { note(why || "stopped"); run = { ...run, state: "off", why: "" }; }
@@ -96,6 +99,7 @@ export async function tryStart(root: string, t: Tryout, changed: () => void): Pr
     while (run.state === "starting" && Date.now() < until) {
       try { await fetch(url, { signal: AbortSignal.timeout(1500) }); break; } catch { await new Promise((r) => setTimeout(r, 500)); }
     }
+/* node:coverage ignore next */ // why: the 45 s wait for a product that never answers is too slow for the suite
     if (run.state === "starting" && Date.now() >= until) { tryStop(); run = { ...run, state: "failed", why: `Nothing answered at ${url} within 45 seconds.` }; }
   }
   if (run.state !== "starting") { changed(); return; }
@@ -109,9 +113,11 @@ async function smokeWeb(url: string): Promise<{ at: number; ok: boolean; items: 
   const origin = new URL(url).origin; const seen = new Set<string>(); const items: Item[] = []; const external = new Set<string>();
   const get = async (u: string, depth: number, from: string) => {
     const key = u.split("#")[0]; if (seen.has(key) || items.length >= 60) return; seen.add(key);
+/* node:coverage ignore next */ // why: a parsed URL always has a path, so the slice is never empty
     const what = key.slice(origin.length) || "/";
     let status = 0, type = "", text = "";
     try { const r = await fetch(key, { signal: AbortSignal.timeout(8000) }); status = r.status; type = r.headers.get("content-type") || ""; if (/html|javascript|css/.test(type)) text = await r.text(); else await r.arrayBuffer(); }
+    /* node:coverage ignore next */ // why: the page itself answered the readiness check a moment before, and fetch rejects with an Error, so only the "needed by" form is reachable
     catch (e: any) { items.push({ what, ok: false, detail: `no answer (${String(e?.message || e).slice(0, 80)})${from ? `, needed by ${from}` : ""}` }); return; }
     items.push({ what, ok: status < 400, detail: status < 400 ? `loads (${status})` : `does not load (${status})${from ? `, needed by ${from}` : ""}` });
     if (status >= 400 || depth >= 3 || !text) return;
@@ -135,8 +141,10 @@ async function smokeWeb(url: string): Promise<{ at: number; ok: boolean; items: 
 
 const sh = (cmd: string, cwd: string, ms: number) => new Promise<{ code: number; out: string }>((done) => {
   const p = spawn("bash", ["-c", cmd], { cwd, stdio: ["ignore", "pipe", "pipe"] }); let out = "";
+/* node:coverage ignore next */ // why: an example that runs for 60 s is too slow for the suite
   const t = setTimeout(() => { out += `\n(stopped after ${Math.round(ms / 1000)} s)`; try { p.kill("SIGKILL"); } catch { /* gone */ } }, ms);
   p.stdout.on("data", (d) => (out += d)); p.stderr.on("data", (d) => (out += d));
+/* node:coverage ignore next */ // why: bash always exists where the harness runs, so spawning it does not fail
   p.on("error", (e) => { clearTimeout(t); done({ code: 1, out: String(e.message) }); });
   p.on("exit", (code) => { clearTimeout(t); done({ code: code ?? 1, out }); });
 });
@@ -154,6 +162,7 @@ export async function tryExample(root: string, t: Tryout, i: number, changed: ()
     try {
       const r = await fetch(origin + (e.path || "/"), { method: e.method || "GET", ...(e.body ? { body: e.body, headers: { "content-type": "application/json" } } : {}), signal: AbortSignal.timeout(20_000) });
       out = await r.text(); ok = r.status < 400; status = `answered ${r.status}`;
+/* node:coverage ignore next */ // why: fetch rejects with an Error, so the String(err) fallback is a guard
     } catch (err: any) { status = `no answer: ${String(err?.message || err).slice(0, 100)}`; }
   }
   if (ok && e.expect && !out.includes(e.expect)) { ok = false; status += `, but the output does not contain "${e.expect.slice(0, 60)}"`; }

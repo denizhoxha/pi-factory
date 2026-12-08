@@ -1,0 +1,29 @@
+{
+  "full": [
+    "regulator.ts",
+    "decide.ts",
+    "planning.ts",
+    "metrics.ts",
+    "build.ts",
+    "tryout.ts",
+    "starter/lint.mjs",
+    "capabilities.ts"
+  ],
+  "ratchet": {
+    "index.ts": {
+      "lines": 75,
+      "branches": 72,
+      "functions": 79
+    },
+    "ui.ts": {
+      "lines": 100,
+      "branches": 100,
+      "functions": 100
+    },
+    "db.ts": {
+      "lines": 100,
+      "branches": 87,
+      "functions": 98
+    }
+  }
+}
