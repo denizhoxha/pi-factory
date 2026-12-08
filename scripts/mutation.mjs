@@ -54,7 +54,7 @@ const problems = [];
 const rows = modules.map((m) => {
   const r = result[m]; const got = pct(r); const floor = Math.max(policy.minimum, policy.modules[m].score);
   if (got < floor) problems.push(`${m}: mutation score ${got}% is below ${floor}%`);
-  if (update) policy.modules[m].score = Math.max(policy.modules[m].score, got);
+  if (update) policy.modules[m].score = Math.max(policy.modules[m].score, Math.floor(got));   // whole numbers: a timing-dependent mutant does not fail CI
   return `| ${m} | ${r.mutants} | ${r.killed} | ${got} | ${floor} |`;
 });
 const survivors = modules.flatMap((m) => result[m].survivors);

@@ -1,12 +1,47 @@
 {
   "minimum": 80,
   "modules": {
-    "regulator.ts": { "tests": ["test/unit/regulator.test.ts"], "score": 0 },
-    "decide.ts": { "tests": ["test/unit/decide.test.ts"], "score": 0 },
-    "planning.ts": { "tests": ["test/unit/planning.test.ts"], "score": 0 },
-    "metrics.ts": { "tests": ["test/unit/metrics.test.ts"], "score": 0 },
-    "build.ts": { "tests": ["test/unit/build.test.ts"], "score": 0 },
-    "tryout.ts": { "tests": ["test/unit/tryout.test.ts"], "score": 0 },
-    "starter/lint.mjs": { "tests": ["test/unit/lint.test.ts"], "score": 0 }
+    "regulator.ts": {
+      "tests": [
+        "test/unit/regulator.test.ts"
+      ],
+      "score": 84
+    },
+    "decide.ts": {
+      "tests": [
+        "test/unit/decide.test.ts"
+      ],
+      "score": 100
+    },
+    "planning.ts": {
+      "tests": [
+        "test/unit/planning.test.ts"
+      ],
+      "score": 90
+    },
+    "metrics.ts": {
+      "tests": [
+        "test/unit/metrics.test.ts"
+      ],
+      "score": 82
+    },
+    "build.ts": {
+      "tests": [
+        "test/unit/build.test.ts"
+      ],
+      "score": 86
+    },
+    "tryout.ts": {
+      "tests": [
+        "test/unit/tryout.test.ts"
+      ],
+      "score": 89
+    },
+    "starter/lint.mjs": {
+      "tests": [
+        "test/unit/lint.test.ts"
+      ],
+      "score": 100
+    }
   }
 }
