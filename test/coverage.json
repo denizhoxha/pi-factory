@@ -12,8 +12,8 @@
   ],
   "ratchet": {
     "index.ts": {
-      "lines": 75,
-      "branches": 72,
+      "lines": 76,
+      "branches": 74,
       "functions": 79
     },
     "ui.ts": {
