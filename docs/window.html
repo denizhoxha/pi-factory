@@ -40,8 +40,17 @@
 <p>The result of testing the tests: one verdict, one next step, then the failing tests or the planted bugs that went unnoticed, and the rounds so far.</p>
 <figure><img src="img/04-testcheck.png" alt="The Test check tab with a passed result." width="2880" height="1800"><figcaption><b>A passed test check.</b> Two planted bugs still went unnoticed; they are listed so you can decide whether they matter.</figcaption></figure>
 <h3>Flow</h3>
-<p>What a run will do, derived by code from the plan: which workers start together, which files each may write, where the gates are, and the limits. Read it before you approve.</p>
-<figure><img src="img/05-flow.png" alt="The Flow tab." width="2880" height="1800"><figcaption><b>Flow before approval.</b> The run settings on the right are part of what you approve.</figcaption></figure>
+<p>What a run will do, derived by code from the plan, drawn as a graph. Read it before you approve. Each milestone is one box, top to bottom:</p>
+<ul>
+  <li><b>Build</b>: every step of the milestone is a node. Steps in one column (a <b>wave</b>) start together; the next column starts when the one before it is done. An arrow runs from a step to every step that waits for it. A solid arrow is a <b>needs</b> from the plan. A dashed arrow, labelled with a file name, was added by code because <b>both steps write that file</b>, so they run in listed order. A milestone without steps shows <b>Main session builds it</b>.</li>
+  <li><b>Gate</b>, then each pipeline stage in order, then <b>Commit</b>, as a chain. A stage drawn with a dashed border is <b>advisory</b>: it only reports. A stage limited to some milestones appears only on those.</li>
+  <li>The loops, each with its real limit written next to it: a red gate goes back to the build (<b>only the blamed steps are built again, at most 2 rounds; then the main session takes over</b>), and each blocking stage sends its findings to a <b>Fixer</b> and checks again (<b>findings → fix → check, at most N×</b>; <b>still open: you are asked</b>).</li>
+  <li>After the last milestone: <b>Checker</b> when the plan has one, <b>Try it</b>, and <b>You check</b>: what only you can judge.</li>
+</ul>
+<p>A fault in the plan is drawn at the step it concerns: a red dashed border, with <b>⚠ waits in a circle</b> or <b>⚠ no step “…”</b>. The legend above the graph names every kind of arrow and loop. Click a box for its details on the right, and to ask pi about it. The Flow and Pipeline pictures come from a small made-up project, <code>scripts/sample-project</code>, rendered by the window's own page; the other pictures are from a real run.</p>
+<figure><img src="img/05-flow.png" alt="The Flow tab before approval: milestone M1 with two steps joined by a needs arrow, then Gate, Review and End to end with their fixer loops, and Commit. The run settings are on the right." width="2880" height="1800"><figcaption><b>Flow before approval.</b> Notice the arrow from cube-state to unit-tests (a needs), the dotted loop from the gate back to the build, and the fix limit next to each blocking stage. The run settings on the right are part of what you approve.</figcaption></figure>
+<p>During a run every node shows its state with a glyph and a word, not by colour alone: <b>· not started</b>, <b>▶ running</b>, <b>✓ passed</b>, <b>✗ failed</b>, <b>↺ sent back</b>, <b>⏸ waiting for you</b>. A running node says who works on it and for how long. Click a node to open what it did in <b>Build</b>: the session of a step, or the result of the gate or a stage.</p>
+<figure><img src="img/05b-flow-running.png" alt="The Flow tab during a run: in milestone M2 the step shuffle has passed and history is running, joined by a dashed arrow labelled logic.js." width="2880" height="1800"><figcaption><b>Flow during a run.</b> Notice the dashed arrow labelled <code>logic.js</code>: shuffle and history write the same file, so code runs history second. history is <b>▶ running</b>, with its worker and time.</figcaption></figure>
 <h3>Approval</h3>
 <p>The difference between what you approved last and what is there now. Approving is always a human click.</p>
 
@@ -52,7 +61,8 @@
 <h3>Gate output, Code diff, Commands</h3>
 <p><b>Gate output</b> shows what the tests printed the last time a gate ran. <b>Code diff</b> shows what changed during a milestone. <b>Commands</b> runs the project's named commands, the same ones the model uses.</p>
 <h3>Pipeline</h3>
-<p>The stages between a green gate and the commit. Add one, reorder them, or make one advisory. Only you can change it, and the change is recorded in the log.</p>
+<p>The stages between a green gate and the commit. Add one, reorder them, or make one advisory. Only you can change it, and the change is recorded in the log. Above the list the same chain as in Flow is drawn: Build, Gate, each stage with its fixer loop and limit, Commit. It changes as you edit the list.</p>
+<figure><img src="img/10-pipeline.png" alt="The Pipeline tab: a chain from Build through Gate, Review, End to end and a dashed Security stage to Commit, above the editable list of stages." width="2880" height="1800"><figcaption><b>The Pipeline tab.</b> Notice Security: dashed because it is advisory, and marked <b>only M5</b>. End to end has 2 fix cycles, Review 3; the list below sets them.</figcaption></figure>
 
 <h2 id="after">When it is built</h2>
 <h3>Try it</h3>
