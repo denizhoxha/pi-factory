@@ -24,6 +24,7 @@ describe("deriveWaves (the cases listed in #2)", () => {
     const w = deriveWaves({ id: "M1", steps: [step("a", ["x.js", "a.js"]), step("b", ["x.js"]), step("c", ["c.js"])] });
     assert.deepEqual(ids(w), [["a", "c"], ["b"]]);
     assert.deepEqual(w.derived, ["b runs after a: both write x.js"]);
+    assert.deepEqual(w.edges, [{ from: "a", to: "b", kind: "file", file: "x.js" }]);
   });
   test("a shared file with an explicit need is not derived twice, and a step's own file twice is no edge", () => {
     const w = deriveWaves({ id: "M1", steps: [step("a", ["x.js", "x.js"]), step("b", ["x.js"], ["a"])] });
@@ -33,15 +34,21 @@ describe("deriveWaves (the cases listed in #2)", () => {
     const w = deriveWaves({ id: "M1", steps: [step("s", ["s.js"]), step("a", ["a.js"], ["b"]), step("b", ["b.js"], ["a"])] });
     assert.deepEqual(ids(w), [["s"]]);
     assert.deepEqual(w.faults, ["M1: steps need each other in a circle: a, b"]);
+    assert.deepEqual(w.stuck.map((x) => x.id), ["a", "b"]);
+    assert.deepEqual(w.stepFaults, [{ step: "a", kind: "circle", text: "in a circle: a → b" }, { step: "b", kind: "circle", text: "in a circle: a → b" }]);
+    assert.deepEqual(w.edges, [{ from: "b", to: "a", kind: "needs" }, { from: "a", to: "b", kind: "needs" }]);
   });
   test("an unknown need and a need on itself are faults and are ignored", () => {
-    const w = deriveWaves({ id: "M1", steps: [step("a", ["a.js"], ["zz", "a"])] });
+    const w = deriveWaves({ id: "M1", steps: [step("a", ["a.js"], ["zz", "a"]), step("b", ["b.js"], ["a", "a"])] });
+    assert.deepEqual(w.edges, [{ from: "a", to: "b", kind: "needs" }], "a need listed twice is one edge");
+    assert.deepEqual(w.stepFaults.map((x) => [x.step, x.kind]), [["a", "unknown-need"], ["a", "unknown-need"]]);
     assert.deepEqual(w.faults, ['M1/a: needs "zz", which is not another step of M1', 'M1/a: needs "a", which is not another step of M1']);
-    assert.deepEqual(ids(w), [["a"]]);
+    assert.deepEqual(ids(w), [["a"], ["b"]]);
   });
   test("duplicate ids are a fault; no steps give no waves", () => {
     assert.deepEqual(deriveWaves({ id: "M1", steps: [step("a", ["a.js"]), step("a", ["b.js"])] }).faults[0], "M1: two steps have the same id");
-    assert.deepEqual(deriveWaves({ id: "M2" }), { waves: [], derived: [], faults: [] });
+    assert.deepEqual(deriveWaves({ id: "M1", steps: [step("a", ["a.js"]), step("a", ["b.js"])] }).stepFaults, [{ step: "a", kind: "duplicate", text: "another step has the same id" }]);
+    assert.deepEqual(deriveWaves({ id: "M2" }), { waves: [], derived: [], faults: [], edges: [], stepFaults: [], stuck: [] });
     assert.deepEqual(ids(deriveWaves({ id: "M3", steps: [{ id: "x", goal: "g" } as any] })), [["x"]]);
   });
 });
@@ -320,11 +327,12 @@ describe("flowPreview", () => {
       "", "END  read-only checker tries to refute the result against the contract",
       "     human gate: it looks right"]);
     assert.deepEqual(f.faults, []);
-    assert.deepEqual(f.data.run, { cap: 5000, budget: plan.budget, maxAttempts: 3, parallel: 2, checker: true, humanGates: ["it looks right"] });
+    assert.deepEqual(f.data.run, { cap: 5000, budget: plan.budget, maxAttempts: 3, parallel: 2, checker: true, humanGates: ["it looks right"], tryout: "", reworkRounds: 2 });
+    assert.deepEqual(f.data.pipeline, [{ id: "review", title: "Review", kind: "agent", blocking: true, only: null, rounds: 3, fixCycles: 3 }]);
     assert.deepEqual(f.data.milestones[0].waves.map((w: any[]) => w.map((s) => s.id)), [["a", "c"], ["b"]]);
     assert.deepEqual(f.data.milestones[0].waves[1][0], { id: "b", goal: "do b", files: ["x.js", "y.js"], needs: ["a"], check: "node b" });
     assert.deepEqual(f.data.milestones[0].waves[0][0], { id: "a", goal: "do a", files: ["x.js"], needs: [], check: "" });
-    assert.deepEqual(f.data.milestones[1], { id: "M2", goal: "polish", gate: "node b", approach: false, derived: [], waves: [] });
+    assert.deepEqual(f.data.milestones[1], { id: "M2", goal: "polish", gate: "node b", approach: false, derived: [], edges: [], stepFaults: [], stuck: [], stages: ["review"], waves: [] });
   });
   test("a bare plan, a derived order and faults", () => {
     const f = flowPreview({ maxAttempts: 1, parallel: 0, milestones: [{ id: "M1", goal: "g", gate: "x", steps: [step("a", ["f.js"]), step("b", ["f.js"], ["zz"])] }] });
@@ -332,7 +340,13 @@ describe("flowPreview", () => {
     assert.ok(f.lines.includes("    order derived by code: b runs after a: both write f.js"));
     assert.ok(f.lines.includes("END  no checker"));
     assert.deepEqual(f.faults, ['M1/b: needs "zz", which is not another step of M1']);
-    assert.deepEqual(f.data.run, { cap: 0, budget: {}, maxAttempts: 1, parallel: 1, checker: false, humanGates: [] });
+    assert.deepEqual(f.data.run, { cap: 0, budget: {}, maxAttempts: 1, parallel: 1, checker: false, humanGates: [], tryout: "", reworkRounds: 2 });
+    const custom = flowPreview({ tryout: {}, pipeline: [{ id: "e2e", title: "E", kind: "command", only: ["M1"], fixCycles: 1 }, { id: "sec", title: "S", kind: "agent", blocking: false, rounds: 0 }],
+      milestones: [{ id: "M1", goal: "g", gate: "x", steps: [{ id: "c", goal: "g", needs: ["d"] }, { id: "d", goal: "g", needs: ["c"] }] }, { id: "M2", goal: "g", gate: "y" }] });
+    assert.equal(custom.data.run.tryout, "none");
+    assert.deepEqual(custom.data.pipeline, [{ id: "e2e", title: "E", kind: "command", blocking: true, only: ["M1"], rounds: 0, fixCycles: 1 }, { id: "sec", title: "S", kind: "agent", blocking: false, only: null, rounds: 1, fixCycles: 3 }]);
+    assert.deepEqual(custom.data.milestones.map((m: any) => m.stages), [["e2e", "sec"], ["sec"]]);
+    assert.deepEqual(custom.data.milestones[0].stuck, [{ id: "c", goal: "g", files: [], needs: ["d"], check: "" }, { id: "d", goal: "g", files: [], needs: ["c"], check: "" }], "steps in a circle are still drawn");
     const empty = flowPreview({});
     assert.equal(empty.lines[0], "RUN  cap: none · per milestone: no budget · undefined attempts · up to 3 workers at once");
     assert.deepEqual(empty.data.milestones, []);

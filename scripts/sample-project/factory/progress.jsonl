@@ -1,0 +1,18 @@
+{"event": "approved", "at": "2025-11-24T16:00:00.000Z"}
+{"event": "git", "on": true, "branch": "factory/cube-sample", "at": "2025-11-24T16:00:01.000Z"}
+{"event": "run", "at": "2025-11-24T16:00:02.000Z"}
+{"event": "gate", "milestone": "M1", "pass": false, "out": "FAIL 4 tests", "by": "harness-scan", "at": "2025-11-24T16:00:03.000Z"}
+{"event": "gate", "milestone": "M1", "pass": true, "out": "PASS 4 tests", "by": "harness-scan", "at": "2025-11-24T16:03:51.000Z"}
+{"event": "stage", "milestone": "M1", "stage": "review", "title": "Review", "pass": true, "mustFix": 0, "notes": 1, "at": "2025-11-24T16:04:51.000Z"}
+{"event": "stage", "milestone": "M1", "stage": "e2e", "title": "End to end", "pass": true, "at": "2025-11-24T16:05:11.000Z"}
+{"event": "delivered", "milestone": "M1", "commit": "3e1f0a2", "branch": "factory/cube-sample", "at": "2025-11-24T16:05:12.000Z"}
+{"event": "gate", "milestone": "M2", "pass": false, "out": "FAIL shuffle resets the counter\nFAIL shuffle uses the rng\nFAIL history records each move", "by": "harness-scan", "at": "2025-11-24T16:05:20.000Z"}
+{"event": "gate", "milestone": "M2", "pass": false, "out": "PASS 2\nFAIL 1", "by": "harness-scan", "at": "2025-11-24T16:10:01.000Z"}
+{"event": "rework", "milestone": "M2", "round": 1, "steps": ["history"], "at": "2025-11-24T16:10:02.000Z"}
+{"event": "gate", "milestone": "M2", "pass": true, "out": "PASS 4 tests", "by": "harness-scan", "at": "2025-11-24T16:11:41.000Z"}
+{"event": "stage", "milestone": "M2", "stage": "review", "title": "Review", "pass": true, "mustFix": 0, "notes": 1, "at": "2025-11-24T16:12:41.000Z"}
+{"event": "stage", "milestone": "M2", "stage": "e2e", "title": "End to end", "pass": true, "at": "2025-11-24T16:13:01.000Z"}
+{"event": "delivered", "milestone": "M2", "commit": "9b2c4d1", "branch": "factory/cube-sample", "at": "2025-11-24T16:13:02.000Z"}
+{"event": "gate", "milestone": "M3", "pass": false, "out": "FAIL 2 tests", "by": "harness-scan", "at": "2025-11-24T16:13:10.000Z"}
+{"event": "gate", "milestone": "M3", "pass": true, "out": "PASS 2 tests", "by": "harness-scan", "at": "2025-11-24T16:15:01.000Z"}
+{"event": "stage", "milestone": "M3", "stage": "review", "title": "Review", "pass": false, "mustFix": 1, "notes": 0, "at": "2025-11-24T16:16:00.000Z"}

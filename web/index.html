@@ -137,6 +137,21 @@
   .wave .wl { position: absolute; top: 0; left: 50%; transform: translateX(-50%); font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); white-space: nowrap; }
   .fn.step { min-width: 130px; max-width: 220px; } .fn.step.solo { border-style: dashed; }
   .fn.gate { border-color: var(--blue); border-radius: 6px; padding: 6px 16px; }
+  .gwrap { width: 100%; overflow-x: auto; padding: 4px 0 2px; } svg.graph { display: block; font: 12px -apple-system, "Segoe UI", sans-serif; }
+  .gn { cursor: pointer; } .gn rect { fill: var(--panel); stroke: var(--line); stroke-width: 1.2; } .gn:hover rect { stroke: var(--blue); } .gn.on rect { stroke: var(--blue); stroke-width: 2.5; }
+  .gn .t { fill: var(--text); font-weight: 600; } .gn .s { fill: var(--muted); font-size: 11px; } .gn .s.live { fill: var(--blue); } .gn .s.bad, .gx.bad { fill: var(--red); }
+  .gn.gate rect { stroke: var(--blue); } .gn.pause rect { stroke: var(--amber); fill: var(--amber-bg); } .gn.solo rect { stroke-dasharray: 5 3; }
+  .gn.adv rect { stroke: var(--amber); stroke-dasharray: 6 4; } .gn.fixer rect { fill: var(--bg); stroke: var(--amber); } .gn.fault rect { stroke: var(--red); stroke-width: 2; stroke-dasharray: 4 3; }
+  .gn.s-run rect { stroke: var(--blue); stroke-width: 2.5; fill: var(--blue-bg); } .gn.s-pass rect, .gn.s-waived rect { stroke: var(--green); } .gn.s-fail rect { stroke: var(--red); stroke-width: 2; }
+  .gn.s-back rect, .gn.s-advisory rect { stroke: var(--amber); stroke-width: 2; } .gn.s-wait rect { stroke: var(--amber); stroke-width: 2.5; fill: var(--amber-bg); } .gn.s-skip { opacity: .55; }
+  .gl-pass, .gl-waived { fill: var(--green); color: var(--green); } .gl-run { fill: var(--blue); color: var(--blue); } .gl-fail { fill: var(--red); color: var(--red); }
+  .gl-back, .gl-wait, .gl-advisory { fill: var(--amber); color: var(--amber); } .gl-none, .gl-skip { fill: var(--muted); color: var(--muted); }
+  .ge { fill: none; stroke: var(--muted); stroke-width: 1.4; } .ge.file { stroke-dasharray: 5 4; } .ge.loop { stroke: var(--amber); stroke-dasharray: 2 3; } .ge.bad { stroke: var(--red); } .gahd { fill: var(--muted); }
+  .gx { fill: var(--muted); font-size: 11px; } .gx.fh { fill: var(--text); font-weight: 600; font-size: 11.5px; } .gx.colh { font-size: 10px; text-transform: uppercase; letter-spacing: .05em; } .gx.loopt { fill: var(--amber); } .gx.elab { font-size: 10px; paint-order: stroke; stroke: var(--bg); stroke-width: 4px; }
+  .gframe { fill: none; stroke: var(--line); stroke-dasharray: 3 3; }
+  .glegend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 11.5px; color: var(--muted); margin: 0 0 8px; } .glegend span { display: inline-flex; align-items: center; gap: 4px; } .glegend svg { overflow: visible; }
+  .gadv { border: 1px dashed var(--amber); border-radius: 4px; padding: 0 4px; }
+  .fms.graphms { max-width: none; align-items: stretch; }
   main.wide { grid-template-columns: minmax(0, 1fr); } main.wide > section:first-child { display: none; }
   .bnow { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 10px; }
   .bnow.run { border-color: var(--blue); background: var(--blue-bg); } .bnow.pause { border-color: var(--amber); background: var(--amber-bg); } .bnow.done { border-color: var(--green); background: var(--green-bg); }
@@ -427,7 +442,7 @@ function renderNow() {
   if (!tabs.some(([k]) => k === tab)) tab = lightNow ? 'light' : 'chat';
   $('tabs').innerHTML = tabs.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('');
   document.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { const was = tab; tab = b.dataset.tab; if (was === 'metrics' && tab !== 'metrics') send({ type: 'metrics-watch', on: false }); render(); if (tab === 'diff' || tab === 'approval') ask(tab); if (tab === 'docs') openDoc(docPath || defaultDoc()); if (tab === 'prompts') send({ type: 'prompts' }); if (tab === 'metrics') send({ type: 'metrics', scope: cache.mScope || 'project' }); }));
-  document.querySelector('main').classList.toggle('wide', tab === 'build' || tab === 'start' || tab === 'light');
+  document.querySelector('main').classList.toggle('wide', tab === 'build' || tab === 'start' || tab === 'light' || tab === 'flow');
   if (tab === 'chat' && $('chatlog')) { updateChat(); return; }
   // A state update redraws the view: keep every scroll position where the human left it.
   const spots = ['#view', '#docBody', '#view pre', '#pText', '#flowCol', '#bOut'].map((q) => [q, document.querySelector(q)?.scrollTop || 0]);
@@ -926,24 +941,37 @@ function renderViewNow() {
     const stat = Object.fromEntries(S.milestones.map((m) => [m.id, m.id === S.currentId && m.status !== 'green' ? 'now' : m.status]));
     const sel = cache.flowSel || { t: 'run' }; const on = (t, m, st) => (sel.t === t && sel.m === m && sel.s === st ? 'on' : '');
     const node = (cls, t, m, st, html, tip) => `<div class="fn ${cls} ${on(t, m, st)}" data-ft="${t}" data-fm="${m || ''}" data-fs="${st || ''}" title="${esc(tip || 'Click for details')}">${html}</div>`;
+    const live = !!(S.build && ((S.build.sessions || []).length || S.build.runs));
+    const endNode = (cls, t, html, tip, st) => `<div class="arrow"></div>${node(`${cls} ${st ? 'ls-' + st : ''}`, t, '', '', html, tip)}`;
+    const B = S.build, checker = B && (B.sessions || []).filter((r) => r.role === 'checker').pop(), allDone = B && B.milestones.length && B.milestones.every((x) => x.delivered);
+    const stw = (st) => (st && st !== 'none' ? `<span class="gl-${st}">${GSTATE[st][0]}</span> ` : '');
+    const ckSt = checker ? (!checker.ended ? 'run' : recState(checker)) : 'none', trySt = allDone ? (S.tryout && (S.tryout.checks || []).length && S.tryout.checks.every((c) => c.ok) ? 'pass' : 'wait') : 'none';
     const flow = `<div class="flow">
       ${node('start', 'run', '', '', `<b>Start of a run</b><small>every gate is checked first · green milestones are skipped</small>`)}
-      ${D.milestones.map((m) => `<div class="arrow"></div><div class="fms ${stat[m.id] || ''}">
-          ${node('mhead', 'ms', m.id, '', `<span class="pill ${stat[m.id] === 'green' ? 'green' : stat[m.id] === 'red' ? 'red' : stat[m.id] === 'now' ? 'blue' : 'grey'}">${esc(m.id)}</span><b>${esc(m.goal)}</b>`)}
-          ${m.approach ? `<div class="arrow s"></div>${node('pause', 'approach', m.id, '', `⏸ <b>You approve the approach</b><small>pi writes approach/${esc(m.id)}.md and waits</small>`)}` : ''}
-          ${m.waves.length ? m.waves.map((w, i) => `<div class="arrow s"></div><div class="wave"><span class="wl">${w.length > 1 ? `${w.length} workers at once` : '1 worker'}</span>
-              ${w.map((st) => node('step', 'step', m.id, st.id, `<b>${esc(st.id)}</b><small>${esc(st.files.join(', '))}</small>`, st.goal)).join('')}</div>`).join('')
-            : `<div class="arrow s"></div>${node('step solo', 'main', m.id, '', `<b>Main session builds it</b><small>no steps: nothing in parallel</small>`)}`}
-          <div class="arrow s"></div>${node('gate', 'gate', m.id, '', `◆ <b>Gate</b><small>${esc(m.gate.replace(/node factory\/acceptance\//g, '').replace(/\.test\.mjs/g, ''))}</small>`)}
+      ${D.milestones.map((m) => `<div class="arrow"></div><div class="fms graphms ${stat[m.id] || ''}">
+          ${node('mhead', 'ms', m.id, '', `<span class="pill ${stat[m.id] === 'green' ? 'green' : stat[m.id] === 'red' ? 'red' : stat[m.id] === 'now' ? 'blue' : 'grey'}">${esc(m.id)}${stat[m.id] === 'now' ? ' · ▶ now' : stat[m.id] === 'green' ? ' · ✓' : ''}</span><b>${esc(m.goal)}</b>`)}
+          <div class="gwrap">${milestoneSvg(m, D, sel)}</div>
         </div>`).join('')}
-      <div class="arrow"></div>${node('end', 'end', '', '', `<b>End</b><small>${R.checker ? 'a read-only checker tries to refute the result' : 'no checker'}${R.humanGates.length ? ` · ${R.humanGates.length} thing${R.humanGates.length > 1 ? 's' : ''} only you can judge` : ''}</small>`)}
+      ${R.checker ? endNode('end', 'end', `${stw(ckSt)}<b>Checker</b><small>${ckSt === 'none' ? 'after the last milestone: a read-only agent tries to refute the result' : GSTATE[ckSt][1]}</small>`, 'Once, after the last milestone') : ''}
+      ${R.tryout && R.tryout !== 'none' ? endNode('end', 'try', `${stw(trySt)}<b>Try it</b><small>${trySt === 'none' ? `the harness starts the product (${esc(R.tryout)}) so you can use it` : GSTATE[trySt][1]}</small>`, 'The Try it tab') : ''}
+      ${endNode('end pause', 'end', `⏸ <b>You check</b><small>${R.humanGates.length ? `${R.humanGates.length} thing${R.humanGates.length > 1 ? 's' : ''} only you can judge · then you merge` : 'then you merge; nothing is merged for you'}</small>`, 'What only a person can judge')}
     </div>`;
-    const M = sel.m ? D.milestones.find((x) => x.id === sel.m) : null; const ST = M && sel.s ? M.waves.flat().find((x) => x.id === sel.s) : null;
+    const M = sel.m ? D.milestones.find((x) => x.id === sel.m) : null; const ST = M && sel.s ? [...M.waves.flat(), ...(M.stuck || [])].find((x) => x.id === sel.s) : null;
+    const PS = sel.s ? D.pipeline.find((x) => x.id === sel.s) : null;
     const row = (a2, v2) => `<tr><td style="white-space:nowrap;color:var(--muted)">${a2}</td><td>${v2}</td></tr>`;
-    const what = sel.t === 'step' && ST ? `step “${ST.id}” of milestone ${M.id}` : sel.t === 'gate' && M ? `the gate of milestone ${M.id}` : sel.t === 'approach' && M ? `the approach approval of milestone ${M.id}` : (sel.t === 'ms' || sel.t === 'main') && M ? `milestone ${M.id}` : sel.t === 'end' ? 'the end of the run (checker and human gates)' : 'the run settings (limits, attempts, workers)';
+    const what = sel.t === 'step' && ST ? `step “${ST.id}” of milestone ${M.id}` : sel.t === 'gate' && M ? `the gate of milestone ${M.id}` : sel.t === 'approach' && M ? `the approach approval of milestone ${M.id}` : (sel.t === 'ms' || sel.t === 'main') && M ? `milestone ${M.id}` : sel.t === 'end' ? 'the end of the run (checker and human gates)' : sel.t === 'try' ? 'the Try it step at the end of the run' : (sel.t === 'stage' || sel.t === 'fix') && M ? `the ${PS ? PS.title : sel.s} stage of milestone ${M.id}` : sel.t === 'commit' && M ? `the commit of milestone ${M.id}` : 'the run settings (limits, attempts, workers)';
     const detail = sel.t === 'step' && ST ? `<h3>Step ${esc(ST.id)}</h3><p>${esc(ST.goal)}</p><table>${row('Milestone', esc(M.id))}${row('Writes', ST.files.map((x) => `<code>${esc(x)}</code>`).join(' '))}
           ${row('Runs after', ST.needs.length ? ST.needs.map(esc).join(', ') : 'nothing: it can start right away')}${row('Done when', ST.check ? `<code>${esc(ST.check)}</code>` : 'the worker checks its own files')}
-          ${row('Who', 'a fresh worker agent with an empty context; it can write only these files')}</table>`
+          ${row('Who', 'a fresh worker agent with an empty context; it can write only these files')}
+          ${(M.edges || []).filter((e) => e.to === ST.id && e.kind === 'file').map((e) => row('Order derived', `after ${esc(e.from)}: both write <code>${esc(e.file)}</code>`)).join('')}
+          ${(M.stepFaults || []).filter((x) => x.step === ST.id).map((x) => row('<span class="warn">Plan fault</span>', `<span class="warn">${esc(x.text)}</span>`)).join('')}</table>`
+      : (sel.t === 'stage' || sel.t === 'fix') && M && PS ? `<h3>${esc(PS.title)} · ${esc(M.id)}</h3><p>${PS.kind === 'agent' ? 'A read-only agent reviews the milestone after its gate is green.' : 'A command; exit 0 passes.'}</p><table>
+          ${row('Kind', PS.blocking ? 'blocking: every finding must be settled before the commit' : 'advisory: it only reports; the milestone goes on')}
+          ${PS.kind === 'agent' ? row('Looks', `up to ${PS.rounds}; a look that finds nothing new ends the search`) : ''}
+          ${PS.blocking ? row('Fix loop', PS.fixCycles ? `findings go to a fixer, then the ${PS.kind === 'agent' ? 'reviewer' : 'command'} checks again, at most ${PS.fixCycles} time${PS.fixCycles > 1 ? 's' : ''}` : 'none') + row('Still open', 'the run stops and asks you: send it back, or accept the findings') : ''}
+          ${row('Runs for', PS.only ? PS.only.map(esc).join(', ') : 'every milestone')}</table><p class="note">Change stages in the <a class="open" data-planctl="pipeline">Pipeline</a> tab.</p>`
+      : sel.t === 'commit' && M ? `<h3>Commit of ${esc(M.id)}</h3><p>When every blocking stage has passed, the harness commits the milestone on the build’s own branch, with the evidence of every stage. Your branch is untouched until you merge.</p>`
+      : sel.t === 'try' ? `<h3>Try it</h3><p>After the last milestone the harness starts the product (${esc(R.tryout)}) and checks that it loads. Then you use it yourself in the Try it tab and tick what only you can judge.</p>`
       : sel.t === 'gate' && M ? `<h3>Gate of ${esc(M.id)}</h3><p>Code runs this after the workers finish. Its exit code decides, not the model.</p><table>${row('Command', `<code>${esc(M.gate)}</code>`)}
           ${row('Green', 'the run moves on to the next milestone')}${row('Red', M.waves.length ? 'only steps with failing evidence run again, up to 2 rounds; then the main session takes over' : `the output goes back to the main session, up to ${R.maxAttempts} attempts`)}
           ${row('Still red', 'the run stops and comes to you')}</table>`
@@ -957,7 +985,8 @@ function renderViewNow() {
           ${row('Per milestone', [bud.minutes && `${bud.minutes} min`, bud.turns && `${bud.turns} turns`, bud.tokens && `${k(bud.tokens)} tokens`].filter(Boolean).join(' · ') || '<span class="warn">no budget</span>')}
           ${row('Over budget', bud.maxOverruns ? `the harness checks the gate and steers pi; after ${bud.maxOverruns} overruns it stops for you` : '—')}
           ${row('Attempts', `${R.maxAttempts} per milestone`)}${row('Workers at once', R.parallel)}</table>`;
-    v.innerHTML = `<p class="note" style="margin:0 0 8px">What a run will do, top to bottom. Code derived this order from the plan; the model does not decide it. Click any box.</p>
+    v.innerHTML = `<p class="note" style="margin:0 0 6px">What a run will do, top to bottom. Code derived this order from the plan; the model does not decide it. ${live ? 'During a run, click a box to open what it did in Build.' : 'Click any box.'}</p>
+      ${graphLegend(live)}
       ${f.faults.length ? `<ul>${f.faults.map((x) => `<li class="warn">${esc(x)}</li>`).join('')}</ul>` : ''}
       <div class="flowgrid" id="flowGrid" style="--side:${cache.flowSide || 320}px"><div class="flowcol" id="flowCol">${flow}</div>
         <div class="split" id="flowSplit" title="Drag to resize. Double-click to reset."></div>
@@ -973,7 +1002,12 @@ function renderViewNow() {
       const up = () => { sp.classList.remove('drag'); cache.dragging = false; document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up); };
       document.addEventListener('mousemove', move); document.addEventListener('mouseup', up); };
     sp.ondblclick = () => { cache.flowSide = 320; grid.style.setProperty('--side', '320px'); };
-    document.querySelectorAll('.fn').forEach((el) => (el.onclick = () => { const y = $('flowCol').scrollTop; cache.flowSel = { t: el.dataset.ft, m: el.dataset.fm || undefined, s: el.dataset.fs || undefined }; renderView(); $('flowCol').scrollTop = y; }));
+    document.querySelectorAll('#flowCol .fn, #flowCol .gn').forEach((el) => (el.onclick = () => {
+      // During a run a box opens what it did, the same session or stage result the Build tab shows for it.
+      if (live && el.dataset.row && el.dataset.fm && !/\bs-none\b/.test(el.getAttribute('class') || '') && /\bs-/.test(el.getAttribute('class') || '')) {
+        cache.bm = el.dataset.fm; cache.bmUser = true; cache.bs = el.dataset.row; cache.bsUser = true; tab = 'build'; render(); return; }
+      if (live && el.dataset.ft === 'try' && S.tryout) { tab = 'try'; render(); return; }
+      const y = $('flowCol').scrollTop; cache.flowSel = { t: el.dataset.ft, m: el.dataset.fm || undefined, s: el.dataset.fs || undefined }; renderView(); $('flowCol').scrollTop = y; }));
     const ask = (text) => { tab = 'chat'; send({ type: 'chat', text }); render(); };
     $('flowAsk').onclick = () => { const q = $('flowQ').value.trim(); if (q) ask(`About ${what} in the plan (factory/plan.json): ${q}\nAnswer in plain words. Do not change anything.`); };
     $('flowChange').onclick = () => { const q = $('flowQ').value.trim(); if (q) ask(`Change the plan (factory/plan.json), ${what}: ${q}\nKeep everything else as it is, keep the plan valid, then say what you changed.`); };
@@ -1233,12 +1267,186 @@ const stageWhat = (x) => {
 const pipelineLine = () => ['Build', 'Gate', ...(S.pipeline || []).map((x) => `${esc(x.title)}${x.blocking === false ? ' <span class="note" style="margin:0">(advisory)</span>' : ''}`), 'Commit'].map((t) => `<b>${t}</b>`).join(' <span style="opacity:.5">→</span> ');
 const limitsLine = () => { const b = S.budget || {}, cap = S.build ? S.build.totals.planCap : (S.spent || {}).cap;
   return `${cap ? fmtTok(cap) + ' tokens for the whole build' : '<span class="warn">no cap on the whole build</span>'} · ${b.tokens ? fmtTok(b.tokens) + ' per milestone' : 'no milestone budget'} · ${b.minutes || '?'} min per worker`; };
+// ---------- Flow graph: hand-written SVG of what a run does, drawn from flowPreview() and, during a run, from the Build data ----------
+// Every state has a glyph and a word as well as a colour. Every arrow kind and every loop is named on the screen.
+const GSTATE = { none: ['·', 'not started'], run: ['▶', 'running'], pass: ['✓', 'passed'], fail: ['✗', 'failed'], back: ['↺', 'sent back'], wait: ['⏸', 'waiting for you'],
+  skip: ['–', 'not for this milestone'], advisory: ['!', 'findings, not blocking'], waived: ['✓', 'accepted by you'] };
+const G = { NW: 136, NH: 44, CW: 210, GAP: 64, VG: 12, PAD: 14, HEAD: 18, LANE: 9, AR: 16 };
+const clip = (s, n) => { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+const gnode = (x, y, w, h, o) => {
+  const st = o.state && o.state !== 'none' ? GSTATE[o.state] : null;
+  const lines = [o.sub, ...(o.extra || [])].filter(Boolean);
+  return `<g class="gn ${o.cls || ''} ${o.state ? 's-' + o.state : ''}" ${o.data || ''}><title>${esc(o.tip || o.title)}</title>
+    <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="8"/>
+    <text x="${x + 10}" y="${y + 18}" class="t">${st ? `<tspan class="gl-${o.state}">${st[0]}</tspan> ` : o.glyph ? `${o.glyph} ` : ''}${esc(clip(o.title, Math.floor((w - 24) / 7.2)))}</text>
+    ${lines.map((l, i) => `<text x="${x + 10}" y="${y + 34 + i * 15}" class="s ${typeof l === 'object' ? l.cls : ''}">${esc(clip(typeof l === 'object' ? l.text : l, Math.floor((w - 16) / 6)))}</text>`).join('')}</g>`;
+};
+const gline = (d, cls, tip) => `<path d="${d}" class="ge ${cls || ''}" marker-end="url(#gah)"><title>${esc(tip || '')}</title></path>`;
+const gtext = (x, y, t, cls) => `<text x="${x}" y="${y}" class="gx ${cls || ''}">${esc(t)}</text>`;
+const GDEFS = '<defs><marker id="gah" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L8,4 L0,8 z" class="gahd"/></marker></defs>';
+
+/** What each node of a milestone looks like right now, from the Build data. Empty before the first run. */
+function liveOf(m) {
+  const B = S.build; if (!B || !(B.sessions || []).length && !B.runs) return null;
+  const M = B.milestones.find((x) => x.id === m.id); if (!M) return null;
+  const recs = (B.sessions || []).filter((r) => r.milestone === m.id && !r.rev);
+  const who = (r) => r ? `${r.role === 'worker' ? `worker${r.rework ? ' · rework ' + r.rework : ''}` : recName(r, B.runs)} · ${fmtDur((r.ended || Date.now()) - r.started)}${!r.ended && r.stream ? ` · ${r.stream.kind === 'thinking' ? 'thinking' : 'writing'}` : ''}` : '';
+  const last = (f) => recs.filter(f).pop();
+  const o = {}; const stg = M.stages || {};
+  const gateRed = stg.gate && stg.gate.status === 'fail';
+  for (const st of [...m.waves.flat(), ...(m.stuck || [])]) {
+    const r = last((x) => x.role === 'worker' && x.step === st.id);
+    let s = !r ? (M.delivered || (stg.gate && stg.gate.status === 'pass') ? 'pass' : 'none') : !r.ended ? 'run' : recState(r);
+    if (r && r.ended && r.rework && s !== 'pass') s = 'fail';
+    o['step:' + st.id] = { state: s, who: r && !r.ended ? who(r) : r && r.rework ? `rework ${r.rework}` : '', row: r ? 's:' + r.id : 'p:' + st.id };
+  }
+  const main = last((x) => x.role === 'main');
+  o.main = { state: M.waitsApproach ? 'wait' : stg.build ? stg.build.status === 'fail' ? 'fail' : stg.build.status : 'none', who: main && !main.ended ? who(main) : '', row: main ? 's:' + main.id : 'g:build' };
+  o.approach = { state: M.waitsApproach ? 'wait' : main || M.delivered || (stg.gate && stg.gate.status !== 'none') ? 'pass' : 'none', who: M.waitsApproach ? 'approve it in Needs you' : '', row: main ? 's:' + main.id : 'g:build' };
+  const reworking = recs.some((x) => x.role === 'worker' && x.rework && !x.ended);
+  const paused = (B.health && B.health.milestone === m.id) || (B.escalate && B.escalate.milestone === m.id);
+  o.gate = { state: paused ? 'wait' : gateRed && reworking ? 'back' : stg.gate ? (stg.gate.status === 'fail' && !M.steps.length && S.currentId === m.id && S.running ? 'back' : stg.gate.status) : 'none', who: stg.gate ? stg.gate.note : '', row: 'g:gate' };
+  for (const sid of m.stages) {
+    const x = stg[sid] || { status: 'none', note: '' }; const fx = last((r) => r.role === 'fixer' && r.stage === sid); const rv = last((r) => r.role === 'reviewer' && r.stage === sid);
+    const blocked = B.blocked && B.blocked.milestone === m.id && B.blocked.stage === sid;
+    o['stage:' + sid] = { state: blocked ? 'wait' : x.status === 'run' && fx && !fx.ended ? 'back' : x.status, who: rv && !rv.ended ? who(rv) : x.note, row: 'g:' + sid };
+    o['fix:' + sid] = { state: fx ? (!fx.ended ? 'run' : 'pass') : 'none', who: fx && !fx.ended ? who(fx) : '', row: fx ? 's:' + fx.id : 'g:' + sid };
+  }
+  o.commit = { state: stg.commit ? stg.commit.status : 'none', who: stg.commit && stg.commit.note ? String(stg.commit.note).slice(0, 8) : '', row: 'g:commit' };
+  return o;
+}
+
+/** Gate → each stage → Commit, top to bottom, with the fix loop of each blocking stage. Returns svg pieces and the height used. */
+function chainSvg(x0, y, stages, o) {
+  const { NH, CW, AR } = G; let s = ''; const L = o.live || {}; const nodes = [];
+  const sub = (key, planned) => { const l = L[key]; return l && l.state !== 'none' ? (l.state === 'run' || l.state === 'back' ? { text: `${GSTATE[l.state][1]} · ${l.who}`, cls: 'live' } : `${GSTATE[l.state][1]}${l.who ? ' · ' + l.who : ''}`) : planned; };
+  const at = (key) => (L[key] ? L[key].state : undefined);
+  const dat = (t, st) => `data-ft="${t}" data-fm="${o.mid || ''}" data-fs="${st || ''}" data-row="${L[t === 'gate' ? 'gate' : t === 'commit' ? 'commit' : t + ':' + st] ? L[t === 'gate' ? 'gate' : t === 'commit' ? 'commit' : t + ':' + st].row : ''}"`;
+  const on = (t, st) => (o.sel && o.sel.t === t && o.sel.m === o.mid && (o.sel.s || '') === (st || '') ? 'on' : '');
+  // Gate
+  nodes.push({ y, key: 'gate' });
+  s += gnode(x0, y, CW, NH, { cls: `gate ${on('gate')}`, glyph: '◆', title: 'Gate', state: at('gate'), sub: sub('gate', o.gateSub || 'acceptance tests, run by code'), data: dat('gate'), tip: o.gateTip || 'The milestone’s acceptance tests. Code runs them; the exit code decides.' });
+  const gy = y; y += NH;
+  for (const st of stages) {
+    s += gline(`M${x0 + CW / 2},${y} L${x0 + CW / 2},${y + AR - 1}`, '', 'next, when the one above passed'); y += AR;
+    const adv = !st.blocking; const k = 'stage:' + st.id;
+    const what = `${st.kind === 'agent' ? adv ? 'agent' : `agent · up to ${st.rounds} look${st.rounds === 1 ? '' : 's'}` : 'command'} · ${adv ? 'advisory' : 'blocking'}${st.only ? ` · only ${st.only.join(', ')}` : ''}`;
+    s += gnode(x0, y, CW, NH, { cls: `stage ${adv ? 'adv' : ''} ${on('stage', st.id)}`, glyph: st.kind === 'agent' ? '⚙' : '$', title: st.title, state: at(k), sub: sub(k, what), data: dat('stage', st.id),
+      tip: `${st.title}: ${st.kind === 'agent' ? 'a read-only agent reviews the milestone' : 'a command; exit 0 passes'}. ${adv ? 'Advisory: it only reports; the milestone goes on.' : 'Blocking: every finding must be settled before the commit.'}` });
+    if (!adv && st.fixCycles > 0) {
+      const fx = x0 + CW + 44, fw = 150;
+      s += gline(`M${x0 + CW},${y + 14} L${fx - 1},${y + 14}`, 'loop', 'must-fix findings go to a fixer');
+      s += gline(`M${fx},${y + NH - 12} L${x0 + CW + 1},${y + NH - 12}`, 'loop', `the ${st.kind === 'agent' ? 'reviewer' : 'command'} checks again`);
+      s += gnode(fx, y, fw, NH, { cls: `fixer ${on('fix', st.id)}`, glyph: '↺', title: 'Fixer', state: at('fix:' + st.id), sub: sub('fix:' + st.id, 'then checked again'), data: dat('fix', st.id),
+        tip: `Findings go to a fixer, then the ${st.kind === 'agent' ? 'reviewer' : 'command'} checks again: at most ${st.fixCycles} cycle${st.fixCycles === 1 ? '' : 's'}. Still open after that: the run stops and you are asked.` });
+      s += gtext(fx + fw + 8, y + 18, `findings → fix → check, at most ${st.fixCycles}×`, 'loopt');
+      s += gtext(fx + fw + 8, y + 33, 'still open: you are asked', 'loopt');
+    } else if (!adv) s += gtext(x0 + CW + 12, y + 26, 'no fix cycles: open findings go to you', 'loopt');
+    y += NH;
+  }
+  s += gline(`M${x0 + CW / 2},${y} L${x0 + CW / 2},${y + AR - 1}`, '', 'every blocking stage passed'); y += AR;
+  s += gnode(x0, y, CW, NH, { cls: `commit ${on('commit')}`, glyph: '●', title: 'Commit', state: at('commit'), sub: sub('commit', 'one commit on the build branch'), data: dat('commit'), tip: 'One commit per delivered milestone, on the build’s own branch.' });
+  y += NH;
+  return { svg: s, y, gy };
+}
+
+/** One milestone: approach (if any), its steps as a graph in waves, then the chain. */
+function milestoneSvg(m, D, sel) {
+  const { NW, NH, GAP, VG, PAD, HEAD, LANE, AR, CW } = G; const L = liveOf(m) || null; const R = D.run;
+  const faultsOf = (id) => (m.stepFaults || []).filter((f) => f.step === id);
+  const cols = m.waves.map((w) => ({ steps: w })); if ((m.stuck || []).length) cols.push({ steps: m.stuck, stuck: true });
+  const colOf = {}; cols.forEach((c, i) => c.steps.forEach((st) => (colOf[st.id] = i)));
+  const edges = (m.edges || []).filter((e) => colOf[e.from] !== undefined && colOf[e.to] !== undefined);
+  const long = edges.filter((e) => colOf[e.to] - colOf[e.from] > 1);
+  const hOf = (st) => NH + faultsOf(st.id).length * 15;
+  const FX = 22; let y = 4, s = '';
+  const on = (t, st) => (sel.t === t && sel.m === m.id && (sel.s || '') === (st || '') ? 'on' : '');
+  // Approach approval
+  if (m.approach) {
+    const l = L && L.approach;
+    s += gnode(FX, y, CW + 40, NH, { cls: `pause ${on('approach')}`, glyph: '⏸', title: 'You approve the approach', state: l && l.state, sub: l && l.state !== 'none' ? `${GSTATE[l.state][1]}${l.who ? ' · ' + l.who : ''}` : `pi writes approach/${m.id}.md and waits`,
+      data: `data-ft="approach" data-fm="${m.id}" data-fs="" data-row="${l ? l.row : ''}"`, tip: 'Before any code, pi writes how it will build this milestone. The run waits for your approval.' });
+    y += NH; s += gline(`M${FX + CW / 2},${y} L${FX + CW / 2},${y + AR - 1}`, '', 'after your approval'); y += AR;
+  }
+  // Build frame
+  const fy = y; let fw, fh;
+  if (cols.length) {
+    const top = fy + HEAD + 16 + long.length * LANE; const pos = {};
+    let colH = 0;
+    cols.forEach((c, i) => { let yy = top; const x = FX + PAD + i * (NW + GAP); c.x = x;
+      for (const st of c.steps) { const h = hOf(st); pos[st.id] = { x, y: yy, h }; yy += h + VG; } colH = Math.max(colH, yy - VG - top); });
+    fw = Math.max(PAD * 2 + cols.length * NW + (cols.length - 1) * GAP, 300); fh = top - fy + colH + PAD;
+    const build = L && L.main;
+    s += `<rect x="${FX}" y="${fy}" width="${fw}" height="${fh}" rx="10" class="gframe"/>`;
+    s += gtext(FX + 10, fy + 15, `Build · ${m.waves.flat().length + (m.stuck || []).length} step${m.waves.flat().length + (m.stuck || []).length === 1 ? '' : 's'} · each a fresh worker · up to ${R.parallel} at once`, 'fh');
+    cols.forEach((c, i) => s += gtext(c.x, fy + HEAD + 10, c.stuck ? '⚠ never starts' : `wave ${i + 1} · ${c.steps.length > 1 ? c.steps.length + ' at once' : '1 step'}`, c.stuck ? 'colh bad' : 'colh'));
+    // Arrows between steps: from the step that must finish to the step that waits for it.
+    long.forEach((e, k) => { const a = pos[e.from], b = pos[e.to]; const x1 = a.x + NW, y1 = a.y + NH / 2, x2 = b.x, y2 = b.y + NH / 2, ly = fy + HEAD + 14 + k * LANE;
+      s += gline(`M${x1},${y1} C${x1 + 18},${y1} ${x1 + 18},${ly} ${x1 + 30},${ly} L${x2 - 30},${ly} C${x2 - 18},${ly} ${x2 - 18},${y2} ${x2 - 1},${y2}`, e.kind === 'file' ? 'file' : '', e.kind === 'file' ? `${e.to} runs after ${e.from}: both write ${e.file}` : `${e.to} needs ${e.from}`); });
+    for (const e of edges.filter((x) => !long.includes(x))) {
+      const a = pos[e.from], b = pos[e.to]; const tip = e.kind === 'file' ? `${e.to} runs after ${e.from}: both write ${e.file}` : `${e.to} needs ${e.from}`;
+      if (colOf[e.to] > colOf[e.from]) { const x1 = a.x + NW, y1 = a.y + NH / 2, x2 = b.x, y2 = b.y + NH / 2, mx = (x1 + x2) / 2;
+        s += gline(`M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2 - 1},${y2}`, e.kind === 'file' ? 'file' : '', tip);
+        if (e.kind === 'file') s += `<text x="${mx}" y="${(y1 + y2) / 2 - 4}" class="gx elab" text-anchor="middle">${esc(clip(e.file.split('/').pop(), 10))}<title>${esc(tip)}</title></text>`;
+      } else { const x1 = a.x + NW, y1 = a.y + NH / 2 + 6, x2 = b.x + NW, y2 = b.y + NH / 2 - 6, bx = x1 + 26 + (Math.abs(y2 - y1) > 60 ? 10 : 0);   // same column: only in a circle
+        s += gline(`M${x1},${y1} C${bx},${y1} ${bx},${y2} ${x2 + 1},${y2}`, `bad ${e.kind === 'file' ? 'file' : ''}`, tip + ' (part of a circle)'); }
+    }
+    for (const c of cols) for (const st of c.steps) {
+      const p = pos[st.id]; const l = L && L['step:' + st.id]; const fl = faultsOf(st.id);
+      s += gnode(p.x, p.y, NW, p.h, { cls: `step ${fl.length ? 'fault' : ''} ${on('step', st.id)}`, title: st.id, state: l && l.state,
+        sub: l && l.state !== 'none' ? (l.state === 'run' ? { text: l.who, cls: 'live' } : `${GSTATE[l.state][1]}${l.who ? ' · ' + l.who : ''}`) : st.files.join(', '),
+        extra: fl.map((f) => ({ text: '⚠ ' + (f.kind === 'unknown-need' ? `no step “${f.need}”` : f.kind === 'circle' ? 'waits in a circle' : f.text), cls: 'bad' })),
+        data: `data-ft="step" data-fm="${m.id}" data-fs="${esc(st.id)}" data-row="${l ? l.row : ''}"`, tip: `${st.id}: ${st.goal}\nwrites ${st.files.join(', ')}${fl.length ? '\n' + fl.map((f) => '⚠ ' + f.text).join('\n') : ''}` });
+    }
+  } else {
+    const l = L && L.main; fw = CW + 40; fh = NH;
+    s += gnode(FX, fy, fw, NH, { cls: `step solo ${on('main')}`, title: 'Main session builds it', state: l && l.state, sub: l && l.state !== 'none' ? (l.state === 'run' ? { text: l.who || 'building', cls: 'live' } : GSTATE[l.state][1]) : 'no steps: nothing runs in parallel',
+      data: `data-ft="main" data-fm="${m.id}" data-fs="" data-row="${l ? l.row : ''}"`, tip: 'No steps in the plan: your main session builds this milestone itself.' });
+  }
+  y = fy + fh;
+  // Build → gate
+  const gx = FX + 24;
+  s += gline(`M${gx + CW / 2},${y} L${gx + CW / 2},${y + AR + 7}`, '', 'when the build is done, code runs the gate'); y += AR + 8;
+  const stages = m.stages.map((id) => D.pipeline.find((x) => x.id === id)).filter(Boolean);
+  const ch = chainSvg(gx, y, stages, { live: L, mid: m.id, sel, gateSub: clip(m.gate.replace(/node factory\/acceptance\//g, '').replace(/\.test\.mjs/g, ''), 30), gateTip: m.gate });
+  s += ch.svg;
+  // The rework loop: from a red gate back into the build.
+  const ly = ch.gy + NH / 2; const backY = fy + Math.min(fh / 2, 40);
+  s += gline(`M${gx},${ly} L8,${ly} L8,${backY} L${FX - 1},${backY}`, 'loop', 'red gate: back to the build');
+  s += gtext(gx + CW + 12, ch.gy + 18, m.waves.length ? `↺ red: only the blamed steps are built again,` : `↺ red: the gate output goes back to the main session,`, 'loopt');
+  s += gtext(gx + CW + 12, ch.gy + 33, m.waves.length ? `at most ${R.reworkRounds || 2} rounds; then the main session takes over` : `at most ${R.maxAttempts} attempts; still red: you are asked`, 'loopt');
+  const W = Math.max(FX + fw + 8, gx + CW + 44 + 150 + 240, gx + CW + 340), H = ch.y + 4;
+  return `<svg class="graph" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${GDEFS}${s}</svg>`;
+}
+
+/** The legend: every arrow and loop kind, said once, on the screen. */
+const graphLegend = (live, steps = true) => `<div class="glegend">
+  ${steps ? `<span><svg width="34" height="10"><path d="M2,5 L30,5" class="ge" marker-end="url(#gah)"/></svg> needs: the plan says this step waits for that one</span>
+  <span><svg width="34" height="10"><path d="M2,5 L30,5" class="ge file" marker-end="url(#gah)"/></svg> same file: both steps write it, so code runs them in listed order</span>` : ''}
+  <span><svg width="34" height="10"><path d="M2,5 L30,5" class="ge loop" marker-end="url(#gah)"/></svg> ↺ loop: work goes back, with its limit written next to it</span>
+  <span>${steps ? 'Steps in one column run at the same time. ' : ''}<span class="gadv">dashed stage</span> = advisory, it only reports.</span>
+  ${live ? `<span>${Object.entries(GSTATE).filter(([k]) => k !== 'skip').map(([k, [g, w]]) => `<b class="gl-${k}">${g}</b> ${w}`).join(' · ')}</span>` : ''}</div>`;
+
+/** The Pipeline tab: the same chain, drawn from the list as it is being edited. */
+function pipelineSvg() {
+  const { CW, NH, AR } = G; const FX = 22; let s = '';
+  const stages = (S.pipeline || []).map((x) => ({ id: x.id, title: x.title, kind: x.kind, blocking: x.blocking !== false, only: Array.isArray(x.only) ? x.only : null, rounds: x.kind === 'agent' ? Math.max(1, x.rounds ?? 3) : 0, fixCycles: x.fixCycles ?? 3 }));
+  s += gnode(FX, 4, CW, NH, { cls: 'step solo', glyph: '⚒', title: 'Build', sub: 'workers, or the main session', tip: 'Workers build the milestone’s steps; a milestone without steps is built by the main session.' });
+  s += gline(`M${FX + CW / 2},${4 + NH} L${FX + CW / 2},${4 + NH + AR - 1}`, '', 'when the build is done, code runs the gate');
+  const ch = chainSvg(FX, 4 + NH + AR, stages, { sel: {} });
+  s += ch.svg;
+  const ly = ch.gy + NH / 2; s += gline(`M${FX},${ly} L8,${ly} L8,${4 + NH / 2} L${FX - 1},${4 + NH / 2}`, 'loop', 'red gate: back to the build');
+  s += gtext(FX + CW + 12, ch.gy + 18, `↺ red: back to the build (blamed steps only, at most ${(S.flow && S.flow.data && S.flow.data.run.reworkRounds) || 2} rounds;`, 'loopt');
+  s += gtext(FX + CW + 12, ch.gy + 33, `without steps: the main session, at most ${S.maxAttempts || 'maxAttempts'} attempts)`, 'loopt');
+  const W = FX + CW + 44 + 150 + 250, H = ch.y + 4;
+  return `<div class="gwrap"><svg class="graph" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${GDEFS}${s}</svg></div>`;
+}
 function pipelineHtml() {
   const P = S.pipeline || [], can = !S.running, T = (S.stageTemplates || []).filter((t) => !P.some((x) => x.id === t.id));
   const num = (i, key, cur, list, unit) => can ? `<select data-pnum="${i}" data-key="${key}">${list.map((n) => `<option value="${n}" ${n === cur ? 'selected' : ''}>${n} ${unit}${n === 1 ? '' : 's'}</option>`).join('')}</select>` : `${cur} ${unit}${cur === 1 ? '' : 's'}`;
   const fixed = (name, what, mode) => `<tr><td style="white-space:nowrap;vertical-align:top"><b>${name}</b></td><td style="white-space:normal">${what}</td><td style="white-space:nowrap;vertical-align:top" class="note">${mode}</td><td></td></tr>`;
   return `<div class="row" style="margin:0 0 6px"><b style="font-size:14px">Pipeline</b><span class="note" style="margin:0">What every milestone passes, in this order, before it counts as delivered. Part of the plan; yours to change while no run is active.</span></div>
-    <div style="margin:0 0 8px">${pipelineLine()}</div>
+    ${pipelineSvg()}${graphLegend(false, false)}
     <table>
       ${fixed('1 · Build', 'Workers build the milestone’s steps, each in its own git worktree, and may write only the files of their step. A milestone without steps is built by the main session.', 'always')}
       ${fixed('2 · Gate', 'The milestone’s acceptance tests, run by code. Red sends the work back to the builders; nothing after this runs on a red gate.', 'always · blocking')}
@@ -1339,7 +1547,9 @@ ${r.guard ? `<div>Stopped because</div><div style="color:var(--amber,#e0a030)">$
       ${r.logFile ? `<div>Log file</div><div class="m" style="white-space:normal;word-break:break-all;font-size:11px;opacity:.8" title="The saved pi session: every message, tool call and result">${esc(r.logFile)}</div>` : ''}
       ${r.files && r.files.length ? `<div>May write</div><div class="m" title="${esc(r.files.join(', '))}">${esc(r.files.join(', '))}</div>` : ''}
       <div>Used</div><div>${fmtTok(r.tokensOut)} tokens out · ${fmtTok(r.tokensIn)} in · ${fmtDur((r.ended || Date.now()) - r.started)} · ${r.turns} turn${r.turns === 1 ? '' : 's'} · <b>${fmtCost(r.cost)}</b></div>
-      ${r.offPlan && r.offPlan.length ? `<div>Off plan</div><div class="m" style="color:var(--amber)" title="${esc(r.offPlan.join(', '))}">${esc(r.offPlan.join(', '))}</div>` : ''}`;
+      ${r.offPlan && r.offPlan.length ? `<div>Off plan</div><div class="m" style="color:var(--amber)" title="${esc(r.offPlan.join(', '))}">${esc(r.offPlan.join(', '))}</div>` : ''}
+      ${r.loaded ? `<div>Loaded</div><div class="m" style="white-space:normal" title="${esc(['Tools: ' + r.loaded.tools.map((t) => t.name).join(', '), 'Skills: ' + (r.loaded.skills.map((t) => t.name).join(', ') || 'none'), 'Prompt templates: ' + (r.loaded.prompts.map((t) => t.name).join(', ') || 'none'), 'Extensions: ' + (r.loaded.extensions.join(', ') || 'none'), 'Context files: ' + (r.loaded.contextFiles.join(', ') || 'none')].join('\n'))}">${r.loaded.tools.length} tools · ${r.loaded.skills.length} skills · ${r.loaded.prompts.length} prompt templates · ${r.loaded.extensions.length} extensions</div>` : ''}
+      ${r.loaded && r.loaded.extra.length ? `<div>Not in the plan</div><div class="m" style="white-space:normal;color:var(--amber)" title="Installed in your pi, not part of pi or pi-factory. The approved plan does not mention them; this worker could use them.">${esc(r.loaded.extra.join(', '))}</div>` : ''}`;
     const sd = cache['sd:' + r.id];
     const lastSay = [...(S.chat || [])].reverse().find((m) => m.role === 'assistant');
     if (bt === 'live' && r.role === 'main') out = !r.ended ? esc(('pi is ' + (r.now || 'working') + '. Its latest text (the full stream is in Chat):\n\n' + (lastSay ? '…' + lastSay.text.slice(-1200) : '(nothing written yet)'))) : esc(r.now ? r.now.charAt(0).toUpperCase() + r.now.slice(1) + '. The full text is in Chat.' : 'Finished.');

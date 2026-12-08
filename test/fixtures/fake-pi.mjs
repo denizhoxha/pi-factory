@@ -7,7 +7,7 @@
 //     "think": 0, "tool": "write", "stopReason": "stop", "cost": 0.01 }
 // Uses are counted in FAKE_PI_SCRIPT + ".uses", so a rule with "times" applies to that many processes in a row.
 // Each run is appended to FAKE_PI_SCRIPT + ".log" (label, cwd, env flags), so a test can see who ran, where, and with what.
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 const args = process.argv.slice(2);
@@ -16,10 +16,16 @@ const prompt = args[args.length - 1];
 const scriptFile = process.env.FAKE_PI_SCRIPT;
 const rules = scriptFile ? JSON.parse(readFileSync(scriptFile, "utf8")) : [];
 const usesFile = `${scriptFile}.uses`;
+// Workers run in parallel, so reading and counting a use is done under a lock, and the count is replaced by a rename:
+// without both, one fake worker could read the file while another is writing it, or two could take the same last use.
+const lock = `${usesFile}.lock`;
+const until = Date.now() + 10_000;
+while (scriptFile) { try { mkdirSync(lock); break; } catch (e) { if (e.code !== "EEXIST" || Date.now() > until) throw e; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5); } }
 const uses = existsSync(usesFile) ? JSON.parse(readFileSync(usesFile, "utf8")) : {};
 const i = rules.findIndex((r, n) => new RegExp(r.match, "m").test(prompt) && (r.times === undefined || (uses[n] || 0) < r.times));
 const rule = i >= 0 ? rules[i] : { text: "DONE" };
-if (i >= 0) { uses[i] = (uses[i] || 0) + 1; writeFileSync(usesFile, JSON.stringify(uses)); }
+if (i >= 0) { uses[i] = (uses[i] || 0) + 1; writeFileSync(`${usesFile}.${process.pid}`, JSON.stringify(uses)); renameSync(`${usesFile}.${process.pid}`, usesFile); }
+if (scriptFile) rmdirSync(lock);
 if (scriptFile) appendFileSync(`${scriptFile}.log`, JSON.stringify({ rule: i, step: (/^Step (\S+):/m.exec(prompt) || [])[1] || "", first: prompt.split("\n")[0].slice(0, 120), cwd: process.cwd(),
   files: process.env.PI_FACTORY_WORKER_FILES || "", readonly: process.env.PI_FACTORY_READONLY === "1", model: opt("--model") }) + "\n");
 

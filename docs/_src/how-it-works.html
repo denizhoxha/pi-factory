@@ -57,6 +57,8 @@
   <tr><td>Review</td><td>A read-only agent reads the change against the contract. A must-fix goes to a fixer, and another reviewer checks the fix. You are asked only if findings stay open.</td><td>Model</td></tr>
   <tr><td>Commit</td><td>One commit per delivered milestone, on the branch <code>factory/&lt;project&gt;</code>.</td><td>Code</td></tr>
 </table>
+<p>The <b>Flow</b> tab draws this pipeline for every milestone, with its steps, the order code derived for them, and both loops: a red gate sends only the blamed steps back to the build, and a finding goes to a fixer and is checked again, each with its limit.</p>
+<figure><img src="img/05b-flow-running.png" alt="The Flow graph of one milestone during a run: two steps, the gate, Review and End to end with their fixer loops, and Commit." width="2880" height="1800"><figcaption><b>One milestone in the Flow tab, during a run.</b> Notice the order of the steps, the dotted loops with their limits, and which node is running now.</figcaption></figure>
 <p>After the last milestone a <b>checker</b> can run: a read-only agent whose only job is to refute that the work meets the contract.</p>
 <p>The pipeline is yours to change. The <b>Pipeline</b> tab adds stages between gate and commit, for example a security review or an end-to-end test command, and says for each whether it blocks the commit or only advises.</p>
 <p>The run also watches itself. Two or more signs that the <i>plan</i> is wrong, rather than the work, pause it before another worker starts: workers that report blockers, rework rounds without a single new passing test, files changed that no step lists.</p>
@@ -69,6 +71,7 @@
   <li><b>Rules of the plan.</b> For example "no network, no new dependencies", each with a sentence that says what to do instead.</li>
 </ul>
 <div class="warn"><b>Not a sandbox</b>These checks stop honest mistakes. They are not a security boundary against a model that is trying to get out. If you need isolation, run pi inside a container.</div>
+<p><b>What else a worker has.</b> A worker is started as <code>pi -p -e pi-factory</code>, so it also loads every package, extension, skill and prompt template you installed in pi. Nothing turns those off yet. Each session records what it had loaded, in <code>factory/progress.jsonl</code> (event <code>loaded</code>) and in its row in the window, and the window marks in amber anything that is neither built into pi nor part of pi-factory. Choosing what a worker may load is planned in <a href="https://github.com/denizhoxha/pi-factory/issues/6">issue #6</a>.</p>
 
 <h2 id="cost">Cost: a ceiling, and a record</h2>
 <p>Each milestone has a budget in minutes, turns and output tokens. When it runs out the harness checks the gate mid-work and steers the model to step back and simplify; after a set number of overruns it stops for you. The whole run has a hard cap. A worker that thinks in circles, or goes silent, is stopped on its own.</p>

@@ -6,7 +6,8 @@
     "metrics.ts",
     "build.ts",
     "tryout.ts",
-    "starter/lint.mjs"
+    "starter/lint.mjs",
+    "capabilities.ts"
   ],
   "ratchet": {
     "index.ts": {

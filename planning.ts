@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tryoutFaults } from "./tryout.ts";
+import { pipelineOf } from "./build.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const PLANNING = "factory/planning.json";
@@ -231,35 +232,48 @@ export const sourceFiles = (dir: string, sub = ""): string[] =>
 
 // ---------- flow: code derives the order from what each step writes and needs ----------
 export type PlanStep = { id: string; goal: string; files: string[]; needs?: string[]; check?: string };
-export type Waves = { waves: PlanStep[][]; derived: string[]; faults: string[] };
+/** Why one step waits for another: the plan says so (`needs`), or code derived it because both write the same file. */
+export type FlowEdge = { from: string; to: string; kind: "needs" | "file"; file?: string };
+/** A plan fault tied to the step it concerns, so the window can draw it on that step. */
+export type StepFault = { step: string; kind: "unknown-need" | "circle" | "duplicate"; text: string; need?: string };
+export type Waves = { waves: PlanStep[][]; derived: string[]; faults: string[]; edges: FlowEdge[]; stepFaults: StepFault[]; stuck: PlanStep[] };
 /**
  * Turn a milestone's steps into waves. Steps in one wave run in parallel; a wave starts when the one before it is done.
  * Edges come from `needs`, and from shared files: two steps that write the same file run in listed order.
  */
 export function deriveWaves(m: { id: string; steps?: PlanStep[] }): Waves {
-  const steps = m.steps || []; const faults: string[] = []; const derived: string[] = [];
+  const steps = m.steps || []; const faults: string[] = []; const derived: string[] = []; const edges: FlowEdge[] = []; const stepFaults: StepFault[] = [];
   const ids = new Set(steps.map((s) => s.id));
-  if (ids.size !== steps.length) faults.push(`${m.id}: two steps have the same id`);
+  if (ids.size !== steps.length) {
+    faults.push(`${m.id}: two steps have the same id`);
+    const seen = new Set<string>(); for (const s of steps) { if (seen.has(s.id)) stepFaults.push({ step: s.id, kind: "duplicate", text: "another step has the same id" }); seen.add(s.id); }
+  }
   const needs = new Map<string, Set<string>>(steps.map((s) => [s.id, new Set<string>()]));
   for (const s of steps) for (const n of s.needs || []) {
-    if (n === s.id || !ids.has(n)) faults.push(`${m.id}/${s.id}: needs "${n}", which is not another step of ${m.id}`);
-    else needs.get(s.id)!.add(n);
+    if (n === s.id || !ids.has(n)) { faults.push(`${m.id}/${s.id}: needs "${n}", which is not another step of ${m.id}`); stepFaults.push({ step: s.id, kind: "unknown-need", need: n, text: `needs "${n}", which is not another step` }); }
+    else if (!needs.get(s.id)!.has(n)) { needs.get(s.id)!.add(n); edges.push({ from: n, to: s.id, kind: "needs" }); }
   }
   const lastWriter = new Map<string, string>();
   for (const s of steps) for (const f of s.files || []) {
     const prev = lastWriter.get(f);
-    if (prev && prev !== s.id && !needs.get(s.id)!.has(prev)) { needs.get(s.id)!.add(prev); derived.push(`${s.id} runs after ${prev}: both write ${f}`); }
+    if (prev && prev !== s.id && !needs.get(s.id)!.has(prev)) { needs.get(s.id)!.add(prev); derived.push(`${s.id} runs after ${prev}: both write ${f}`); edges.push({ from: prev, to: s.id, kind: "file", file: f }); }
     lastWriter.set(f, s.id);
   }
   const waves: PlanStep[][] = []; const done = new Set<string>(); let left = steps.slice();
   while (left.length) {
     const ready = left.filter((s) => [...needs.get(s.id)!].every((n) => done.has(n)));
-    if (!ready.length) { faults.push(`${m.id}: steps need each other in a circle: ${left.map((s) => s.id).join(", ")}`); break; }
+    if (!ready.length) {
+      faults.push(`${m.id}: steps need each other in a circle: ${left.map((s) => s.id).join(", ")}`);
+      for (const s of left) stepFaults.push({ step: s.id, kind: "circle", text: `in a circle: ${left.map((x) => x.id).join(" → ")}` });
+      break;
+    }
     waves.push(ready); ready.forEach((s) => done.add(s.id)); left = left.filter((s) => !done.has(s.id));
   }
-  return { waves, derived, faults };
+  return { waves, derived, faults, edges, stepFaults, stuck: left };
 }
 
+/** A red gate after the workers: only the blamed steps run again, at most this many rounds; then the main session takes over (index.ts). */
+export const REWORK_ROUNDS = 2;
 /** What a run will do, in order, before anything runs: the equivalent of reading a generated workflow script. */
 export function flowPreview(plan: any): { lines: string[]; faults: string[]; data: any } {
   const lines: string[] = []; const faults: string[] = []; const par = Math.max(1, plan.parallel ?? 3); const b = plan.budget || {};
@@ -277,7 +291,7 @@ export function flowPreview(plan: any): { lines: string[]; faults: string[]; dat
       });
       for (const d of w.derived) lines.push(`    order derived by code: ${d}`);
       lines.push(`  gate: ${m.gate}`);
-      lines.push(`    red → only the failed steps are reworked (up to 2 rounds), then the main session takes over`);
+      lines.push(`    red → only the failed steps are reworked (up to ${REWORK_ROUNDS} rounds), then the main session takes over`);
     } else {
       lines.push(`  main session builds it  (no steps: nothing runs in parallel)`);
       lines.push(`  gate: ${m.gate}`);
@@ -286,12 +300,18 @@ export function flowPreview(plan: any): { lines: string[]; faults: string[]; dat
   }
   lines.push(""); lines.push(plan.checker ? "END  read-only checker tries to refute the result against the contract" : "END  no checker");
   for (const g of plan.humanGates || []) lines.push(`     human gate: ${g}`);
+  const stepOf = (st: PlanStep) => ({ id: st.id, goal: st.goal, files: st.files || [], needs: st.needs || [], check: st.check || "" });
+  const pipeline = pipelineOf(plan).map((s) => ({ id: s.id, title: s.title, kind: s.kind, blocking: s.blocking !== false, only: Array.isArray(s.only) ? s.only : null,
+    rounds: s.kind === "agent" ? Math.max(1, s.rounds ?? 3) : 0, fixCycles: s.fixCycles ?? 3 }));
   const data = {
-    run: { cap: plan.cap?.runTokens || 0, budget: b, maxAttempts: plan.maxAttempts, parallel: par, checker: !!plan.checker, humanGates: plan.humanGates || [] },
-    milestones: (plan.milestones || []).map((m: any) => { const w = m.steps?.length ? deriveWaves(m) : { waves: [], derived: [] };
-      return { id: m.id, goal: m.goal, gate: m.gate, approach: !!m.approach, derived: w.derived,
-        /* node:coverage ignore next */ // why: the lines above already read st.files, so a step without files never gets here (bug #12)
-        waves: w.waves.map((wave: any[]) => wave.map((st) => ({ id: st.id, goal: st.goal, files: st.files || [], needs: st.needs || [], check: st.check || "" }))) }; }),
+    run: { cap: plan.cap?.runTokens || 0, budget: b, maxAttempts: plan.maxAttempts, parallel: par, checker: !!plan.checker, humanGates: plan.humanGates || [],
+      tryout: plan.tryout ? String(plan.tryout.kind || "none") : "", reworkRounds: REWORK_ROUNDS },
+    pipeline,
+    milestones: (plan.milestones || []).map((m: any) => { const w = m.steps?.length ? deriveWaves(m) : { waves: [], derived: [], edges: [], stepFaults: [], stuck: [] };
+      return { id: m.id, goal: m.goal, gate: m.gate, approach: !!m.approach, derived: w.derived, edges: w.edges, stepFaults: w.stepFaults,
+        // Steps caught in a circle are in no wave. They are still drawn, after the last wave, marked with the fault.
+        stuck: w.stuck.map(stepOf), stages: pipeline.filter((s) => !s.only || s.only.includes(m.id)).map((s) => s.id),
+        waves: w.waves.map((wave: PlanStep[]) => wave.map(stepOf)) }; }),
   };
   return { lines, faults, data };
 }
