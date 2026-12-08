@@ -113,7 +113,7 @@ test("a milestone without steps goes to the main session when it is next in line
   await approveAndRun(f, dir);
   assert.match(f.sent[0].text, /^Milestone M2 of 3: write c/);
   assert.deepEqual(order(dir, "delivered"), ["M1"], "M3 is built but merges after M2, in line");
-  assert.deepEqual(order(dir, "built"), ["M1", "M3"]);
+  assert.deepEqual(order(dir, "built").sort(), ["M1", "M3"], "both were built, in whatever order they finished");
   writeFileSync(join(dir, "c.js"), "C\n");
   const done = (await f.emit("agent_before_settle", { entries: [] }, f.ctx(dir)))[0];
   assert.match(done.entries[0].content, /All gates are green/);
