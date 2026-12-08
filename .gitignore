@@ -1,0 +1,5 @@
+node_modules/
+*.bak
+*.bak-*
+*.bak[0-9]*
+.DS_Store

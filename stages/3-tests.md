@@ -1,0 +1,15 @@
+# Planning stage 3 of 5: Acceptance tests
+
+Write the acceptance tests for `factory/CONTRACT.md` in `factory/acceptance/`, as files named `m1-<topic>.test.mjs`, `m2-…` in the order the product should be built. Each file runs with `node <file>`, prints one line per test, and exits non-zero on any failure.
+
+Rules:
+- Test only through the seams in the contract. Never reach into internals.
+- Every requirement needs at least one test, and the test name must carry its id: `[R3] solve on an empty history changes nothing`.
+- Expected values must come from an independent source: a literal from the contract, a worked example, or a property (applying the output gives the wanted state). Never recompute the expected value the way the code would. If a value needs computing, write a tiny independent oracle and commit its output as a fixture.
+- Prefer properties and many seeded random cases over a few hand-picked examples.
+- A test that needs a real browser goes in its own file whose first line is `// @slow`.
+- Do not write the implementation. All tests must fail now, because nothing exists, and they must fail cleanly (no syntax errors in the tests).
+
+Run each file to confirm it fails for the right reason. Then stop.
+
+If you find a contradiction, a gap, or a choice that is the human's to make: stop and ask with the `ask_human` tool (options, your recommendation first). Do not bury the question in a message, and do not decide it yourself. After the answer, update the earlier documents it affects (`factory/draft/DECISIONS.md`, `factory/CONTRACT.md`) before you continue.

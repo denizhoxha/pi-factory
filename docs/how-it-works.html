@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How it works · pi-factory</title>
+<meta name="description" content="The ideas behind pi-factory: what the human decides, what code enforces, how planning, the test check, the build pipeline and the try-out fit together.">
+<link rel="icon" href="img/icon.png">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<header class="top"><div class="in">
+  <a class="brand" href="index.html"><img src="img/icon.png" alt="">pi-factory</a>
+  <nav aria-label="Pages"><a href="getting-started.html">Getting started</a><a href="how-it-works.html" aria-current="page">How it works</a><a href="window.html">The window</a><a href="reference.html">Reference</a><a href="acknowledgements.html">Acknowledgements</a><a href="https://github.com/denizhoxha/pi-factory">GitHub</a></nav>
+</div></header>
+<main>
+<div class="kicker">How it works</div>
+<h1>Three parties, each doing what it is good at</h1>
+<p class="lead">A coding agent left alone drifts: it weakens a test to make it pass, declares victory early, or spends an afternoon in a loop. pi-factory does not ask the model to behave better. It splits the work so that the model never gets to decide the things it is bad at deciding.</p>
+
+<table class="wrapfirst">
+  <tr><th>Who</th><th>Decides</th><th>Never decides</th></tr>
+  <tr><td><b>You</b></td><td>What the product must do, whether a plan is good enough, what to do when the factory is stuck, whether the result is right.</td><td>How each line is written.</td></tr>
+  <tr><td><b>Code</b> (the harness)</td><td>Whether a milestone is done, what a worker may touch and run, when the money is spent, what happens next.</td><td>Anything that needs judgement.</td></tr>
+  <tr><td><b>The model</b></td><td>How to write the code that turns a failing test green, and what to ask you.</td><td>Whether it is finished, or what "correct" means.</td></tr>
+</table>
+
+<div class="toc"><b>On this page</b><a href="#words">Eight words</a><a href="#planning">Planning</a><a href="#testcheck">Testing the tests</a><a href="#build">The build</a><a href="#regulator">What workers may do</a><a href="#cost">Cost</a><a href="#tryit">Trying it</a><a href="#grow">How it grows</a></div>
+
+<h2 id="words">Eight words worth knowing</h2>
+<table class="wrapfirst">
+  <tr><td><b>Contract</b></td><td>The document that says what the product must do, as numbered requirements with examples. You approve it.</td></tr>
+  <tr><td><b>Acceptance test</b></td><td>A test that proves one requirement. Written before the code, approved by you, locked afterwards.</td></tr>
+  <tr><td><b>Plan</b></td><td>The milestones, their steps, the files each step may write, and the limits. One file: <code>factory/plan.json</code>.</td></tr>
+  <tr><td><b>Milestone</b></td><td>A slice of the product that can be tested on its own. It is delivered when its gate is green and its pipeline has passed.</td></tr>
+  <tr><td><b>Gate</b></td><td>The command that runs a milestone's acceptance tests. Code runs it; green or red is the only verdict that counts.</td></tr>
+  <tr><td><b>Worker</b></td><td>A fresh pi process that builds one step. It knows its step, the contract and its own files, and nothing of the conversation before.</td></tr>
+  <tr><td><b>Pipeline</b></td><td>The stages every milestone passes between a green gate and its commit. By default one: review.</td></tr>
+  <tr><td><b>Budget and cap</b></td><td>The budget limits one milestone, the cap limits a whole run. Both are in tokens and minutes.</td></tr>
+</table>
+
+<h2 id="planning">Planning: five stages, each closed by a check and by you</h2>
+<p>Planning happens in a conversation with pi, but it is not free-form. There are five stages. In each one pi writes a document, code checks the document, and you accept it. Nothing is locked while you plan, so you can change your mind as often as you like.</p>
+<table class="wrapfirst">
+  <tr><th>Stage</th><th>pi writes</th><th>Code checks before you can go on</th></tr>
+  <tr><td>1. Interview</td><td>Your decisions, from one question at a time</td><td>All sections are there and no question is left open</td></tr>
+  <tr><td>2. Contract</td><td>Numbered requirements, each with an example; what is out of scope</td><td>Numbering, an example per requirement, no vague words</td></tr>
+  <tr><td>3. Acceptance tests</td><td>Test files, one group per milestone</td><td>Every requirement has a test, the tests parse, and all fail now</td></tr>
+  <tr><td>4. Test the tests</td><td>Nothing</td><td>See the next section</td></tr>
+  <tr><td>5. Plan</td><td>Milestones, steps, files, limits, how the product is tried</td><td>Gates exist, no two steps share a file, a budget and a cap are set</td></tr>
+</table>
+<p>Then you approve. Approval stores a fingerprint of the contract, the tests and the plan. From then on those files are locked. If you reopen planning later, you approve again, and the log keeps both revisions.</p>
+<div class="note"><b>A shorter path</b>For a small change there is the <i>light plan</i>: one milestone, at most four files, one test that fails now, a small budget. It goes through the same build pipeline. If the work turns out bigger, the build stops and offers the full plan.</div>
+
+<h2 id="testcheck">Testing the tests</h2>
+<p>Everything downstream trusts the acceptance tests. So the fourth planning stage attacks them, before any product code exists.</p>
+<ol>
+  <li>A fresh worker, who has seen none of your conversation, builds a <b>reference</b>: a throwaway version of the product made from the contract alone, in a temporary folder.</li>
+  <li>Every acceptance test runs on the reference. A test that fails on a correct-looking product is probably wrong, or the contract can be read two ways. Either way you hear about it now.</li>
+  <li>The harness plants small bugs in the reference, one at a time: a flipped comparison, an off-by-one, a swapped constant. This is known as mutation testing. For each bug the tests run again. At least 80% of the planted bugs must make some test fail.</li>
+</ol>
+<p>The reference is thrown away afterwards. The workers who later build the real product never see it.</p>
+<p>In the example project this stage took five rounds. It found three wrong tests, and a group of tests that would have let a product with a broken "is it solved?" check pass. One round was lost to a fault in the harness itself, since fixed.</p>
+
+<h2 id="build">The build: one pipeline for every milestone</h2>
+<p>A run walks through the milestones in order. Each one passes the same stages, and code moves it from one to the next.</p>
+<table class="wrapfirst">
+  <tr><th>Stage</th><th>What happens</th><th>Who</th></tr>
+  <tr><td>Build</td><td>One fresh worker per step. Steps that do not depend on each other run in parallel, each in its own git worktree, so they cannot overwrite each other.</td><td>Model</td></tr>
+  <tr><td>Gate</td><td>The milestone's acceptance tests run. If they are red, only the steps the failure points at are sent back, with the test output.</td><td>Code</td></tr>
+  <tr><td>Review</td><td>A read-only agent reads the change against the contract. A must-fix goes to a fixer, and another reviewer checks the fix. You are asked only if findings stay open.</td><td>Model</td></tr>
+  <tr><td>Commit</td><td>One commit per delivered milestone, on the branch <code>factory/&lt;project&gt;</code>.</td><td>Code</td></tr>
+</table>
+<p>After the last milestone a <b>checker</b> can run: a read-only agent whose only job is to refute that the work meets the contract.</p>
+<p>The pipeline is yours to change. The <b>Pipeline</b> tab adds stages between gate and commit, for example a security review or an end-to-end test command, and says for each whether it blocks the commit or only advises.</p>
+<p>The run also watches itself. Two or more signs that the <i>plan</i> is wrong, rather than the work, pause it before another worker starts: workers that report blockers, rework rounds without a single new passing test, files changed that no step lists.</p>
+
+<h2 id="regulator">What workers may do</h2>
+<p>A worker is a model with a shell. Three checks, all code, stand between it and your machine:</p>
+<ul>
+  <li><b>Files.</b> A worker may write only the files of its own step. Approved files are locked for everyone.</li>
+  <li><b>Commands.</b> A worker may run only what is on an allow-list: basic shell commands, read-only git, <code>npm test</code> and <code>npm run</code>, and whatever your plan's gates and named commands use. Everything else is refused, with a reason that tells the worker to report the problem instead of trying another way.</li>
+  <li><b>Rules of the plan.</b> For example "no network, no new dependencies", each with a sentence that says what to do instead.</li>
+</ul>
+<div class="warn"><b>Not a sandbox</b>These checks stop honest mistakes. They are not a security boundary against a model that is trying to get out. If you need isolation, run pi inside a container.</div>
+
+<h2 id="cost">Cost: a ceiling, and a record</h2>
+<p>Each milestone has a budget in minutes, turns and output tokens. When it runs out the harness checks the gate mid-work and steers the model to step back and simplify; after a set number of overruns it stops for you. The whole run has a hard cap. A worker that thinks in circles, or goes silent, is stopped on its own.</p>
+<p>Every session is saved with its task, tokens, cost and result: the main pi session and each worker, reviewer and fixer it started. The Metrics tab adds them up, so the cost of one piece of development is a number you can read, not a guess.</p>
+
+<h2 id="tryit">Trying it, before anything is merged</h2>
+<p>Passing tests are not the same as a product that works for a person. The plan therefore also says how the finished product is tried, and it does not assume a web page:</p>
+<table class="wrapfirst">
+  <tr><th>Kind</th><th>What the harness does</th></tr>
+  <tr><td>A page for a browser</td><td>Starts it on a free local port, checks that the page and every file it refers to load, and opens it for you.</td></tr>
+  <tr><td>A service that answers requests</td><td>Starts it, then sends the example requests from the plan with one click each and shows the answers.</td></tr>
+  <tr><td>A tool used through commands</td><td>Runs the example commands from the plan and shows their output.</td></tr>
+  <tr><td>A library</td><td>Nothing to start; its tests are its check.</td></tr>
+</table>
+<p>The plan also lists what only a person can judge. On the Try it page you mark each of those as working or not. A read-only agent can try the product first and give its view; it may send requests to the running product and nowhere else, and it cannot see pictures.</p>
+
+<h2 id="grow">How the factory grows with your project</h2>
+<p>When a model keeps doing the same mechanical thing, that thing should become code. The plan has three places for it:</p>
+<ul>
+  <li><b>Named commands</b>: something the model ran again and again becomes a command with short, fixed output, such as "apply these moves to a fresh cube and print the result".</li>
+  <li><b>Lint rules</b>: a mistake review found twice becomes a check that runs after every edit, with a message that says what to do instead.</li>
+  <li><b>Command rules</b>: something the contract forbids becomes a rule the shell enforces.</li>
+</ul>
+<p>The Metrics tab lists candidates, counted from the logs: commands that were repeated, tool calls that failed the same way, output that was carried along for many turns.</p>
+<div class="next"><a href="getting-started.html">← Getting started</a><a href="window.html">The window →</a></div>
+</main>
+<footer><div class="in"><span>pi-factory · MIT licence</span><a href="https://github.com/denizhoxha/pi-factory">Source on GitHub</a><a href="acknowledgements.html">Built on the work of others</a><a href="https://github.com/denizhoxha/pi-factory/issues">Report a problem</a></div></footer>
+</body>
+</html>

@@ -1,0 +1,39 @@
+# Planning stage 5 of 5: Plan
+
+Write `factory/plan.json` so the harness can build the product milestone by milestone.
+
+Rules:
+- Milestones are vertical slices in build order. Each one ends at a gate: one or more of the acceptance test files. A finished milestone is verifiable on its own and small enough for one fresh context.
+- Split every milestone into `steps` wherever you can: each step is one topic in one to four files, small enough for a fresh worker with no other context. A milestone with a single file and topic needs no steps.
+- For each step give `id`, `goal`, `files` (every file it creates or changes), and `needs` (the steps of the same milestone whose output it uses; an import counts). Do not decide the order or the groups yourself: code derives which steps run in parallel from `files` and `needs`.
+- Give a step a `check` when one of the acceptance files, or a command, tells whether that step alone is done. After a red gate only steps with failing evidence are reworked.
+- Mark a milestone `"approach": true` when the contract leaves a real choice of method, or the work is risky (hard algorithm, large tables, performance limits). The human approves the approach before any code.
+- Always set a budget and a cap. Estimate them from the size of the work; small is better.
+
+## Deterministic checks (already installed, extend them)
+The harness has written the starter into `factory/plan.json` (keys `lint`, `rules`, `commands`) and the linter `tools/lint.mjs`. Edit that plan.json: keep those keys and what is in them, and add to them.
+- **Project lint rules.** Write `tools/lint-rules.mjs` with 2 to 5 rules. Take each from a Decision or Anti-goal in the contract that code can check in a source file (for example: the logic module must not touch the DOM; no framework imports; only the allowed CDN). The file format is in the header of `tools/lint.mjs`. Each message says what to do instead. Prove each rule: run the linter on a bad example (it must be reported) and on a good one (it must pass).
+- **Project commands.** Add `commands` for what a builder will run again and again, with short fixed output, so the model never writes that script by hand (for example: exercise the logic module from the command line). Put their scripts in `tools/`. Run each once.
+- **Try it.** Write `tryout`: how a person starts and tries the finished product. After the last milestone the harness starts it this way and shows it to the human, who never types a command. Pick the kind the contract describes:
+  - `web`, a page for a browser: `"start"` is the command that serves it, with `{port}` where the port goes (the harness picks a free one and also sets `$PORT`), or `"static"` when the page is plain files; `"url"` is the path to open, for example `/index.html`.
+  - `api`, a service that answers requests: `"start"` as above, and `"examples"`: requests a person sends with one click, each `{ "title", "method", "path", "body", "expect" }`.
+  - `cli`, a tool used through commands: `"examples"`: each `{ "title", "run", "expect" }`.
+  - `none`, a library with nothing to start.
+  `expect` is a short text the answer must contain. Use only commands the contract allows; do not add a dependency for this.
+- **Rules.** Add a `rules` entry only for something the contract forbids. Each needs a reason that says what to do instead.
+
+Shape of the parts you write (the starter keys stay as they are):
+```json
+{ "name": "…",
+  "budget": { "minutes": 20, "turns": 40, "tokens": 40000, "maxOverruns": 2 },
+  "cap": { "runTokens": 300000 },
+  "milestones": [ { "id": "M1", "goal": "…", "gate": "node factory/acceptance/m1-….test.mjs", "approach": false,
+      "steps": [ { "id": "model", "goal": "…", "files": ["src/cube.js"] },
+                 { "id": "page", "goal": "…", "files": ["index.html"], "needs": ["model"], "check": "node factory/acceptance/m1-….test.mjs" } ] } ],
+  "tryout": { "kind": "web", "start": "static", "url": "/index.html" },
+  "humanGates": ["what only a human can judge"] }
+```
+Check your work with `/factory validate` in mind: every gate file must exist and be used, and plan.json must stay valid JSON.
+Then stop.
+
+If you find a contradiction, a gap, or a choice that is the human's to make: stop and ask with the `ask_human` tool (options, your recommendation first). Do not bury the question in a message, and do not decide it yourself. After the answer, update the earlier documents it affects (`factory/draft/DECISIONS.md`, `factory/CONTRACT.md`) before you continue.

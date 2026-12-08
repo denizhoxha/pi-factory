@@ -1,0 +1,164 @@
+<!-- title: Getting started: your first factory run -->
+<!-- description: Install pi-factory, plan a small project with pi, approve it, watch the factory build it, and try the result. With a screenshot of what you should see after every step. -->
+<div class="kicker">Getting started</div>
+<h1>Your first factory run</h1>
+<p class="lead">You will plan a small product with pi, approve the plan, watch the factory build it, and try the result. Every step shows what the window should look like when it worked.</p>
+
+<div class="see"><b>What you will have at the end</b>
+A working product in its own git branch, a contract and tests you approved, a log of every gate and every decision, and the cost of each AI session that worked on it.</div>
+
+<p><b>Time:</b> one to two hours with a local model, most of it planning, where you answer questions and read what pi wrote. The build in the example took 22 minutes. A hosted model is faster.</p>
+
+<h2>Before you begin</h2>
+<table class="wrapfirst">
+  <tr><th>You need</th><th>Check it with</th></tr>
+  <tr><td>macOS. The window is built and tested there; other systems are untried.</td><td></td></tr>
+  <tr><td>Node.js 22 or newer</td><td><code>node --version</code></td></tr>
+  <tr><td>git</td><td><code>git --version</code></td></tr>
+  <tr><td>The <a href="https://pi.dev/">pi coding agent</a>, 1.8 or newer</td><td><code>pi --version</code></td></tr>
+  <tr><td>A model connected to pi that can call tools. Start <code>pi</code> and ask it something to be sure.</td><td><code>pi</code></td></tr>
+</table>
+<p>If pi is not installed yet:</p>
+<pre><code>npm install -g --ignore-scripts @earendil-works/pi-coding-agent</code></pre>
+<p>Connecting a model is covered in <a href="https://docs.pi.dev/latest">pi's own documentation</a>. pi-factory works with whatever model pi uses. The example on this site ran on a local Qwen model served by <a href="https://unsloth.ai/docs/new/studio">Unsloth Studio</a>.</p>
+
+<div class="steps">
+
+<section class="step">
+<h2 id="install">Install pi-factory</h2>
+<p>pi-factory is a pi extension. Install it from GitHub:</p>
+<pre><code>pi install git:github.com/denizhoxha/pi-factory</code></pre>
+<p>Or, to work on it yourself, clone it and point pi at the folder:</p>
+<pre><code>git clone https://github.com/denizhoxha/pi-factory.git
+cd pi-factory && npm install
+pi install "$PWD"</code></pre>
+<div class="see"><b>You should see</b>pi confirms the installed package. From now on every pi session has a <code>/factory</code> command.</div>
+</section>
+
+<section class="step">
+<h2 id="open">Open the Factory window in an empty folder</h2>
+<p>Each product gets its own folder. Make one, and start pi with the window:</p>
+<pre><code>mkdir rubiks-cube && cd rubiks-cube
+pi "/factory ui"</code></pre>
+<p>pi starts in the terminal and a window named Factory opens. You can do everything from the window; the terminal shows the same conversation.</p>
+<figure>
+  <img src="img/01-start.png" alt="The Factory window on its Start tab: a text box asking what you want built, and the buttons Suggest a path, Light plan and Full plan." width="2880" height="1800">
+  <figcaption><b>You should see</b> the Start tab asking what you want built. The table under the box explains the two paths.</figcaption>
+</figure>
+</section>
+
+<section class="step">
+<h2 id="idea">Say what you want built</h2>
+<p>Describe the product in your own words. A sentence or two is enough, for example:</p>
+<pre><code>A 3D Rubik's cube in the browser: 12 move buttons, Shuffle, Auto Solve.</code></pre>
+<p>Then click <b>Full plan</b>. <b>Suggest a path</b> lets the harness propose one instead: a <i>light plan</i> for a change that fits in one sitting, a <i>full plan</i> for anything bigger. For a first run, take the full plan so you see every stage.</p>
+<div class="see"><b>You should see</b>the left column fill with six planning stages, with Interview marked as the current one, and pi starts to work in the Chat tab.</div>
+</section>
+
+<section class="step">
+<h2 id="interview">Answer the interview</h2>
+<p>pi asks one question at a time. Each question comes as a card with two to four answers and the one pi recommends. Pick one and click <b>Confirm answer</b>, or choose <b>Other</b> and write your own.</p>
+<figure>
+  <img src="img/02-interview.png" alt="The Chat tab during the interview: earlier questions and answers above, and a question card with three options, one marked as recommended by pi." width="2880" height="1800">
+  <figcaption><b>You should see</b> a card titled "pi asks". Nothing is sent until you confirm. The left column shows where you are in planning; <b>Enough questions, write it down</b> ends the interview early.</figcaption>
+</figure>
+<p>When pi has no more questions it writes your decisions to a file. The left column then shows the stage's check: a list of problems found by code, or a green box.</p>
+<p>Every planning stage ends the same way:</p>
+<ol>
+  <li>Read what pi wrote, in the <b>Documents</b> tab.</li>
+  <li>If something is wrong, say so in Chat, or click a line in the document and leave a comment. pi rewrites it.</li>
+  <li>When the check is green and you agree, click <b>Accept and go on</b>.</li>
+</ol>
+</section>
+
+<section class="step">
+<h2 id="contract">Read and accept the contract and the tests</h2>
+<p>Next pi writes the <b>contract</b>: what the product must do, as numbered requirements (R1, R2, …), each with a concrete example. This is the document that defines "correct" for the rest of the project, so it is worth ten minutes of your attention.</p>
+<figure>
+  <img src="img/03-contract.png" alt="The Documents tab showing the contract: Problem, Solution, and a list of numbered requirements with examples." width="2880" height="1800">
+  <figcaption><b>You should see</b> the contract in the Documents tab and, on the left, a green box saying the stage is ready for your review. Click any line to comment on it.</figcaption>
+</figure>
+<p>Accept it, and pi writes the <b>acceptance tests</b>: one or more test files per milestone, where every test names the requirement it proves. Code checks that every requirement has a test and that all tests fail now, because nothing is built yet. Accept that stage too.</p>
+</section>
+
+<section class="step">
+<h2 id="testcheck">Test the tests</h2>
+<p>A test that passes on a broken product is worse than no test. So before anything is built, the factory checks the tests themselves. Open the <b>Test check</b> tab and click <b>Run test check</b>.</p>
+<ol>
+  <li>A fresh worker builds a throwaway version of the product from the contract alone.</li>
+  <li>Every test runs against it. A test that fails here is suspect.</li>
+  <li>Small bugs are planted in the throwaway version, one at a time. The tests must notice at least 80% of them.</li>
+</ol>
+<figure>
+  <img src="img/04-testcheck.png" alt="The Test check tab with a green verdict: 22 of 24 planted bugs caught, the two that went unnoticed, and a table of five rounds." width="2880" height="1800">
+  <figcaption><b>You should see</b>, after a few minutes, one verdict and one next step at the top. Here the fifth round passed. The table "Rounds so far" shows that several rounds are normal.</figcaption>
+</figure>
+<p>If the check does not pass, the box at the top names the next step and offers one button for it, usually handing the finding to pi. When pi has changed a test, run the check again.</p>
+</section>
+
+<section class="step">
+<h2 id="approve">Read the plan and approve</h2>
+<p>In the last planning stage pi writes the plan: the milestones, the steps of each one, which files each step may write, and the limits on time and tokens. The <b>Flow</b> tab shows what a run will do, derived by code from that plan.</p>
+<figure>
+  <img src="img/05-flow.png" alt="The Flow tab: milestones as boxes with their workers and gates, and the run settings on the right." width="2880" height="1800">
+  <figcaption><b>You should see</b> each milestone with its workers and its gate, in order, and the limits of the run on the right. This is what you are about to approve.</figcaption>
+</figure>
+<p>When you agree, click <b>Approve…</b> at the top right, read the summary, and confirm. From this moment the contract, the tests and the plan are locked: the model cannot change them, and if they change anyway the run stops.</p>
+<div class="see"><b>You should see</b>the badge at the top turn to "approved", and a green box on the left that says "Approved. Ready to build."</div>
+</section>
+
+<section class="step">
+<h2 id="run">Run the build</h2>
+<p>Click <b>Run</b>. You can leave it alone now. The Build tab shows one tile per milestone, and for the milestone in progress every session that works on it.</p>
+<figure>
+  <img src="img/06-build.png" alt="The Build tab after the run: five green milestones, the sessions of the last milestone with tokens and cost, and the reviewer's findings." width="2880" height="1800">
+  <figcaption><b>You should see</b> the bars of each milestone fill from left to right: build, gate, review, commit. Click any row to read what that session did and what it cost.</figcaption>
+</figure>
+<p>The run stops and asks you only when a decision is yours. The banner at the top then says what happened and offers the choices as buttons. The common cases:</p>
+<table class="wrapfirst">
+  <tr><th>The banner says</th><th>What it means</th></tr>
+  <tr><td>Review did not pass</td><td>A reviewer found something and the fixer could not repair it in its rounds. Send it back, or accept the findings and continue.</td></tr>
+  <tr><td>The plan may be wrong</td><td>Several signs point at the plan rather than the work, for example workers that report blockers. Rework the plan, or go on.</td></tr>
+  <tr><td>A limit was reached</td><td>The milestone's budget or the run's cap is used up. Grant more, or stop.</td></tr>
+</table>
+<div class="see"><b>You should see</b>, at the end, a green banner: "Every milestone is delivered", with a <b>Try it</b> button.</div>
+</section>
+
+<section class="step">
+<h2 id="try">Try what was built</h2>
+<p>Click <b>Try it</b>, then <b>Start the page</b>. The harness starts the product itself, on a free port that only your computer can reach, and checks by code that it loads. You do not type a command.</p>
+<figure>
+  <img src="img/07-tryit.png" alt="The Try it tab: the page is running at a local address, both files it needs load, and two checks for the human, the first marked as working." width="2880" height="1800">
+  <figcaption><b>You should see</b> the address, a green "loads" for every file the page needs, and the checks from your plan under "Only you can judge". Open the product, use it, and mark each check.</figcaption>
+</figure>
+<p>If a check does not work, click <b>It does not work…</b>, describe what you saw, and hand it to pi from the box at the top. You can also let an agent try the product first; it answers each check with works, does not work, or could not judge.</p>
+<figure class="small">
+  <img src="img/09-product.png" alt="The finished Rubik's cube page." width="2200" height="1520">
+  <figcaption>The product from the example run, opened from the Try it page.</figcaption>
+</figure>
+</section>
+</div>
+
+<h2>What just happened</h2>
+<ul>
+  <li>You defined "correct" in a contract and in tests, and the tests were themselves tested. <a href="how-it-works.html#planning">More on planning</a></li>
+  <li>Workers built each milestone in a separate copy of the code, and a gate, a reviewer and a fixer stood between their work and the commit. <a href="how-it-works.html#build">More on the build</a></li>
+  <li>The work sits in a branch named <code>factory/&lt;project&gt;</code>. Your own branch is untouched until you merge it.</li>
+  <li>Everything that happened is in <code>factory/progress.jsonl</code>, and the <b>Metrics</b> tab shows what it cost. <a href="window.html#metrics">More on metrics</a></li>
+</ul>
+
+<h2>If something goes wrong</h2>
+<table class="wrapfirst">
+  <tr><th>You see</th><th>Do this</th></tr>
+  <tr><td>No window opens</td><td>Type <code>/factory ui</code> in pi. If it reports a problem with the window library, run <code>npm install</code> in the pi-factory folder.</td></tr>
+  <tr><td><code>factory: cannot run. approvals: …</code></td><td>An approved file changed, or the plan was never approved. Open the <b>Approval</b> tab to see the difference, then approve again.</td></tr>
+  <tr><td>A stage check lists problems</td><td>Click the button that sends them to pi, wait for pi to finish, then <b>Check again</b>.</td></tr>
+  <tr><td>pi seems stuck</td><td>The pill at the top says whether pi is working or idle. The Chat tab shows what it is writing. <b>Stop</b> ends a run; nothing delivered is lost.</td></tr>
+</table>
+
+<h2>Where to go next</h2>
+<ul>
+  <li><a href="how-it-works.html">How it works</a>: the ideas behind each stage, and the eight words worth knowing.</li>
+  <li><a href="window.html">The window</a>: every tab and what it is for.</li>
+  <li><a href="reference.html">Reference</a>: commands, the plan file, and the files the factory writes.</li>
+</ul>

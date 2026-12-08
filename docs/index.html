@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pi-factory: you approve the plan, code enforces it, the model does the work in between</title>
+<meta name="description" content="pi-factory is a harness for the pi coding agent. You approve a contract, tests and a plan; code then runs AI workers through gates, reviews and budgets, and shows everything in one window.">
+<link rel="icon" href="img/icon.png">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<header class="top"><div class="in">
+  <a class="brand" href="index.html"><img src="img/icon.png" alt="">pi-factory</a>
+  <nav aria-label="Pages"><a href="getting-started.html">Getting started</a><a href="how-it-works.html">How it works</a><a href="window.html">The window</a><a href="reference.html">Reference</a><a href="acknowledgements.html">Acknowledgements</a><a href="https://github.com/denizhoxha/pi-factory">GitHub</a></nav>
+</div></header>
+<main class="wide">
+<div style="max-width:820px">
+<div class="kicker">A software factory for the pi coding agent</div>
+<h1>You approve the plan. Code enforces it. The model does the work in between.</h1>
+<p class="lead">pi-factory sits on top of the <a href="https://pi.dev/">pi</a> coding agent. You say what you want, answer a few questions and approve a contract, its tests and a plan. From there the harness runs AI workers milestone by milestone. Every rule that matters is checked by code, not by asking the model to behave.</p>
+<div class="btns"><a class="btn primary" href="getting-started.html">Get started</a><a class="btn" href="https://github.com/denizhoxha/pi-factory">View on GitHub</a></div>
+</div>
+
+<figure>
+  <img src="img/06-build.png" alt="The Factory window after a finished build: five milestones, each with four green bars, the list of sessions with tokens and cost, and a reviewer's findings on the right." width="2880" height="1800">
+  <figcaption><b>A finished run, as the window shows it.</b> Five milestones across the top, each with a bar for build, gate, review and commit. On the left, every AI session that worked on the last milestone, with its tokens and cost. On the right, what the reviewer found: one must-fix, which a fixer repaired and a second reviewer confirmed.</figcaption>
+</figure>
+
+<div style="max-width:820px">
+<h2>How a project moves through the factory</h2>
+</div>
+<div class="grid">
+  <div class="card"><span class="n">1</span><h3>You decide what "correct" means</h3><p>pi interviews you, one question at a time, then writes a contract with numbered requirements and a test for each one. You read and approve them.</p></div>
+  <div class="card"><span class="n">2</span><h3>The tests get tested</h3><p>A fresh worker builds a throwaway version from the contract alone. Small bugs are planted in it. Your tests must catch at least 80% of them.</p></div>
+  <div class="card"><span class="n">3</span><h3>The factory builds it</h3><p>Workers build each milestone in their own git worktree. A gate runs the tests, a reviewer reads the change, a fixer repairs findings, and only then is it committed.</p></div>
+  <div class="card"><span class="n">4</span><h3>You try the result</h3><p>The harness starts the finished product for you and checks that it answers. You, or an agent, tick off what only a person can judge. Nothing is merged before that.</p></div>
+</div>
+
+<div style="max-width:820px">
+<h2>What code enforces, so you do not have to trust the model</h2>
+<table class="wrapfirst">
+  <tr><th>Rule</th><th>How it is enforced</th></tr>
+  <tr><td>Approved files stay as you approved them</td><td>The contract, the tests and the plan are hashed when you approve. A changed hash stops the run and hands it to you.</td></tr>
+  <tr><td>A milestone is done when its tests pass</td><td>The harness runs the gate itself. The model's claim that it is finished counts for nothing.</td></tr>
+  <tr><td>Workers stay in their lane</td><td>Each worker may write only the files of its step and may run only commands on an allow-list. Anything else is refused with a reason.</td></tr>
+  <tr><td>Spending has a ceiling</td><td>A budget per milestone and a hard cap per run, in tokens and minutes. When one is reached, the run stops and asks you.</td></tr>
+  <tr><td>Every decision of yours is recorded</td><td>Approvals, answers, waived findings and raised limits go into a log file in the project, next to every gate result.</td></tr>
+</table>
+
+<h2>One real run, in numbers</h2>
+<p>The screens on this site come from one project: a 3D Rubik's cube for the browser, built with a local open model (Qwen, served by Unsloth Studio) on a laptop.</p>
+</div>
+<div class="grid">
+  <div class="card"><div class="stat">5 of 5</div><p>milestones delivered with no rework round</p></div>
+  <div class="card"><div class="stat">22 min</div><p>of building, across 26 worker, reviewer and fixer sessions</p></div>
+  <div class="card"><div class="stat">4 findings</div><p>raised by review before commit, all fixed by the build itself</p></div>
+  <div class="card"><div class="stat">22 of 24</div><p>planted bugs caught by the tests before any code was written</p></div>
+</div>
+<figure class="small">
+  <img src="img/09-product.png" alt="The built product: a 3D Rubik's cube with twelve move buttons, Shuffle and Auto Solve." width="2200" height="1520">
+  <figcaption><b>What came out.</b> The page the factory built. Planning took most of the two hours; the build itself took 22 minutes.</figcaption>
+</figure>
+
+<div style="max-width:820px">
+<h2>What it is not</h2>
+<ul>
+  <li><b>Not a sandbox.</b> The command checks stop honest mistakes, not a determined attacker. Run it in a container if you need isolation.</li>
+  <li><b>Not hands-off.</b> It asks you during planning and whenever a decision is yours: an approach, a finding nobody could fix, a limit that was reached.</li>
+  <li><b>Not a model.</b> It uses whatever model you have connected to pi, local or hosted.</li>
+  <li><b>Not finished.</b> It is a young project, built and tested on macOS with one local model. Expect rough edges and <a href="https://github.com/denizhoxha/pi-factory/issues">report them</a>.</li>
+</ul>
+
+<h2>Before you begin</h2>
+<p>You need macOS, Node.js 22 or newer, git, and the pi coding agent with a model connected. <a href="getting-started.html">Getting started</a> walks through all of it.</p>
+
+<h2>Standing on the work of others</h2>
+<p>pi-factory is an adaptation of ideas from Gojko Adzic's <a href="https://github.com/gojko/lights-on-software-factory">lights-on software factory</a> to the <a href="https://pi.dev/">pi</a> agent by Mario Zechner, with planning practices from Matt Pocock's <a href="https://github.com/mattpocock/skills">skills</a>. The window is drawn with <a href="https://github.com/hazat/glimpse">Glimpse</a>. The <a href="acknowledgements.html">acknowledgements</a> say exactly what was taken from whom.</p>
+<div class="btns" style="margin-top:26px"><a class="btn primary" href="getting-started.html">Get started</a><a class="btn" href="how-it-works.html">How it works</a></div>
+</div>
+
+</main>
+<footer><div class="in"><span>pi-factory · MIT licence</span><a href="https://github.com/denizhoxha/pi-factory">Source on GitHub</a><a href="acknowledgements.html">Built on the work of others</a><a href="https://github.com/denizhoxha/pi-factory/issues">Report a problem</a></div></footer>
+</body>
+</html>

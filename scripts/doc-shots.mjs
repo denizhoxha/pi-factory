@@ -1,0 +1,67 @@
+// Builds the pages the documentation screenshots are taken from: the real Factory window, filled with the state of a
+// real finished project. Usage: node --experimental-strip-types scripts/doc-shots.mjs <project folder> <output folder>
+// Then capture each page (see docs/README-screens.md). Planning screens use a short sample conversation.
+import { readFileSync, writeFileSync, readdirSync, existsSync, mkdirSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+const F = join(dirname(fileURLToPath(import.meta.url)), '..');
+const ui = await import(`${F}/ui.ts`), pl = await import(`${F}/planning.ts`), B = await import(`${F}/build.ts`), M = await import(`${F}/metrics.ts`), T = await import(`${F}/tryout.ts`), db = await import(`${F}/db.ts`);
+const [root, out] = process.argv.slice(2); mkdirSync(out, { recursive: true });
+const read = (f) => readFileSync(join(root, f), 'utf8');
+const plan = JSON.parse(read('factory/plan.json')); const events = ui.readEvents(root);
+const branch = [...events].reverse().find((e) => e.event === 'git' && e.on)?.branch || '';
+const safe = (s) => JSON.stringify(s).replace(/</g, '\\u003c');
+const common = { stages: pl.STAGES.map((s) => ({ id: s.id, title: s.title })), agents: [], approaches: [], spent: { runTokens: 0, cap: plan.cap?.runTokens || 0, msTokens: 0, msCap: plan.budget?.tokens || 0 }, session: {}, sessions: [], changed: [], commands: Object.entries(plan.commands || {}).map(([name, c]) => ({ name, description: c.description, takesArgs: c.run.includes('{args}') })),
+  working: false, question: null, pipeline: B.pipelineOf(plan), stageTemplates: Object.values(B.STAGE_TEMPLATES), pipelineEditable: true, triage: null, light: null, tcStamp: null, tcRuns: [], tryout: null, chat: [],
+  tests: pl.testFiles(root), product: ['index.html', 'js/logic.js', 'test/logic.test.js', 'tools/lint-rules.mjs', 'tools/exercise-logic.mjs'],
+  exists: { 'factory/draft/DECISIONS.md': true, 'factory/CONTRACT.md': true, 'factory/plan.json': true, 'factory/IMPROVEMENTS.md': false } };
+const done = { ...ui.buildState(root, plan, { running: false, scanning: false, current: -1, approvals: { ok: true, problems: [] } }), ...common, hasPlan: true, planning: { active: false, idea: "A 3D Rubik's cube in the browser: 12 move buttons, Shuffle, Auto Solve." }, flow: pl.flowPreview(plan),
+  build: B.buildView(root, plan, { running: false, current: -1, working: false, agents: [], branch, gateWatch: null, mainId: '', awaiting: '', cap: plan.cap?.runTokens || 0 }) };
+const none = { name: 'rubiks-cube', milestones: [], approved: [], locked: [], maxAttempts: 0 };
+const blank = { ...ui.buildState(join(out, 'nothing-here'), none, { running: false, scanning: false, current: -1, approvals: { ok: false, problems: [] } }), ...common, tests: [], product: [], exists: {}, pipeline: [], commands: [], hasPlan: false, planning: null, flow: null, build: null };
+// Nothing of the machine it was made on belongs in a published picture: the home folder is written as ~.
+const home = process.env.HOME || '/nowhere'; const user = home.split('/').filter(Boolean).pop() || 'nobody';
+const page = (name, st, extra = '') => writeFileSync(join(out, `${name}.html`), ui.buildHtml(st).replace('render();\n</script>', `${extra} render();\n</script>`).split(home).join('~').split(user).join('you'));
+
+// 1. The first screen: say what you want.
+page('01-start', blank, "tab = 'start';");
+// 2. The interview: one question at a time, with a recommended answer.
+const idea = "A 3D Rubik's cube in the browser: 12 move buttons, Shuffle, Auto Solve.";
+page('02-interview', { ...blank, working: false, planning: { active: true, idea, stage: 'interview', problems: ['factory/draft/DECISIONS.md does not exist yet'] },
+  chat: [{ role: 'tool', text: 'harness → pi: Planning stage 1 of 5: Interview' }, { role: 'question', text: 'Which moves do the 12 buttons make?' }, { role: 'user', text: '6 faces × 2 directions' },
+    { role: 'assistant', text: "Noted: **12 buttons** = `U U' D D' L L' R R' F F' B B'`.\n- fixed orientation\n- no whole-cube rotations" }, { role: 'question', text: 'Should Auto Solve find a short solution, or undo the recorded moves?' }],
+  question: { id: 'q2', question: 'Should **Auto Solve** find a short solution, or undo the recorded moves?', recommended: 'Undo recorded moves', options: [{ label: 'Undo recorded moves', description: 'Simple and always correct; a 20-move shuffle takes 20 moves to solve' }, { label: 'Short solution', description: 'A real solver, about 20 moves; a hard milestone that needs an approach note' }, { label: 'Both, with a switch', description: 'Undo first; the short solver goes to Later' }] } }, "tab = 'chat';");
+// 3. Documents: the contract pi wrote, which you read and approve.
+const st3 = { ...blank, exists: common.exists, tests: common.tests, planning: { active: true, idea, stage: 'contract', problems: [] } };
+page('03-contract', st3, `docPath = 'factory/CONTRACT.md'; cache['doc:' + docPath] = ${safe(read('factory/CONTRACT.md'))}; tab = 'docs';`);
+// 4. Test the tests: the real result of this project.
+const pj = JSON.parse(read('factory/planning.json')); const tcs = events.filter((e) => e.event === 'testcheck' && e.ok !== undefined);
+const lastTc = Date.parse(tcs[tcs.length - 1]?.at || 0);
+page('04-testcheck', { ...blank, exists: common.exists, tests: common.tests, planning: { active: true, idea, stage: 'testcheck', problems: [], testcheck: pj.testcheck }, tcStamp: { at: pj.testcheck?.at || lastTc, changed: (pj.testcheck?.at || lastTc) - 60000, file: 'factory/acceptance/m3-solve.test.mjs' },
+  tcRuns: tcs.slice(-12).map((e) => ({ at: e.at, ok: !!e.ok, rate: e.rate || 0, mutants: e.mutants || 0, failing: e.failing || 0 })) }, "tab = 'testcheck';");
+// 5. Flow: what a run will do, before you approve.
+page('05-flow', { ...done, approvals: { ok: false, problems: ['not approved yet'] }, build: null }, "tab = 'flow';");
+// 7. Try it: the harness really starts the product and checks that it loads.
+const spec = T.tryoutOf(plan, root); await T.tryStart(root, spec, () => {});
+const tr = T.tryState(); T.tryStop();
+const checks = (plan.humanGates || []).map((text, i) => ({ text, ok: i === 0 ? true : null, note: '', at: i === 0 ? new Date().toISOString() : '' }));
+page('07-tryit', { ...done, tryout: { spec, ...tr, checks, branch, agent: null } }, "tab = 'try';");
+// 6. Build: the finished run of this project (written after 7 so the banner offers Try it).
+const lastM = plan.milestones[plan.milestones.length - 1].id; const evf = (n) => { try { return read(`factory/evidence/${lastM}/${n}.txt`); } catch { return ''; } };
+page('06-build', { ...done, tryout: { spec, ...tr, checks, branch, agent: null } }, `cache['ev:${lastM}/review'] = ${safe(evf('review'))}; cache.bs = 'g:review'; cache.bsUser = true; tab = 'build';`);
+// 8. Metrics: every session of the project, measured from the saved logs.
+const entries = []; let n = 0; const recs = new Map(B.readRecs(root).map((r) => [r.id, r]));
+const load = (file) => { try { return readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch { return []; } };
+const mains = new Map(); try { for (const l of read('factory/sessions.jsonl').split('\n').filter(Boolean)) { const x = JSON.parse(l); if (x.file && x.id) mains.set(x.id, x.file); } } catch { /* none */ }
+for (const [id, file] of mains) { const es = load(file); if (es.some((e) => e.type === 'message')) { n++; for (const e of es) entries.push({ ...e, __s: `main:${id}` }); } }
+const dir = join(root, 'factory/.sessions');
+for (const f of existsSync(dir) ? readdirSync(dir).filter((x) => x.endsWith('.jsonl')).sort() : []) {
+  const id = f.replace(/\.jsonl$/, '').split('_').pop(); const r = recs.get(id);
+  const label = !r ? 'Other sessions' : r.role === 'worker' ? `Workers: ${r.milestone}` : r.role === 'reviewer' || r.role === 'fixer' ? `Review and fixes: ${r.milestone}` : r.role === 'checker' ? 'Checker' : r.stage === 'triage' ? 'Checks before the build (triage, test check)' : `${r.role}: ${r.milestone || ''}`;
+  const es = load(join(dir, f)); if (!es.some((e) => e.type === 'message')) continue;
+  n++; let first = true; for (const e of es) { entries.push({ ...e, __s: `w:${id}`, ...(first && e.type === 'message' ? { __label: label } : {}) }); if (e.type === 'message') first = false; }
+}
+const metrics = { ...M.analyze(entries, events, 0), scope: 'project', sessions: n, session: '', at: new Date().toISOString(), trend: db.trend(root), families: db.families(root) };
+page('08-metrics', done, `cache.metrics = ${safe(metrics)}; cache.mScope = 'project'; tab = 'metrics';`);
+console.log('pages written to', out, '·', n, 'sessions in metrics');
+process.exit(0);

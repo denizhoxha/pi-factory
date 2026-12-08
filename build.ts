@@ -1,0 +1,179 @@
+/**
+ * The Build screen's data: the pipeline every milestone passes through, the sessions that did the work,
+ * and what each stage left behind. Derived from files only (plan.json, progress.jsonl, agents.jsonl),
+ * so any pi session can show any run. No pi APIs here.
+ */
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { readEvents, readJsonl } from "./ui.ts";
+import { stopKind } from "./db.ts";
+
+/** One stage between a green gate and the commit. `agent` stages are read-only reviewers; `command` stages are scripts. */
+export type StageDef = {
+  id: string; title: string; kind: "agent" | "command";
+  /** Prompt file in stages/ (agent), with {id} {goal} {contract} {gate} {range}. */
+  prompt?: string;
+  /** Shell command (command); {milestone} is the milestone id. Exit 0 passes. */
+  run?: string;
+  /** A blocking stage must pass before the milestone is delivered. An advisory stage only reports. */
+  blocking?: boolean;
+  /** Run only for these milestones. */
+  only?: string[];
+  /** Agent stages: how many review rounds at most. A round that finds nothing new ends the search (default 3). */
+  rounds?: number;
+  /** How many fix-and-check cycles before the human is asked (default 3). */
+  fixCycles?: number;
+};
+export const STAGE_TEMPLATES: Record<string, StageDef> = {
+  review: { id: "review", title: "Review", kind: "agent", prompt: "review.md", blocking: true },
+  e2e: { id: "e2e", title: "End to end", kind: "command", run: "node tools/e2e.mjs {milestone}", blocking: true },
+  security: { id: "security", title: "Security", kind: "agent", prompt: "security.md", blocking: false },
+};
+export const DEFAULT_PIPELINE: StageDef[] = [STAGE_TEMPLATES.review];
+export const pipelineOf = (plan: any): StageDef[] => (Array.isArray(plan?.pipeline) ? plan.pipeline : DEFAULT_PIPELINE);
+
+/** One model session the harness started or drove: a worker, a reviewer, a fixer, the checker, or the main session's share of a milestone. */
+export type Rec = {
+  id: string; run: number; label: string; role: string; milestone: string; stage: string; step?: string; rework?: number;
+  model: string; started: number; ended?: number; turns: number; tokensIn: number; tokensOut: number; cost: number;
+  verdict?: string; guard?: string; worktree?: string; branch?: string; commit?: string; files?: string[]; offPlan?: string[];
+  task?: string; lines: string[]; now: string; summary?: string;
+  /** Where this session lives: its saved pi session log, the folder it ran in, the pi session id (main sessions), and the files its commit changed. */
+  logFile?: string; cwd?: string; piSession?: string; changed?: string[];
+  /** The pi session that started this one (the mother): the id of the main session the human talks to. Empty on main sessions. */
+  parent?: string;
+  /** While it runs: what the model is producing right now, from its stream. Not saved. */
+  stream?: { kind: string; detail: string; chars: number; tail: string; since: number; at: number };
+};
+export const RECS = "factory/agents.jsonl";
+export function saveRec(root: string, rec: Rec, file = join(root, RECS)): void {
+  mkdirSync(join(root, "factory"), { recursive: true });
+  appendFileSync(file, JSON.stringify({ ...rec, lines: rec.lines.slice(-12) }) + "\n");
+}
+/** Every record, the last write of each id winning. */
+export function readRecs(root: string): Rec[] {
+  const byId = new Map<string, Rec>();
+  for (const r of readJsonl(join(root, RECS))) if (r && r.id) byId.set(r.id, r);
+  return [...byId.values()];
+}
+
+type Live = { running: boolean; current: number; working: boolean; agents: Rec[]; branch: string; gateWatch: { id: string; pass: boolean; at: number } | null; mainId: string; awaiting?: string; cap?: number };
+const passCount = (out: string) => (out.match(/^\s*(PASS|ok|✓)\b/gm) || []).length;
+const failCount = (out: string) => (out.match(/^\s*(FAIL|not ok|✗)\b/gm) || []).length;
+
+export function buildView(root: string, plan: any, live: Live) {
+  const all = readEvents(root);
+  // Only what happened under the plan as it is approved now. Earlier attempts under the same approval stay visible.
+  const from = Math.max(0, all.map((e) => e.event).lastIndexOf("approved"));
+  const events = all.slice(from); const since = all[from]?.event === "approved" ? Date.parse(all[from].at) : 0;
+  const custom = pipelineOf(plan);
+  const stages = [{ id: "build", title: "Build", kind: "workers" }, { id: "gate", title: "Gate", kind: "command" },
+    ...custom.map((s) => ({ id: s.id, title: s.title, kind: s.kind, advisory: s.blocking === false, only: s.only })), { id: "commit", title: "Commit", kind: "harness" }];
+  const byId = new Map<string, Rec>();
+  // Stage results come from the current revision only. Sessions and cost do not: work done under an earlier revision
+  // of the plan was still paid for and still explains the code, so it stays in the tree, marked with its revision.
+  const approvedAt = all.filter((e) => e.event === "approved").map((e) => Date.parse(e.at));
+  const revision = approvedAt.length; const firstApproved = approvedAt[0] ?? since;
+  for (const r of readRecs(root)) if (r.started >= firstApproved) byId.set(r.id, r);
+  for (const r of live.agents) byId.set(r.id, r);
+  const recs = [...byId.values()].filter((r) => r.role !== "triage" && r.stage !== "triage" && r.stage !== "planning").sort((a, b) => a.started - b.started)
+    .map((r) => { const rev = approvedAt.filter((t) => t <= r.started).length; return rev && rev < revision ? { ...r, rev } : r; });
+  const curMs = live.running && live.current >= 0 ? plan.milestones[live.current]?.id : "";
+  // The main session's record is closed after every turn. While pi is still working on the current milestone it is not finished.
+  for (let i = recs.length - 1; i >= 0; i--) { const r: any = recs[i];
+    if (r.role === "main" && r.milestone === curMs && !r.rev && live.working) { recs[i] = { ...r, ended: undefined, approach: live.awaiting === curMs, now: live.awaiting === curMs ? "writing its approach for your approval" : "building" } as any; break; } }
+  const runs = events.filter((e) => e.event === "run").length;
+  const lastOf = (pred: (e: any) => boolean) => { for (let i = events.length - 1; i >= 0; i--) if (pred(events[i])) return events[i]; return null; };
+  const lastStop = lastOf((e) => e.event === "stop"); const lastRun = lastOf((e) => e.event === "run");
+  const curId = live.running && live.current >= 0 ? plan.milestones[live.current]?.id : "";
+
+  const milestones = (plan.milestones || []).map((m: any) => {
+    const mine = recs.filter((r) => r.milestone === m.id);
+    const g = lastOf((e) => e.event === "gate" && e.milestone === m.id);
+    const done = lastOf((e) => e.event === "delivered" && e.milestone === m.id);
+    const st: Record<string, any> = {};
+    const waitsApproach = live.awaiting === m.id;
+    // A gate that is red because nothing was built yet is not a failure: it is the starting point.
+    const built = !!g && mine.some((r: any) => r.stage === "build" && !r.rev && r.ended && r.ended > Date.parse(g.at) - 1000 && !(r.role === "main" && (waitsApproach || !!m.steps?.length)));
+    const counts = g ? `${passCount(g.out || "")} of ${passCount(g.out || "") + failCount(g.out || "")} pass` : "";
+    st.gate = { status: g ? (g.pass ? "pass" : built || m.id !== curId ? "fail" : "none") : "none", note: g ? (g.pass ? "" : built || m.id !== curId ? counts : `not built yet · ${counts}`) : "", at: g?.at };
+    const nSteps = m.steps?.length ? `${m.steps.length} step${m.steps.length > 1 ? "s" : ""}` : "main session";
+    st.build = { status: g?.pass ? "pass" : m.id === curId ? "run" : mine.some((r) => r.stage === "build" && !(r as any).rev) ? "fail" : "none",
+      note: waitsApproach ? `approach note first, then ${nSteps}` : nSteps };
+    for (const s of custom) {
+      const e = lastOf((x) => x.event === "stage" && x.milestone === m.id && x.stage === s.id);
+      const busy = mine.some((r) => r.stage === s.id && !r.ended);
+      const skipped = s.only && !s.only.includes(m.id);
+      st[s.id] = { status: busy ? "run" : skipped ? "skip" : !e ? "none" : e.status === "waived" ? "waived" : e.pass ? "pass" : s.blocking === false ? "advisory" : "fail",
+        note: e ? [e.mustFix ? `${e.mustFix} must-fix` : "", e.notes ? `${e.notes} note${e.notes > 1 ? "s" : ""}` : "", e.status === "waived" ? "accepted by you" : ""].filter(Boolean).join(", ") : "" };
+    }
+    st.commit = { status: done ? "pass" : "none", note: done?.commit || "" };
+    const sum = (k: "tokensOut" | "cost" | "tokensIn") => mine.reduce((a, r) => a + (r[k] || 0), 0);
+    const ms = mine.reduce((a, r) => a + ((r.ended || Date.now()) - r.started), 0);
+    return { id: m.id, goal: m.goal, gate: m.gate, approach: !!m.approach, steps: (m.steps || []).map((x: any) => x.id), waitsApproach, stages: st, delivered: !!done, commit: done?.commit || "",
+      tokensOut: sum("tokensOut"), tokensIn: sum("tokensIn"), cost: sum("cost"), ms, budget: plan.budget?.tokens || 0, gateOut: g?.out || "" };
+  });
+
+  const health = (() => {
+    const h = lastOf((e) => e.event === "plan-health" || e.event === "plan-health-waived" || e.event === "replan");
+    return h && h.event === "plan-health" ? { milestone: h.milestone, signals: h.signals || [] } : null;
+  })();
+  const blocked = (() => {
+    const e = lastOf((x) => x.event === "stage-blocked" || x.event === "stage" || x.event === "delivered");
+    return e && e.event === "stage-blocked" && !live.running ? { milestone: e.milestone, stage: e.stage, title: e.title, text: e.text || "" } : null;
+  })();
+
+  const escalate = (() => {
+    const e = lastOf((x) => ["escalate", "run", "replan", "planning", "delivered"].includes(x.event));
+    return e && e.event === "escalate" && !live.running ? { milestone: e.milestone, reasons: e.reasons || [] } : null;
+  })();
+  // Why the last run stopped, when it is still stopped: every stop that needs the human gets its actions in the window.
+  const stopped = !live.running && lastStop && lastRun && Date.parse(lastStop.at) >= Date.parse(lastRun.at)
+    ? { kind: stopKind(String(lastStop.reason || "")), reason: String(lastStop.reason || "").split("\n")[0].slice(0, 200), milestone: (String(lastStop.reason || "").match(/^(M\d+\w*)\b/) || [])[1] || plan.milestones.find((m: any) => !milestones.find((x: any) => x.id === m.id)?.delivered)?.id || "" } : null;
+  const busy = recs.filter((r) => !r.ended && r.role !== "main");
+  const allDone = milestones.length > 0 && milestones.every((m: any) => m.delivered);
+  const rework = lastOf((e) => e.event === "rework" || e.event === "fanout");
+  const stageTitle = (id: string) => stages.find((s) => s.id === id)?.title || id;
+  let now: { state: string; title: string; sub: string };
+  if (live.running) {
+    const a = busy[busy.length - 1];
+    now = a ? { state: "run", title: `${a.milestone} · ${stageTitle(a.stage)} · ${a.step || a.role}: ${a.now}`.slice(0, 150),
+        sub: [busy.length > 1 ? `${busy.length} sessions working` : "", rework?.event === "rework" && rework.milestone === a.milestone ? `rework round ${rework.round} of 2` : "",
+          live.gateWatch && live.gateWatch.id === a.milestone ? `gate ${live.gateWatch.pass ? "green" : "red"} ${Math.max(0, Math.round((Date.now() - live.gateWatch.at) / 1000))} s ago` : a.stage === "build" ? "the gate is checked every 45 s" : ""].filter(Boolean).join(" · ") }
+      : live.awaiting && live.awaiting === curId ? { state: "run", title: `${curId} · pi is writing how it wants to build this, for your approval`, sub: "No code is written yet. When the note is ready, this screen pauses and asks you. Chat shows it thinking." }
+      : { state: "run", title: curId ? `${curId} · ${live.working ? "the main session is building" : "the harness is checking"}` : "The harness is checking the gates", sub: live.working ? "See Chat for what it writes" : "No model call" };
+  } else if (escalate) now = { state: "pause", title: "Paused for you · this is bigger than a light task", sub: "Switch to the full plan, or try once more as it is" };
+  else if (health) now = { state: "pause", title: `Paused for you · ${health.milestone}: the plan may be wrong`, sub: "No worker starts until you decide" };
+  else if (blocked) now = { state: "pause", title: `Paused for you · ${blocked.milestone}: ${blocked.title} did not pass`, sub: "Send it back, or accept the findings and continue" };
+  else if (allDone) now = { state: "done", title: "Every milestone is delivered", sub: "Next: try the product yourself. Nothing is merged yet" };
+  else if (lastStop && lastRun && Date.parse(lastStop.at) >= Date.parse(lastRun.at)) now = { state: "pause", title: `Stopped · ${String(lastStop.reason || "").split("\n")[0].slice(0, 140)}`, sub: "Run continues from the first milestone that is not delivered" };
+  else now = { state: "idle", title: "The plan is locked. Nothing is running", sub: "Run starts the build. Delivered milestones are skipped" };
+
+  const tot = (k: "tokensOut" | "cost") => recs.reduce((a, r) => a + (r[k] || 0), 0);
+  return {
+    stages, milestones, now, health, blocked, escalate, runs, revision, stopped, light: !!plan.light,
+    sessions: recs.map((r) => ({ ...r, task: undefined, lines: r.ended ? r.lines.slice(-3) : r.lines })),
+    totals: { tokensOut: tot("tokensOut"), cost: tot("cost"), cap: live.cap ?? (plan.cap?.runTokens || 0), planCap: plan.cap?.runTokens || 0, capUsed: recs.filter((r: any) => !r.rev).reduce((n, r) => n + (r.tokensOut || 0), 0), ms: recs.filter((r) => r.role !== "main").reduce((a, r) => a + ((r.ended || Date.now()) - r.started), 0) },
+    git: { branch: live.branch || lastOf((e) => e.event === "git")?.branch || "", commits: milestones.filter((m: any) => m.commit).map((m: any) => ({ id: m.id, hash: m.commit })) },
+    mainId: live.mainId,
+  };
+}
+
+/** Signs that the plan is wrong rather than the work. Counted by code; two or more pause the run for the human. */
+export function healthSignals(recs: Rec[], passCounts: number[], rounds: number): { title: string; detail: string }[] {
+  const out: { title: string; detail: string }[] = [];
+  const stuck = recs.filter((r) => ["deviation", "blocked", "timed out", "no report", "over budget", "thinking loop", "hung"].includes(r.verdict || ""));
+  if (stuck.length >= 2) {
+    // Say what actually happened: a worker that never acted is not a worker that reported a blocker.
+    const kinds = new Map<string, number>(); for (const r of stuck) kinds.set(r.verdict!, (kinds.get(r.verdict!) || 0) + 1);
+    const said = stuck.every((r) => r.verdict === "deviation" || r.verdict === "blocked");
+    const last = stuck[stuck.length - 1];
+    out.push({ title: said ? `${stuck.length} workers reported a blocker` : `${stuck.length} workers did not finish (${[...kinds].map(([k, n]) => `${n} ${k}`).join(", ")})`,
+      detail: last.guard || (last.summary || "").split("\n").find((l) => /DEVIATION|BLOCKED/.test(l))?.slice(0, 220) || (last.summary || "").slice(0, 220) });
+  }
+  if (rounds >= 1 && passCounts.length >= 2 && passCounts[passCounts.length - 1] <= passCounts[0]) out.push({ title: "No gate progress", detail: `${rounds} rework round${rounds > 1 ? "s" : ""}, still ${passCounts[passCounts.length - 1]} test${passCounts[passCounts.length - 1] === 1 ? "" : "s"} passing` });
+  const off = [...new Set(recs.flatMap((r) => r.offPlan || []))];
+  if (off.length) out.push({ title: "Changes outside the plan", detail: `${off.length} file${off.length > 1 ? "s" : ""} no step lists: ${off.slice(0, 6).join(", ")}` });
+  return out;
+}
+export const gatePassCount = passCount;

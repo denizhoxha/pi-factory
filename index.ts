@@ -1,0 +1,1687 @@
+/**
+ * pi-factory: a deterministic harness around pi.
+ *
+ * The human approves the contract, the plan and the acceptance tests (`/factory approve`).
+ * The harness then drives milestones: it runs each gate itself, calls the model only for red gates,
+ * blocks writes to locked files, stops when an approved file changes, and records every step in
+ * factory/progress.jsonl.
+ *
+ * Commands: /factory status | approve | run | stop
+ */
+import { createHash, randomUUID } from "node:crypto";
+import { appendFileSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { cpSync, mkdirSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { createRequire } from "node:module";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { APPROVED_COPY, SNAPSHOTS, buildHtml, buildState, runAlive, snapshot, snapshotNames } from "./ui.ts";
+import { PLANNING, STAGES, type StageId, checkLight, checkStage, deriveWaves, flowPreview, isSlow, listMutants, promptList, PROMPTS, TOOLS, sourceFiles, stagePrompt, testFiles, validatePlan } from "./planning.ts";
+import { mkdtempSync, renameSync } from "node:fs";
+import { analyze, signalsText } from "./metrics.ts";
+import { families, fileHistory, forgetProject, snapshotDb, stats, syncDb, trend, whereSession } from "./db.ts";
+import { readEvents } from "./ui.ts";
+import { tmpdir } from "node:os";
+import { parseDecision } from "./decide.ts";
+import { DISK_SCAN, bareWait, judged, notAllowed, outsideDelete, segments } from "./regulator.ts";
+import { agentBrief, tryExample, tryOrigin, tryStart, tryState, tryStop, tryoutOf } from "./tryout.ts";
+import { type Rec, type StageDef, STAGE_TEMPLATES, buildView, gatePassCount, healthSignals, pipelineOf, readRecs, saveRec } from "./build.ts";
+
+/** `needs`: steps of the same milestone that must finish first. `check`: a command that tells whether this step alone is done. */
+type Step = { id: string; goal: string; files: string[]; needs?: string[]; check?: string };
+/** A milestone with `steps` is a parallel group: one fresh worker process per step, then the gate. Steps must not share files. */
+/** `approach: true`: the model first writes approach/<id>.md and the human approves it before any code. */
+type Milestone = { id: string; goal: string; gate: string; steps?: Step[]; approach?: boolean };
+type Plan = {
+  name: string; contract: string; approved: string[]; locked: string[];
+  maxAttempts: number; milestones: Milestone[]; humanGates?: string[];
+  /** How a person starts and tries the finished product: see tryout.ts. */
+  tryout?: any;
+  /** Per-milestone budget. When it runs out, the harness runs the gate mid-work and steers; after maxOverruns it stops for the human. */
+  budget?: { turns?: number; minutes?: number; tokens?: number; maxOverruns?: number };
+  /** Hard limit on output tokens for one run (main session plus workers). The run stops for the human when it is reached. */
+  cap?: { runTokens?: number };
+  /** Max worker processes at once (default 3). */
+  parallel?: number;
+  /** Run a read-only checker process at the end that tries to refute the result. */
+  checker?: boolean;
+  /** Lint hook: after every write/edit of a matching file, run the command ({file} = path). A failure is appended to the tool result. */
+  lint?: { files: string; run: string }[];
+  /** Regulator: ordered rules for bash commands; the first match on any segment decides. The reason tells the model what to do instead. */
+  rules?: { id: string; match: string; decision: "deny" | "allow"; reason?: string }[];
+  /** Project commands the model calls by name through the `check` tool, instead of writing scripts. */
+  commands?: Record<string, { run: string; description: string }>;
+  /** Stages every milestone passes between its green gate and its commit (default: review). Locked with the plan. */
+  pipeline?: StageDef[];
+  /** A light plan: one milestone, at most four files. The build stops and offers the full plan when it turns out bigger. */
+  light?: boolean;
+  /** false: never touch git (no integration branch, no worktrees, no commits). */
+  git?: boolean;
+};
+type GateResult = { pass: boolean; code: number; output: string; ms: number };
+
+const PLAN = "factory/plan.json";
+const APPROVALS = "factory/approvals.json";
+const PROGRESS = "factory/progress.jsonl";
+const WRITE_TOOLS = new Set(["write", "edit"]);
+const BASH_WRITES = /(\btee\b|\bsed\s+-[a-z]*i|\bperl\s+-[a-z]*i|\brm\b|\bmv\b|\bcp\b|\btruncate\b|\bchmod\b|\bln\b|writeFile|\bopen\([^)]*['"]w)/;
+const REDIRECT_TARGETS = /(?:^|[^0-9&>])>{1,2}\s*([^\s;|&>]+)/g;
+
+const globToRegex = (g: string) => new RegExp("^" + g.split("**").map((x) => x.split("*").map((y) => y.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join("[^/]*")).join(".*") + "$");
+const SELF = fileURLToPath(import.meta.url);
+/** Worker mode: this process is one step of a parallel group. It may write only its own files. */
+const WORKER_FILES: string[] | null = process.env.PI_FACTORY_WORKER_FILES ? JSON.parse(process.env.PI_FACTORY_WORKER_FILES) : null;
+const READ_ONLY = process.env.PI_FACTORY_READONLY === "1";
+/** An explorer may send requests to the running product and nowhere else, and may not save what comes back. */
+const TRY_ORIGIN = process.env.PI_FACTORY_TRY_ORIGIN || "";
+const tryCurl = (seg: string) => {
+  if (!TRY_ORIGIN || !/^\s*curl\b/.test(seg)) return false;
+  const urls = seg.match(/https?:\/\/[^\s'"|;&)]+/g) || [];
+  return urls.length > 0 && urls.every((u) => u === TRY_ORIGIN || u.startsWith(TRY_ORIGIN + "/")) && !/\s(-o|-O|-T|-K|--output|--remote-name|--upload-file|--config)\b/.test(seg);
+};
+const SPAWNED = !!process.env.PI_FACTORY_LOG;                 // this process is an agent the harness started, not the human's own pi
+const THINK_LIMIT = Number(process.env.PI_FACTORY_THINK_LIMIT) || 60_000;   // characters of thinking in one turn before a worker is stopped
+const STALL_MS = Number(process.env.PI_FACTORY_STALL_MS) || 240_000;        // silence from a worker before it counts as hung
+const CMD_LIMIT_S = Number(process.env.PI_FACTORY_CMD_LIMIT) || 120;        // longest a spawned agent's shell command may run
+
+export default async function (pi: any) {
+  // Loaded once per process, even when it is both installed globally and passed with -e.
+  if ((globalThis as any).__piFactoryLoaded) return;
+  (globalThis as any).__piFactoryLoaded = true;
+  const Type = await import("typebox").then((m: any) => m.Type).catch(() => null);
+  let root = "";
+  let plan: Plan | null = null;
+  let running = false;
+  let current = -1;
+  let attempts = 0;
+  let turns = 0;
+  let tokensIn = 0;
+  let tokensOut = 0;
+  let approvalsAtStart = "";
+  let scanning = false;
+  let msTurns = 0;      // turns spent in the current budget window
+  let msStart = 0;      // start of the current budget window
+  let overruns = 0;     // budget windows used up on the current milestone
+  let msTokens = 0;     // output tokens spent in the current budget window
+  let awaiting = "";    // milestone whose approach note the model is writing
+  let runNo = 0;        // which run of this project this is (1, 2, …): sessions are grouped by it
+  let lastCtx: any = null;
+  let gitOn = false; let branch = ""; let ident: string[] = [];
+  const mainRecs = new Map<string, Rec>();   // the main session's share of each milestone, in this run
+  const startMilestone = (i: number) => { current = i; attempts = 0; overruns = 0; msTurns = 0; msTokens = 0; msStart = Date.now(); };
+  // Planning state (factory/planning.json): which stage the human and the model are in before the first approval.
+  type Planning = { active: boolean; idea: string; stage: StageId | "light"; light?: boolean; problems: string[]; testcheck?: any; quick?: any; rework?: { milestone: string }; autostart?: boolean; autoFix?: { stage: string; n: number }; accepted?: Record<string, string> };
+  let planning: Planning | null = null;
+  let triage: any = null;   // the suggestion for the idea the human typed: light plan, full plan, or keep talking
+  const chat: { role: string; text: string; at: string }[] = [];
+  let working = false;
+  let ideaDraft = "";
+  let session = { id: "", file: "" };   // the pi session driving this project, so the human can find and resume it
+  // A question the model asked with the ask_human tool, waiting for a click or a typed answer in the window.
+  let pending: { id: string; question: string; options: { label: string; description?: string }[]; recommended?: string; resolve: (a: string) => void } | null = null;   // /factory ui <idea> prefills the idea box
+
+  // ---------- helpers ----------
+  const abs = (p: string) => (isAbsolute(p) ? p : join(root, p));
+  const rel = (p: string) => relative(root, resolve(root, p));
+  const matches = (p: string, pattern: string) =>
+    pattern.endsWith("/**") ? p === pattern.slice(0, -3) || p.startsWith(pattern.slice(0, -2)) : p === pattern;
+  // Nothing is locked while the human and the model are still planning: locks protect what was approved.
+  // The model may never edit the prompts it is given, in any phase.
+  const isLocked = (p: string) => rel(p).startsWith("factory/stages/") || rel(p) === "factory/settings.json" || (!!plan && !planning?.active && plan.locked.some((pat) => matches(rel(p), pat)));
+
+  function listFiles(pattern: string): string[] {
+    if (!pattern.endsWith("/**")) return existsSync(abs(pattern)) ? [pattern] : [];
+    const out: string[] = [];
+    const walk = (d: string) => {
+      if (!existsSync(abs(d))) return;
+      for (const name of readdirSync(abs(d)).sort()) {
+        const p = `${d}/${name}`;
+        statSync(abs(p)).isDirectory() ? walk(p) : out.push(p);
+      }
+    };
+    walk(pattern.slice(0, -3));
+    return out;
+  }
+  const hashFile = (p: string) => createHash("sha256").update(readFileSync(abs(p))).digest("hex");
+  const approvedHashes = () => {
+    const files: Record<string, string> = {};
+    for (const pat of plan!.approved) for (const f of listFiles(pat)) files[f] = hashFile(f);
+    return files;
+  };
+
+  /** Deterministic lock check: every approved file must match approvals.json, and approvals.json must not change. */
+  function checkApprovals(): { ok: boolean; problems: string[] } {
+    if (!existsSync(abs(APPROVALS))) return { ok: false, problems: ["not approved yet: run /factory approve"] };
+    const raw = readFileSync(abs(APPROVALS), "utf8");
+    if (running && approvalsAtStart && raw !== approvalsAtStart) return { ok: false, problems: [`${APPROVALS} changed during the run`] };
+    const want: Record<string, string> = JSON.parse(raw).files;
+    const have = approvedHashes();
+    const problems: string[] = [];
+    for (const f of new Set([...Object.keys(want), ...Object.keys(have)])) {
+      if (!(f in have)) problems.push(`${f}: missing`);
+      else if (!(f in want)) problems.push(`${f}: added after approval`);
+      else if (want[f] !== have[f]) problems.push(`${f}: changed after approval`);
+    }
+    return { ok: problems.length === 0, problems };
+  }
+
+  async function gate(m: Milestone): Promise<GateResult> {
+    const t = Date.now();
+    const r = await pi.exec("bash", ["-c", m.gate], { cwd: root, timeout: 600_000 });
+    const output = `${r.stdout || ""}${r.stderr || ""}`.trim();
+    return { pass: r.code === 0, code: r.code, output, ms: Date.now() - t };
+  }
+
+  const log = (event: string, data: Record<string, unknown> = {}) => {
+    mkdirSync(abs("factory"), { recursive: true });
+    appendFileSync(process.env.PI_FACTORY_LOG || abs(PROGRESS), JSON.stringify({ at: new Date().toISOString(), event, ...data }) + "\n");
+    pushState(); metricsChanged();
+  };
+
+  /** Named project commands: the same ones for the model (`check` tool) and for the human (window). */
+  function commandList(): Record<string, { run: string; description: string }> {
+    const cmds: Record<string, { run: string; description: string }> = { ...(plan?.commands || {}) };
+    if (plan && running && current >= 0) cmds.gate = { run: plan.milestones[current].gate, description: "Run the current milestone's gate" };
+    return cmds;
+  }
+  async function runCommand(name: string, rawArgs: string | undefined, by: string): Promise<{ code: number; text: string }> {
+    const cmds = commandList();
+    const list = Object.entries(cmds).map(([n, c]) => `${n}: ${c.description}`).join("\n") || "(no commands)";
+    const c = cmds[name];
+    if (!c) return { code: 1, text: name === "list" ? list : `Unknown command "${name}". Available:\n${list}` };
+    const args = String(rawArgs || "").replace(/'/g, "'\\''");
+    const r = await pi.exec("bash", ["-c", c.run.includes("{args}") ? c.run.split("{args}").join(args) : c.run], { cwd: root, timeout: 600_000 });
+    log("check", { name, code: r.code, by });
+    return { code: r.code, text: `exit ${r.code}\n${tail(`${r.stdout || ""}${r.stderr || ""}`.trim(), 60)}` };
+  }
+
+  // ---------- window (/factory ui) ----------
+  let win: any = null;
+  let winTimer: any = null;
+  // Until the plan gives the project a name, it is called after its folder.
+  const folderName = () => (root.split("/").filter(Boolean).pop() || "project").replace(/\.nosync$/, "");
+  const EMPTY_PLAN: any = { get name() { return folderName(); }, milestones: [], approved: [], locked: [], maxAttempts: 0 };
+  /** The product's own files (what the build writes), for the Documents list: text files up to two folders deep. */
+  function productFiles(): string[] {
+    const out: string[] = []; const ok = /\.(m?js|ts|html|css|md|json)$/;
+    const walk = (d: string, depth: number) => {
+      let names: string[] = []; try { names = readdirSync(abs(d || ".")).sort(); } catch { return; }
+      for (const n of names) {
+        if (n.startsWith(".") || ["factory", "node_modules", "approach", "scratch"].includes(n) || out.length >= 40) continue;
+        const p = d ? `${d}/${n}` : n; let st; try { st = statSync(abs(p)); } catch { continue; }
+        if (st.isDirectory()) { if (depth < 2) walk(p, depth + 1); } else if (ok.test(n) && n !== "AGENTS.md") out.push(p);
+      }
+    };
+    walk("", 0); return out;
+  }
+  const approachState = () => (plan?.milestones || []).filter((m) => m.approach).map((m) => {
+    const f = `approach/${m.id}.md`; const exists = existsSync(abs(f));
+    const text = exists ? readFileSync(abs(f), "utf8") : "";
+    const conflict = (text.match(/^\s*CONTRACT-CONFLICT:\s*(.+)$/m) || [])[1] || "";
+    return { id: m.id, exists, approved: exists && approachApproved(m), text, conflict, faults: exists && !conflict ? approachFaults(text) : [],
+      departs: text.split("\n").filter((l) => /DEPARTS:/.test(l)).map((l) => l.replace(/^\s*[-*]\s*/, "").replace(/\*\*/g, "").trim().slice(0, 300)) };
+  });
+  // ---------- try it: the harness starts the built product for the human, before anything is merged ----------
+  let tryAgentState: { state: string; startedAt: number } | null = null;
+  function tryView() {
+    if (!plan || running || !plan.milestones.length || !plan.milestones.every(isDelivered)) return null;
+    const ev = sinceApproved(); let last = -1;
+    for (let i = ev.length - 1; i >= 0; i--) if (ev[i].event === "delivered") { last = i; break; }
+    const after = ev.slice(last + 1).reverse();
+    const checks = (plan.humanGates || []).map((text, i) => { const e = after.find((x) => x.event === "human-check" && x.index === i);
+      return { text, ok: e && typeof e.ok === "boolean" ? e.ok : null, note: e?.note || "", at: e?.at || "" }; });
+    const ag = after.find((x) => x.event === "tryout-agent");
+    return { spec: tryoutOf(plan, root), ...tryState(), checks, branch: branch || lastEvent((e) => e.event === "git" && e.on)?.branch || "",
+      agent: tryAgentState || (ag ? { state: "done", at: ag.at, report: ag.report || "", tokensOut: ag.tokensOut || 0, ms: ag.ms || 0 } : null) };
+  }
+  async function tryAgent() {
+    const t = tryoutOf(plan!, root); const origin = tryOrigin(); const last = plan!.milestones[plan!.milestones.length - 1];
+    tryAgentState = { state: "running", startedAt: Date.now() }; pushState();
+    try {
+      const r = await runPi(stagePrompt("tryout.md", { brief: agentBrief(t, plan!.humanGates || []) }, root), { PI_FACTORY_READONLY: "1", ...(origin ? { PI_FACTORY_TRY_ORIGIN: origin } : {}) }, "explorer", 10, root, { role: "explorer", milestone: last.id, stage: "tryout" });
+      r.rec.verdict = `${(r.text.match(/^CHECK \d+: PASS/gm) || []).length} pass, ${(r.text.match(/^CHECK \d+: FAIL/gm) || []).length} fail`; saveRec(root, r.rec);
+      log("tryout-agent", { report: r.text.slice(0, 3000), tokensOut: r.tokensOut, ms: r.ms, turns: r.turns });
+    } finally { tryAgentState = null; pushState(); }
+  }
+  const liveState = () => ({
+    tryout: tryView(),
+    ...buildState(root, plan || EMPTY_PLAN, { running, scanning, current, approvals: plan ? checkApprovals() : { ok: false, problems: ["no plan yet"] } }),
+    hasPlan: !!plan, planning, tcStamp: tcStamp(), tcRuns: planning?.active && planning.stage === "testcheck" ? readEvents(root).filter((e) => e.event === "testcheck" && e.ok !== undefined).slice(-12).map((e) => ({ at: e.at, ok: !!e.ok, rate: e.rate || 0, mutants: e.mutants || 0, failing: e.failing || 0 })) : [], revision: readEvents(root).filter((e) => e.event === "approved").length, ideaDraft, gateWatch, triage, light: lightView(),
+    build: plan ? buildView(root, plan, { running, current, working, agents, branch, gateWatch, mainId: session.id, awaiting, cap: capNow() }) : null,
+    pipelineEditable: !running, stageTemplates: Object.values(STAGE_TEMPLATES).map((t) => { const sc = t.kind === "command" ? (String(t.run || "").match(/\btools\/[\w./-]+/) || [])[0] : ""; return sc && !existsSync(abs(sc)) ? { ...t, missing: sc } : t; }), pipeline: plan ? pipelineOf(plan) : [],
+    agents: agents.filter((a) => a.role !== "main").slice(-12).map((a) => ({ ...a, task: undefined, seconds: Math.round(((a.ended || Date.now()) - a.started) / 1000) })), changed: changedSinceAccepted(), tests: testFiles(root), product: productFiles(),
+    exists: Object.fromEntries(["factory/draft/DECISIONS.md", "factory/CONTRACT.md", "factory/plan.json", "factory/IMPROVEMENTS.md"].map((f) => [f, existsSync(abs(f))])), session, sessions: sessionList(), question: pending ? { id: pending.id, question: pending.question, options: pending.options, recommended: pending.recommended } : null, flow: plan ? flowPreview(plan) : null, stages: STAGES.map((st) => ({ id: st.id, title: st.title })), chat: chat.slice(-200), working, awaiting,
+    approaches: approachState(), spent: { runTokens: tokensOut, cap: plan?.cap?.runTokens || 0, msTokens, msCap: plan?.budget?.tokens || 0 },
+    commands: Object.entries(plan?.commands || {}).map(([name, c]) => ({ name, description: c.description, takesArgs: c.run.includes("{args}") })) });
+  // Metrics are pushed, not polled: whatever changes the numbers (a finished model turn of pi or of a worker, a logged
+  // event) calls metricsChanged(), and the window gets fresh numbers if its Metrics tab is open. `var`: log() may run first.
+  var metricsWatch = ""; var metricsPush: any = null;
+  /** When the last test check was measured, and when the contract or a test last changed: a result older than those is out of date. */
+  function tcStamp(): { at: number; changed: number; file: string } | null {
+    const tc = planning?.testcheck; if (!tc || tc.state) return null;
+    let at = Number(tc.at) || 0;
+    if (!at) { try { const e = readEvents(root).filter((x) => x.event === "testcheck" && x.ok !== undefined).pop(); at = e ? Date.parse(e.at) : 0; } catch { /* no log */ } }
+    let changed = 0, file = "";
+    const look = (p: string) => { try { const t = statSync(abs(p)).mtimeMs; if (t > changed) { changed = t; file = p; } } catch { /* gone */ } };
+    look("factory/CONTRACT.md"); try { for (const n of readdirSync(abs("factory/acceptance"))) look(`factory/acceptance/${n}`); } catch { /* none yet */ }
+    return { at, changed, file };
+  }
+  function metricsChanged() {
+    if (!metricsWatch || metricsPush || !win || !lastCtx) return;
+    metricsPush = setTimeout(() => {
+      metricsPush = null; if (!win || !metricsWatch) return;
+      try { recordMetrics(lastCtx); pushState({ metrics: { ...sessionMetrics(lastCtx, metricsWatch), trend: trend(root), families: families(root), pushed: true } }); } catch { /* the next change tries again */ }
+    }, 1500);
+  }
+  function pushState(extra: Record<string, unknown> = {}) {
+    if (!win) return;
+    try { win.send(`window.__factory(${JSON.stringify({ state: liveState(), ...extra }).replace(/</g, "\\u003c")});`); } catch { /* window closed */ }
+  }
+  async function loadGlimpse(): Promise<any> {
+    try { return { mod: await import("glimpseui"), entry: createRequire(import.meta.url).resolve("glimpseui") }; } catch { /* not installed here: borrow pi-diff-review's copy */ }
+    const home = process.env.PI_FACTORY_GLIMPSE || join(process.env.HOME || "", ".pi/agent/git/github.com/badlogic/pi-diff-review/package.json");
+    const entry = createRequire(home).resolve("glimpseui");
+    return { mod: await import(entry), entry };
+  }
+  /**
+   * The Dock names a window after its program. Glimpse's program is called "glimpse", so the window host is copied
+   * into a small app bundle named Factory, with its own icon. Built once, refreshed when Glimpse is updated.
+   */
+  function factoryApp(glimpseEntry: string): string | null {
+    try {
+      if (process.platform !== "darwin") return null;
+      const src = join(dirname(glimpseEntry), "glimpse"); if (!existsSync(src)) return null;
+      const app = join(process.env.HOME || "", ".pi/agent/pi-factory/Factory.app"); const bin = join(app, "Contents/MacOS/Factory");
+      if (!existsSync(bin) || statSync(bin).mtimeMs < statSync(src).mtimeMs) {
+        mkdirSync(join(app, "Contents/MacOS"), { recursive: true }); mkdirSync(join(app, "Contents/Resources"), { recursive: true });
+        cpSync(src, bin); cpSync(join(dirname(SELF), "assets/Factory.icns"), join(app, "Contents/Resources/Factory.icns"));
+        writeFileSync(join(app, "Contents/Info.plist"), `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleName</key><string>Factory</string><key>CFBundleDisplayName</key><string>Factory</string>
+  <key>CFBundleIdentifier</key><string>local.pi-factory.window</string><key>CFBundleExecutable</key><string>Factory</string>
+  <key>CFBundleIconFile</key><string>Factory</string><key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>0.2</string><key>NSHighResolutionCapable</key><true/>
+</dict></plist>
+`);
+      }
+      return bin;
+    } catch { return null; }
+  }
+  async function diffFor(id: string): Promise<{ id: string; title: string; text: string }> {
+    const ids = plan!.milestones.map((m) => m.id); const have = new Set(snapshotNames(root));
+    const before = ["base", ...ids.slice(0, ids.indexOf(id))].reverse().find((n) => have.has(n));
+    if (!before) return { id, title: "Nothing recorded yet. The harness records the files when a run starts and each time a gate turns green.", text: "" };
+    const finished = have.has(id); const after = finished ? join(SNAPSHOTS, id) : ".";
+    const r = await pi.exec("diff", ["-ruN", "-x", "factory", "-x", "node_modules", "-x", ".git", "-x", "scratch", "-x", ".*", join(SNAPSHOTS, before), after], { cwd: root, timeout: 30_000 });
+    const from = before === "base" ? "the start of the run" : `when ${before} turned green`;
+    const title = finished ? `What changed from ${from} until ${id} turned green` : `What has changed since ${from} (${id} is not finished)`;
+    return { id, title, text: (r.stdout || "").split("\n").slice(0, 4000).join("\n") };
+  }
+  async function approvalDiff(): Promise<{ files: string[]; text: string }> {
+    const files = Object.keys(approvedHashes());
+    if (!existsSync(abs(APPROVED_COPY))) return { files, text: "" };
+    let text = "";
+    for (const f of files) {
+      const r = await pi.exec("diff", ["-uN", join(APPROVED_COPY, f), f], { cwd: root, timeout: 10_000 });
+      if (r.code !== 0) text += r.stdout || "";
+    }
+    return { files, text };
+  }
+  /**
+   * A change to the plan made by the human in the window (limits, pipeline). The click is the approval: only this change is written,
+   * a change that would make the plan invalid is refused, and the lock on plan.json is renewed for exactly this change.
+   * The model has no way to call this.
+   */
+  function humanPlanChange(what: string, change: (pj: any) => void, detail: any = {}): string[] {
+    const wasOk = checkApprovals().ok; const raw = readFileSync(abs(PLAN), "utf8"); const before = new Set(validatePlan(root));
+    const pj = JSON.parse(raw); change(pj); writeFileSync(abs(PLAN), JSON.stringify(pj, null, 2) + "\n");
+    const faults = validatePlan(root).filter((f) => !before.has(f));
+    if (faults.length) { writeFileSync(abs(PLAN), raw); loadPlanOnly(); return faults; }
+    loadPlanOnly();
+    if (wasOk) { const a = readApprovals(); a.files = { ...(a.files || {}), [PLAN]: hashFile(PLAN) }; writeFileSync(abs(APPROVALS), JSON.stringify(a, null, 1) + "\n");
+      try { mkdirSync(dirname(abs(join(APPROVED_COPY, PLAN))), { recursive: true }); cpSync(abs(PLAN), abs(join(APPROVED_COPY, PLAN))); } catch { /* no copy yet */ } }
+    if (planning?.accepted?.[PLAN]) { planning.accepted[PLAN] = hashFile(PLAN); try { cpSync(abs(PLAN), abs(join(ACCEPTED, PLAN))); } catch { /* no copy */ } savePlanning(); }
+    log(what, { by: "human", ...detail });
+    return [];
+  }
+  /** The token cap in force: the plan's cap plus what the human added in the window since the last approval. A new approval starts again from the plan's cap. */
+  const capNow = (): number => (plan?.cap?.runTokens ? plan.cap.runTokens + (readApprovals().allowance || 0) : 0);
+  const readApprovals = (): any => { try { return JSON.parse(readFileSync(abs(APPROVALS), "utf8")); } catch { return {}; } };
+  const approachApproved = (m: Milestone) => {
+    const f = `approach/${m.id}.md`;
+    return existsSync(abs(f)) && readApprovals().approaches?.[m.id] === hashFile(f);
+  };
+  function approveApproach(id: string) {
+    const a = readApprovals(); a.approaches = { ...(a.approaches || {}), [id]: hashFile(`approach/${id}.md`) };
+    writeFileSync(abs(APPROVALS), JSON.stringify(a, null, 1) + "\n");
+    log("approach-approved", { milestone: id });
+  }
+  let approachTries = 0, approachOver = 0;
+  const rejected: Record<string, { why: string; text: string }> = {};
+  /** Shape of an approach note, checked by code: the six headings, short bullets under each, and no prose blocks. Its meaning is the human's to judge. */
+  function approachFaults(md: string): string[] {
+    const p: string[] = []; const lines = md.split("\n");
+    const heads = ["Method", "Contract", "Data", "Cost", "Risks", "Fallback"];
+    for (const h of heads) {
+      const i = lines.findIndex((l) => new RegExp(`^##\\s+${h}\\s*$`, "i").test(l.trim()));
+      if (i < 0) { p.push(`no "## ${h}" heading`); continue; }
+      let j = i + 1; const body: string[] = []; while (j < lines.length && !/^##\s/.test(lines[j])) { if (lines[j].trim()) body.push(lines[j]); j++; }
+      const bullets = body.filter((l) => /^\s*[-*]\s+\S/.test(l));
+      if (!bullets.length) p.push(`"## ${h}" has no bullets`);
+      if (body.some((l) => !/^\s*[-*]\s+\S/.test(l) && !/^\s{2,}\S/.test(l))) p.push(`"## ${h}" has prose outside bullets: use one short line per bullet`);
+      if (bullets.some((l) => l.length > 260)) p.push(`a bullet under "## ${h}" is longer than 260 characters: split it`);
+      if (h === "Cost" && bullets.some((l) => !/^\s*[-*]\s+\**(Measured|Estimated)\b/i.test(l))) p.push(`every bullet under "## Cost" must start with "Measured:" or "Estimated:"`);
+    }
+    if (lines.filter((l) => l.trim()).length > 45) p.push("longer than 40 lines");
+    return p;
+  }
+  /** What the model gets when it enters a milestone: the approach request first, when one is needed; otherwise the brief. */
+  function enter(m: Milestone, r: GateResult): string {
+    if (m.approach && !approachApproved(m)) {
+      awaiting = m.id; log("approach-requested", { milestone: m.id });
+      const back = rejected[m.id]; delete rejected[m.id];
+      return stagePrompt("approach.md", { id: m.id, goal: m.goal }, root) + (back ? `\n\nThe human sent your previous note back. Their reason:\n${back.why}\n\nFirst check their reason against the contract. An approach note cannot change what the contract decides or what the acceptance tests check. If doing what they ask would break a contract decision, a requirement or an acceptance test, do NOT write a note that quietly keeps the contract's way: write approach/${m.id}.md with a single line \`CONTRACT-CONFLICT: <what they ask> conflicts with <the decision or requirement, quoted>; it needs a change to the contract and tests\` and stop.\n\nYour previous note, for reference (do not copy what they rejected):\n${back.text.slice(0, 3000)}` : "");
+    }
+    const approach = m.approach ? `\n\nThe human approved this approach (approach/${m.id}.md). Follow it. If it cannot work, stop and say why; do not switch methods on your own.\n${readFileSync(abs(`approach/${m.id}.md`), "utf8")}` : "";
+    return brief(m, r) + approach;
+  }
+  function doApprove(): number {
+    const files = approvedHashes();
+    writeFileSync(abs(APPROVALS), JSON.stringify({ by: "human", at: new Date().toISOString(), files, approaches: readApprovals().approaches || {} }, null, 1) + "\n");
+    if (planning?.active) { planning.active = false; planning.stage = "approve"; savePlanning(); }
+    rmSync(abs(APPROVED_COPY), { recursive: true, force: true });
+    for (const f of Object.keys(files)) { mkdirSync(dirname(abs(join(APPROVED_COPY, f))), { recursive: true }); cpSync(abs(f), abs(join(APPROVED_COPY, f))); }
+    log("approved", { files: Object.keys(files).length, revision: readEvents(root).filter((e) => e.event === "approved").length + 1 });
+    return Object.keys(files).length;
+  }
+  async function doRun(ctx: any) {
+    const lock = checkApprovals();
+    if (!lock.ok) return ctx.ui.notify(`factory: cannot run. approvals: ${lock.problems.join("; ")}`, "error");
+    if (running || scanning) return ctx.ui.notify("factory: a run is already active (use /factory stop first)", "warning");
+    tryStop("a new run started");
+    scanning = true; pushState(); ctx.ui.notify("factory: scanning gates… (a browser gate can take ~15 s)", "info");
+    approvalsAtStart = readFileSync(abs(APPROVALS), "utf8");
+    // The cap covers all work under the plan as it is approved now, not one click of Run: stopping and running again does not refill it.
+    // Approving a new revision does, because that is the human deciding to spend more.
+    turns = 0; tokensIn = 0; tokensOut = 0;
+    try { const since = Date.parse(lastEvent((e) => e.event === "approved")?.at || "") || 0; saveMain();
+      tokensOut = [...new Map(readRecs(root).map((r) => [r.id, r] as const)).values()].filter((r) => r.started >= since && r.stage !== "triage" && r.stage !== "planning").reduce((n, r) => n + (r.tokensOut || 0), 0); } catch { /* no records yet */ }
+    if (!snapshotNames(root).length) snapshot(root, "base");
+    modelArg = ctx.model?.provider && ctx.model?.id ? `${ctx.model.provider}/${ctx.model.id}` : "";
+    lastCtx = ctx; runNo = readEvents(root).filter((e) => e.event === "run").length + 1; mainRecs.clear();
+    fanned.clear(); running = true; log("run", {});
+    try { writeFileSync(abs("factory/.run.lock"), JSON.stringify({ pid: process.pid, at: new Date().toISOString() })); } catch { /* no folder */ }
+    await gitSetup();
+    const next = await advance(0).finally(() => { scanning = false; });
+    if (!running) return;
+    if (next.index === -1) { if (plan!.checker) await runChecker(); return stop(ctx, `all ${plan!.milestones.length} gates are green`); }
+    startMilestone(next.index);
+    pi.sendUserMessage(enter(plan!.milestones[current], next.result!));
+  }
+  async function openWindow(ctx: any) {
+    if (win) { pushState(); return ctx.ui.notify("factory: the window is already open", "info"); }
+    noteSession(ctx, "window");
+    const g = await loadGlimpse(); const { open } = g.mod;
+    const host = factoryApp(g.entry); const before = process.env.GLIMPSE_BINARY_PATH;
+    if (host) process.env.GLIMPSE_BINARY_PATH = host;   // only for this window: other extensions keep the stock host
+    if (!chat.length) {
+      try {
+        for (const e of ctx.sessionManager.getEntries()) {
+          const m = e.message; if (e.type !== "message" || !m || (m.role !== "user" && m.role !== "assistant")) continue;
+          const text = typeof m.content === "string" ? m.content : (m.content || []).filter((c: any) => c.type === "text").map((c: any) => c.text).join("\n");
+          const stage = m.role === "user" && text.match(/^# (Planning stage [^\n]+)/);
+          if (text.trim()) chat.push({ role: stage ? "tool" : m.role, text: (stage ? `harness → pi: ${stage[1]}` : text).slice(0, 6000), at: e.timestamp || "" });
+        }
+      } catch { /* no history */ }
+    }
+    win = open(buildHtml(liveState()), { width: 1240, height: 820, title: `pi-factory · ${plan?.name || folderName()}` });
+    if (host) { if (before === undefined) delete process.env.GLIMPSE_BINARY_PATH; else process.env.GLIMPSE_BINARY_PATH = before; }
+    winTimer = setInterval(() => pushState(), 4000);
+    if (planning?.active && !working) refreshProblems().then(() => setTimeout(() => { if (ctx.isIdle?.() !== false) autoFix(ctx, true); }, 1500)).catch(() => {});   // also shows runs driven from another session
+    win.on("closed", () => { clearInterval(winTimer); win = null; metricsWatch = ""; });
+    win.on("message", async (msg: any) => {
+      try {
+        if (!plan && ["approve", "run", "scan", "gate", "diff", "approval", "approve-approach", "command"].includes(msg.type)) { pushState({ done: true, approval: { files: [], text: "" } }); return; }
+        if (msg.type === "approve") { if (!running && !liveState().elsewhere) doApprove(); pushState({ approval: await approvalDiff() }); }
+        else if (msg.type === "run") await doRun(ctx);
+        else if (msg.type === "stop") stop(ctx, "stopped by the human");
+        else if (msg.type === "scan") { for (const m of plan!.milestones) { const r = await gate(m); log("gate", { milestone: m.id, pass: r.pass, ms: r.ms, by: "harness-scan", out: tail(r.output, 30) }); } pushState({ done: true }); }
+        else if (msg.type === "gate") { const m = plan!.milestones.find((x) => x.id === msg.id)!; const r = await gate(m); log("gate", { milestone: m.id, pass: r.pass, ms: r.ms, by: "harness-scan", out: tail(r.output, 30) }); pushState({ gate: { id: m.id, out: r.output } }); }
+        else if (msg.type === "answer") { if (pending && pending.id === msg.id) { const p = pending; pending = null; addChat("user", String(msg.text || "")); p.resolve(String(msg.text || "")); } }
+        else if (msg.type === "accepted-diff") {
+          const r = await pi.exec("diff", ["-uN", join(ACCEPTED, msg.path), msg.path], { cwd: root, timeout: 10_000 });
+          pushState({ acceptedDiff: { path: msg.path, text: (r.stdout || "").split("\n").slice(0, 1500).join("\n") } });
+        }
+        else if (msg.type === "accept-again") { if (planning?.accepted && existsSync(abs(msg.path))) { planning.accepted[msg.path] = hashFile(msg.path); cpSync(abs(msg.path), abs(join(ACCEPTED, msg.path))); savePlanning(); } pushState({ done: true }); }
+        else if (msg.type === "metrics-watch") { if (!msg.on) metricsWatch = ""; }
+        else if (msg.type === "metrics") { metricsWatch = msg.scope === "session" ? "session" : "project"; recordMetrics(ctx); pushState({ metrics: { ...sessionMetrics(ctx, msg.scope === "session" ? "session" : "project"), trend: trend(root), families: families(root) } }); }
+        else if (msg.type === "improve") { const a = sessionMetrics(ctx); log("improve", { signals: a.signals.length }); say(stagePrompt("improve.md", { signals: signalsText(a) }, root), ctx); }
+        else if (msg.type === "prompts") pushState({ prompts: promptsPayload(ctx) });
+        else if (msg.type === "prompt-save") {
+          // A per-project copy of a prompt. Only the human can write it; the model is blocked from factory/stages/.
+          if (PROMPTS.some((p) => p.file === msg.file) && String(msg.text || "").trim()) {
+            if (msg.scope === "global") {
+              // The default for every project: the file inside pi-factory itself. The previous text is kept beside it.
+              const dir = join(dirname(SELF), "stages"); const bak = join(dir, ".backup"); mkdirSync(bak, { recursive: true });
+              cpSync(join(dir, msg.file), join(bak, `${new Date().toISOString().replace(/[:.]/g, "-")}-${msg.file}`));
+              writeFileSync(join(dir, msg.file), String(msg.text)); log("prompt-default-changed", { file: msg.file });
+            } else { mkdirSync(abs("factory/stages"), { recursive: true }); writeFileSync(abs(`factory/stages/${msg.file}`), String(msg.text)); log("prompt-override", { file: msg.file }); }
+          }
+          pushState({ prompts: promptsPayload(ctx) });
+        }
+        else if (msg.type === "prompt-reset") {
+          const f = `factory/stages/${msg.file}`;
+          if (PROMPTS.some((p) => p.file === msg.file) && existsSync(abs(f))) { const dest = `factory/.archive/${new Date().toISOString().replace(/[:.]/g, "-")}`; mkdirSync(abs(dest), { recursive: true }); renameSync(abs(f), abs(join(dest, msg.file))); log("prompt-reset", { file: msg.file }); }
+          pushState({ prompts: promptsPayload(ctx) });
+        }
+        else if (msg.type === "agent-model") {
+          if (["reference", "worker", "checker", "reviewer"].includes(msg.role)) {
+            const st = settings(); st.models = { ...(st.models || {}) }; if (msg.model) st.models[msg.role] = String(msg.model); else delete st.models[msg.role];
+            mkdirSync(abs("factory"), { recursive: true }); writeFileSync(abs(SETTINGS), JSON.stringify(st, null, 1) + "\n"); log("agent-model", { role: msg.role, model: msg.model || "(same as main session)" });
+          }
+          pushState({ prompts: promptsPayload(ctx) });
+        }
+        else if (msg.type === "restart") {
+          // Stop whatever is running, then run the command in the main session: only a command can replace the session.
+          if (pending) { const p = pending; pending = null; p.resolve("(the human restarted planning)"); }
+          try { ctx.abort?.(); } catch { /* idle */ }
+          setTimeout(() => pi.sendUserMessage("/factory restart", { expandPromptTemplates: true }), 900);
+        }
+        else if (msg.type === "chat") { if (planning?.autoFix) { planning.autoFix = undefined; savePlanning(); } if (pending) { const p = pending; pending = null; addChat("user", String(msg.text || "")); p.resolve(String(msg.text || "")); } else say(String(msg.text || ""), ctx); }
+        else if (msg.type === "new") { triage = null; startPlanning(String(msg.idea || ""), ctx); }
+        else if (msg.type === "triage") await runTriage(String(msg.idea || ""), ctx);
+        else if (msg.type === "triage-clear") { triage = null; pushState(); }
+        else if (msg.type === "start-light") startLight(String(msg.idea || ""), ctx);
+        else if (msg.type === "escalate-full") {
+          // The light plan is put away and the same idea goes through the full path, with what the light attempt showed.
+          const e = lastEvent((x) => x.event === "escalate"); const idea = planning?.idea || plan?.name || "";
+          if (!running && idea) { const dest = `factory/.archive/${new Date().toISOString().replace(/[:.]/g, "-")}`; for (const f of [PLAN, APPROVALS, "factory/evidence"]) if (existsSync(abs(f))) { mkdirSync(abs(dest), { recursive: true }); renameSync(abs(f), abs(join(dest, f.split("/").pop()!))); }
+            loadPlanOnly(); startPlanning(`${idea}\n\n(A light attempt at this was stopped: ${(e?.reasons || []).map((x: any) => `${x.title} (${x.detail})`).join("; ")}. Plan it fully.)`, ctx); }
+        }
+        else if (msg.type === "stage-check") { await refreshProblems(); pushState({ done: true }); }
+        else if (msg.type === "stage-next") await nextStage(ctx, !!msg.skip);
+        else if (msg.type === "stage-fix") { if (planning) { planning.autoFix = undefined; savePlanning(); } if (planning?.problems.length) say(`The check for this planning stage found problems. Fix them:\n- ${planning.problems.join("\n- ")}`, ctx); }
+        else if (msg.type === "testcheck") await runTestcheck(ctx);
+        else if (msg.type === "replan") { planning = { active: true, idea: planning?.idea || plan?.name || "", stage: msg.stage || "contract", problems: [] }; savePlanning(); log("replan", { stage: planning.stage }); }
+        else if (msg.type === "file-history") { recordMetrics(ctx); pushState({ fileHistory: { path: msg.path, rows: fileHistory(root, msg.path) } }); }
+        else if (msg.type === "doc") pushState({ doc: { path: msg.path, text: existsSync(abs(msg.path)) && !statSync(abs(msg.path)).isDirectory() ? readFileSync(abs(msg.path), "utf8").slice(0, 200_000) : "(does not exist yet)" } });
+        else if (msg.type === "limits-set") {
+          // Limits are money and time, so they are the human's to set, at any time, from the window. The click is the approval:
+          // only these numbers change in the plan, and the lock on plan.json is renewed for exactly that change.
+          if (running || !plan) ctx.ui.notify("factory: stop the run before changing its limits", "warning");
+          else {
+            const num = (v: any, lo: number, hi: number) => (v === null || v === "" || v === undefined ? undefined : Math.max(lo, Math.min(hi, Math.round(Number(v)))));
+            const cap = num(msg.cap, 0, 20_000_000), tokens = num(msg.tokens, 1000, 5_000_000), minutes = num(msg.minutes, 1, 600);
+            const was = { cap: plan.cap?.runTokens || 0, tokens: plan.budget?.tokens || 0, minutes: plan.budget?.minutes || 0 };
+            const faults = humanPlanChange("limits", (pj) => {
+              if (cap !== undefined) { if (cap === 0) delete pj.cap; else pj.cap = { ...(pj.cap || {}), runTokens: cap }; }
+              pj.budget = { ...(pj.budget || {}), ...(tokens !== undefined ? { tokens } : {}), ...(minutes !== undefined ? { minutes } : {}) };
+            }, { before: was, after: { cap: cap ?? was.cap, tokens: tokens ?? was.tokens, minutes: minutes ?? was.minutes } });
+            if (faults.length) ctx.ui.notify(`factory: these limits were not saved:\n- ${faults.join("\n- ")}`, "warning");
+          }
+          pushState({ done: true });
+        }
+        else if (msg.type === "cap-add") {
+          // The human grants more tokens for this revision. It is their decision, recorded with the approval; the plan itself is not changed.
+          const add = Math.max(0, Math.min(2_000_000, Math.round(Number(msg.tokens) || 0)));
+          if (!running && plan && add) { const a = readApprovals(); a.allowance = (a.allowance || 0) + add; writeFileSync(abs(APPROVALS), JSON.stringify(a, null, 1) + "\n");
+            log("allowance", { tokens: add, total: a.allowance, cap: capNow(), by: "human" }); await doRun(ctx); }
+        }
+        else if (msg.type === "rework-plan") { if (!running && plan) reworkPlan(ctx, msg.milestone); }
+        else if (msg.type === "approach-redo") {
+          // The human rejects the note: it goes back through the same request and the same format check, with their reason.
+          const f = `approach/${msg.id}.md`;
+          if (!running && plan && existsSync(abs(f)) && String(msg.why || "").trim()) {
+            rejected[msg.id] = { why: String(msg.why).trim().slice(0, 2000), text: readFileSync(abs(f), "utf8") };
+            rmSync(abs(f), { force: true }); log("approach-rejected", { milestone: msg.id, why: rejected[msg.id].why.slice(0, 300) }); await doRun(ctx);
+          }
+        }
+        else if (msg.type === "approve-approach") { if (!running) { approveApproach(msg.id); await doRun(ctx); } }
+        else if (msg.type === "command") { const r = await runCommand(msg.name, msg.args, "human"); pushState({ command: { name: msg.name, args: msg.args || "", out: r.text } }); }
+        else if (msg.type === "try-start") {
+          if (plan && !running) { const t = tryoutOf(plan, root); log("tryout", { action: "start", kind: t.kind, how: t.start || "", source: t.source });
+            await tryStart(root, t, () => pushState()); const s = tryState(); log("tryout", { action: s.run.state, url: s.run.url, loads: s.smoke ? s.smoke.ok : null, why: s.run.why }); }
+        }
+        else if (msg.type === "try-stop") { tryStop("stopped by you"); pushState(); }
+        else if (msg.type === "try-open") { const u = tryState().run.url; if (u) await pi.exec(process.platform === "darwin" ? "open" : "xdg-open", [u], { cwd: root, timeout: 10_000 }); }
+        else if (msg.type === "try-example") { if (plan) await tryExample(root, tryoutOf(plan, root), Number(msg.index), () => pushState()); }
+        else if (msg.type === "try-check") {
+          // The human's own verdict on one of the plan's human checks. Recorded; nothing else follows from it by itself.
+          const i = Number(msg.index); const text = (plan?.humanGates || [])[i];
+          if (text !== undefined) { log("human-check", { index: i, text: text.slice(0, 300), ok: typeof msg.ok === "boolean" ? msg.ok : null, note: String(msg.note || "").slice(0, 1000), by: "human" }); pushState(); }
+        }
+        else if (msg.type === "try-agent") { if (plan && !running && !tryAgentState) await tryAgent(); }
+        else if (msg.type === "diff") pushState({ diff: await diffFor(msg.id) });
+        else if (msg.type === "session") { const r = agents.find((a) => a.id === msg.id) || readRecs(root).find((a) => a.id === msg.id); pushState({ sessionDetail: r ? { id: r.id, task: r.task || "", lines: r.lines, summary: r.summary || "" } : { id: msg.id, task: "", lines: [], summary: "" } }); }
+        else if (msg.type === "session-open") {
+          // Read-only: export the saved session to a page and open it. Works while the session runs and after its worktree is gone.
+          const dir = abs("factory/.sessions"); const f = /^[0-9a-f-]{36}$/.test(String(msg.id)) && existsSync(dir) ? readdirSync(dir).find((n) => n.endsWith(`_${msg.id}.jsonl`)) : undefined;
+          if (!f) ctx.ui.notify("factory: this session has no saved file", "warning");
+          else { const out = join(dir, `${msg.id}.html`); const r = await pi.exec("pi", ["--export", join(dir, f), out], { cwd: root, timeout: 60_000 });
+            if (r.code === 0 && existsSync(out)) await pi.exec("open", [out], { cwd: root, timeout: 10_000 }); else ctx.ui.notify(`factory: could not export the session: ${(r.stderr || r.stdout || "").slice(0, 200)}`, "warning"); }
+        }
+        else if (msg.type === "evidence") pushState({ evidence: { key: `${msg.milestone}/${msg.stage}`, text: await evidenceText(msg.milestone, msg.stage) } });
+        else if (msg.type === "changes") pushState({ changes: { id: msg.id, text: await changesText(msg.id) } });
+        else if (msg.type === "stage-waive") { if (!running) { log("stage", { milestone: msg.milestone, stage: msg.stage, status: "waived", pass: false, by: "human" }); await doRun(ctx); } }
+        else if (msg.type === "health-proceed") { if (!running) { log("plan-health-waived", { milestone: msg.milestone }); await doRun(ctx); } }
+        else if (msg.type === "health-rework") { if (!running) reworkPlan(ctx, msg.milestone); }
+        else if (msg.type === "pipeline-set") {
+          let fault = "";
+          if (running || !plan) fault = "Stop the run before changing the pipeline.";
+          else if (!Array.isArray(msg.pipeline) || msg.pipeline.some((x: any) => !x || typeof x.id !== "string")) fault = "That is not a valid pipeline.";
+          else {
+            const clean = msg.pipeline.map((x: any) => ({ id: x.id, title: String(x.title || x.id), kind: x.kind === "command" ? "command" : "agent", ...(x.prompt ? { prompt: String(x.prompt) } : {}), ...(x.run ? { run: String(x.run) } : {}),
+              blocking: x.blocking !== false, ...(Array.isArray(x.only) ? { only: x.only } : {}), ...(Number.isFinite(x.rounds) ? { rounds: Math.max(1, Math.min(6, Math.round(x.rounds))) } : {}),
+              ...(Number.isFinite(x.fixCycles) ? { fixCycles: Math.max(0, Math.min(8, Math.round(x.fixCycles))) } : {}) }));
+            const faults = humanPlanChange("pipeline", (pj) => { pj.pipeline = clean; }, { stages: clean.map((x: any) => `${x.id}${x.blocking ? "" : " (advisory)"}`) });
+            if (faults.length) fault = `Not changed: ${faults.join("; ")}`;
+          }
+          pushState({ done: true, planFault: fault });
+        }
+        else if (msg.type === "approval") pushState({ approval: await approvalDiff() });
+      } catch (e: any) { ctx.ui.notify(`factory window: ${e?.message || e}`, "error"); pushState({ done: true }); }
+    });
+    ctx.ui.notify("factory: window opened", "info");
+  }
+  pi.on("session_shutdown", async () => { (globalThis as any).__piFactoryLoaded = false; savePlanRec(); tryStop("pi was closed");
+    // A run never ends silently: closing pi stops it and says so in the log.
+    if (running && !WORKER_FILES && !READ_ONLY) { running = false; for (const p of procs) { try { p.kill("SIGTERM"); } catch { /* gone */ } } saveMain(); rmSync(abs("factory/.run.lock"), { force: true }); try { log("stop", { reason: "pi was closed", turns, tokensIn, tokensOut }); } catch { /* no folder */ } } clearInterval(winTimer); try { win?.close(); } catch { /* already closed */ } win = null; });
+  const tail = (s: string, n = 40) => s.split("\n").slice(-n).join("\n");
+
+  function loadPlan(cwd: string) {
+    root = cwd;
+    try { plan = existsSync(join(root, PLAN)) ? JSON.parse(readFileSync(join(root, PLAN), "utf8")) : null; } catch { plan = null; }
+    try { planning = existsSync(join(root, PLANNING)) ? JSON.parse(readFileSync(join(root, PLANNING), "utf8")) : null; } catch { planning = null; }
+    // A run whose pi was killed (terminal closed, crash) never logged its stop. Say so now, so no window waits for a run that is gone.
+    if (!WORKER_FILES && !READ_ONLY && plan) { try {
+      const ev = readEvents(root); const names = ev.map((e) => e.event);
+      if (names.lastIndexOf("run") > names.lastIndexOf("stop") && !runAlive(root)) { rmSync(join(root, "factory/.run.lock"), { force: true }); log("stop", { reason: "pi ended without stopping the run (its terminal was closed, or it crashed)" }); }
+    } catch { /* nothing to repair */ } }
+  }
+
+  function promptsPayload(ctx: any) {
+    let models: string[] = [];
+    try { const scoped = (ctx.scopedModels || []).map((x: any) => x.model); const all = scoped.length ? scoped : ctx.modelRegistry.getAvailable(); models = all.map((m: any) => `${m.provider}/${m.id}`); } catch { /* no registry */ }
+    const main = ctx.model?.provider && ctx.model?.id ? `${ctx.model.provider}/${ctx.model.id}` : "";
+    return { list: promptList(root), tools: TOOLS, models: [...new Set(models)].sort(), agentModels: settings().models || {}, main };
+  }
+
+  // ---------- metrics ----------
+  let compactions = 0;
+  const readSession = (file: string): any[] => { try { return readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch { return []; } };
+  /** Every session of this project: the main pi sessions (planning, building, also earlier pi starts) and every worker, reviewer, fixer and check. */
+  function projectEntries(ctx: any): { entries: any[]; sessions: number } {
+    const out: any[] = []; let n = 0;
+    const mains = new Map<string, string>();
+    try { for (const l of readFileSync(abs("factory/sessions.jsonl"), "utf8").split("\n").filter(Boolean)) { const x = JSON.parse(l); if (x.file && x.id) mains.set(x.id, x.file); } } catch { /* none */ }
+    for (const [id, file] of mains) {
+      let es: any[] = [];
+      if (id === session.id) { try { es = ctx.sessionManager.getEntries(); } catch { es = readSession(file); } } else es = readSession(file);
+      if (es.some((e) => e.type === "message")) { n++; for (const e of es) out.push({ ...e, __s: `main:${id}` }); }
+    }
+    const byId = new Map(readRecs(root).map((r) => [r.id, r] as const)); for (const r of agents) byId.set(r.id, r);
+    const dir = abs("factory/.sessions");
+    for (const f of existsSync(dir) ? readdirSync(dir).filter((x) => x.endsWith(".jsonl")).sort() : []) {
+      const id = f.replace(/\.jsonl$/, "").split("_").pop() || f; const r = byId.get(id);
+      const label = !r ? "Other sessions" : r.role === "worker" ? `Workers: ${r.milestone}` : r.role === "reviewer" || r.role === "fixer" ? `Review and fixes: ${r.milestone}` : r.role === "checker" ? "Checker" : r.stage === "triage" ? "Checks before the build (triage, test check)" : `${r.role}: ${r.milestone || ""}`;
+      const es = readSession(join(dir, f)); if (!es.some((e) => e.type === "message")) continue;
+      n++; let first = true; for (const e of es) { out.push({ ...e, __s: `w:${id}`, ...(first && e.type === "message" ? { __label: label } : {}) }); if (e.type === "message") first = false; }
+    }
+    return { entries: out, sessions: n };
+  }
+  /** Copy this project's logs into the metrics database (code only). With a reason, also record one data point for the trend. */
+  // Files a commit changed, for sessions recorded before the harness wrote that list itself. Filled from git, once per commit.
+  const changedByCommit = new Map<string, string[]>();
+  async function fillChanged() {
+    if (!gitOn && !existsSync(abs(".git"))) return;
+    for (const r of readRecs(root)) { if (!r.commit || r.changed || changedByCommit.has(r.commit)) continue;
+      const g = await git(["show", "--name-only", "--format=", r.commit]);
+      changedByCommit.set(r.commit, g.ok ? g.out.split("\n").filter((n) => n && !n.startsWith("factory/")) : []); }
+  }
+  /** Session id → its saved pi session log, for every session of this project. */
+  function sessionLogs(): Record<string, string> {
+    const out: Record<string, string> = {};
+    try { for (const f of readdirSync(abs("factory/.sessions"))) if (f.endsWith(".jsonl")) out[f.replace(/\.jsonl$/, "").split("_").pop() || f] = `factory/.sessions/${f}`; } catch { /* none yet */ }
+    try { for (const l of readFileSync(abs("factory/sessions.jsonl"), "utf8").split("\n").filter(Boolean)) { const x = JSON.parse(l); if (x.id && x.file) out[x.id] = x.file; } } catch { /* none yet */ }
+    return out;
+  }
+  /** Bring the store up to date with this project's logs (code only). With a reason, also record one data point for the trend. */
+  function recordMetrics(ctx: any, reason = "") {
+    if (WORKER_FILES || READ_ONLY) return;   // only the main process writes the store
+    savePlanRec();
+    try {
+      const ev = readEvents(root); if (!ev.length) return;
+      const recs = [...new Map([...readRecs(root), ...agents.filter((a) => a.ended)].map((r) => [r.id, r] as const)).values()]
+        .map((r) => (!r.changed && r.commit && changedByCommit.has(r.commit) ? { ...r, changed: changedByCommit.get(r.commit) } : r));
+      syncDb(root, plan?.name || folderName(), recs, ev, sessionLogs());
+      if (reason && plan && ctx) { const p = projectEntries(ctx); const since = Math.max(0, ev.map((e) => e.event).lastIndexOf("approved"));
+        snapshotDb(root, reason, analyze(p.entries, ev, 0), { revision: ev.filter((e) => e.event === "approved").length, sessions: p.sessions,
+          delivered: new Set(ev.slice(since).filter((e) => e.event === "delivered").map((e) => e.milestone)).size, milestones: plan.milestones.length }); }
+    } catch { /* the store never gets in the way of a run */ }
+  }
+  const storeTimer = setInterval(() => { if (running) recordMetrics(lastCtx); }, 30_000); (storeTimer as any).unref?.();
+  function sessionMetrics(ctx: any, scope = "project") {
+    if (scope === "project") {
+      const p = projectEntries(ctx); let pctNow = 0;
+      try { const u = ctx.getContextUsage?.(); pctNow = u?.percent ?? 0; } catch { /* unknown */ }
+      return { ...analyze(p.entries, readEvents(root), pctNow), scope, sessions: p.sessions, session: session.id, at: new Date().toISOString() };
+    }
+    let entries: any[] = []; let pct = 0;
+    try { entries = ctx.sessionManager.getEntries(); } catch { /* none */ }
+    try { const u = ctx.getContextUsage?.(); pct = u?.percent ?? (u?.tokens && u?.contextWindow ? (100 * u.tokens) / u.contextWindow : 0); } catch { /* unknown */ }
+    return { ...analyze(entries, readEvents(root), pct), scope, sessions: 1, session: session.id, at: new Date().toISOString() };
+  }
+
+  // ---------- chat and planning ----------
+  function say(text: string, ctx: any) {
+    if (!text.trim()) return;
+    if (ctx.isIdle?.() === false) pi.sendUserMessage(text, { deliverAs: "steer" }); else pi.sendUserMessage(text);
+  }
+  const savePlanning = () => { mkdirSync(abs("factory"), { recursive: true }); writeFileSync(abs(PLANNING), JSON.stringify(planning, null, 1) + "\n"); pushState(); };
+  const shell: Parameters<typeof checkStage>[2] = async (cmd, cwd, timeoutMs) => {
+    const r = await pi.exec("bash", ["-c", cmd], { cwd, timeout: timeoutMs });
+    return { code: r.code, out: `${r.stdout || ""}${r.stderr || ""}` };
+  };
+  async function refreshProblems() {
+    if (!planning) return;
+    // A rework repairs an approved plan: it is checked as a whole and goes straight back to approval, no planning stage is repeated.
+    if (planning.rework && planning.stage !== "approve") { planning.problems = [...await checkStage(root, "contract", shell), ...await checkStage(root, "plan", shell)]; loadPlanOnly(); savePlanning(); return; }
+    planning.problems = planning.light && planning.stage === "light" ? await checkLight(root, shell) : planning.stage === "testcheck"
+      ? (planning.testcheck?.ok ? [] : [planning.testcheck ? "The test check did not pass (see its result)" : "The tests have not been checked yet"])
+      : planning.stage === "approve" ? [] : await checkStage(root, planning.stage as StageId, shell);
+    loadPlanOnly(); savePlanning();
+  }
+  const loadPlanOnly = () => { try { plan = existsSync(abs(PLAN)) ? JSON.parse(readFileSync(abs(PLAN), "utf8")) : null; } catch { plan = null; } };
+  function startPlanning(idea: string, ctx: any) {
+    if (!idea.trim()) return ctx.ui.notify("factory: describe what to build, e.g. /factory new a 3D Rubik's cube with shuffle and solve", "warning");
+    if (running) return ctx.ui.notify("factory: a run is active", "warning");
+    planning = { active: true, idea: idea.trim(), stage: "interview", problems: ["the interview has not finished yet"] };
+    mkdirSync(abs("factory/draft"), { recursive: true }); savePlanning(); noteSession(ctx, "planning"); log("planning", { stage: "interview", session: session.id });
+    say(stagePrompt("1-interview.md", { idea: planning.idea }, root), ctx);
+  }
+  // What the human accepted, file by file: a hash, and a copy to compare against later.
+  const ACCEPTED = "factory/.accepted";
+  const stageFiles = (stage: string): string[] =>
+    stage === "interview" ? ["factory/draft/DECISIONS.md"] : stage === "contract" ? ["factory/CONTRACT.md"] : stage === "tests" ? testFiles(root)
+    : stage === "plan" ? [PLAN, ...productFiles().filter((f) => f.startsWith("tools/"))] : [];
+  function recordAccepted(stage: string) {
+    if (!planning) return;
+    planning.accepted = planning.accepted || {};
+    for (const f of stageFiles(stage)) { if (!existsSync(abs(f))) continue;
+      planning.accepted[f] = hashFile(f); mkdirSync(dirname(abs(join(ACCEPTED, f))), { recursive: true }); cpSync(abs(f), abs(join(ACCEPTED, f))); }
+  }
+  /** Files that are not what the human accepted any more. Stages accepted before this record existed get today's state as their baseline. */
+  function changedSinceAccepted(): string[] {
+    if (!planning?.active || planning.light) return [];
+    const now = STAGES.findIndex((x) => x.id === planning!.stage); let added = false;
+    for (const st of STAGES.slice(0, now)) for (const f of stageFiles(st.id)) if (existsSync(abs(f)) && !(planning.accepted || {})[f]) { recordAccepted(st.id); added = true; break; }
+    if (added) savePlanning();
+    return Object.entries(planning.accepted || {}).filter(([f, h]) => !existsSync(abs(f)) || hashFile(f) !== h).map(([f]) => f);
+  }
+  /** Leave the current planning stage. Code checks the stage's output first; the human's click is the approval. */
+  async function nextStage(ctx: any, skip = false) {
+    if (!planning?.active) return ctx.ui.notify("factory: no planning in progress (use /factory new <idea>)", "warning");
+    await refreshProblems();
+    if (planning.rework && planning.stage !== "approve") {
+      if (planning.problems.length) return ctx.ui.notify(`factory: the reworked plan is not valid yet:\n- ${planning.problems.join("\n- ")}`, "warning");
+      if (planning.quick?.state === "running") return ctx.ui.notify("factory: the quick check of the tests is still running; the approval opens when it is done", "info");
+      const q = await runQuick(ctx); if (!planning?.active || !planning.rework || planning.stage === "approve") return;
+      if (!q || q.findings.length) return ctx.ui.notify(`factory: the quick check still finds tests that cannot pass:\n- ${(q?.findings || ["no answer"]).join("\n- ")}`, "warning");
+      for (const st of STAGES) recordAccepted(st.id);
+      planning.stage = "approve"; planning.problems = []; planning.autoFix = undefined; savePlanning(); log("planning", { stage: "approve", rework: planning.rework.milestone });
+      return;
+    }
+    if (skip && planning.stage === "testcheck" && !planning.testcheck?.ok) {
+      // Skipping the full check still costs one quick look: a test that cannot pass must not reach the build.
+      if (planning.quick?.state === "running") return ctx.ui.notify("factory: the quick check of the tests is still running", "info");
+      const q = await runQuick(ctx); if (!planning?.active || planning.stage !== "testcheck") return;
+      if (!q || q.findings.length) return ctx.ui.notify(`factory: the skip is refused, the quick check found tests that cannot pass:\n- ${(q?.findings || ["no answer"]).join("\n- ")}`, "warning");
+    }
+    if (planning.problems.length && !(skip && planning.stage === "testcheck")) return ctx.ui.notify(`factory: this stage is not done:\n- ${planning.problems.join("\n- ")}`, "warning");
+    recordAccepted(planning.stage);
+    if (skip && planning.stage === "testcheck") { planning.testcheck = { ...(planning.testcheck || {}), skipped: true }; log("testcheck-skipped", { quick: planning.quick?.state === "done" ? "clean" : "none" }); }
+    const i = STAGES.findIndex((st) => st.id === planning!.stage); const next = STAGES[Math.min(i + 1, STAGES.length - 1)];
+    planning.stage = next.id; planning.autoFix = undefined; planning.problems = next.prompt ? ["pi has not finished this stage yet"] : []; savePlanning(); log("planning", { stage: next.id });
+    if (next.id === "plan") installStarter();
+    if (next.prompt) say(stagePrompt(next.prompt, { idea: planning.idea }, root), ctx);
+  }
+  /**
+   * Every project starts with deterministic checks in place: a linter that runs after each edit, command rules,
+   * and named commands. Code installs them, so the model does not have to retype them (and cannot get them wrong).
+   */
+  function installStarter() {
+    const dir = join(dirname(SELF), "starter");
+    mkdirSync(abs("tools"), { recursive: true });
+    if (!existsSync(abs("tools/lint.mjs"))) cpSync(join(dir, "lint.mjs"), abs("tools/lint.mjs"));
+    if (!existsSync(abs(PLAN))) {
+      const starter = JSON.parse(readFileSync(join(dir, "plan-starter.json"), "utf8"));
+      const skeleton = { name: folderName(), contract: "factory/CONTRACT.md",
+        approved: ["factory/CONTRACT.md", "factory/plan.json", "factory/acceptance/**", "tools/**"], locked: ["factory/**", "tools/**"],
+        maxAttempts: 4, parallel: 3, checker: true, budget: { minutes: 20, turns: 40, tokens: 40000, maxOverruns: 2 }, cap: { runTokens: 300000 },
+        milestones: [], humanGates: [], ...starter };
+      writeFileSync(abs(PLAN), JSON.stringify(skeleton, null, 2) + "\n");
+    }
+    loadPlanOnly(); log("starter-installed", { files: ["tools/lint.mjs", PLAN] });
+  }
+  /** The price of skipping the full test check: one read-only look for tests that no correct product could pass. Cached until the tests or the contract change. */
+  async function runQuick(ctx: any) {
+    if (!planning?.active) return null;
+    if (planning.quick?.state === "running") return null;
+    const files = [...testFiles(root), "factory/CONTRACT.md"].filter((f) => existsSync(abs(f)));
+    const hash = createHash("sha256").update(files.map((f) => hashFile(f)).join()).digest("hex");
+    if (planning.quick?.state === "done" && planning.quick.hash === hash) return planning.quick;
+    planning.quick = { state: "running" }; savePlanning(); log("quickcheck", { phase: "start" });
+    modelArg = ctx.model?.provider && ctx.model?.id ? `${ctx.model.provider}/${ctx.model.id}` : "";
+    const r = await runPi(stagePrompt("testsanity.md", {}, root), { PI_FACTORY_READONLY: "1" }, "quick test check", 8, root, { role: "testsanity", stage: "triage" });
+    const lines = String(r.text || "").split("\n").map((l) => l.replace(/^[\s>*`-]+/, "").replace(/[*`]+/g, "").trim());
+    const findings = lines.filter((l) => /^CANNOT-PASS:/i.test(l)).map((l) => l.replace(/^CANNOT-PASS:\s*/i, "").slice(0, 400));
+    const clear = findings.length > 0 || lines.some((l) => /^NONE\.?$/i.test(l));
+    if (!planning) return null;
+    planning.quick = clear ? { state: "done", hash, findings, tokensOut: r.tokensOut, seconds: Math.round(r.ms / 1000) }
+      : { state: "failed", findings: ["The quick check gave no clear answer. Skip again to repeat it, or run the full check."], tokensOut: r.tokensOut, seconds: Math.round(r.ms / 1000) };
+    log("quickcheck", { ok: clear && !findings.length, findings: findings.length, tokensOut: r.tokensOut, seconds: planning.quick.seconds }); savePlanning();
+    return planning.quick;
+  }
+  /** Test the tests without trusting anyone: a fresh worker builds a reference in a temp folder, then mechanical mutants must make the tests fail. */
+  async function runTestcheck(ctx: any) {
+    if (!planning?.active || working) return ctx.ui.notify("factory: the test check needs an idle planning session", "warning");
+    const files = testFiles(root).filter((f) => !isSlow(root, f));
+    const tmp = mkdtempSync(join(tmpdir(), "pi-factory-ref-"));
+    cpSync(abs("factory"), join(tmp, "factory"), { recursive: true });
+    for (const f of ["plan.json", "approvals.json", "planning.json", "progress.jsonl"]) rmSync(join(tmp, "factory", f), { force: true });
+    const before = files.map((f) => createHash("sha256").update(readFileSync(join(tmp, f))).digest("hex")).join();
+    const tcStart = Date.now(); const tcLimit = plan?.budget?.minutes ?? 20;
+    planning.testcheck = { state: "building a reference", startedAt: tcStart, limitMin: tcLimit }; savePlanning(); log("testcheck", { phase: "reference" });
+    modelArg = ctx.model?.provider && ctx.model?.id ? `${ctx.model.provider}/${ctx.model.id}` : "";
+    const r = await runPi(stagePrompt("reference.md", {}, root), {}, "reference", tcLimit, tmp);
+    const res: any = { tokensOut: r.tokensOut, minutes: Math.round(r.ms / 6000) / 10, verdict: tail(r.text.trim(), 14).slice(0, 2000), failing: [], survivors: [], mutants: 0, killed: 0 };
+    if (before !== files.map((f) => createHash("sha256").update(readFileSync(join(tmp, f))).digest("hex")).join()) res.failing.push("The reference worker changed the tests");
+    planning.testcheck = { state: "running the tests on the reference", startedAt: tcStart, done: 0, total: files.length }; savePlanning();
+    for (const f of files) { const t = await shell(`node '${f}'`, tmp, 120_000); planning.testcheck.done++; pushState(); if (t.code !== 0) res.failing.push(`${f}: ${(t.out.split("\n").filter((l) => /^\s*(FAIL|not ok|✗)/.test(l)).slice(0, 3).join(" | ") || tail(t.out.trim(), 2)).slice(0, 400)}`); }
+    if (!res.failing.length) {
+      const mus = listMutants(tmp, sourceFiles(tmp), 24);
+      planning.testcheck = { state: "running mutants", startedAt: tcStart, done: 0, total: mus.length, killed: 0 }; savePlanning();
+      for (const mu of mus) {
+        const path = join(tmp, mu.file); const original = readFileSync(path, "utf8"); const lines = original.split("\n"); lines[mu.line - 1] = mu.after;
+        writeFileSync(path, lines.join("\n"));
+        if ((await shell(`node --check '${mu.file}'`, tmp, 20_000)).code === 0) {
+          res.mutants++; let killed = false;
+          for (const f of files) { if ((await shell(`node '${f}'`, tmp, 60_000)).code !== 0) { killed = true; break; } }
+          if (killed) res.killed++; else res.survivors.push(`${mu.file}:${mu.line} ${mu.name} — ${mu.before.slice(0, 90)}`);
+        }
+        writeFileSync(path, original);
+        planning.testcheck.done++; planning.testcheck.killed = res.killed; pushState();
+      }
+    }
+    rmSync(tmp, { recursive: true, force: true });   // the reference is never shown to the builder
+    res.rate = res.mutants ? Math.round((100 * res.killed) / res.mutants) : 0;
+    res.ok = !res.failing.length && res.mutants > 0 && res.rate >= 80; res.at = Date.now();
+    planning.testcheck = res; log("testcheck", { ok: res.ok, rate: res.rate, mutants: res.mutants, failing: res.failing.length, tokensOut: res.tokensOut });
+    await refreshProblems();
+  }
+
+  // ---------- parallel workers ----------
+  const procs = new Set<any>();
+  // Live view of the agents the harness started: who is running, on what, and their last few actions.
+  const agents: Rec[] = [];
+  let agentPush: any = null;
+  const pushAgents = () => { if (!agentPush) agentPush = setTimeout(() => { agentPush = null; pushState(); }, 700); };
+  let gateWatch: { id: string; pass: boolean; at: number } | null = null;
+  const fanned = new Set<string>();
+  let modelArg = "";
+  // Per-project choice of model for each kind of agent (factory/settings.json). Only the human sets it, in the window.
+  const SETTINGS = "factory/settings.json";
+  const settings = (): { models?: Record<string, string> } => { try { return JSON.parse(readFileSync(abs(SETTINGS), "utf8")); } catch { return {}; } };
+  const roleOf = (label: string) => (label === "reference" || label === "checker" ? label : "worker");
+  const modelRole = (role: string) => (role === "fixer" ? "worker" : role);
+  type Meta = { role: string; milestone?: string; stage?: string; step?: string; rework?: number; files?: string[]; worktree?: string; branch?: string; tokenCap?: number };
+  /**
+   * Run one fresh `pi -p` process. Deterministic orchestration: code decides who runs, when, and with which files.
+   * Each one is a saved pi session with its own id, recorded with its task, tokens and cost in factory/agents.jsonl.
+   */
+  function runPi(prompt: string, env: Record<string, string>, label: string, timeoutMin: number, cwd = root, meta: Meta = { role: roleOf(label) }): Promise<{ code: number; text: string; tokensOut: number; turns: number; ms: number; rec: Rec }> {
+    return new Promise((done) => {
+      const t0 = Date.now(); const id = randomUUID();
+      const model = settings().models?.[modelRole(meta.role)] || modelArg;
+      const args = [...(process.argv[1] ? [process.argv[1]] : []), "--mode", "json", "-p", "--session-dir", abs("factory/.sessions"), "--session-id", id, "-e", SELF, ...(model ? ["--model", model] : []), prompt];
+      const proc = spawn(process.argv[1] ? process.execPath : "pi", args, { cwd, env: { ...process.env, PI_FACTORY_LOG: abs(PROGRESS), ...env }, stdio: ["ignore", "pipe", "pipe"] });
+      procs.add(proc);
+      let buf = "", text = "", err = "";
+      // Guards against a worker that is alive but not working. Each one stops the worker and names the cause.
+      let thinkChars = 0, lastEvent = Date.now(), guard = "";
+      const stopFor = (verdict: string, why: string) => { if (guard || rec.verdict) return; guard = verdict; rec.verdict = verdict; rec.guard = why; note(`stopped: ${why}`); proc.kill("SIGTERM"); setTimeout(() => { try { proc.kill("SIGKILL"); } catch { /* gone */ } }, 5000); };
+      const rec: Rec = { id, run: runNo, label, role: meta.role, milestone: meta.milestone || "", stage: meta.stage || "", step: meta.step, rework: meta.rework, model: model || "", started: t0, parent: session.id,
+        turns: 0, tokensIn: 0, tokensOut: 0, cost: 0, worktree: meta.worktree ? relative(root, meta.worktree) : "", branch: meta.branch || branch, files: meta.files, task: prompt, lines: [], now: "starting…" };
+      agents.push(rec); if (agents.length > 120) agents.splice(0, agents.length - 120);
+      const note = (line: string) => { rec.now = line; rec.lines.push(`${new Date().toTimeString().slice(0, 8)}  ${line}`); if (rec.lines.length > 14) rec.lines.shift(); pushAgents(); };
+      const onLine = (line: string) => {
+        let e: any; try { e = JSON.parse(line); } catch { return; }
+        const msg = e.message; lastEvent = Date.now();
+        if (e.type === "message_update") {
+          // The model is producing something right now. JSON mode sends deltas only: thinking, text, or a tool call's arguments (a file being written).
+          const d = e.assistantMessageEvent || {}; const t = String(d.type || "");
+          const kind = /^thinking/.test(t) ? "thinking" : /^toolcall/.test(t) ? "tool" : /^text/.test(t) ? "text" : "";
+          if (!kind) return;
+          const prev = rec.stream; const fresh = !prev || prev.kind !== kind || /_start$/.test(t);
+          const add = String(d.delta || "");
+          if (kind === "thinking") { thinkChars += add.length; if (thinkChars > THINK_LIMIT) stopFor("thinking loop", `it thought for ${thinkChars > 2000 ? Math.round(thinkChars / 1000) + "k" : thinkChars} characters in one turn without doing anything`); }
+          let detail = fresh ? (kind === "tool" ? String(d.toolName || "tool") : "") : prev!.detail;
+          const tailNow = ((fresh ? "" : prev!.tail) + add).slice(-900);
+          if (kind === "tool" && !/ /.test(detail)) { const m = /"(?:path|file_path)"\s*:\s*"([^"]+)"/.exec(tailNow); if (m) detail = `${detail} ${m[1].slice(-90)}`; }
+          rec.stream = { kind, detail, chars: (prev?.chars || 0) + add.length, tail: tailNow, since: prev?.since || Date.now(), at: Date.now() };
+          pushAgents(); return;
+        }
+        if (e.type === "tool_execution_start") {
+          const a = e.args || e.input || {};
+          note(`${e.toolName} ${String(a.path || a.command || a.name || "").split("\n")[0].slice(0, 120)}`);
+        }
+        if (e.type === "message_end" && msg?.role === "assistant") {
+          metricsChanged();
+          const u = msg.usage || {};
+          rec.stream = undefined; thinkChars = 0;
+          if (msg.stopReason === "length" && !(msg.content || []).some((c: any) => c.type === "toolCall")) stopFor("thinking loop", "its reply reached the model's output limit before it did anything");
+          rec.turns++; rec.tokensOut += u.output || 0; rec.tokensIn += u.input || 0; rec.cost += u.cost?.total || 0; if (!rec.model && msg.model) rec.model = `${msg.provider ? msg.provider + "/" : ""}${msg.model}`;
+          const t = (msg.content || []).filter((c: any) => c.type === "text").map((c: any) => c.text).join("\n").trim();
+          if (t) { text = t; note(`says: ${t.split("\n")[0].slice(0, 140)}`); } else pushAgents();
+          if (meta.tokenCap && rec.tokensOut > meta.tokenCap && !rec.verdict) { rec.verdict = "over budget"; note(`stopped: over its budget of ${meta.tokenCap} output tokens`); proc.kill("SIGTERM"); }
+        }
+      };
+      rec.cwd = relative(root, cwd) || ".";
+      const finish = (code: number, last: string) => { rec.stream = undefined; rec.ended = Date.now();
+        try { const f = readdirSync(abs("factory/.sessions")).find((n) => n.endsWith(`_${id}.jsonl`)); if (f) rec.logFile = `factory/.sessions/${f}`; } catch { /* not saved */ } rec.now = last; rec.summary = tail(text || tail(err, 5), 4).slice(0, 500); saveRec(root, rec); pushAgents();
+        done({ code, text: text || tail(err, 5), tokensOut: rec.tokensOut, turns: rec.turns, ms: Date.now() - t0, rec }); };
+      proc.stdout.on("data", (d: Buffer) => { buf += d.toString(); const lines = buf.split("\n"); buf = lines.pop() || ""; lines.forEach(onLine); });
+      proc.stderr.on("data", (d: Buffer) => { err += d.toString(); });
+      // pi exits with code 0 when it is terminated, so the time limit must be remembered here or a killed worker looks finished.
+      let timedOut = false;
+      const watch = setInterval(() => { const quiet = Date.now() - lastEvent; if (quiet > STALL_MS) stopFor("hung", `nothing came from it for ${Math.round(quiet / 60000)} min; the last thing it did: ${rec.now.slice(0, 120)}`); }, 10_000);
+      const timer = setTimeout(() => { timedOut = true; if (!rec.verdict) rec.verdict = "timed out"; note(`stopped: reached its time limit of ${timeoutMin} min`); proc.kill("SIGTERM"); }, timeoutMin * 60_000);
+      proc.on("close", (code: number) => { clearTimeout(timer); clearInterval(watch); procs.delete(proc); if (buf) onLine(buf); const c = timedOut ? 124 : guard ? 125 : code ?? 1; finish(c, timedOut ? `stopped at its time limit of ${timeoutMin} min` : guard ? `stopped: ${rec.guard}` : c === 0 ? "finished" : `ended with code ${c}`); });
+      proc.on("error", (e: any) => { clearTimeout(timer); clearInterval(watch); procs.delete(proc); err += String(e?.message || e); finish(1, "could not start"); });
+    });
+  }
+
+  // ---------- git: one integration branch, one worktree per parallel worker, one commit per delivered milestone ----------
+  const git = async (args: string[], cwd = root) => { const r = await pi.exec("git", args, { cwd, timeout: 60_000 }); return { ok: r.code === 0, out: `${r.stdout || ""}${r.stderr || ""}`.trim() }; };
+  const IGNORE = [".worktrees", "node_modules", "scratch", "factory/.snapshots", "factory/.sessions", "factory/.accepted", "factory/.approved", "factory/.archive", "factory/.run.lock", "factory/progress.jsonl", "factory/agents.jsonl", "factory/sessions.jsonl", "factory/planning.json"];
+  async function commitAll(msg: string, always = false): Promise<string> {
+    if (!gitOn) return "";
+    await git(["add", "-A"]);
+    if (always || !(await git(["diff", "--cached", "--quiet"])).ok) await git([...ident, "commit", "-q", "--allow-empty", "-m", msg]);
+    return (await git(["rev-parse", "--short", "HEAD"])).out;
+  }
+  /** The run works on its own branch (factory/<project>), so the human's branch stays as it was until they merge. */
+  async function gitSetup(): Promise<void> {
+    gitOn = false; branch = "";
+    if (plan!.git === false || WORKER_FILES || READ_ONLY) return;
+    try {
+      const top = await git(["rev-parse", "--show-toplevel"]);
+      if (top.ok && realpathSync(top.out) !== realpathSync(root)) { log("git", { on: false, why: "the project is a subfolder of another git repository" }); return; }
+      if (!top.ok) { const r = await git(["init", "-q"]); if (!r.ok) { log("git", { on: false, why: r.out.slice(0, 200) }); return; } }
+      ident = (await git(["config", "user.email"])).out ? [] : ["-c", "user.name=pi-factory", "-c", "user.email=pi-factory@localhost"];
+      const have = existsSync(abs(".gitignore")) ? readFileSync(abs(".gitignore"), "utf8").split("\n") : []; const missing = IGNORE.filter((l) => !have.includes(l));
+      if (missing.length) appendFileSync(abs(".gitignore"), `${have.length && have[have.length - 1] !== "" ? "\n" : ""}${missing.join("\n")}\n`);
+      const want = `factory/${(plan!.name || folderName()).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "build"}`;
+      if (!(await git(["rev-parse", "--verify", "-q", "HEAD"])).ok) await git(["symbolic-ref", "HEAD", `refs/heads/${want}`]);
+      else if ((await git(["branch", "--show-current"])).out !== want) {
+        const exists = (await git(["rev-parse", "--verify", "-q", `refs/heads/${want}`])).ok;
+        const r = await git(exists ? ["checkout", "-q", want] : ["checkout", "-q", "-b", want]);
+        if (!r.ok) { log("git", { on: false, why: r.out.slice(0, 200) }); return; }
+      }
+      await git(["worktree", "prune"]);
+      gitOn = true; branch = want; const start = await commitAll("factory: start of run"); log("git", { on: true, branch, commit: start });
+    } catch (e: any) { gitOn = false; log("git", { on: false, why: String(e?.message || e).slice(0, 200) }); }
+  }
+  type Worktree = { dir: string; branch: string };
+  async function makeWorktree(name: string): Promise<Worktree | null> {
+    if (!gitOn) return null;
+    const dir = join(root, ".worktrees", name); const br = `factory/wt-${name}`;
+    await git(["worktree", "remove", "--force", dir]); await git(["branch", "-D", br]);   // left over from a stopped run
+    const r = await git(["worktree", "add", "-q", "-b", br, dir, "HEAD"]);
+    if (!r.ok) { log("git-fault", { what: "worktree", name, out: r.out.slice(0, 300) }); return null; }
+    try { if (existsSync(abs("node_modules"))) symlinkSync(abs("node_modules"), join(dir, "node_modules")); } catch { /* no dependencies */ }
+    return { dir, branch: br };
+  }
+  let mergeChain: Promise<unknown> = Promise.resolve();
+  /** Commit what the worker wrote in its worktree and merge it into the run's branch. Merges run one at a time. */
+  function mergeWorktree(wt: Worktree, msg: string, allowed: string[]): Promise<{ ok: boolean; commit: string; offPlan: string[]; changed: string[] }> {
+    const job = async () => {
+      await git(["add", "-A"], wt.dir);
+      const names = (await git(["diff", "--cached", "--name-only"], wt.dir)).out.split("\n").filter(Boolean);
+      let commit = "", ok = true;
+      if (names.length) {
+        await git([...ident, "commit", "-q", "-m", msg], wt.dir); commit = (await git(["rev-parse", "--short", "HEAD"], wt.dir)).out;
+        const mr = await git([...ident, "merge", "--no-ff", "--no-edit", "-q", wt.branch]);
+        if (!mr.ok) { ok = false; await git(["merge", "--abort"]); log("git-fault", { what: "merge", branch: wt.branch, out: mr.out.slice(0, 300) }); }
+      }
+      await git(["worktree", "remove", "--force", wt.dir]); if (ok) await git(["branch", "-D", wt.branch]);
+      return { ok, commit, offPlan: names.filter((n) => !allowed.includes(n)), changed: names };
+    };
+    const p = mergeChain.then(job, job); mergeChain = p.catch(() => {}); return p;
+  }
+
+  // ---------- pipeline: what a milestone passes between its green gate and its commit ----------
+  const evDir = (m: Milestone) => `factory/evidence/${m.id}`;
+  const sinceApproved = () => { const ev = readEvents(root); return ev.slice(Math.max(0, ev.map((e) => e.event).lastIndexOf("approved"))); };
+  const lastEvent = (pred: (e: any) => boolean) => { const ev = sinceApproved(); for (let i = ev.length - 1; i >= 0; i--) if (pred(ev[i])) return ev[i]; return null; };
+  const isDelivered = (m: Milestone) => !!lastEvent((e) => e.event === "delivered" && e.milestone === m.id);
+  const healthWaived = (id: string) => lastEvent((e) => (e.event === "plan-health" || e.event === "plan-health-waived") && e.milestone === id)?.event === "plan-health-waived";
+  /** How a reviewer sees what this milestone changed. */
+  function changeRange(m: Milestone): string {
+    const ids = plan!.milestones.map((x) => x.id); const before = ids.slice(0, ids.indexOf(m.id)).reverse();
+    if (gitOn) {
+      const base = before.map((id) => lastEvent((e) => e.event === "delivered" && e.milestone === id)?.commit).find(Boolean) || lastEvent((e) => e.event === "git" && e.on)?.commit;
+      if (base) return `git diff ${base} -- . ':!factory'`;
+    }
+    const have = new Set(snapshotNames(root)); const snap = ["base", ...ids.slice(0, ids.indexOf(m.id))].reverse().find((n) => have.has(n));
+    return snap ? `diff -ruN -x factory -x node_modules -x scratch -x '.*' ${join(SNAPSHOTS, snap)} .` : "(no earlier state was recorded: read the files the plan lists for this milestone)";
+  }
+  const mustLines = (t: string) => t.split("\n").filter((l) => /^\s*MUST-FIX:/.test(l)).map((l) => l.trim());
+  const noteLines = (t: string) => t.split("\n").filter((l) => /^\s*NOTE:/.test(l)).map((l) => l.trim());
+  /** One read-only look by the stage's agent. `extra` tells it what kind of look this is. */
+  async function look(m: Milestone, st: StageDef, label: string, extra: string): Promise<{ ok: boolean; text: string }> {
+    const prompt = stagePrompt(st.prompt || "review.md", { id: m.id, goal: m.goal, contract: plan!.contract, gate: m.gate, range: changeRange(m) }, root) + extra;
+    const r = await runPi(prompt, { PI_FACTORY_READONLY: "1" }, `${m.id}/${st.id}`, 15, root, { role: "reviewer", milestone: m.id, stage: st.id, step: label });
+    tokensOut += r.tokensOut;
+    const must = mustLines(r.text).length, notes = noteLines(r.text).length;
+    r.rec.verdict = r.code !== 0 ? "failed" : must ? `${must} must-fix` : notes ? `${notes} note${notes > 1 ? "s" : ""}` : "ok"; saveRec(root, r.rec);
+    return { ok: r.code === 0, text: r.text };
+  }
+  /**
+   * A fix is build work, not the human's: a fixer changes the code in its own worktree, the harness runs the gate there,
+   * and only a green result is merged. A red one is thrown away and reported to the next attempt.
+   */
+  async function runFix(m: Milestone, st: StageDef, findings: string, cycle: number, rejected: string): Promise<{ merged: boolean; text: string; why: string }> {
+    const files = [...new Set((m.steps || []).flatMap((x) => x.files))];
+    const prompt = stagePrompt("fix.md", { id: m.id, goal: m.goal, contract: plan!.contract, gate: m.gate, stage: st.title, findings,
+      files: files.length ? `You may write only: ${files.join(", ")} (scratch files go in scratch/).` : "" }, root)
+      + (rejected ? `\n\nAn earlier fix attempt was thrown away because it turned the gate red:\n\`\`\`\n${rejected}\n\`\`\`\nDo not repeat that.` : "");
+    const wt = await makeWorktree(`${m.id}-fix-${st.id}-${cycle}`.toLowerCase().replace(/[^a-z0-9-]/g, "-"));
+    const r = await runPi(prompt, files.length ? { PI_FACTORY_WORKER_FILES: JSON.stringify(files) } : {}, `${m.id}/fix-${st.id}`, plan!.budget?.minutes ?? 20, wt?.dir || root,
+      { role: "fixer", milestone: m.id, stage: st.id, step: `fix ${cycle}`, files, worktree: wt?.dir, branch: wt?.branch });
+    tokensOut += r.tokensOut;
+    const g = await pi.exec("bash", ["-c", m.gate], { cwd: wt?.dir || root, timeout: 600_000 });
+    const gateOut = tail(`${g.stdout || ""}${g.stderr || ""}`.trim(), 20);
+    let merged = g.code === 0, why = "";
+    if (wt) {
+      if (merged) { const mr = await mergeWorktree(wt, `${m.id}: fix ${st.title} findings (${cycle})`, files.length ? files : []); merged = mr.ok; r.rec.commit = mr.commit; r.rec.changed = mr.ok ? mr.changed : []; r.rec.offPlan = files.length ? mr.offPlan : []; if (!mr.ok) why = "the fix could not be merged"; }
+      else { why = gateOut; await git(["worktree", "remove", "--force", wt.dir]); await git(["branch", "-D", wt.branch]); }
+    } else if (!merged) why = gateOut;
+    r.rec.verdict = !merged ? "rejected: gate red" : /BLOCKED:/.test(r.text) ? "blocked" : /DEVIATION:/.test(r.text) ? "deviation" : "done"; saveRec(root, r.rec);
+    log("fix", { milestone: m.id, stage: st.id, cycle, merged, session: r.rec.id, ...(merged ? {} : { why: why.slice(0, 300) }) });
+    return { merged, text: r.text, why };
+  }
+  /**
+   * Run one pipeline stage to the end. For an agent stage: look until a round finds nothing new (so every finding is on the table
+   * before anything is fixed), fix them all, then check the fix; repeat while something is open. Returns what is still open.
+   */
+  async function runStage(m: Milestone, st: StageDef): Promise<{ pass: boolean; text: string }> {
+    const cycles = st.fixCycles ?? 3; let report = "", open: string[] = [], notes: string[] = [], found = 0;
+    const save = () => { mkdirSync(abs(evDir(m)), { recursive: true }); writeFileSync(abs(`${evDir(m)}/${st.id}.txt`), report.trim() + "\n"); };
+    const cmd = async () => { const r = await pi.exec("bash", ["-c", String(st.run || "false").split("{milestone}").join(m.id)], { cwd: root, timeout: 600_000 }); return { pass: r.code === 0, text: tail(`${r.stdout || ""}${r.stderr || ""}`.trim(), 80) || `exit ${r.code}` }; };
+    if (st.kind === "command") {
+      const r = await cmd(); report = `$ ${st.run}\n${r.text}`; open = r.pass ? [] : [r.text];
+      log("stage", { milestone: m.id, stage: st.id, title: st.title, pass: r.pass, attempt: 1, blocking: st.blocking !== false });
+    } else {
+      const rounds = Math.max(1, st.rounds ?? 3);
+      for (let round = 1; round <= rounds && running && !overCap(); round++) {
+        const r = await look(m, st, `round ${round}`, round === 1 ? "" :
+          `\n\nThis is review round ${round}. Earlier rounds already found:\n\`\`\`\n${[...open, ...notes].join("\n") || "(nothing)"}\n\`\`\`\nLook for what they missed: other files, other requirements, edge cases. Report ONLY findings that are not in the list above. If you find nothing new, answer with the single line: NONE`);
+        const must = mustLines(r.text).filter((l) => !open.includes(l)), nts = noteLines(r.text).filter((l) => !notes.includes(l));
+        report += `--- Review round ${round}\n${r.text.trim()}\n\n`; open.push(...must); notes.push(...nts);
+        if (!r.ok || (round >= 2 && !must.length)) break;   // always a second look; after that, a round with nothing new ends the search
+      }
+      found = open.length;
+      log("stage", { milestone: m.id, stage: st.id, title: st.title, pass: !open.length, mustFix: open.length, found, notes: notes.length, attempt: 1, blocking: st.blocking !== false });
+    }
+    save();
+    if (st.blocking === false) return { pass: !open.length, text: report };
+    let rejected = "";
+    for (let cycle = 1; open.length && cycle <= cycles && running && !overCap(); cycle++) {
+      const fx = await runFix(m, st, open.join("\n"), cycle, rejected);
+      if (!running) break;
+      report += `--- Fix ${cycle}: ${fx.merged ? "merged, the gate is green" : "thrown away, the gate turned red"}\n${tail(fx.text.trim(), 12)}\n${fx.merged ? "" : fx.why + "\n"}\n`;
+      if (!fx.merged) { rejected = fx.why; save(); continue; }
+      rejected = "";
+      if (st.kind === "command") { const r = await cmd(); open = r.pass ? [] : [r.text]; report += `--- Check after fix ${cycle}\n${r.text}\n\n`; }
+      else {
+        const r = await look(m, st, `check ${cycle}`, `\n\nThis is a check after a fix. These were the findings:\n\`\`\`\n${open.join("\n")}\n\`\`\`\nThe fixer answered:\n\`\`\`\n${tail(fx.text.trim(), 12)}\n\`\`\`\nFor each finding, decide: is it fixed now, or did the fixer show it was not a defect? Then look at what the fix changed for anything it broke. Repeat a MUST-FIX line only if it is still true, add one only for a defect the fix introduced. Do not add NOTE lines. If nothing is open, answer: OK`);
+        open = r.ok ? mustLines(r.text) : open; report += `--- Check after fix ${cycle}\n${r.text.trim()}\n\n`;
+      }
+      log("stage", { milestone: m.id, stage: st.id, title: st.title, pass: !open.length, mustFix: open.length, found, notes: notes.length, attempt: cycle + 1, blocking: true });
+      save();
+    }
+    return { pass: !open.length, text: open.length ? `Still open after ${cycles} fix cycle${cycles > 1 ? "s" : ""}:\n${open.join("\n")}` : report };
+  }
+  /** Take a milestone with a green gate through the pipeline and commit it. false: the run paused for the human. */
+  async function deliver(m: Milestone): Promise<boolean> {
+    if (isDelivered(m)) return true;
+    for (const st of pipelineOf(plan).filter((x) => !x.only || x.only.includes(m.id))) {
+      const prev = lastEvent((e) => e.event === "stage" && e.milestone === m.id && e.stage === st.id);
+      if (prev && (prev.pass || prev.status === "waived" || st.blocking === false)) continue;
+      await commitAll(`${m.id}: before ${st.title}`);
+      const r = await runStage(m, st);
+      if (!running) return false;
+      if (overCap()) { log("cap", { tokensOut, cap: capNow() }); stop(lastCtx, `the run reached its cap of ${capNow()} output tokens, so it needs the human`, "warning"); return false; }
+      // The human is asked only when the build could not settle it: every fix cycle is used up and something is still open.
+      if (!r.pass && st.blocking !== false) { log("stage-blocked", { milestone: m.id, stage: st.id, title: st.title, text: tail(r.text, 30) }); stop(lastCtx, `${m.id}: ${st.title} still has open findings after ${st.fixCycles ?? 3} fix cycles, so it needs the human`, "warning"); return false; }
+    }
+    const commit = await commitAll(`${m.id}: ${m.goal}`.slice(0, 120), true);   // every delivered milestone has its own commit
+    if (commit && !m.steps?.length) { const mr = [...mainRecs.values()].filter((r) => r.milestone === m.id).pop();   // built by the main session: its commit is the delivery commit
+      if (mr) { mr.commit = commit; mr.changed = (await git(["show", "--name-only", "--format=", commit])).out.split("\n").filter((n) => n && !n.startsWith("factory/")); saveMain(); } }
+    log("delivered", { milestone: m.id, commit, branch }); recordMetrics(lastCtx);
+    return true;
+  }
+  /** What a stage left behind, for the window. */
+  async function evidenceText(id: string, stage: string): Promise<string> {
+    const m = plan?.milestones.find((x) => x.id === id); if (!m) return "";
+    if (stage === "gate") { const g = lastEvent((e) => e.event === "gate" && e.milestone === id); return g ? `$ ${m.gate}\n${g.out || ""}\n\n${g.pass ? "passed" : "failed"} · last checked ${String(g.at).slice(11, 19)} UTC` : "The gate has not run yet."; }
+    if (stage === "commit") { const d = lastEvent((e) => e.event === "delivered" && e.milestone === id); if (!d) return "Not committed yet. The commit happens when every blocking stage has passed."; return d.commit ? (await git(["show", "--stat", "--format=%h  %s%n%ad", "--date=format:%Y-%m-%d %H:%M", d.commit])).out : "Delivered. Git is off for this project, so there is no commit."; }
+    if (stage === "build") { const rs = [...new Map([...readRecs(root), ...agents].map((r) => [r.id, r])).values()].filter((r) => r.milestone === id && r.stage === "build"); return rs.map((r) => `${r.step || r.label}${r.rework ? ` · rework ${r.rework}` : ""}: ${r.verdict || (r.ended ? "ended" : "running")}\n${(r.summary || "").trim()}`).join("\n\n") || "No session has worked on this milestone yet."; }
+    const f = `${evDir(m)}/${stage}.txt`; return existsSync(abs(f)) ? readFileSync(abs(f), "utf8") : "This stage has not run for this milestone yet.";
+  }
+  async function changesText(recId: string): Promise<string> {
+    const r = agents.find((a) => a.id === recId) || readRecs(root).find((a) => a.id === recId); if (!r) return "";
+    if (r.commit && gitOn) return (await git(["show", "--format=", r.commit])).out.split("\n").slice(0, 2500).join("\n");
+    if (r.commit) return (await git(["show", "--format=", r.commit])).out.split("\n").slice(0, 2500).join("\n");
+    if (r.role === "main") return (await diffFor(r.milestone)).text;
+    return "";
+  }
+  /** The human decided the plan is the problem: reopen planning and hand pi the evidence. */
+  function reworkPlan(ctx: any, id: string) {
+    const h = lastEvent((e) => e.event === "plan-health" && e.milestone === id); const g = lastEvent((e) => e.event === "gate" && e.milestone === id);
+    const reports = [...new Map([...readRecs(root), ...agents].map((r) => [r.id, r])).values()].filter((r) => r.milestone === id && r.role === "worker" && r.verdict && r.verdict !== "done").slice(-4);
+    planning = { active: true, idea: planning?.idea || plan?.name || "", stage: "contract", problems: [], rework: { milestone: id } }; savePlanning(); log("replan", { stage: "contract", milestone: id, why: "plan-health" });
+    const asked = lastEvent((e) => e.event === "approach-rejected" && e.milestone === id); const conflict = lastEvent((e) => e.event === "approach-conflict" && e.milestone === id);
+    say([asked ? `The human wants ${id} built differently and said: "${asked.why}"${conflict ? `\nYou found this conflicts with the contract: ${conflict.conflict}` : ""}\nThat is a change to what is built, so it needs a change to the contract, its acceptance tests and maybe the plan. Planning is open again.`
+        : `The build of ${id} stopped because the plan looks wrong, not the work. Planning is open again. Evidence from the harness:`,
+      ...(h?.signals || []).map((x: any) => `- ${x.title}: ${x.detail}`),
+      g ? `Latest gate output of ${id}:\n\`\`\`\n${tail(g.out || "", 25)}\n\`\`\`` : "",
+      reports.length ? `What the workers reported:\n${reports.map((r) => `- ${r.step}: ${(r.summary || "").replace(/\n/g, " ").slice(0, 300)}`).join("\n")}` : "",
+      "Do not change any file yet. Say in a few lines what in the contract, the acceptance tests or the plan caused this, and propose the smallest change that fixes it. Ask me with ask_human where the decision is mine."].filter(Boolean).join("\n"), ctx);
+  }
+  /** What a light build did that a light task does not do. Counted from the log of this run. */
+  function lightTriggers(m: Milestone): { title: string; detail: string }[] {
+    const ev = readEvents(root); const since = ev.slice(Math.max(0, ev.map((e) => e.event).lastIndexOf("run"))); const out: { title: string; detail: string }[] = [];
+    const off = [...new Set(since.filter((e) => e.event === "off-list").map((e) => String(e.path)))];
+    if (off.length) out.push({ title: "It needed a file outside the list", detail: off.slice(0, 6).join(", ") });
+    const net = since.filter((e) => e.event === "regulated" && e.rule === "no-network");
+    if (net.length) out.push({ title: "It tried to add a dependency or use the network", detail: String(net[0].command || "").slice(0, 140) });
+    const over = agents.filter((a) => a.run === runNo && a.milestone === m.id && a.verdict === "over budget");
+    if (over.length) out.push({ title: "It ran over its budget", detail: `${over.map((a) => a.step || a.label).join(", ")}: more than ${plan!.budget?.tokens} output tokens` });
+    return out;
+  }
+  // ---------- entry: which path, and the light path ----------
+  /** Ask a fresh read-only agent how much planning the idea needs. It suggests; the human accepts or overrides. */
+  async function runTriage(idea: string, ctx: any) {
+    if (!idea.trim()) return ctx.ui.notify("factory: describe what you want first", "warning");
+    if (triage?.state === "running") return;
+    modelArg = ctx.model?.provider && ctx.model?.id ? `${ctx.model.provider}/${ctx.model.id}` : "";
+    triage = { state: "running", idea }; pushState();
+    const files = productFiles().filter((f) => !f.startsWith("tools/"));
+    const prompt = stagePrompt("triage.md", { idea, files: files.length ? files.slice(0, 40).join(", ") : "(none: there is no product code here yet)", plan: plan ? `yes ("${plan.name}", ${plan.milestones.length} milestone${plan.milestones.length === 1 ? "" : "s"})` : "no" }, root);
+    const r = await runPi(prompt, { PI_FACTORY_READONLY: "1" }, "triage", 5, root, { role: "triage", stage: "triage" });
+    const d = parseDecision(r.text, ["light", "full", "talk"], "full");
+    if (d.path === "light" && !files.length) { d.forced = "it suggested light, but there is no product here yet"; d.path = "full"; }
+    triage = { state: "done", idea, ...d, model: r.rec.model, tokensOut: r.tokensOut, cost: r.rec.cost, seconds: Math.round(r.ms / 1000) };
+    log("triage", { path: d.path, confidence: d.confidence, forced: d.forced, idea: idea.slice(0, 160) }); pushState();
+  }
+  /** The light path: one prompt, one check, one approval. It skips the interview, the long contract and the test of the tests; it does not skip the gate, the file list, the budget or the approval. */
+  function startLight(idea: string, ctx: any) {
+    if (!idea.trim()) return ctx.ui.notify("factory: describe the change, e.g. /factory light add an undo button", "warning");
+    if (running) return ctx.ui.notify("factory: a run is active", "warning");
+    // An earlier plan and its approval are put away (nothing is deleted). The product, its contract and its tests stay.
+    const hadPlan = existsSync(abs(PLAN)); const dest = `factory/.archive/${new Date().toISOString().replace(/[:.]/g, "-")}`;
+    for (const f of [PLAN, APPROVALS, "factory/evidence"]) if (existsSync(abs(f))) { mkdirSync(abs(dest), { recursive: true }); renameSync(abs(f), abs(join(dest, f.split("/").pop()!))); }
+    const oldTests = testFiles(root);
+    planning = { active: true, idea: idea.trim(), stage: "light", light: true, problems: ["pi has not written the light plan yet"] };
+    installStarter();
+    const pj = JSON.parse(readFileSync(abs(PLAN), "utf8"));
+    Object.assign(pj, { light: true, maxAttempts: 2, checker: false, budget: { minutes: 10, turns: 15, tokens: 12000, maxOverruns: 1 }, cap: { runTokens: 40000 } });
+    writeFileSync(abs(PLAN), JSON.stringify(pj, null, 2) + "\n"); loadPlanOnly();
+    triage = null; savePlanning(); noteSession(ctx, "light"); log("planning", { stage: "light", session: session.id, archived: hadPlan ? dest : undefined });
+    say(stagePrompt("light.md", { idea: planning.idea,
+      existing: existsSync(abs("factory/CONTRACT.md")) ? "It exists: keep it, and append a section `## Change: <short title>` with the subsections `### Task`, `### Not doing` and `### Requirements`." : "Write it with the sections `## Task`, `## Not doing` and `## Requirements`, at most 25 lines.",
+      regress: oldTests.length ? `, and after it the acceptance tests that already exist (${oldTests.join(", ")}), joined with &&, so the change cannot break what was delivered` : "" }, root), ctx);
+  }
+  /** The one-screen light plan, in the human's words: what, what not, which files, which test, which limits. */
+  function lightView() {
+    if (!plan?.light) return null;
+    const c = existsSync(abs("factory/CONTRACT.md")) ? readFileSync(abs("factory/CONTRACT.md"), "utf8").split("\n") : [];
+    const sec = (h: string) => { let at = -1; c.forEach((l, i) => { if (new RegExp(`^#{2,3}\\s+${h}\\b`).test(l)) at = i; }); if (at < 0) return ""; const out: string[] = []; for (let i = at + 1; i < c.length && !/^#{1,3}\s/.test(c[i]); i++) out.push(c[i]); return out.join("\n").trim(); };
+    const m = plan.milestones[0];
+    return { task: sec("Task"), notDoing: sec("Not doing"), requirements: sec("Requirements"), goal: m?.goal || "", gate: m?.gate || "",
+      files: [...new Set((m?.steps || []).flatMap((x) => x.files || []))], steps: (m?.steps || []).map((x) => ({ id: x.id, goal: x.goal })), budget: plan.budget || {}, cap: plan.cap?.runTokens || 0,
+      tests: testFiles(root), ready: !!planning?.active && planning.stage === "light" && !planning.problems.length };
+  }
+  /** The main session's own share of a milestone is a record too, so its tokens and cost show beside the workers'. */
+  function mainUse(u: any) {
+    const mid = plan?.milestones[current]?.id; if (!mid) return;
+    const k = `main-${runNo}-${mid}`; let r = mainRecs.get(k);
+    if (!r) { r = { id: k, run: runNo, label: "main session", role: "main", milestone: mid, stage: "build", model: modelArg, started: msStart || Date.now(), turns: 0, tokensIn: 0, tokensOut: 0, cost: 0, branch, worktree: "", lines: [], now: "", cwd: ".", piSession: session.id, logFile: session.file }; mainRecs.set(k, r); agents.push(r); }
+    r.turns++; r.tokensIn += u?.input || 0; r.tokensOut += u?.output || 0; r.cost += u?.cost?.total || 0; r.ended = Date.now(); r.now = awaiting ? "wrote the approach note" : "built in the main session";
+  }
+  /** While planning there is no milestone yet, but the conversation still costs: one record per pi session, stage "planning". */
+  let planRec: Rec | null = null; let planDirty = false;
+  function planUse(u: any, ctx: any) {
+    if (!session.id) return; const k = `main-plan-${session.id}`;
+    if (!planRec || planRec.id !== k) planRec = readRecs(root).filter((r) => r.id === k).pop() || { id: k, run: 0, label: "main session", role: "main", milestone: "", stage: "planning",
+      model: ctx?.model?.provider && ctx?.model?.id ? `${ctx.model.provider}/${ctx.model.id}` : modelArg, started: Date.now(), turns: 0, tokensIn: 0, tokensOut: 0, cost: 0, worktree: "", lines: [], now: "", cwd: ".", piSession: session.id, logFile: session.file };
+    const r = planRec; r.lines = r.lines || [];
+    r.turns++; r.tokensIn += u?.input || u?.inputTokens || 0; r.tokensOut += u?.output || u?.outputTokens || 0; r.cost += u?.cost?.total || 0; r.ended = Date.now(); r.now = `planning: ${planning?.stage || ""}`; planDirty = true;
+  }
+  const savePlanRec = () => { if (planRec && planDirty) { try { saveRec(root, planRec); planDirty = false; } catch { /* no folder */ } } };
+  const saveMain = () => { for (const r of mainRecs.values()) { try { saveRec(root, r); } catch { /* no folder */ } } };
+
+  function groupFaults(m: Milestone): string[] {
+    const faults = deriveWaves(m).faults;
+    for (const st of m.steps || []) { if (!st.files?.length) faults.push(`${m.id}/${st.id}: no files`); for (const f of st.files || []) if (isLocked(f)) faults.push(`${m.id}/${st.id}: ${f} is locked`); }
+    return faults;
+  }
+  const verdicts = new Map<string, string>();   // "M1/step" → last worker verdict
+  const lastGuard = new Map<string, string>();  // "M1/step" → why the last attempt was stopped, told to the next attempt
+  async function runStep(m: Milestone, st: Step, rework?: string, round = 0): Promise<void> {
+    const approach = m.approach && existsSync(abs(`approach/${m.id}.md`)) ? `\nThe human approved this approach for the milestone (approach/${m.id}.md). Follow it; if it cannot work, say so and stop.\n${readFileSync(abs(`approach/${m.id}.md`), "utf8")}` : "";
+    const prompt = stagePrompt("worker.md", { id: `${m.id}/${st.id}`, goal: st.goal, contract: plan!.contract, files: st.files.join(", "),
+      check: st.check ? `Your step is done when this passes: ${st.check}` : "Check your own files (run them, test them).",
+      rework: (lastGuard.get(`${m.id}/${st.id}`) ? `The previous attempt at this step was stopped: ${lastGuard.get(`${m.id}/${st.id}`)}. Do not plan the whole thing in your head. Work in small steps: write a small piece of code to a file, run it, read the result, then the next piece. Your first action must be a tool call within a minute.\n` : "") + (rework ? `This is a rework. Your step did not pass. Evidence:\n\`\`\`\n${rework}\n\`\`\`\nDecide first whether your code is wrong, then fix only your files.` : "") }, root).replace(/\n\n+/g, "\n") + approach;
+    const wt = await makeWorktree(`${m.id}-${st.id}${round ? `-r${round}` : ""}`.toLowerCase().replace(/[^a-z0-9-]/g, "-"));
+    const r = await runPi(prompt, { PI_FACTORY_WORKER_FILES: JSON.stringify(st.files) }, `${m.id}/${st.id}`, plan!.budget?.minutes ?? 20, wt?.dir || root,
+      { role: "worker", milestone: m.id, stage: "build", step: st.id, rework: round, files: st.files, worktree: wt?.dir, branch: wt?.branch, tokenCap: plan!.light ? plan!.budget?.tokens : undefined });
+    const merged = wt ? await mergeWorktree(wt, `${m.id}/${st.id}: ${st.goal}`.slice(0, 120), st.files) : { ok: true, commit: "", offPlan: [] as string[], changed: [] as string[] };
+    const stoppedGreen = r.code !== 0 && gateWatch?.id === m.id && gateWatch.pass;
+    // "done" is something the worker has to say or the gate has to show. A worker that ended without a report did not finish.
+    const verdict = r.rec.verdict === "over budget" ? "over budget" : (r.rec.verdict === "thinking loop" || r.rec.verdict === "hung") && !stoppedGreen ? r.rec.verdict : r.rec.verdict === "timed out" && !stoppedGreen ? "timed out" : !merged.ok ? "merge-conflict" : /BLOCKED:/.test(r.text) ? "blocked" : /DEVIATION:/.test(r.text) ? "deviation"
+      : stoppedGreen || (r.code === 0 && /\bDONE\b/.test(r.text)) ? "done" : r.code === 0 ? "no report" : "failed";
+    tokensOut += r.tokensOut; verdicts.set(`${m.id}/${st.id}`, verdict); lastGuard.set(`${m.id}/${st.id}`, r.rec.guard && verdict === r.rec.verdict ? r.rec.guard : verdict === "timed out" || verdict === "no report" ? `it ${verdict === "timed out" ? "ran out of time" : "ended"} without changing its files` : "");
+    r.rec.verdict = verdict; r.rec.commit = merged.commit; r.rec.offPlan = merged.offPlan; r.rec.changed = merged.ok ? merged.changed : []; saveRec(root, r.rec);
+    log("worker", { milestone: m.id, step: st.id, verdict, rework: !!rework, code: r.code, turns: r.turns, tokensOut: r.tokensOut, ms: r.ms, session: r.rec.id, summary: tail(r.text, 3).slice(0, 300) });
+  }
+  const overCap = () => !!capNow() && tokensOut >= capNow();
+  async function runWave(m: Milestone, steps: Step[], evidence?: Map<string, string>, round = 0): Promise<void> {
+    const limit = Math.max(1, plan!.parallel ?? 3); let next = 0;
+    const lane = async () => { while (next < steps.length && running && !overCap()) { const st = steps[next++]; await runStep(m, st, evidence?.get(st.id), round); } };
+    await Promise.all(Array.from({ length: Math.min(limit, steps.length) }, lane));
+  }
+  /** Run the waves in the order code derived. */
+  async function fanOut(m: Milestone): Promise<void> {
+    const w = deriveWaves(m);
+    log("fanout", { milestone: m.id, steps: m.steps!.length, waves: w.waves.map((x) => x.map((st) => st.id)), derived: w.derived });
+    gateWatch = null; let checking = false, greens = 0, early = false;
+    // The gate is the definition of done. If it is green on two checks in a row while agents are still working,
+    // their remaining work is not needed: stop them and move on, instead of paying for extra polishing.
+    const watch = setInterval(async () => { if (checking || early) return; checking = true;
+      try {
+        const g = await gate(m); gateWatch = { id: m.id, pass: g.pass, at: Date.now() }; greens = g.pass ? greens + 1 : 0; pushState();
+        if (greens >= 2 && procs.size) { early = true; log("early-green", { milestone: m.id, agentsStopped: procs.size }); for (const p of procs) { try { p.kill("SIGTERM"); } catch { /* gone */ } } }
+      } finally { checking = false; } }, 45_000);
+    try { for (const wave of w.waves) { if (!running || overCap() || early) return; await runWave(m, wave); } }
+    finally { clearInterval(watch); }
+  }
+  /**
+   * After a red gate: find the steps that failed, by evidence only. A step is suspect when its own check fails,
+   * its worker did not report DONE, or the gate output names one of its files. No model decides this.
+   */
+  async function failedSteps(m: Milestone, gateOutput: string): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    for (const st of m.steps || []) {
+      const why: string[] = [];
+      if (st.check) { const r = await pi.exec("bash", ["-c", st.check], { cwd: root, timeout: 300_000 }); if (r.code !== 0) why.push(`$ ${st.check}\n${tail(`${r.stdout || ""}${r.stderr || ""}`.trim(), 15)}`); }
+      const v = verdicts.get(`${m.id}/${st.id}`); if (v && v !== "done" && v !== "deviation") why.push(`the last worker ended as: ${v}`);
+      const named = gateOutput.split("\n").filter((l) => st.files.some((f) => l.includes(f)));
+      if (named.length) why.push(`the gate output names your files:\n${named.slice(0, 8).join("\n")}`);
+      if (why.length) out.set(st.id, why.join("\n"));
+    }
+    return out;
+  }
+  async function runChecker(): Promise<void> {
+    const prompt = stagePrompt("checker.md", { contract: plan!.contract }, root);
+    const last = plan!.milestones[plan!.milestones.length - 1];
+    const r = await runPi(prompt, { PI_FACTORY_READONLY: "1" }, "checker", 15, root, { role: "checker", milestone: last.id, stage: "checker" });
+    tokensOut += r.tokensOut; r.rec.verdict = `${(r.text.match(/PROBLEM:/g) || []).length} problems`; saveRec(root, r.rec);
+    mkdirSync(abs(evDir(last)), { recursive: true }); writeFileSync(abs(`${evDir(last)}/checker.txt`), r.text + "\n");
+    await commitAll("factory: checker report");
+    log("checker", { problems: (r.text.match(/PROBLEM:/g) || []).length, turns: r.turns, tokensOut: r.tokensOut, ms: r.ms, summary: r.text.slice(0, 1500) });
+  }
+  /** Like nextRed, but a red milestone with steps is first handed to parallel workers; the main session only gets what is still red. */
+  async function advance(from: number): Promise<{ index: number; result?: GateResult }> {
+    let i = from;
+    while (true) {
+      const next = await nextRed(i);
+      if (next.index < 0) return next;
+      const m = plan!.milestones[next.index];
+      // No worker starts before the human approved the approach, and none restarts after the human chose to go on despite a plan warning.
+      if (!m.steps?.length || fanned.has(m.id) || WORKER_FILES || (m.approach && !approachApproved(m)) || healthWaived(m.id)) return next;
+      const faults = groupFaults(m);
+      if (faults.length) { log("plan-fault", { milestone: m.id, problems: faults }); return next; }
+      fanned.add(m.id); current = next.index; msStart = Date.now();
+      await commitAll(`${m.id}: before workers`);
+      await fanOut(m);
+      // Rework rounds: only the steps that evidence points at run again.
+      const counts: number[] = []; let rounds = 0, green = false;
+      for (let round = 1; round <= 3 && running && !overCap(); round++) {
+        const g = await gate(m); counts.push(gatePassCount(g.output));
+        log("gate", { milestone: m.id, pass: g.pass, ms: g.ms, by: "harness-scan", out: tail(g.output, 30) });
+        if (g.pass) { green = true; break; }
+        if (round > 2 || (plan!.light && (round > 1 || lightTriggers(m).length))) break;   // a light task gets one rework, and none once it has left its limits
+        // Before paying for another round: if the workers already say they are blocked and the gate did not move, it is the plan.
+        if (round === 2 && healthSignals(agents.filter((a) => a.run === runNo && a.milestone === m.id && a.role === "worker"), counts, rounds).length >= 2) break;
+        const bad = await failedSteps(m, g.output);
+        if (!bad.size) { log("rework", { milestone: m.id, round, steps: [], note: "no step can be blamed from the evidence" }); break; }
+        log("rework", { milestone: m.id, round, steps: [...bad.keys()] }); rounds = round;
+        const order = deriveWaves(m).waves.map((wave) => wave.filter((st) => bad.has(st.id))).filter((wave) => wave.length);
+        for (const wave of order) { if (!running || overCap()) break; await runWave(m, wave, bad, round); }
+      }
+      if (!running) return next;
+      if (overCap()) { log("cap", { tokensOut, cap: capNow() }); running = false; rmSync(abs("factory/.run.lock"), { force: true }); log("stop", { reason: `the run reached its cap of ${capNow()} output tokens, so it needs the human`, tokensOut }); return next; }
+      if (!green && plan!.light) {
+        // A light plan promised a small change. It did not hold: stop here and offer the full plan, instead of growing the task.
+        const reasons = [...lightTriggers(m), { title: "The gate is still red", detail: `after the build${rounds ? " and one rework" : ""}: ${counts[counts.length - 1] ?? 0} test${counts[counts.length - 1] === 1 ? "" : "s"} passing` }];
+        log("escalate", { milestone: m.id, reasons }); stop(lastCtx, `${m.id}: this is bigger than a light task (${reasons.map((x) => x.title).join("; ")}), so it needs the human`, "warning"); return next;
+      }
+      if (!green) {
+        // Still red: is it the work or the plan? Code counts the signs. Two or more: the human decides, before more tokens are spent.
+        const signals = healthSignals(agents.filter((a) => a.run === runNo && a.milestone === m.id && a.role === "worker"), counts, rounds);
+        if (signals.length >= 2) { log("plan-health", { milestone: m.id, signals }); stop(lastCtx, `${m.id}: the plan may be wrong (${signals.map((x) => x.title).join("; ")}), so it needs the human`, "warning"); return next; }
+      }
+      i = next.index;   // gate it again: green moves on, red goes to the main session
+    }
+  }
+
+  /** Find the first milestone at or after `from` whose gate is red. Green gates cost no model call. */
+  async function nextRed(from: number): Promise<{ index: number; result?: GateResult }> {
+    for (let i = from; i < plan!.milestones.length; i++) {
+      const m = plan!.milestones[i];
+      const r = await gate(m);
+      log("gate", { milestone: m.id, pass: r.pass, ms: r.ms, by: "harness-scan", out: tail(r.output, 30) });
+      if (!r.pass) return { index: i, result: r };
+      if (running && !snapshotNames(root).includes(m.id)) snapshot(root, m.id);
+      // A green gate is not delivery: the milestone still passes the pipeline (review and whatever the plan adds), then it is committed.
+      if (running && !WORKER_FILES && !READ_ONLY) { current = i; if (!(await deliver(m))) return { index: -2 }; }
+    }
+    return { index: -1 };
+  }
+
+  const brief = (m: Milestone, r: GateResult) =>
+    [
+      `Milestone ${m.id} of ${plan!.milestones.length}: ${m.goal}`,
+      `The spec is ${plan!.contract}. The gate is \`${m.gate}\` and it is red now:`,
+      "```", tail(r.output), "```",
+      "Make the gate pass. When you stop, the harness runs the gate and tells you what comes next.",
+      ...(plan!.commands ? ["Commands (call them with the `check` tool instead of writing scripts): gate, " + Object.keys(plan!.commands).join(", ")] : []),
+    ].join("\n");
+
+  function stop(ctx: any, why: string, level = "info") {
+    running = false;
+    for (const p of procs) { try { p.kill("SIGTERM"); } catch { /* gone */ } }
+    saveMain(); rmSync(abs("factory/.run.lock"), { force: true });
+    log("stop", { reason: why, turns, tokensIn, tokensOut });
+    recordMetrics(ctx || lastCtx, why);
+    try { (ctx || lastCtx)?.ui.notify(`factory: ${why}`, level); } catch { /* no terminal */ }
+  }
+
+  // ---------- events ----------
+  /** Remember which pi session works on this project: shown in the window, listed in factory/sessions.jsonl. */
+  function noteSession(ctx: any, reason: string) {
+    try {
+      const id = ctx.sessionManager.getSessionId?.() || ""; const file = ctx.sessionManager.getSessionFile?.() || "";
+      if (!id || (!plan && !planning) || WORKER_FILES || READ_ONLY) return;
+      const fresh = id !== session.id; session = { id, file };
+      if (!pi.getSessionName?.()) pi.setSessionName?.(`factory · ${(planning?.idea || plan?.name || "").slice(0, 50)}`);
+      if (fresh) { mkdirSync(abs("factory"), { recursive: true }); appendFileSync(abs("factory/sessions.jsonl"), JSON.stringify({ at: new Date().toISOString(), id, file, reason, stage: planning?.active ? planning.stage : plan ? "build" : "" }) + "\n"); }
+    } catch { /* ephemeral session */ }
+  }
+  const sessionList = () => { try { return readFileSync(abs("factory/sessions.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).slice(-8).reverse(); } catch { return []; } };
+  pi.on("session_start", async (e: any, ctx: any) => {
+    loadPlan(ctx.cwd); noteSession(ctx, e?.reason || "start");
+    if (!WORKER_FILES && !READ_ONLY) fillChanged().then(() => recordMetrics(ctx)).catch(() => {});
+    // "Start over" replaced the session: reopen the window and begin the interview with an empty context.
+    if (planning?.autostart && !WORKER_FILES && !READ_ONLY) {
+      planning.autostart = false; savePlanning();
+      if (ctx.hasUI) { try { await openWindow(ctx); } catch { /* no window */ } }
+      say(stagePrompt("1-interview.md", { idea: planning.idea }, root), ctx);
+    }
+  });
+  // Chat feed for the window: what the human and the model said, and one line per tool call.
+  const addChat = (role: string, text: string) => { if (!text.trim()) return; chat.push({ role, text: text.slice(0, 6000), at: new Date().toISOString() }); if (chat.length > 400) chat.shift(); pushState(); };
+  pi.on("message_end", async (event: any) => {
+    metricsChanged();
+    const m = event.message; if (!m || (m.role !== "assistant" && m.role !== "user")) return;
+    const text = typeof m.content === "string" ? m.content : (m.content || []).filter((c: any) => c.type === "text").map((c: any) => c.text).join("\n");
+    // A stage prompt is long and written by the harness: show one line for it, not the whole text.
+    const stage = m.role === "user" && text.match(/^# (Planning stage [^\n]+)/);
+    if (m.role === "assistant") { clearLive(); if (text.trim()) lastAssistant = text; }
+    addChat(stage ? "tool" : m.role, stage ? `harness → pi: ${stage[1]}` : text);
+  });
+  // Live text: what the model is writing and thinking right now, sent to the window a few times per second.
+  let live = { text: "", thinking: "" }; let liveTimer: any = null;
+  const pushLive = () => { liveTimer = null; if (win) { try { win.send(`window.__factory(${JSON.stringify({ live }).replace(/</g, "\\u003c")});`); } catch { /* closed */ } } };
+  pi.on("message_update", async (event: any) => {
+    if (!win) return;
+    const m = event.message; const d = event.assistantMessageEvent;
+    if (m && Array.isArray(m.content) && m.content.length) {
+      live = { text: m.content.filter((c: any) => c.type === "text").map((c: any) => c.text || "").join("\n").slice(-6000),
+        thinking: m.content.filter((c: any) => c.type === "thinking").map((c: any) => c.thinking || c.text || "").join("\n").slice(-600) };
+    } else if (d?.delta) {          // no partial message on this event: build the text from the deltas
+      if (d.type === "text_delta") live.text = (live.text + d.delta).slice(-6000);
+      else if (d.type === "thinking_delta") live.thinking = (live.thinking + d.delta).slice(-600);
+    } else return;
+    if (!liveTimer) liveTimer = setTimeout(pushLive, 200);
+  });
+  const clearLive = () => { live = { text: "", thinking: "" }; pushLive(); };
+  pi.on("tool_execution_start", async (event: any) => {
+    const a = event.args || event.input || {};
+    if (event.toolName === "ask_human") return;
+    addChat("tool", `${event.toolName} ${String(a.path || a.command || a.name || "").split("\n")[0].slice(0, 110)}`);
+  });
+  pi.on("agent_start", async () => { working = true; pushState(); });
+  pi.on("agent_settled", async (event: any, ctx: any) => {
+    working = false; clearLive();
+    if (!planning?.active) return pushState();
+    await refreshProblems();
+    if (!event?.aborted) autoFix(ctx);
+  });
+  /**
+   * A failed stage check is not the human's problem: send it straight back to pi, up to 3 times per stage.
+   * The human is only asked when pi is waiting for a decision, or when pi could not fix it.
+   */
+  let lastAssistant = "";
+  const AUTO_FIX_MAX = 3;
+  const piAsksHuman = () => /\?\s*$/.test(lastAssistant.trim().slice(-400)) || /\b(should I|shall I|do you want|let me know|your call|which (one|option))\b/i.test(lastAssistant.slice(-400));
+  function autoFix(ctx: any, resume = false) {
+    if (!planning?.active || !planning.problems.length || pending || working) return;
+    const st = STAGES.find((x) => x.id === planning!.stage); if (planning.stage !== "light" && (!st?.prompt || planning.stage === "interview")) return;
+    if (!resume && piAsksHuman()) return;   // pi asked the human something: that is the human's turn
+    const a = planning.autoFix?.stage === planning.stage ? planning.autoFix : { stage: planning.stage, n: 0 };
+    if (a.n >= AUTO_FIX_MAX) return;
+    a.n++; planning.autoFix = a; savePlanning(); log("auto-fix", { stage: planning.stage, try: a.n, problems: planning.problems.slice(0, 6) });
+    const unfinished = planning.problems.length === 1 && /has not finished this stage/.test(planning.problems[0]);
+    say(resume || unfinished
+      ? `This planning step is not finished (the harness check says: ${planning.problems.join("; ")}). Continue where you stopped and finish it.`
+      : `The harness checked this planning step and it is not done (automatic check ${a.n} of ${AUTO_FIX_MAX}). Fix these, then stop:\n- ${planning.problems.join("\n- ")}`, ctx);
+  }
+
+  // Block writes to locked files. A bash command is checked heuristically; the hash check after
+  // every agent run is the real lock.
+  pi.on("tool_call", async (event: any) => {
+    const early = event.input || {};
+    // The prompts are the human's: the model cannot change them, with or without a plan.
+    if (WRITE_TOOLS.has(event.toolName) && early.path && rel(early.path) === "factory/settings.json") return { block: true, reason: "factory/settings.json is the human's. You cannot change it." };
+    if (WRITE_TOOLS.has(event.toolName) && early.path && rel(early.path).startsWith("factory/stages/")) return { block: true, reason: "factory/stages/ holds the prompts the human controls. You cannot change them." };
+    if (event.toolName === "bash" && typeof early.command === "string" && early.command.includes("factory/stages") && (BASH_WRITES.test(early.command) || />/.test(early.command.replace(/2>&1|2>\/dev\/null/g, "")))) return { block: true, reason: "factory/stages/ holds the prompts the human controls. You cannot change them." };
+    if (READ_ONLY && WRITE_TOOLS.has(event.toolName)) return { block: true, reason: "You read and report; you write nothing." };
+    // A spawned agent has nobody to interrupt it, so no command of its may run without an end, and none may crawl the whole disk.
+    if (SPAWNED && event.toolName === "bash" && typeof early.command === "string") {
+      const wait = bareWait(early.command);
+      if (wait > 30) { log("regulated", { rule: "bare-wait-loop", command: early.command.slice(0, 160) }); return { block: true, reason: `This loop only sleeps (${wait === Infinity ? "for ever" : wait + " s"}) and cannot end early. Run the thing you are waiting for directly, in the foreground; a command may take up to ${CMD_LIMIT_S} s.` }; }
+      if (judged(early.command).some((x) => DISK_SCAN.test(x))) { log("regulated", { rule: "disk-scan", command: early.command.slice(0, 160) }); return { block: true, reason: "This searches the whole disk or the home folder, which takes minutes and finds nothing that is yours to use. Search inside the project folder only (for example: find . -name ...)." }; }
+      if (!(Number(early.timeout) > 0) || Number(early.timeout) > CMD_LIMIT_S) early.timeout = CMD_LIMIT_S;
+      const gone = outsideDelete(early.command, root, process.cwd(), tmpdir());
+      if (gone) { log("regulated", { rule: "delete-outside", command: early.command.slice(0, 160) }); return { block: true, reason: `${gone} is outside the project. Delete only inside the project folder or a temp folder.` }; }
+    }
+    if (!plan) return;
+    const input = event.input || {};
+    if (WORKER_FILES && WRITE_TOOLS.has(event.toolName) && input.path && !WORKER_FILES.includes(rel(input.path)) && !rel(input.path).startsWith("scratch/")) {
+      log("off-list", { path: rel(input.path) });
+      return { block: true, reason: `Your step may write only: ${WORKER_FILES.join(", ")} (and scratch/). ${rel(input.path)} is not on that list.` };
+    }
+    if (WRITE_TOOLS.has(event.toolName) && input.path && isLocked(input.path)) {
+      log("blocked", { tool: event.toolName, path: rel(input.path) });
+      return { block: true, reason: `${rel(input.path)} is locked (approved by the human). If you believe it is wrong, stop and explain why.` };
+    }
+    if (event.toolName === "bash" && typeof input.command === "string") {
+      const cmd: string = input.command;
+      // Rules see the whole command first (a quoted script may contain ; or |), then each segment.
+      for (const seg of judged(cmd)) {
+        const rule = (plan.rules || []).find((r) => new RegExp(r.match, "s").test(seg));
+        if (!rule || tryCurl(seg)) continue;
+        if (rule.decision === "allow") continue;
+        log("regulated", { rule: rule.id, command: seg.slice(0, 160) });
+        return { block: true, reason: `[${rule.id}] ${rule.reason || "This command is not allowed here."}` };
+      }
+      // Deny rules come first, so their reasons win. Then an agent the harness started may run only what is on the list.
+      const no = SPAWNED ? notAllowed(cmd, plan, root, tryCurl) : null;
+      if (no) { log("regulated", { rule: "not-allowed", head: no.head, command: cmd.slice(0, 160) }); return { block: true, reason: no.reason }; }
+      const lockedRoots = plan.locked.map((p) => p.replace("/**", ""));
+      const redirected = [...cmd.matchAll(REDIRECT_TARGETS)].map((m) => m[1]).find((t) => isLocked(t));
+      // Drop the project's own absolute path first, so a folder name such as "my-factory" is not mistaken for "factory/".
+      const local = cmd.split(root).join(".");
+      const names = (p: string) => new RegExp(`(^|[\\s'"=(./])${p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(/|[\\s'");]|$)`);
+      // A write command counts only when that same segment names a locked path: `node tools/lint.mjs x && rm /tmp/x` reads tools/, it does not change it.
+      const written = segments(local).filter((seg) => BASH_WRITES.test(seg)).map((seg) => lockedRoots.find((p) => names(p).test(seg))).find(Boolean);
+      const hit = planning?.active ? undefined : redirected || written;   // nothing is locked while planning (prompts and settings are checked above)
+      if (hit) {
+        log("blocked", { tool: "bash", command: input.command.slice(0, 200) });
+        return { block: true, reason: `This command may modify locked files (${hit}). Locked files are approved by the human.` };
+      }
+    }
+  });
+
+  // Lint hook: project-specific deterministic checks run right after each edit, so bugs surface one turn later, not at the gate.
+  pi.on("tool_result", async (event: any) => {
+    if (!plan?.lint || !WRITE_TOOLS.has(event.toolName) || event.isError || !event.input?.path) return;
+    const file = rel(event.input.path); const found: string[] = [];
+    for (const l of plan.lint) {
+      if (!globToRegex(l.files).test(file)) continue;
+      const r = await pi.exec("bash", ["-c", l.run.split("{file}").join(`'${file}'`)], { cwd: root, timeout: 60_000 });
+      if (r.code !== 0) found.push(tail(`${r.stdout || ""}${r.stderr || ""}`.trim(), 30));
+    }
+    if (!found.length) return;
+    log("lint", { file, problems: found.length });
+    return { content: [...(event.content || []), { type: "text", text: `\nLint found problems in ${file}. Fix them before you continue:\n${found.join("\n")}` }] };
+  });
+
+  // Structured questions: the model asks with options, the human answers with one click in the window.
+  pi.registerTool({
+    name: "ask_human",
+    label: "Ask the human",
+    description: "Ask the human ONE question with 2 to 4 short answer options. Put your recommended option first and name it in `recommended`. The human can click an option or type another answer. Use this for every interview question and every decision that is the human's to make.",
+    parameters: Type ? Type.Object({
+        question: Type.String({ description: "One question, one or two sentences" }),
+        options: Type.Array(Type.Object({ label: Type.String({ description: "Short answer, 1 to 6 words" }), description: Type.Optional(Type.String({ description: "What choosing it means, one line" })) })),
+        recommended: Type.Optional(Type.String({ description: "The label you recommend" })) })
+      : { type: "object", properties: { question: { type: "string" }, options: { type: "array", items: { type: "object", properties: { label: { type: "string" }, description: { type: "string" } }, required: ["label"] } }, recommended: { type: "string" } }, required: ["question", "options"] },
+    async execute(id: string, params: any, signal: any, _onUpdate: any, ctx: any) {
+      const options = (params.options || []).slice(0, 6);
+      let answer: string;
+      if (win) {
+        answer = await new Promise<string>((resolve) => {
+          pending = { id, question: params.question, options, recommended: params.recommended, resolve };
+          addChat("question", params.question); pushState();
+          signal?.addEventListener?.("abort", () => { if (pending?.id === id) { pending = null; resolve("(the human stopped the question)"); pushState(); } }, { once: true });
+        });
+      } else if (ctx.hasUI) {
+        answer = (await ctx.ui.select(params.question, [...options.map((o: any) => o.label), "Other (I will type it)"])) || "(no answer)";
+      } else answer = `No human is available. Go with your recommendation${params.recommended ? `: ${params.recommended}` : ""}, and record it as an assumption.`;
+      log("answer", { question: String(params.question).slice(0, 200), answer: answer.slice(0, 200) });
+      pushState();
+      return { content: [{ type: "text", text: `The human answered: ${answer}` }], details: { answer } };
+    },
+  });
+
+  // Project commands as one tool: calling `check gate` costs a few tokens; writing a script costs hundreds.
+  pi.registerTool({
+    name: "check",
+    label: "Check",
+    description: "Run one of this project's named commands (see the list in the milestone brief or call with name \"list\"). Prefer this over writing ad-hoc scripts.",
+    parameters: Type ? Type.Object({ name: Type.String({ description: "Command name, or \"list\"" }), args: Type.Optional(Type.String({ description: "Arguments for the command" })) })
+      : { type: "object", properties: { name: { type: "string" }, args: { type: "string" } }, required: ["name"] },
+    async execute(_id: string, params: any, _signal: any, _onUpdate: any, ctx: any) {
+      if (!plan) loadPlan(ctx.cwd);
+      const r = await runCommand(params.name, params.args, "model");
+      return { content: [{ type: "text", text: r.text }], details: { code: r.code } };
+    },
+  });
+
+  pi.on("turn_end", async (event: any, ctx: any) => {
+    metricsChanged();
+    if (!running && planning?.active && !WORKER_FILES && !READ_ONLY && !SPAWNED) planUse(event.message?.usage, ctx);
+    if (!running || !plan) return;
+    turns++; msTurns++;
+    const u = event.message?.usage;
+    if (u) { tokensIn += u.input || u.inputTokens || 0; tokensOut += u.output || u.outputTokens || 0; msTokens += u.output || u.outputTokens || 0; }
+    mainUse(u); pushAgents();
+    if (overCap()) {
+      log("cap", { tokensOut, cap: capNow() });
+      stop(ctx, `the run reached its cap of ${capNow()} output tokens, so it needs the human`, "warning");
+      ctx.abort(); return;
+    }
+
+    // Budget: a model that never stops is never gated, so check it mid-work.
+    const b = plan.budget; if (!b) return;
+    const minutes = (Date.now() - msStart) / 60000;
+    if (awaiting) {
+      // An approach note is a page of text, not a build: it has its own small limit, and the gate is not the measure here.
+      const lim = { tokens: 12000, minutes: 8 };
+      if (msTokens < lim.tokens && minutes < lim.minutes) return;
+      const id = awaiting; approachOver++;
+      log("approach-budget", { milestone: id, overrun: approachOver, minutes: Math.round(minutes), tokens: msTokens });
+      msTokens = 0; msStart = Date.now();
+      if (approachOver >= 2) {
+        awaiting = ""; approachOver = 0; approachTries = 0;
+        stop(ctx, `${id}: the approach note took too long (twice over ${lim.tokens / 1000}k tokens or ${lim.minutes} min). ${existsSync(abs(`approach/${id}.md`)) ? "A note is written: read it, then approve it or send it back" : "No note was written: tell pi in Chat what to decide, then Run"}`, "warning");
+        ctx.abort(); return;
+      }
+      pi.sendUserMessage(`Stop exploring. Write approach/${id}.md now with what you know, in the required headings and bullets, and stop. Mark what you did not run as "Estimated:". One more overrun stops the run for the human.`, { deliverAs: "steer" });
+      return;
+    }
+    if (!((b.turns && msTurns >= b.turns) || (b.minutes && minutes >= b.minutes) || (b.tokens && msTokens >= b.tokens))) return;
+    const m = plan.milestones[current];
+    const r = await gate(m);
+    overruns++;
+    log("budget", { milestone: m.id, overrun: overruns, pass: r.pass, turns: msTurns, minutes: Math.round(minutes), tokensOut });
+    msTurns = 0; msTokens = 0; msStart = Date.now();
+    if (r.pass) return; // the settle handler will advance when the model stops
+    if (overruns >= (b.maxOverruns ?? 2)) {
+      stop(ctx, `${m.id} used its budget ${overruns} times and is still red, so it needs the human`, "warning");
+      ctx.abort();
+      return;
+    }
+    pi.sendMessage({ customType: "factory", display: true, content:
+      `⏱ Budget check for ${m.id}: ${Math.round(minutes)} min and the gate is still red.\n\`\`\`\n${tail(r.output, 25)}\n\`\`\`\n` +
+      `Step back: say in two lines what works and what does not, pick the simplest approach that can pass the gate, and get a first version running before optimizing. ` +
+      `One more budget overrun stops the run for the human.` }, { deliverAs: "steer" });
+  });
+
+  // The deterministic loop: after the model stops, the harness decides.
+  pi.on("agent_before_settle", async (event: any, ctx: any) => {
+    if (!running || !plan || WORKER_FILES || READ_ONLY) return;
+    lastCtx = ctx; saveMain();
+    const lock = checkApprovals();
+    if (!lock.ok) {
+      log("lock-violation", { problems: lock.problems });
+      stop(ctx, `approved files changed, stopping for the human: ${lock.problems.join("; ")}`, "error");
+      return;
+    }
+    const m = plan.milestones[current];
+    if (awaiting) {
+      // The model was asked for an approach note. Code pauses here; only the human can let it build.
+      const id = awaiting;
+      // The note must be readable before the human is asked: code checks its shape and sends it back, twice at most.
+      const noteNow = existsSync(abs(`approach/${id}.md`)) ? readFileSync(abs(`approach/${id}.md`), "utf8") : "";
+      const conflict = (noteNow.match(/^\s*CONTRACT-CONFLICT:\s*(.+)$/m) || [])[1];
+      if (conflict) { awaiting = ""; approachTries = 0; log("approach-conflict", { milestone: id, conflict: conflict.slice(0, 400) });
+        stop(ctx, `${id}: what you asked for conflicts with the contract, so the plan has to change first: ${conflict.slice(0, 300)}`, "warning"); return; }
+      const faults = noteNow ? approachFaults(noteNow) : [];
+      if (faults.length && approachTries < 2) {
+        approachTries++; log("approach-format", { milestone: id, try: approachTries, faults });
+        return { entries: [...event.entries, { type: "custom_message", customType: "factory", display: true,
+          content: `approach/${id}.md is not in the required form yet. Fix only this, then stop:\n- ${faults.join("\n- ")}` }], continue: true };
+      }
+      awaiting = ""; approachTries = 0;
+      if (existsSync(abs(`approach/${id}.md`))) { stop(ctx, `${id}: the approach note is ready. Approve it in the window (or /factory approve-approach ${id}) to continue`); return; }
+      stop(ctx, `${id}: no approach note was written (approach/${id}.md), so it needs the human`, "warning"); return;
+    }
+    if (m.approach && !approachApproved(m)) { stop(ctx, `${m.id}: the approved approach note changed, so it needs the human`, "error"); return; }
+    const r = await gate(m);
+    attempts++;
+    if (r.pass) snapshot(root, m.id);
+    log("gate", { milestone: m.id, attempt: attempts, pass: r.pass, ms: r.ms, turns, tokensIn, tokensOut, by: "harness", out: tail(r.output, 30) });
+
+    let message: string;
+    if (r.pass) {
+      const next = await advance(current);   // starts at this milestone: its green gate still has to pass the pipeline
+      if (!running) return;
+      if (next.index === -1) {
+        if (plan.checker) await runChecker();
+        const human = (plan.humanGates || []).map((g) => `- ${g}`).join("\n");
+        stop(ctx, `all ${plan.milestones.length} gates are green. Human gates left:\n${human}`);
+        return { entries: [...event.entries, { type: "custom_message", customType: "factory", display: true,
+          content: `All gates are green. The harness is done; summarize what you built in 5 lines.` }], continue: true };
+      }
+      startMilestone(next.index);
+      message = `✅ ${m.id} is green.\n\n${enter(plan.milestones[current], next.result!)}`;
+    } else if (attempts >= plan.maxAttempts) {
+      stop(ctx, `${m.id} is still red after ${attempts} attempts, so it needs the human`, "warning");
+      return;
+    } else {
+      message = `❌ The ${m.id} gate is still red (attempt ${attempts}/${plan.maxAttempts}). Output:\n\`\`\`\n${tail(r.output)}\n\`\`\`\nDecide first whether your code or your test assumption is wrong, then fix it.`;
+    }
+    return { entries: [...event.entries, { type: "custom_message", customType: "factory", content: message, display: true }], continue: true };
+  });
+
+  // ---------- commands (human only: the model cannot call these) ----------
+  pi.registerCommand("factory", {
+    description: "factory triage <idea> | light <idea> | new <idea> | next | testcheck | validate | approve | run | stop | status | ui | db [rebuild] | where <session id>",
+    handler: async (args: string, ctx: any) => {
+      loadPlan(ctx.cwd);
+      const [cmd, ...restArgs] = (args || "status").trim().split(/\s+/); const rest = restArgs.join(" ");
+      if (cmd === "ui") { if (!ctx.hasUI) return ctx.ui.notify("factory: the window needs interactive pi", "error"); ideaDraft = rest; return openWindow(ctx); }
+      if (cmd === "new") { if (ctx.hasUI && !win) { try { await openWindow(ctx); } catch { /* no window: questions fall back to the terminal */ } } return startPlanning(rest, ctx); }
+      if (cmd === "restart") {
+        if (!planning?.idea) return ctx.ui.notify("factory: nothing to restart (use /factory new <idea>)", "warning");
+        if (existsSync(abs(APPROVALS))) return ctx.ui.notify("factory: this project is approved. Use Reopen planning to change it; restart is for planning that was never approved.", "warning");
+        // Nothing is deleted: the drafts move to factory/.archive/<time>/.
+        const dest = `factory/.archive/${new Date().toISOString().replace(/[:.]/g, "-")}`;
+        for (const f of ["factory/draft", "factory/CONTRACT.md", "factory/acceptance", "factory/plan.json"]) if (existsSync(abs(f))) { mkdirSync(abs(dest), { recursive: true }); renameSync(abs(f), abs(join(dest, f.split("/").pop()!))); }
+        planning = { active: true, idea: planning.idea, stage: "interview", problems: ["the interview has not finished yet"], autostart: true };
+        mkdirSync(abs("factory/draft"), { recursive: true }); savePlanning(); log("planning-restart", { archived: dest });
+        chat.length = 0; clearInterval(winTimer); try { win?.close(); } catch { /* closed */ } win = null;
+        await ctx.newSession({});
+        return;
+      }
+      if (cmd === "triage") { await runTriage(rest, ctx); return ctx.ui.notify(triage?.state === "done" ? `factory: suggested path: ${triage.path} (${triage.confidence}% sure${triage.forced ? `; ${triage.forced}` : ""})\n${(triage.reasons || []).map((x: any) => `- ${x.label}: ${x.text}`).join("\n")}\nStart it with /factory ${triage.path === "light" ? "light" : "new"} <idea>` : "factory: no suggestion", "info"); }
+      if (cmd === "light") { if (ctx.hasUI && !win) { try { await openWindow(ctx); } catch { /* no window */ } } return startLight(rest, ctx); }
+      if (cmd === "next") return nextStage(ctx, rest === "skip");
+      if (cmd === "testcheck") return runTestcheck(ctx);
+      if (cmd === "flow") { loadPlanOnly(); if (!plan) return ctx.ui.notify("factory: no plan yet", "warning"); const f = flowPreview(plan); return ctx.ui.notify([...f.lines, ...f.faults.map((x) => `FAULT: ${x}`)].join("\n"), f.faults.length ? "warning" : "info"); }
+      if (cmd === "db") {
+        if (rest === "rebuild") { forgetProject(root); await fillChanged(); recordMetrics(ctx); }
+        else recordMetrics(ctx);
+        const st = stats(root);
+        return ctx.ui.notify(st ? `factory: ${rest === "rebuild" ? "rebuilt from this project's logs. " : ""}store ${st.file} (schema ${st.version})\nthis project: ${st.here.sessions} sessions, ${st.here.files} changed-file links, ${st.here.events} events, ${st.here.stops} data points\nall projects: ${st.projects} projects, ${st.all.sessions} sessions, ${st.all.events} events` : "factory: the store is not available (this Node has no built-in SQLite)", st ? "info" : "warning");
+      }
+      if (cmd === "where") {
+        recordMetrics(ctx); const rows = whereSession(rest);
+        if (!rows.length) return ctx.ui.notify(`factory: no session starts with "${rest}" (give at least 4 characters of its id)`, "warning");
+        return ctx.ui.notify(rows.map((r: any) => [`${r.id}  ${r.project} · ${[r.milestone, r.stage, r.step].filter(Boolean).join("/")} · ${r.role}${r.verdict ? ` · ${r.verdict}` : ""}`,
+          `  log:    ${r.log_file ? (isAbsolute(r.log_file) ? r.log_file : join(r.root, r.log_file)) : "not saved"}`, `  folder: ${join(r.root, r.cwd || ".")}${r.worktree ? " (worktree, removed after the merge)" : ""}`,
+          `  branch: ${r.branch || "-"}${r.commit_sha ? `  commit: ${r.commit_sha}` : ""}`, r.parent ? `  started by: pi session ${r.parent}` : "", r.files.length ? `  changed: ${r.files.map((f: any) => f.path + (f.off_plan ? " (off plan)" : "")).join(", ")}` : "",
+          `  open:   cd '${r.root}' && pi ${r.role === "main" ? `--session ${r.pi_session}` : `--session-dir factory/.sessions --${r.worktree ? "fork" : "session"} ${r.id}`}`].filter(Boolean).join("\n")).join("\n\n"), "info");
+      }
+      if (cmd === "validate") { const f = validatePlan(root); return ctx.ui.notify(f.length ? `factory: plan faults:\n- ${f.join("\n- ")}` : "factory: plan.json: no fault", f.length ? "warning" : "info"); }
+      if (!plan) return ctx.ui.notify(`factory: no ${PLAN} here yet. Start with /factory new <idea>, or /factory ui`, "warning");
+      if (cmd === "approve-approach") { if (running) return ctx.ui.notify("factory: stop the run first", "warning"); approveApproach(rest); return doRun(ctx); }
+
+      if (cmd === "approve") {
+        const files = approvedHashes();
+        if (!ctx.hasUI) return ctx.ui.notify("factory: approval needs a human at the keyboard (interactive pi)", "error");
+        const ok = await ctx.ui.confirm("Approve the contract, plan and acceptance tests?", Object.keys(files).join("\n"));
+        if (!ok) return ctx.ui.notify("factory: not approved", "warning");
+        return ctx.ui.notify(`factory: approved ${doApprove()} files`, "info");
+      }
+
+      if (cmd === "stop") return stop(ctx, "stopped by the human");
+      if (cmd === "run") return doRun(ctx);
+
+      if (cmd === "status") {
+        const lock = checkApprovals();
+        const lines = [`approvals: ${lock.ok ? "ok" : lock.problems.join("; ")}`];
+        for (const m of plan.milestones) lines.push(`${(await gate(m)).pass ? "✅" : "❌"} ${m.id} ${m.goal}`);
+        return ctx.ui.notify(lines.join("\n"), "info");
+      }
+      ctx.ui.notify("factory: use new <idea> | next | testcheck | validate | approve | approve-approach <id> | run | stop | status | ui", "warning");
+    },
+  });
+}

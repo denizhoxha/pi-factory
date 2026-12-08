@@ -1,0 +1,296 @@
+/** Planning: stage checks, the plan validator and the mutation engine. Pure code, no model calls. */
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { tryoutFaults } from "./tryout.ts";
+
+const here = dirname(fileURLToPath(import.meta.url));
+export const PLANNING = "factory/planning.json";
+export const STAGES = [
+  { id: "interview", title: "Interview", prompt: "1-interview.md", produces: "factory/draft/DECISIONS.md" },
+  { id: "contract", title: "Contract", prompt: "2-contract.md", produces: "factory/CONTRACT.md" },
+  { id: "tests", title: "Acceptance tests", prompt: "3-tests.md", produces: "factory/acceptance/" },
+  { id: "testcheck", title: "Test the tests", prompt: "", produces: "" },
+  { id: "plan", title: "Plan", prompt: "5-plan.md", produces: "factory/plan.json" },
+  { id: "approve", title: "Approve", prompt: "", produces: "" },
+] as const;
+export type StageId = (typeof STAGES)[number]["id"];
+
+/** A project can replace any built-in prompt with its own copy in factory/stages/<file>. */
+export const promptPath = (file: string, root = "") => {
+  const own = root ? join(root, "factory/stages", file) : "";
+  return own && existsSync(own) ? own : join(here, "stages", file);
+};
+export const stagePrompt = (file: string, vars: Record<string, string>, root = "") =>
+  Object.entries(vars).reduce((s, [k, v]) => s.split(`{${k}}`).join(v), readFileSync(promptPath(file, root), "utf8"));
+
+/** Everything the factory says to a model, with who gets it, when, and where the idea came from. */
+export const PROMPTS = [
+  { file: "1-interview.md", kind: "instruction", title: "Interview", agent: "main pi session", when: "Planning stage 1: /factory new, or Start planning",
+    origin: "Written for pi-factory. Idea of one question at a time with a recommended answer: Matt Pocock's grill-me / grilling skills. Next / Later / Never and anti-goals: Gojko Adzic's lights-on /impact-analysis." },
+  { file: "2-contract.md", kind: "instruction", title: "Contract", agent: "main pi session", when: "Planning stage 2",
+    origin: "Written for pi-factory. Problem / Solution and agreed test seams: Matt Pocock's to-spec. Numbered requirements with examples and verification: lights-on /impact-analysis." },
+  { file: "3-tests.md", kind: "instruction", title: "Acceptance tests", agent: "main pi session", when: "Planning stage 3",
+    origin: "Written for pi-factory. Test at seams, no tautological tests, expected values from an independent source: Matt Pocock's tdd skill." },
+  { file: "testsanity.md", kind: "agent", title: "Quick test check", agent: "one fresh read-only process", when: "Planning stage 4, when you skip the full test check",
+    origin: "Own design, from a cube run where a test listed U' as both legal and illegal and the skipped check let it reach the build." },
+  { file: "reference.md", kind: "agent", title: "Reference builder", agent: "fresh worker process in a temp folder", when: "Planning stage 4 (Test the tests)",
+    origin: "Own design, from this project's lesson that tests must be tested. The mutation step after it is code, not a prompt." },
+  { file: "5-plan.md", kind: "instruction", title: "Plan", agent: "main pi session", when: "Planning stage 5",
+    origin: "Written for pi-factory. Steps with file lists, order derived by code: lights-on /plan-execution. Vertical slices that fit one context: Matt Pocock's to-tickets." },
+  { file: "approach.md", kind: "instruction", title: "Approach note", agent: "main pi session", when: "Build: before a milestone marked approach",
+    origin: "Own design, from the M6 solver run that drifted without approval." },
+  { file: "worker.md", kind: "agent", title: "Worker", agent: "one fresh worker process per step", when: "Build: milestones with steps; also reworks",
+    origin: "Written for pi-factory, modelled on the lights-on workflow-worker role (one step, own files only, DONE / DEVIATION / BLOCKED)." },
+  { file: "triage.md", kind: "agent", title: "Triage", agent: "one fresh read-only process", when: "Entry: Suggest a path, before any planning",
+    origin: "Written for pi-factory. Routing by situation: Matt Pocock's ask-matt skill (one session → implement, more → spec and tickets). Size limit of one topic and four files: a step in lights-on /plan-execution." },
+  { file: "light.md", kind: "instruction", title: "Light plan", agent: "main pi session", when: "Planning, light path: after you accept the light suggestion",
+    origin: "Written for pi-factory. lights-on lets a small, clear change skip the analysis but never the validated plan; this is that path." },
+  { file: "review.md", kind: "agent", title: "Reviewer", agent: "one fresh read-only process per milestone", when: "Build: after a milestone's gate is green, before the commit (pipeline stage Review)",
+    origin: "Written for pi-factory. Two axes, spec and standards: Matt Pocock's code-review skill. Runs before the commit, as in his implement skill." },
+  { file: "security.md", kind: "agent", title: "Security reviewer", agent: "one fresh read-only process per milestone", when: "Build: only when the plan's pipeline has the Security stage",
+    origin: "Written for pi-factory, as an example of a stage a project adds to the standard pipeline." },
+  { file: "fix.md", kind: "agent", title: "Fixer", agent: "one fresh worker process", when: "Build: when a blocking pipeline stage fails; one round, then the run pauses for you",
+    origin: "Written for pi-factory." },
+  { file: "checker.md", kind: "agent", title: "Checker", agent: "one fresh read-only process", when: "Build: after all gates are green, when the plan sets checker",
+    origin: "Written for pi-factory, modelled on the lights-on workflow-check role (tries to refute, writes nothing)." },
+  { file: "tryout.md", kind: "agent", title: "Explorer", agent: "one fresh read-only process", when: "Try it: when you ask an agent to try the running product before you do",
+    origin: "Written for pi-factory. It may send requests to the running product only, and answers per human check." },
+  { file: "improve.md", kind: "instruction", title: "Improve the factory", agent: "main pi session", when: "Metrics tab: Ask pi to propose improvements",
+    origin: "Own design, after Gojko Adzic's practice in lights-on: when the agent keeps doing something mechanical, turn it into a command, a lint rule or a regulator rule." },
+] as const;
+export const TOOLS = [
+  { name: "ask_human", what: "The model asks you one question with options; you answer on a card in the window.", origin: "Own design." },
+  { name: "check", what: "The model runs a named project command from plan.json instead of writing a script.", origin: "From lights-on: commands over scripts." },
+];
+export function promptList(root: string) {
+  return PROMPTS.map((p) => { const path = promptPath(p.file, root); return { ...p, source: path.startsWith(join(root, "factory")) && root ? "project" : "built-in", text: readFileSync(path, "utf8") }; });
+}
+
+const read = (root: string, p: string) => (existsSync(join(root, p)) ? readFileSync(join(root, p), "utf8") : "");
+const section = (md: string, heading: string) => {
+  const lines = md.split("\n");
+  const start = lines.findIndex((l) => new RegExp(`^##\\s+${heading}\\s*$`, "i").test(l));
+  if (start < 0) return null;
+  const rest = lines.slice(start + 1);
+  const end = rest.findIndex((l) => /^##\s/.test(l));
+  return (end < 0 ? rest : rest.slice(0, end)).join("\n").trim();
+};
+export const testFiles = (root: string) => {
+  const d = join(root, "factory/acceptance");
+  return existsSync(d) ? readdirSync(d).filter((f) => /\.test\.m?js$/.test(f)).sort().map((f) => `factory/acceptance/${f}`) : [];
+};
+export const isSlow = (root: string, file: string) => read(root, file).startsWith("// @slow");
+export const requirementIds = (contract: string) => [...new Set([...(section(contract, "Requirements") || "").matchAll(/^\s*(?:[-*]\s*)?\**(R\d+)\b/gm)].map((m) => m[1]))];
+
+type Exec = (cmd: string, cwd: string, timeoutMs: number) => Promise<{ code: number; out: string }>;
+
+/** Problems that block leaving a stage. An empty list means the stage's output is acceptable to code; the human still decides. */
+export async function checkStage(root: string, stage: StageId, exec: Exec): Promise<string[]> {
+  const p: string[] = [];
+  if (stage === "interview") {
+    const d = read(root, "factory/draft/DECISIONS.md");
+    if (!d) return ["factory/draft/DECISIONS.md does not exist yet"];
+    for (const h of ["Decisions", "Out of scope", "Anti-goals", "Open questions"]) if (section(d, h) === null) p.push(`DECISIONS.md has no "## ${h}" section`);
+    const open = section(d, "Open questions");
+    if (open && !/^\W*none\W*$/i.test(open)) p.push("Open questions are left: answer them or move them out of scope");
+    if ((section(d, "Decisions") || "").split("\n").filter((l) => /^\s*\d+[.)]/.test(l)).length < 3) p.push("Fewer than 3 numbered decisions");
+  }
+  if (stage === "contract") {
+    const c = read(root, "factory/CONTRACT.md");
+    if (!c) return ["factory/CONTRACT.md does not exist yet"];
+    for (const h of ["Problem", "Solution", "Requirements", "Seams", "Decisions", "Out of scope"]) if (section(c, h) === null) p.push(`CONTRACT.md has no "## ${h}" section`);
+    const ids = requirementIds(c);
+    if (ids.length < 3) p.push(`Only ${ids.length} numbered requirements (R1., R2., …)`);
+    ids.forEach((id, i) => { if (id !== `R${i + 1}`) p.push(`Requirement numbering jumps at ${id} (expected R${i + 1})`); });
+    const vague = c.split("\n").map((l, i) => [l, i + 1] as const).filter(([l]) => /\b(TBD|TODO|etc\.|and so on|as needed|if possible)\b/i.test(l));
+    for (const [l, n] of vague.slice(0, 5)) p.push(`CONTRACT.md:${n} is vague: "${l.trim().slice(0, 70)}"`);
+    for (const line of (section(c, "Requirements") || "").split("\n").filter((l) => /^\s*(?:[-*]\s*)?\**R\d+/.test(l)))
+      if (!/[`"“]|→|->|=>|\be\.g\.|: \S|\b(results? in|returns?|becomes?|equals?|equal to|shows?|is \d)/i.test(line)) p.push(`${line.match(/R\d+/)![0]} has no concrete example (input → output)`);
+  }
+  if (stage === "tests") {
+    const files = testFiles(root); const ids = requirementIds(read(root, "factory/CONTRACT.md"));
+    if (!files.length) return ["No test files in factory/acceptance/ (name them m1-<topic>.test.mjs)"];
+    const all = files.map((f) => read(root, f)).join("\n");
+    for (const id of ids) if (!new RegExp(`\\[${id}\\]`).test(all)) p.push(`${id} has no test (put [${id}] in a test name)`);
+    for (const f of files) {
+      const syn = await exec(`node --check '${f}'`, root, 20_000);
+      if (syn.code !== 0) { p.push(`${f}: syntax error: ${syn.out.split("\n").find((l) => /Error/.test(l)) || ""}`); continue; }
+      if (isSlow(root, f)) continue;
+      const r = await exec(`node '${f}'`, root, 120_000);
+      if (r.code === 0) p.push(`${f} passes although nothing is implemented, so it tests nothing`);
+    }
+  }
+  if (stage === "plan") { p.push(...validatePlan(root));
+    // New plans say how a person tries the result; older approved plans without it still run (the harness then goes by the files).
+    try { if (JSON.parse(read(root, "factory/plan.json")).tryout === undefined) p.push('plan.json has no "tryout": say how a person starts and tries the finished product (kind web, api, cli or none)'); } catch { /* reported above */ } }
+  return p;
+}
+
+/** Structural faults of factory/plan.json. The plan's meaning is the human's to judge; its shape is checked here. */
+/** The light path's whole check: a valid plan, one milestone, at most four files, and a gate that is red for the right reason. */
+export async function checkLight(root: string, exec: Exec): Promise<string[]> {
+  const p = validatePlan(root);
+  let plan: any; try { plan = JSON.parse(read(root, "factory/plan.json")); } catch { return p; }
+  const c = read(root, "factory/CONTRACT.md");
+  if (!c) p.push("factory/CONTRACT.md does not exist yet");
+  else for (const h of ["Task", "Not doing", "Requirements"]) if (!new RegExp(`^#{2,3}\\s+${h}\\b`, "m").test(c)) p.push(`CONTRACT.md has no "${h}" section`);
+  const ms = plan.milestones || [];
+  if (ms.length !== 1) p.push(`A light plan has exactly one milestone (found ${ms.length})`);
+  const m = ms[0]; if (!m) return p;
+  const files = [...new Set((m.steps || []).flatMap((x: any) => x.files || []))];
+  if (!(m.steps || []).length) p.push("The milestone needs 1 or 2 steps with their files: the file list is what the build may write");
+  if (files.length > 4) p.push(`A light plan may write at most 4 files (this one lists ${files.length}). If it needs more, it is not a light task: say so`);
+  if (plan.light !== true) p.push('plan.json must keep "light": true');
+  if (m.gate && !p.length) {
+    const r = await exec(m.gate, root, 120_000);
+    if (r.code === 0) p.push("The gate already passes. The new test must fail until the behaviour is built");
+    else if (/SyntaxError|Cannot find module .*acceptance/.test(r.out)) p.push(`The gate fails because the test itself is broken, not because the behaviour is missing: ${r.out.trim().split("\n").slice(-2).join(" ").slice(0, 200)}`);
+  }
+  return p;
+}
+export function validatePlan(root: string): string[] {
+  const raw = read(root, "factory/plan.json");
+  if (!raw) return ["factory/plan.json does not exist yet"];
+  let plan: any; try { plan = JSON.parse(raw); } catch (e: any) { return [`plan.json is not valid JSON: ${e.message}`]; }
+  const p: string[] = [];
+  for (const k of ["name", "contract", "approved", "locked", "maxAttempts", "milestones"]) if (plan[k] === undefined) p.push(`plan.json has no "${k}"`);
+  if (!plan.budget?.minutes || !plan.budget?.tokens) p.push('plan.json needs "budget" with "minutes" and "tokens" (per milestone)');
+  if (!plan.cap?.runTokens) p.push('plan.json needs "cap": { "runTokens": … } (hard limit for a whole run)');
+  if (!Array.isArray(plan.milestones) || !plan.milestones.length) return [...p, "plan.json has no milestones"];
+  for (const a of ["factory/CONTRACT.md", "factory/plan.json", "factory/acceptance/**"]) if (!(plan.approved || []).includes(a)) p.push(`"approved" must include ${a}`);
+  if (!(plan.locked || []).includes("factory/**")) p.push('"locked" must include factory/**');
+  // Deterministic checks must be in place before the build starts.
+  if (!Array.isArray(plan.lint) || !plan.lint.length) p.push('plan.json has no "lint" (the starter linter must stay)');
+  for (const l of plan.lint || []) { const f = String(l.run || "").match(/(tools\/[\w.\-/]+)/); if (f && !existsSync(join(root, f[1]))) p.push(`lint command uses ${f[1]}, which does not exist`); }
+  for (const id of ["no-network", "inline-script"]) if (!(plan.rules || []).some((r: any) => r.id === id)) p.push(`plan.json "rules" lost the starter rule "${id}"`);
+  for (const r of plan.rules || []) { try { new RegExp(r.match); } catch { p.push(`rule "${r.id}" has an invalid regex`); } if (!r.reason) p.push(`rule "${r.id}" needs a reason that says what to do instead`); }
+  if (plan.tryout !== undefined) p.push(...tryoutFaults(plan.tryout));
+  for (const c of ["lint", "gates"]) if (!plan.commands?.[c]) p.push(`plan.json "commands" lost the starter command "${c}"`);
+  if (existsSync(join(root, "tools"))) for (const k of ["approved", "locked"]) if (!(plan[k] || []).includes("tools/**")) p.push(`"${k}" must include tools/** (the linter and command scripts are part of what you approve)`);
+  if (existsSync(join(root, "tools/lint-rules.mjs")) && !/export default/.test(read(root, "tools/lint-rules.mjs"))) p.push("tools/lint-rules.mjs must `export default` an array of rules");
+  // The pipeline is part of what the human approves: every stage must be able to run.
+  if (plan.pipeline !== undefined && !Array.isArray(plan.pipeline)) p.push('"pipeline" must be a list of stages');
+  for (const st of Array.isArray(plan.pipeline) ? plan.pipeline : []) {
+    if (!st.id || !st.title || !["agent", "command"].includes(st.kind)) { p.push(`A pipeline stage lacks id, title or kind (agent | command): ${JSON.stringify(st).slice(0, 60)}`); continue; }
+    if (["build", "gate", "commit"].includes(st.id)) p.push(`Pipeline stage id "${st.id}" is reserved`);
+    if (st.kind === "agent" && !(st.prompt && existsSync(promptPath(st.prompt, root)))) p.push(`Pipeline stage "${st.id}" needs a prompt file that exists (factory/stages/${st.prompt || "…"} or a built-in one)`);
+    if (st.kind === "command") { if (!st.run) p.push(`Pipeline stage "${st.id}" needs a "run" command`); const f = String(st.run || "").match(/(tools\/[\w.\-/]+)/); if (f && !existsSync(join(root, f[1]))) p.push(`Pipeline stage "${st.id}" runs ${f[1]}, which does not exist. Write it, or remove the stage`); }
+  }
+  const used = new Set<string>(); const ids = new Set<string>();
+  for (const m of plan.milestones) {
+    if (!m.id || !m.goal || !m.gate) { p.push(`A milestone lacks id, goal or gate: ${JSON.stringify(m).slice(0, 60)}`); continue; }
+    if (ids.has(m.id)) p.push(`Milestone id ${m.id} is used twice`); ids.add(m.id);
+    const files = [...String(m.gate).matchAll(/factory\/acceptance\/[\w.\-]+/g)].map((x) => x[0]);
+    if (!files.length) p.push(`${m.id}: the gate runs no file from factory/acceptance/`);
+    for (const f of files) { if (!existsSync(join(root, f))) p.push(`${m.id}: gate file ${f} does not exist`); used.add(f); }
+    for (const s of m.steps || []) {
+      if (!s.id || !s.goal || !s.files?.length) p.push(`${m.id}: a step lacks id, goal or files`);
+      for (const f of s.files || []) if (f.startsWith("factory/")) p.push(`${m.id}/${s.id}: ${f} is under factory/, which is locked`);
+    }
+    if (m.steps?.length) p.push(...deriveWaves(m).faults);
+  }
+  for (const f of testFiles(root)) if (!used.has(f)) p.push(`${f} is not used by any gate`);
+  return p;
+}
+
+// ---------- mutation engine: mechanical changes, no model ----------
+const MUTATORS: [string, RegExp, string][] = [
+  ["=== → !==", /===/, "!=="], ["!== → ===", /!==/, "==="], ["< → >=", / < /, " >= "], ["> → <=", / > /, " <= "],
+  ["+ → -", / \+ /, " - "], ["- → +", / - /, " + "], ["&& → ||", /&&/, "||"], ["|| → &&", /\|\|/, "&&"],
+  ["true → false", /\btrue\b/, "false"], ["false → true", /\bfalse\b/, "true"], ["n → n+1", /\b(\d+)\b(?!\s*[:\]])/, "$INC"],
+];
+export type Mutant = { file: string; line: number; name: string; before: string; after: string };
+export function listMutants(root: string, files: string[], max: number, seed = 1): Mutant[] {
+  const all: Mutant[] = [];
+  for (const file of files) {
+    read(root, file).split("\n").forEach((text, i) => {
+      const code = text.replace(/\/\/.*$/, "");
+      if (!code.trim() || /^\s*(import|export\s+\{|\/\*|\*)/.test(code)) return;
+      // Mask string literals and comments, so a mutant changes code, never the text of a message.
+      const masked = code.replace(/(["'`])(?:\\.|(?!\1).)*\1/g, (m) => " ".repeat(m.length)).padEnd(text.length, " ");
+      for (const [name, re, to] of MUTATORS) {
+        const m = re.exec(masked); if (!m) continue;
+        const piece = to === "$INC" ? String(+m[0] + 1) : m[0].replace(re, to);
+        const after = text.slice(0, m.index) + piece + text.slice(m.index + m[0].length);
+        if (after !== text) all.push({ file, line: i + 1, name, before: text.trim(), after });
+      }
+    });
+  }
+  let a = seed; const rnd = () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  for (let i = all.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [all[i], all[j]] = [all[j], all[i]]; }
+  return all.slice(0, max);
+}
+/** The product's own script files, in any folder: not the tests, the harness files, tools, scratch work or dependencies. */
+export const sourceFiles = (dir: string, sub = ""): string[] =>
+  readdirSync(join(dir, sub), { withFileTypes: true }).flatMap((e) => {
+    const p = sub ? `${sub}/${e.name}` : e.name;
+    if (e.isDirectory()) return /^(\.|node_modules$|factory$|scratch$|tools$|tests?$|__tests__$|approach$)/.test(e.name) ? [] : sourceFiles(dir, p);
+    return e.isFile() && /\.(m?js)$/.test(e.name) && !/\.(test|spec)\./.test(e.name) ? [p] : [];
+  }).sort();
+
+// ---------- flow: code derives the order from what each step writes and needs ----------
+export type PlanStep = { id: string; goal: string; files: string[]; needs?: string[]; check?: string };
+export type Waves = { waves: PlanStep[][]; derived: string[]; faults: string[] };
+/**
+ * Turn a milestone's steps into waves. Steps in one wave run in parallel; a wave starts when the one before it is done.
+ * Edges come from `needs`, and from shared files: two steps that write the same file run in listed order.
+ */
+export function deriveWaves(m: { id: string; steps?: PlanStep[] }): Waves {
+  const steps = m.steps || []; const faults: string[] = []; const derived: string[] = [];
+  const ids = new Set(steps.map((s) => s.id));
+  if (ids.size !== steps.length) faults.push(`${m.id}: two steps have the same id`);
+  const needs = new Map<string, Set<string>>(steps.map((s) => [s.id, new Set<string>()]));
+  for (const s of steps) for (const n of s.needs || []) {
+    if (n === s.id || !ids.has(n)) faults.push(`${m.id}/${s.id}: needs "${n}", which is not another step of ${m.id}`);
+    else needs.get(s.id)!.add(n);
+  }
+  const lastWriter = new Map<string, string>();
+  for (const s of steps) for (const f of s.files || []) {
+    const prev = lastWriter.get(f);
+    if (prev && prev !== s.id && !needs.get(s.id)!.has(prev)) { needs.get(s.id)!.add(prev); derived.push(`${s.id} runs after ${prev}: both write ${f}`); }
+    lastWriter.set(f, s.id);
+  }
+  const waves: PlanStep[][] = []; const done = new Set<string>(); let left = steps.slice();
+  while (left.length) {
+    const ready = left.filter((s) => [...needs.get(s.id)!].every((n) => done.has(n)));
+    if (!ready.length) { faults.push(`${m.id}: steps need each other in a circle: ${left.map((s) => s.id).join(", ")}`); break; }
+    waves.push(ready); ready.forEach((s) => done.add(s.id)); left = left.filter((s) => !done.has(s.id));
+  }
+  return { waves, derived, faults };
+}
+
+/** What a run will do, in order, before anything runs: the equivalent of reading a generated workflow script. */
+export function flowPreview(plan: any): { lines: string[]; faults: string[]; data: any } {
+  const lines: string[] = []; const faults: string[] = []; const par = Math.max(1, plan.parallel ?? 3); const b = plan.budget || {};
+  const limits = [b.minutes && `${b.minutes} min`, b.turns && `${b.turns} turns`, b.tokens && `${b.tokens} tokens`].filter(Boolean).join(" / ");
+  lines.push(`RUN  cap: ${plan.cap?.runTokens ? plan.cap.runTokens + " output tokens" : "none"} · per milestone: ${limits || "no budget"} · ${plan.maxAttempts} attempts · up to ${par} workers at once`);
+  lines.push(`     every gate is run first: a green milestone is skipped with no model call`);
+  for (const m of plan.milestones || []) {
+    lines.push(""); lines.push(`${m.id}  ${m.goal}`);
+    if (m.approach) lines.push(`  1. main session writes approach/${m.id}.md  →  ⏸ waits for your approval`);
+    if (m.steps?.length) {
+      const w = deriveWaves(m); faults.push(...w.faults);
+      w.waves.forEach((wave, i) => {
+        lines.push(`  wave ${i + 1}: ${wave.length} worker${wave.length > 1 ? "s" : ""}${wave.length > 1 ? " in parallel" : ""}`);
+        for (const st of wave) lines.push(`    • ${st.id}: ${st.goal}  [writes ${st.files.join(", ")}]${st.needs?.length ? `  (needs ${st.needs.join(", ")})` : ""}${st.check ? `  check: ${st.check}` : ""}`);
+      });
+      for (const d of w.derived) lines.push(`    order derived by code: ${d}`);
+      lines.push(`  gate: ${m.gate}`);
+      lines.push(`    red → only the failed steps are reworked (up to 2 rounds), then the main session takes over`);
+    } else {
+      lines.push(`  main session builds it  (no steps: nothing runs in parallel)`);
+      lines.push(`  gate: ${m.gate}`);
+      lines.push(`    red → gate output goes back to the main session, up to ${plan.maxAttempts} attempts`);
+    }
+  }
+  lines.push(""); lines.push(plan.checker ? "END  read-only checker tries to refute the result against the contract" : "END  no checker");
+  for (const g of plan.humanGates || []) lines.push(`     human gate: ${g}`);
+  const data = {
+    run: { cap: plan.cap?.runTokens || 0, budget: b, maxAttempts: plan.maxAttempts, parallel: par, checker: !!plan.checker, humanGates: plan.humanGates || [] },
+    milestones: (plan.milestones || []).map((m: any) => { const w = m.steps?.length ? deriveWaves(m) : { waves: [], derived: [] };
+      return { id: m.id, goal: m.goal, gate: m.gate, approach: !!m.approach, derived: w.derived,
+        waves: w.waves.map((wave: any[]) => wave.map((st) => ({ id: st.id, goal: st.goal, files: st.files || [], needs: st.needs || [], check: st.check || "" }))) }; }),
+  };
+  return { lines, faults, data };
+}

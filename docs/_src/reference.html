@@ -1,0 +1,110 @@
+<!-- title: Reference -->
+<!-- description: pi-factory reference: the /factory commands, the plan file, the files the factory writes in a project, and its limits. -->
+<div class="kicker">Reference</div>
+<h1>Reference</h1>
+<p class="lead">Commands, the plan file, and the files the factory writes. Look things up here; to learn the product, start with <a href="getting-started.html">Getting started</a>.</p>
+<div class="toc"><b>On this page</b><a href="#commands">Commands</a><a href="#plan">The plan file</a><a href="#files">Files in your project</a><a href="#store">The metrics store</a><a href="#settings">Environment settings</a><a href="#limits">Limits</a></div>
+
+<h2 id="commands">Commands</h2>
+<p>Everything below is typed inside pi. Every command also has a button in the window.</p>
+<table>
+  <tr><th>Command</th><th>What it does</th></tr>
+  <tr><td><code>/factory ui</code></td><td>Opens the Factory window.</td></tr>
+  <tr><td><code>/factory triage &lt;idea&gt;</code></td><td>Suggests a light plan or a full plan for the idea, with reasons.</td></tr>
+  <tr><td><code>/factory new &lt;idea&gt;</code></td><td>Starts the full plan: interview, contract, tests, test check, plan.</td></tr>
+  <tr><td><code>/factory light &lt;idea&gt;</code></td><td>Starts a light plan: one milestone, at most four files.</td></tr>
+  <tr><td><code>/factory next</code></td><td>Accepts the current planning stage, if its check is green.</td></tr>
+  <tr><td><code>/factory testcheck</code></td><td>Runs the test of the tests.</td></tr>
+  <tr><td><code>/factory validate</code></td><td>Checks the plan file and lists its faults. No model call.</td></tr>
+  <tr><td><code>/factory flow</code></td><td>Prints what a run will do: waves, workers, files, gates, limits.</td></tr>
+  <tr><td><code>/factory approve</code></td><td>Reviews and locks the contract, the tests and the plan. Interactive only.</td></tr>
+  <tr><td><code>/factory approve-approach &lt;id&gt;</code></td><td>Approves the approach note of a milestone that asked for one.</td></tr>
+  <tr><td><code>/factory run</code></td><td>Starts or continues the build. Delivered milestones are skipped.</td></tr>
+  <tr><td><code>/factory stop</code></td><td>Stops the run. Nothing delivered is lost.</td></tr>
+  <tr><td><code>/factory status</code></td><td>Gates and approvals, as text. No model call.</td></tr>
+  <tr><td><code>/factory where &lt;session id&gt;</code></td><td>Says what a session was: its role, milestone, result, and which pi session started it.</td></tr>
+  <tr><td><code>/factory db</code></td><td>Reports on the metrics store; <code>/factory db rebuild</code> rebuilds it from the project's logs.</td></tr>
+</table>
+
+<h2 id="plan">The plan file</h2>
+<p><code>factory/plan.json</code> is written by pi in the last planning stage and approved by you. A shortened example from the cube project:</p>
+<pre><code>{
+  "name": "rubiks-cube",
+  "contract": "factory/CONTRACT.md",
+  "approved": ["factory/CONTRACT.md", "factory/plan.json", "factory/acceptance/**", "tools/**"],
+  "locked":   ["factory/**", "tools/**"],
+  "maxAttempts": 4,
+  "parallel": 3,
+  "checker": true,
+  "budget": { "minutes": 20, "turns": 40, "tokens": 40000, "maxOverruns": 2 },
+  "cap":    { "runTokens": 300000 },
+  "milestones": [
+    { "id": "M1",
+      "goal": "Pure logic core: the 12 moves and isSolved() (R1-R4).",
+      "gate": "node factory/acceptance/m1-core-moves.test.mjs",
+      "steps": [
+        { "id": "cube-state", "goal": "Implement js/logic.js …", "files": ["js/logic.js"] },
+        { "id": "unit-tests", "goal": "Write test/logic.test.js …", "files": ["test/logic.test.js"],
+          "needs": ["cube-state"], "check": "node --test" }
+      ] }
+  ],
+  "tryout": { "kind": "web", "start": "static", "url": "/index.html" },
+  "humanGates": ["The cube renders and each button turns the expected face."]
+}</code></pre>
+<table class="wrapfirst">
+  <tr><th>Key</th><th>Meaning</th></tr>
+  <tr><td><code>approved</code>, <code>locked</code></td><td>What your approval covers, and what nobody may write afterwards.</td></tr>
+  <tr><td><code>milestones[].gate</code></td><td>The command that decides whether the milestone is done.</td></tr>
+  <tr><td><code>milestones[].steps</code></td><td>One worker per step. <code>files</code> is what it may write, <code>needs</code> what must finish first, <code>check</code> a command for this step alone. Code derives the order; steps that share no file and no need run in parallel.</td></tr>
+  <tr><td><code>milestones[].approach</code></td><td><code>true</code>: the model first writes how it wants to build the milestone, and the run pauses until you approve that note.</td></tr>
+  <tr><td><code>maxAttempts</code></td><td>How often a red gate is sent back before the run stops for you.</td></tr>
+  <tr><td><code>parallel</code></td><td>The most workers at once.</td></tr>
+  <tr><td><code>budget</code></td><td>Per milestone: minutes, turns, output tokens, and how many overruns are steered before the run stops.</td></tr>
+  <tr><td><code>cap.runTokens</code></td><td>The hard limit on output tokens for all work under this approval.</td></tr>
+  <tr><td><code>checker</code></td><td>Run a read-only agent at the end that tries to refute the result.</td></tr>
+  <tr><td><code>pipeline</code></td><td>Stages between a green gate and the commit. Default: review.</td></tr>
+  <tr><td><code>lint</code></td><td>Commands run after every edit of a matching file. A failure is shown to the model at once.</td></tr>
+  <tr><td><code>commands</code></td><td>Named project commands, for the model and for you.</td></tr>
+  <tr><td><code>rules</code></td><td>Shell commands that are refused, each with a reason that says what to do instead.</td></tr>
+  <tr><td><code>tryout</code></td><td>How the finished product is started and tried. <code>kind</code> is <code>web</code>, <code>api</code>, <code>cli</code> or <code>none</code>; <code>start</code> is a command with <code>{port}</code>, or <code>"static"</code>; <code>examples</code> are requests or commands a person runs with one click.</td></tr>
+  <tr><td><code>humanGates</code></td><td>What only a person can judge. Shown on the Try it page.</td></tr>
+  <tr><td><code>git</code></td><td><code>false</code>: never touch git. No branch, no worktrees, no commits.</td></tr>
+</table>
+
+<h2 id="files">Files in your project</h2>
+<table>
+  <tr><th>File</th><th>What it holds</th></tr>
+  <tr><td><code>factory/draft/DECISIONS.md</code></td><td>Your answers from the interview.</td></tr>
+  <tr><td><code>factory/CONTRACT.md</code></td><td>The contract.</td></tr>
+  <tr><td><code>factory/acceptance/</code></td><td>The acceptance tests.</td></tr>
+  <tr><td><code>factory/plan.json</code></td><td>The plan.</td></tr>
+  <tr><td><code>factory/approvals.json</code></td><td>The fingerprints of what you approved.</td></tr>
+  <tr><td><code>factory/progress.jsonl</code></td><td>The log: one line per gate, block, stop, approval and decision.</td></tr>
+  <tr><td><code>factory/agents.jsonl</code></td><td>One record per AI session: task, tokens, cost, result.</td></tr>
+  <tr><td><code>factory/evidence/</code></td><td>What each pipeline stage reported, per milestone.</td></tr>
+  <tr><td><code>factory/.sessions/</code></td><td>The saved conversation of every worker, reviewer and fixer.</td></tr>
+  <tr><td><code>factory/stages/</code></td><td>Optional: your own versions of the prompts, for this project only.</td></tr>
+  <tr><td><code>tools/</code></td><td>The linter and the scripts behind the named commands.</td></tr>
+</table>
+<p>The product itself is written wherever the plan's steps say, outside <code>factory/</code>.</p>
+
+<h2 id="store">The metrics store</h2>
+<p>Numbers across projects are kept in a local SQLite file, <code>~/.pi-factory/metrics.db</code>. It is filled by code from each project's logs and never leaves your machine. It links every worker to the pi session that started it, which is how the cost of one piece of development is added up.</p>
+
+<h2 id="settings">Environment settings</h2>
+<table>
+  <tr><th>Variable</th><th>Effect</th></tr>
+  <tr><td><code>PI_FACTORY_DB</code></td><td>Another place for the metrics store.</td></tr>
+  <tr><td><code>PI_FACTORY_THINK_LIMIT</code></td><td>Characters of thinking in one reply before a worker is stopped. Default 60000.</td></tr>
+  <tr><td><code>PI_FACTORY_STALL_MS</code></td><td>Silence from a worker before it counts as hung. Default 240000.</td></tr>
+  <tr><td><code>PI_FACTORY_CMD_LIMIT</code></td><td>Longest a worker's shell command may run, in seconds. Default 120.</td></tr>
+</table>
+
+<h2 id="limits">Limits you should know</h2>
+<ul>
+  <li><b>Not a sandbox.</b> The file and command checks stop honest mistakes, not a determined attacker.</li>
+  <li><b>One platform so far.</b> Built and tested on macOS with pi 1.8 and Node.js 25.</li>
+  <li><b>One model so far.</b> Tested mainly with a local Qwen model. Other models that can call tools should work; they are untried.</li>
+  <li><b>A fix after the try-out is informal.</b> When you hand a failed check to pi, the fix is made in the main session and does not pass review and commit the way a milestone does.</li>
+  <li><b>You merge.</b> The factory commits to its own branch and stops there.</li>
+</ul>
