@@ -2,7 +2,7 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { CONTRACT, REPO, fakeExec, project, read, validPlan, validProject, write } from "../helpers.ts";
-import { PROMPTS, STAGES, checkLight, checkStage, deriveWaves, flowPreview, isSlow, listMutants, promptList, promptPath, requirementIds, sourceFiles, stagePrompt, testFiles, validatePlan } from "../../planning.ts";
+import { PROMPTS, STAGES, checkLight, promptFor, stagesFor, checkStage, deriveWaves, flowPreview, isSlow, listMutants, promptList, promptPath, requirementIds, sourceFiles, stagePrompt, testFiles, validatePlan } from "../../planning.ts";
 
 const step = (id: string, files: string[], needs?: string[]) => ({ id, goal: `do ${id}`, files, ...(needs ? { needs } : {}) });
 const ids = (w: ReturnType<typeof deriveWaves>) => w.waves.map((wave) => wave.map((s) => s.id));
@@ -358,4 +358,50 @@ describe("flowPreview", () => {
 // Bug: /factory flow runs flowPreview on an unvalidated plan; a step without "files" makes it throw instead of reporting a fault.
 test("flowPreview reports a step without files instead of throwing", { todo: "bug #12" }, () => {
   assert.doesNotThrow(() => flowPreview({ milestones: [{ id: "M", goal: "g", gate: "x", steps: [{ id: "s", goal: "g" }] }] }));
+});
+
+describe("a change to an existing project (#4)", () => {
+  const ex = fakeExec({});
+  const CHANGE_CONTRACT = CONTRACT.replace("## Solution\nSomething else.\n", "## Change\n- adds mul\n\n## Must not change\n- K1. add(1, 2) still returns 3\n");
+  test("stagesFor and promptFor: Discovery first, and the change versions of the prompts", () => {
+    assert.deepEqual(stagesFor("new").map((s) => s.id), ["interview", "contract", "tests", "testcheck", "plan", "approve"]);
+    assert.deepEqual(stagesFor("change").map((s) => s.id), ["discovery", "interview", "contract", "tests", "testcheck", "plan", "approve"]);
+    assert.deepEqual(stagesFor("change").map((s) => promptFor(s.id, "change")), ["0-discovery.md", "1-interview-change.md", "2-contract-change.md", "3-tests-change.md", "", "5-plan-change.md", ""]);
+    assert.deepEqual(stagesFor("new").map((s) => promptFor(s.id, "new")), ["1-interview.md", "2-contract.md", "3-tests.md", "", "5-plan.md", ""]);
+    assert.equal(promptFor("nope", "change"), "");
+    for (const s of stagesFor("change")) if (promptFor(s.id, "change")) assert.ok(read(REPO, `stages/${promptFor(s.id, "change")}`));
+    assert.match(stagePrompt("0-discovery.md", { idea: "add totals", summary: "3 tracked files." }), /add totals[\s\S]*3 tracked files\./);
+  });
+  test("checkStage in change mode: discovery, the change contract and the tests in the project's folder", async () => {
+    const dir = project({ "factory/planning.json": '{"mode":"change"}' });
+    assert.deepEqual(await checkStage(dir, "discovery", ex), ["factory/DISCOVERY.md does not exist yet"]);
+    write(dir, { "factory/CONTRACT.md": CHANGE_CONTRACT });
+    assert.deepEqual(await checkStage(dir, "contract", ex), []);
+    write(dir, { "factory/CONTRACT.md": CONTRACT });
+    assert.deepEqual((await checkStage(dir, "contract", ex)).slice(0, 2), ['CONTRACT.md has no "## Change" section: what is added or different', 'CONTRACT.md has no "## Must not change" section: behaviour that has to stay as it is, numbered K1., K2. …']);
+    assert.deepEqual(await checkStage(project({ "factory/CONTRACT.md": CHANGE_CONTRACT }), "contract", ex), ['CONTRACT.md has no "## Solution" section'], "a new product still needs ## Solution");
+    write(dir, { "factory/CONTRACT.md": CHANGE_CONTRACT, "factory/tests.json": '{"run":"node {file}","acceptance":["t/a.mjs"],"characterisation":["t/k.mjs"]}', "t/a.mjs": "// [R1] [R2] [R3]\n", "t/k.mjs": "// [K1]\n" });
+    assert.deepEqual(await checkStage(dir, "tests", fakeExec({ "t/k.mjs": { code: 0, out: "" } })), []);
+    assert.deepEqual(testFiles(dir), ["t/a.mjs", "t/k.mjs"]);
+  });
+  test("validatePlan in change mode: gates may run the project's test files; the change faults are added", () => {
+    const files = { "factory/tests.json": '{"run":"node {file}","acceptance":["t/a.mjs"],"characterisation":["t/k.mjs"]}', "t/a.mjs": "x", "t/k.mjs": "x" };
+    const ok = validPlan({ mode: "change", baseline: { run: "npm test" }, approved: [...validPlan().approved, "factory/tests.json", "factory/DISCOVERY.md", "t/**"], locked: [...validPlan().locked, "t/**"],
+      milestones: [{ id: "M1", goal: "g", gate: "node t/a.mjs && node t/k.mjs" }] });
+    const dir = validProject(ok, files);
+    assert.deepEqual(validatePlan(dir).filter((f) => !f.includes("m1.test.mjs")), []);
+    write(dir, { "factory/plan.json": JSON.stringify({ ...ok, baseline: undefined, milestones: [{ id: "M1", goal: "g", gate: "npm test" }] }) });
+    const faults = validatePlan(dir);
+    assert.ok(faults.includes('plan.json needs "baseline": { "run": "<the existing suite, or the part of it that runs after every milestone>" }'), faults.join("\n"));
+    assert.ok(faults.includes("M1: the gate runs no file from factory/acceptance/ and none from factory/tests.json"));
+    assert.ok(faults.includes("t/a.mjs is not used by any gate"));
+  });
+  test("the plan stage of a change runs the baseline once the plan is valid", async () => {
+    const plan = validPlan({ mode: "change", baseline: { run: "npm test" }, approved: [...validPlan().approved, "factory/tests.json", "factory/DISCOVERY.md"] });
+    const dir = validProject(plan);
+    const calls: string[] = [];
+    assert.match((await checkStage(dir, "plan", fakeExec({ "npm test": { code: 1, out: "1 failing" } }, calls))).join(), /^The baseline `npm test` is red now \(exit 1\)/);
+    assert.deepEqual(calls, ["npm test"]);
+    assert.deepEqual(await checkStage(dir, "plan", fakeExec({ "npm test": { code: 0, out: "" } })), []);
+  });
 });

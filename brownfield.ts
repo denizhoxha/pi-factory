@@ -1,0 +1,260 @@
+/**
+ * Brownfield mode: a change to a project that already exists (issue #4). Pure code, no model calls.
+ *
+ * - inspectRepo: is this folder an existing project (git root with commits and files of its own), and what is uncommitted.
+ * - Discovery: the planning stage before the interview. Its check reads factory/DISCOVERY.md and runs the commands it names.
+ * - A change contract (## Change, ## Must not change with K1., K2. …) and tests in the project's own folder and runner (factory/tests.json).
+ * - The plan of a change: a baseline (the existing suite), allow rules for installing from the lock file, and no new dependency unless the contract says so.
+ * - factory/CHANGE.md: a summary fit for a pull request, written from facts at the end of a run.
+ */
+import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+export type Exec = (cmd: string, cwd: string, timeoutMs: number) => Promise<{ code: number; out: string }>;
+export type Mode = "new" | "change";
+export const DISCOVERY = "factory/DISCOVERY.md";
+export const DISCOVERY_RESULT = "factory/discovery.json";
+export const TESTS = "factory/tests.json";
+export const CHANGE = "factory/CHANGE.md";
+
+const read = (root: string, p: string) => (existsSync(join(root, p)) ? readFileSync(join(root, p), "utf8") : "");
+const json = (root: string, p: string): any => { try { return JSON.parse(read(root, p)); } catch { return null; } };
+export const section = (md: string, heading: string): string | null => {
+  const lines = md.split("\n");
+  const start = lines.findIndex((l) => new RegExp(`^##\\s+${heading}\\s*$`, "i").test(l));
+  if (start < 0) return null;
+  const rest = lines.slice(start + 1);
+  const end = rest.findIndex((l) => /^##\s/.test(l));
+  return (end < 0 ? rest : rest.slice(0, end)).join("\n").trim();
+};
+const q = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
+const tailOf = (s: string, n: number) => s.trim().split("\n").slice(-n).join("\n");
+
+/** The planning mode of a project: the plan's when there is one, otherwise what planning started with. */
+export function projectMode(root: string): Mode {
+  const m = json(root, "factory/plan.json")?.mode ?? json(root, "factory/planning.json")?.mode;
+  return m === "change" ? "change" : "new";
+}
+
+// ---------- the repository ----------
+/** Paths from `git status --porcelain`: a rename counts as its new name, quoted names are unquoted. */
+export function porcelainPaths(out: string): string[] {
+  return out.split("\n").filter((l) => l.length > 3).map((l) => {
+    const p = l.slice(3).split(" -> ").pop()!;
+    return p.startsWith('"') ? JSON.parse(p) : p;
+  });
+}
+export type Repo = { git: boolean; top: boolean; commits: boolean; existing: boolean; branch: string; tracked: string[]; dirty: string[]; reason: string };
+/**
+ * What the folder is. An existing project is the root of a git repository with commits that tracks files outside factory/.
+ * `dirty` lists what is uncommitted outside factory/ (the harness's own folder).
+ */
+export async function inspectRepo(root: string, exec: Exec): Promise<Repo> {
+  const none: Repo = { git: false, top: false, commits: false, existing: false, branch: "", tracked: [], dirty: [], reason: "not a git repository" };
+  const top = await exec("git rev-parse --show-toplevel", root, 30_000);
+  if (top.code !== 0) return none;
+  const isTop = realpathSync(top.out.trim()) === realpathSync(root);
+  if (!isTop) return { ...none, git: true, reason: `a subfolder of the git repository at ${top.out.trim()}: open the factory at the repository root to change it` };
+  const branch = (await exec("git branch --show-current", root, 30_000)).out.trim();
+  const commits = (await exec("git rev-parse --verify -q HEAD", root, 30_000)).code === 0;
+  const tracked = commits ? (await exec("git ls-files", root, 60_000)).out.split("\n").filter((f) => f && !f.startsWith("factory/")) : [];
+  const dirty = porcelainPaths((await exec("git status --porcelain=v1 -uall", root, 60_000)).out).filter((f) => !f.startsWith("factory/"));
+  const existing = commits && tracked.length > 0;
+  const reason = existing ? `a git repository on ${branch || "a detached HEAD"} with ${tracked.length} tracked file${tracked.length === 1 ? "" : "s"}` : commits ? "a git repository with no files of its own yet" : "a git repository without commits";
+  return { git: true, top: true, commits, existing, branch, tracked, dirty, reason };
+}
+/** Uncommitted files that are not the factory's own: these would be swept into the factory's first commit. */
+export function strangers(dirty: string[], approved: string[]): string[] {
+  const covered = (f: string) => f === ".gitignore" || f.startsWith("factory/") || approved.some((p) => matchesPattern(f, p));
+  return dirty.filter((f) => !covered(f));
+}
+export const matchesPattern = (p: string, pattern: string) => (pattern.endsWith("/**") ? p === pattern.slice(0, -3) || p.startsWith(pattern.slice(0, -2)) : p === pattern);
+
+const MANIFESTS = ["package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lockb", "tsconfig.json", "pyproject.toml", "requirements.txt", "requirements-dev.txt", "setup.py", "setup.cfg", "Pipfile", "poetry.lock", "uv.lock", "tox.ini", "pytest.ini",
+  "go.mod", "Cargo.toml", "pom.xml", "build.gradle", "build.gradle.kts", "Gemfile", "composer.json", "mix.exs", "Makefile", "Justfile", "Taskfile.yml", "Dockerfile", "docker-compose.yml", ".gitlab-ci.yml", ".eslintrc.json", "eslint.config.js", ".prettierrc", "ruff.toml", ".flake8"];
+/** A short, bounded picture of the repository for the Discovery prompt, made by code from the tracked files. */
+export function repoSummary(files: string[]): string {
+  const count = (key: (f: string) => string) => { const m = new Map<string, number>(); for (const f of files) m.set(key(f), (m.get(key(f)) || 0) + 1); return [...m].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)); };
+  const dirs = count((f) => (f.includes("/") ? f.split("/")[0] + "/" : "(top level)")).slice(0, 15);
+  const exts = count((f) => { const n = f.split("/").pop()!; return n.includes(".") ? "." + n.split(".").pop() : "(none)"; }).slice(0, 10);
+  const found = files.filter((f) => MANIFESTS.includes(f) || /^\.github\/workflows\/[^/]+\.ya?ml$/.test(f) || /^\.circleci\//.test(f));
+  return [`${files.length} tracked files.`,
+    `Folders: ${dirs.map(([d, n]) => `${d} ${n}`).join(", ")}`,
+    `Extensions: ${exts.map(([e, n]) => `${e} ${n}`).join(", ")}`,
+    `Manifests and CI files: ${found.length ? found.slice(0, 30).join(", ") : "none found"}`].join("\n");
+}
+
+// ---------- Discovery ----------
+export const COMMAND_KEYS = ["install", "build", "test", "lint"] as const;
+export type Commands = Record<(typeof COMMAND_KEYS)[number], string>;
+/** `- install: \`npm ci\`` lines under ## Commands. "none" is a valid answer and comes back as "". Missing keys are absent. */
+export function discoveryCommands(md: string): Partial<Commands> {
+  const out: Partial<Commands> = {};
+  for (const line of (section(md, "Commands") || "").split("\n")) {
+    const m = /^\s*[-*]?\s*\**(install|build|test|lint)\**\s*:\s*(.*)$/i.exec(line); if (!m) continue;
+    const v = m[2].trim(); const code = /`([^`]+)`/.exec(v);
+    out[m[1].toLowerCase() as keyof Commands] = code ? code[1].trim() : /^none\b/i.test(v) ? "" : v;
+  }
+  return out;
+}
+const LIMITS: Record<string, number> = { install: 15 * 60_000, build: 15 * 60_000, test: 30 * 60_000 };
+type Ran = { cmd: string; code: number; ms: number; tail: string };
+/**
+ * Problems that block leaving Discovery. The commands Discovery names are run by code (install, build, then test),
+ * and their result is recorded in factory/discovery.json. A result is reused while the commands stay the same.
+ */
+export async function checkDiscovery(root: string, exec: Exec, now = Date.now): Promise<string[]> {
+  const md = read(root, DISCOVERY);
+  if (!md) return [`${DISCOVERY} does not exist yet`];
+  const p: string[] = [];
+  for (const h of ["Stack", "Commands", "Test suite", "Layout", "Conventions", "Change areas"]) if (section(md, h) === null) p.push(`DISCOVERY.md has no "## ${h}" section`);
+  const cmds = discoveryCommands(md);
+  for (const k of COMMAND_KEYS) if (cmds[k] === undefined) p.push(`DISCOVERY.md "## Commands" has no "${k}:" line (write \`the command\`, or none)`);
+  if (cmds.test === "") p.push("DISCOVERY.md names no test command. A change needs the existing suite as its baseline: find how the tests run, or ask the human");
+  if (p.length) return p;
+  const key = COMMAND_KEYS.map((k) => cmds[k]).join("\n");
+  const prev = json(root, DISCOVERY_RESULT);
+  const results: Record<string, Ran> = prev?.key === key ? prev.results : {};
+  for (const k of ["install", "build", "test"] as const) {
+    const cmd = cmds[k]!; if (!cmd || results[k]) continue;
+    const t = now(); const r = await exec(cmd, root, LIMITS[k]);
+    results[k] = { cmd, code: r.code, ms: now() - t, tail: tailOf(r.out, 20) };
+    writeFileSync(join(root, DISCOVERY_RESULT), JSON.stringify({ key, at: new Date(now()).toISOString(), results }, null, 1) + "\n");
+    if (r.code !== 0 && k !== "test") break;   // nothing after a failed install or build can tell anything
+  }
+  for (const k of ["install", "build"] as const) if (results[k] && results[k].code !== 0) p.push(`The ${k} command \`${results[k].cmd}\` failed (exit ${results[k].code}): ${results[k].tail.split("\n").slice(-2).join(" ").slice(0, 200)}`);
+  if (p.length) return p;
+  const known = section(md, "Known failures");
+  if (results.test.code !== 0 && (!known || /^\W*none\W*$/i.test(known)))
+    p.push(`The existing suite is red now (\`${results.test.cmd}\`, exit ${results.test.code}). Ask the human which failures are known and list them under "## Known failures"; the baseline must leave them out`);
+  return p;
+}
+
+// ---------- the contract and the tests of a change ----------
+export const keepIds = (contract: string) => [...new Set([...(section(contract, "Must not change") || "").matchAll(/^\s*(?:[-*]\s*)?\**(K\d+)\b/gm)].map((m) => m[1]))];
+/** What a change contract has beyond the requirements: ## Change and ## Must not change, numbered K1., K2. … */
+export function changeContractFaults(contract: string): string[] {
+  const p: string[] = [];
+  if (!(section(contract, "Change") || "")) p.push('CONTRACT.md has no "## Change" section: what is added or different');
+  if (section(contract, "Must not change") === null) p.push('CONTRACT.md has no "## Must not change" section: behaviour that has to stay as it is, numbered K1., K2. …');
+  const ids = keepIds(contract);
+  if (section(contract, "Must not change") !== null && !ids.length && !/^\W*none\W*$/i.test(section(contract, "Must not change")!)) p.push('"## Must not change" has no numbered items (K1., K2. …); write "none" if nothing has to be kept');
+  ids.forEach((id, i) => { if (id !== `K${i + 1}`) p.push(`Must-not-change numbering jumps at ${id} (expected K${i + 1})`); });
+  return p;
+}
+export type TestsSpec = { run: string; acceptance: string[]; characterisation: string[] };
+/** factory/tests.json, or null when it is missing or not an object. */
+export function readTests(root: string): TestsSpec | null {
+  const t = json(root, TESTS);
+  if (!t || typeof t !== "object") return null;
+  const list = (x: any) => (Array.isArray(x) ? x.filter((f) => typeof f === "string") : []);
+  return { run: typeof t.run === "string" ? t.run : "", acceptance: list(t.acceptance), characterisation: list(t.characterisation) };
+}
+export const changeTestFiles = (root: string): string[] => { const t = readTests(root); return t ? [...t.acceptance, ...t.characterisation] : []; };
+export const runTest = (spec: TestsSpec, file: string) => spec.run.split("{file}").join(q(file));
+/**
+ * Tests of a change: listed in factory/tests.json, run by the project's own runner. Every requirement has an acceptance test that
+ * fails now; every K has a characterisation test that passes now, on the unchanged code.
+ */
+export async function checkChangeTests(root: string, requirements: string[], exec: Exec): Promise<string[]> {
+  const t = readTests(root);
+  if (!t) return [`${TESTS} does not exist yet (or is not valid JSON): { "run": "<command with {file}>", "acceptance": [...], "characterisation": [...] }`];
+  const p: string[] = [];
+  if (!t.run.includes("{file}")) p.push(`${TESTS} "run" must contain {file}, where the harness puts one test file`);
+  if (!t.acceptance.length) p.push(`${TESTS} lists no acceptance test files`);
+  for (const f of [...t.acceptance, ...t.characterisation]) if (!existsSync(join(root, f))) p.push(`${f} is listed in ${TESTS} but does not exist`);
+  const keeps = keepIds(read(root, "factory/CONTRACT.md"));
+  if (keeps.length && !t.characterisation.length) p.push(`The contract has ${keeps.length} must-not-change item${keeps.length === 1 ? "" : "s"}, but ${TESTS} lists no characterisation tests`);
+  if (p.length) return p;
+  const text = (files: string[]) => files.map((f) => read(root, f)).join("\n");
+  for (const id of requirements) if (!text(t.acceptance).includes(`[${id}]`)) p.push(`${id} has no acceptance test (put [${id}] in a test name)`);
+  for (const id of keeps) if (!text(t.characterisation).includes(`[${id}]`)) p.push(`${id} has no characterisation test (put [${id}] in a test name)`);
+  for (const f of t.characterisation) {
+    const r = await exec(runTest(t, f), root, 600_000);
+    if (r.code !== 0) p.push(`${f} fails on the unchanged code, so it does not describe today's behaviour: ${tailOf(r.out, 2).slice(0, 200)}`);
+  }
+  for (const f of t.acceptance) {
+    const r = await exec(runTest(t, f), root, 600_000);
+    if (r.code === 0) p.push(`${f} passes although nothing is changed yet, so it tests nothing new`);
+  }
+  return p;
+}
+
+// ---------- the plan of a change ----------
+/** Commands that add a dependency. An allow rule that matches any of them lets a new dependency in. */
+const ADDS = ["npm install left-pad", "npm i left-pad", "npm add left-pad", "yarn add left-pad", "pnpm add left-pad", "bun add left-pad", "pip install requests", "pip3 install requests",
+  "poetry add requests", "uv add requests", "uv pip install requests", "cargo add serde", "go get example.com/x", "gem install rake", "bundle add rake", "composer require x/y"];
+export const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** Faults of a change plan, on top of validatePlan's. */
+export function changePlanFaults(plan: any, root: string): string[] {
+  const p: string[] = [];
+  for (const a of [TESTS, DISCOVERY]) if (!(plan.approved || []).includes(a)) p.push(`"approved" must include ${a}`);
+  for (const f of changeTestFiles(root)) {
+    if (!(plan.approved || []).some((x: string) => matchesPattern(f, x))) p.push(`"approved" must cover the test file ${f}`);
+    if (!(plan.locked || []).some((x: string) => matchesPattern(f, x))) p.push(`"locked" must cover the test file ${f}, so the build cannot change it`);
+  }
+  if (!plan.baseline || typeof plan.baseline.run !== "string" || !plan.baseline.run.trim()) p.push('plan.json needs "baseline": { "run": "<the existing suite, or the part of it that runs after every milestone>" }');
+  else if (plan.baseline.full !== undefined && typeof plan.baseline.full !== "string") p.push('"baseline.full" must be a command (the whole suite, run once before delivery)');
+  const newDeps = section(read(root, "factory/CONTRACT.md"), "New dependencies") !== null;
+  for (const r of plan.rules || []) {
+    if (r.decision !== "allow" || newDeps) continue;
+    let re: RegExp; try { re = new RegExp(r.match, "s"); } catch { continue; }
+    const hit = ADDS.find((c) => re.test(c));
+    if (hit) p.push(`rule "${r.id}" would allow adding a dependency (it matches \`${hit}\`). Allow only installing from the lock file, or name the dependency under "## New dependencies" in the contract`);
+  }
+  return p;
+}
+/** The baseline must be green before the build starts. The new acceptance tests are red until the change is built, so it must leave them out. */
+export async function baselineFaults(root: string, exec: Exec): Promise<string[]> {
+  const cmd = String(json(root, "factory/plan.json")?.baseline?.run || ""); if (!cmd) return [];
+  const r = await exec(cmd, root, 1_800_000);
+  return r.code === 0 ? [] : [`The baseline \`${cmd}\` is red now (exit ${r.code}), before any change. It must be green: leave out the new acceptance tests and the known failures. ${tailOf(r.out, 3).replace(/\n/g, " ").slice(0, 300)}`.trim()];
+}
+/** The starter part of a change plan, from what Discovery found and the tests the human accepted. */
+export function changeStarter(root: string): Record<string, any> {
+  const cmds = discoveryCommands(read(root, DISCOVERY)); const t = readTests(root);
+  const commands: Record<string, { run: string; description: string }> = {};
+  if (cmds.install) commands.install = { run: cmds.install, description: "Install the dependencies the lock file names" };
+  if (cmds.build) commands.build = { run: cmds.build, description: "Build the project" };
+  if (cmds.test) commands.test = { run: cmds.test, description: "The project's existing test suite" };
+  if (cmds.lint) commands["project-lint"] = { run: cmds.lint, description: "The project's own linters" };
+  if (t?.run) commands["test-file"] = { run: t.run.split("{file}").join("{args}"), description: "Run one test file with the project's runner, e.g. args \"tests/test_x.py\"" };
+  const files = changeTestFiles(root);
+  return {
+    mode: "change", commands,
+    approved: [TESTS, DISCOVERY, ...files], locked: files,
+    baseline: { run: cmds.test || "" },
+    rules: cmds.install ? [{ id: "install-locked", match: `^${escapeRe(cmds.install)}\\s*$`, decision: "allow", reason: "Installs what the lock file already names." }] : [],
+  };
+}
+
+// ---------- Discovery is read-only ----------
+const WRITES = /(\btee\b|\btouch\b|\bsed\s+-[a-z]*i|\bperl\s+-[a-z]*i|\brm\b|\bmv\b|\bcp\b|\btruncate\b|\bchmod\b|\bln\b|\bmkdir\b|\bgit\s+(add|commit|checkout|switch|stash|reset|clean|rm|mv|merge|rebase|apply|restore)\b)/;
+const REDIRECT = /(?:^|[^0-9&>])>{1,2}\s*([^\s;|&>]+)/g;
+const scratch = (t: string) => t.startsWith("factory/") || t.startsWith("/tmp/") || t === "/dev/null";
+/** Why a tool call is refused during Discovery, or "". Discovery reads the project; it writes only under factory/. */
+export function discoveryBlock(tool: string, input: any, rel: (p: string) => string): string {
+  const why = "Discovery is read-only: read the project and write only factory/DISCOVERY.md. The harness runs the commands you name.";
+  if ((tool === "write" || tool === "edit") && input?.path) return rel(input.path).startsWith("factory/") ? "" : why;
+  if (tool !== "bash" || typeof input?.command !== "string") return "";
+  const cmd: string = input.command;
+  if ([...cmd.matchAll(REDIRECT)].some((m) => !scratch(rel(m[1]).startsWith("..") ? m[1] : rel(m[1])))) return why;
+  if (WRITES.test(cmd) && !/\bfactory\//.test(cmd)) return why;
+  return "";
+}
+
+// ---------- the end of a run ----------
+/** factory/CHANGE.md, from facts: what the contract asked, which tests guard it, which files changed. Fit for a pull request description. */
+export function changeSummary(o: { contract: string; tests: TestsSpec | null; files: string[]; commits: string[]; base: string; branch: string }): string {
+  const lines = (h: string) => (section(o.contract, h) || "").split("\n").filter((l) => l.trim());
+  const title = (o.contract.split("\n").find((l) => /^#\s/.test(l)) || "# Change").replace(/^#\s*(Contract:?\s*)?/i, "");
+  const list = (xs: string[], empty: string) => (xs.length ? xs.map((x) => `- \`${x}\``).join("\n") : `- ${empty}`);
+  return [`# ${title || "Change"}`, "",
+    `Built by pi-factory on \`${o.branch || "(no branch)"}\`${o.base ? `, from \`${o.base}\`` : ""}.`, "",
+    "## What changed", ...(lines("Change").length ? lines("Change") : ["(the contract has no ## Change section)"]), "",
+    "## Requirements", ...(lines("Requirements").length ? lines("Requirements") : ["- none"]), "",
+    "## Kept as it was", ...(lines("Must not change").length ? lines("Must not change") : ["- none"]), "",
+    "## Tests", list([...(o.tests?.acceptance || []), ...(o.tests?.characterisation || [])], "acceptance tests in factory/acceptance/"), "",
+    "## Files", list(o.files, "none"), "",
+    "## Commits", ...(o.commits.length ? o.commits.map((c) => `- ${c}`) : ["- none"]), ""].join("\n");
+}

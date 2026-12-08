@@ -4,10 +4,13 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tryoutFaults } from "./tryout.ts";
 import { pipelineOf } from "./build.ts";
+import { type Mode, baselineFaults, changeContractFaults, changePlanFaults, changeTestFiles, checkChangeTests, checkDiscovery, projectMode } from "./brownfield.ts";
 
+const TESTS_FILE = "factory/tests.json";
 const here = dirname(fileURLToPath(import.meta.url));
 export const PLANNING = "factory/planning.json";
 export const STAGES = [
+  { id: "discovery", title: "Discovery", prompt: "0-discovery.md", produces: "factory/DISCOVERY.md" },
   { id: "interview", title: "Interview", prompt: "1-interview.md", produces: "factory/draft/DECISIONS.md" },
   { id: "contract", title: "Contract", prompt: "2-contract.md", produces: "factory/CONTRACT.md" },
   { id: "tests", title: "Acceptance tests", prompt: "3-tests.md", produces: "factory/acceptance/" },
@@ -16,6 +19,13 @@ export const STAGES = [
   { id: "approve", title: "Approve", prompt: "", produces: "" },
 ] as const;
 export type StageId = (typeof STAGES)[number]["id"];
+/** The stages of a mode: Discovery comes first for a change to an existing project, and only then. */
+export const stagesFor = (mode: Mode) => STAGES.filter((st) => mode === "change" || st.id !== "discovery");
+/** The prompt a stage sends. A change has its own versions of the interview, contract, tests and plan prompts. */
+export const promptFor = (stage: string, mode: Mode): string => {
+  const st = STAGES.find((x) => x.id === stage); if (!st?.prompt) return "";
+  return mode === "change" && st.id !== "discovery" ? st.prompt.replace(/\.md$/, "-change.md") : st.prompt;
+};
 
 /** A project can replace any built-in prompt with its own copy in factory/stages/<file>. */
 export const promptPath = (file: string, root = "") => {
@@ -27,6 +37,16 @@ export const stagePrompt = (file: string, vars: Record<string, string>, root = "
 
 /** Everything the factory says to a model, with who gets it, when, and where the idea came from. */
 export const PROMPTS = [
+  { file: "0-discovery.md", kind: "instruction", title: "Discovery", agent: "main pi session, read-only", when: "Change to an existing project: planning stage 1, before the interview",
+    origin: "Written for pi-factory (issue #4). Code gives it a summary of the tracked files; code then runs the commands it found." },
+  { file: "1-interview-change.md", kind: "instruction", title: "Interview (change)", agent: "main pi session", when: "Change to an existing project: planning stage 2",
+    origin: "The interview, asked about a change instead of a product, with what must not change." },
+  { file: "2-contract-change.md", kind: "instruction", title: "Contract (change)", agent: "main pi session", when: "Change to an existing project: planning stage 3",
+    origin: "The contract with ## Change and ## Must not change (issue #4)." },
+  { file: "3-tests-change.md", kind: "instruction", title: "Tests (change)", agent: "main pi session", when: "Change to an existing project: planning stage 4",
+    origin: "Acceptance tests and characterisation tests in the project's own folder and runner. Characterisation tests: Michael Feathers, Working Effectively with Legacy Code." },
+  { file: "5-plan-change.md", kind: "instruction", title: "Plan (change)", agent: "main pi session", when: "Change to an existing project: planning stage 6",
+    origin: "The plan, with a baseline gate (the existing suite) and the commands a change may allow." },
   { file: "1-interview.md", kind: "instruction", title: "Interview", agent: "main pi session", when: "Planning stage 1: /factory new, or Start planning",
     origin: "Written for pi-factory. Idea of one question at a time with a recommended answer: Matt Pocock's grill-me / grilling skills. Next / Later / Never and anti-goals: Gojko Adzic's lights-on /impact-analysis." },
   { file: "2-contract.md", kind: "instruction", title: "Contract", agent: "main pi session", when: "Planning stage 2",
@@ -77,9 +97,11 @@ const section = (md: string, heading: string) => {
   const end = rest.findIndex((l) => /^##\s/.test(l));
   return (end < 0 ? rest : rest.slice(0, end)).join("\n").trim();
 };
+/** The acceptance tests: factory/acceptance/*.test.mjs, then the files a change lists in factory/tests.json. */
 export const testFiles = (root: string) => {
   const d = join(root, "factory/acceptance");
-  return existsSync(d) ? readdirSync(d).filter((f) => /\.test\.m?js$/.test(f)).sort().map((f) => `factory/acceptance/${f}`) : [];
+  const own = existsSync(d) ? readdirSync(d).filter((f) => /\.test\.m?js$/.test(f)).sort().map((f) => `factory/acceptance/${f}`) : [];
+  return [...new Set([...own, ...changeTestFiles(root)])];
 };
 export const isSlow = (root: string, file: string) => read(root, file).startsWith("// @slow");
 export const requirementIds = (contract: string) => [...new Set([...(section(contract, "Requirements") || "").matchAll(/^\s*(?:[-*]\s*)?\**(R\d+)\b/gm)].map((m) => m[1]))];
@@ -88,7 +110,8 @@ type Exec = (cmd: string, cwd: string, timeoutMs: number) => Promise<{ code: num
 
 /** Problems that block leaving a stage. An empty list means the stage's output is acceptable to code; the human still decides. */
 export async function checkStage(root: string, stage: StageId, exec: Exec): Promise<string[]> {
-  const p: string[] = [];
+  const p: string[] = []; const mode = projectMode(root);
+  if (stage === "discovery") return checkDiscovery(root, exec);
   if (stage === "interview") {
     const d = read(root, "factory/draft/DECISIONS.md");
     if (!d) return ["factory/draft/DECISIONS.md does not exist yet"];
@@ -100,7 +123,8 @@ export async function checkStage(root: string, stage: StageId, exec: Exec): Prom
   if (stage === "contract") {
     const c = read(root, "factory/CONTRACT.md");
     if (!c) return ["factory/CONTRACT.md does not exist yet"];
-    for (const h of ["Problem", "Solution", "Requirements", "Seams", "Decisions", "Out of scope"]) if (section(c, h) === null) p.push(`CONTRACT.md has no "## ${h}" section`);
+    for (const h of ["Problem", ...(mode === "change" ? [] : ["Solution"]), "Requirements", "Seams", "Decisions", "Out of scope"]) if (section(c, h) === null) p.push(`CONTRACT.md has no "## ${h}" section`);
+    if (mode === "change") p.push(...changeContractFaults(c));
     const ids = requirementIds(c);
     if (ids.length < 3) p.push(`Only ${ids.length} numbered requirements (R1., R2., …)`);
     ids.forEach((id, i) => { if (id !== `R${i + 1}`) p.push(`Requirement numbering jumps at ${id} (expected R${i + 1})`); });
@@ -109,6 +133,7 @@ export async function checkStage(root: string, stage: StageId, exec: Exec): Prom
     for (const line of (section(c, "Requirements") || "").split("\n").filter((l) => /^\s*(?:[-*]\s*)?\**R\d+/.test(l)))
       if (!/[`"“]|→|->|=>|\be\.g\.|: \S|\b(results? in|returns?|becomes?|equals?|equal to|shows?|is \d)/i.test(line)) p.push(`${line.match(/R\d+/)![0]} has no concrete example (input → output)`);
   }
+  if (stage === "tests" && mode === "change") return checkChangeTests(root, requirementIds(read(root, "factory/CONTRACT.md")), exec);
   if (stage === "tests") {
     const files = testFiles(root); const ids = requirementIds(read(root, "factory/CONTRACT.md"));
     if (!files.length) return ["No test files in factory/acceptance/ (name them m1-<topic>.test.mjs)"];
@@ -124,7 +149,8 @@ export async function checkStage(root: string, stage: StageId, exec: Exec): Prom
   }
   if (stage === "plan") { p.push(...validatePlan(root));
     // New plans say how a person tries the result; older approved plans without it still run (the harness then goes by the files).
-    try { if (JSON.parse(read(root, "factory/plan.json")).tryout === undefined) p.push('plan.json has no "tryout": say how a person starts and tries the finished product (kind web, api, cli or none)'); } catch { /* reported above */ } }
+    try { if (JSON.parse(read(root, "factory/plan.json")).tryout === undefined) p.push('plan.json has no "tryout": say how a person starts and tries the finished product (kind web, api, cli or none)'); } catch { /* reported above */ } 
+    if (mode === "change" && !p.length) p.push(...await baselineFaults(root, exec)); }
   return p;
 }
 
@@ -178,12 +204,14 @@ export function validatePlan(root: string): string[] {
     if (st.kind === "agent" && !(st.prompt && existsSync(promptPath(st.prompt, root)))) p.push(`Pipeline stage "${st.id}" needs a prompt file that exists (factory/stages/${st.prompt || "…"} or a built-in one)`);
     if (st.kind === "command") { if (!st.run) p.push(`Pipeline stage "${st.id}" needs a "run" command`); const f = String(st.run || "").match(/(tools\/[\w.\-/]+)/); if (f && !existsSync(join(root, f[1]))) p.push(`Pipeline stage "${st.id}" runs ${f[1]}, which does not exist. Write it, or remove the stage`); }
   }
+  if (plan.mode === "change") p.push(...changePlanFaults(plan, root));
+  const listed = changeTestFiles(root);
   const used = new Set<string>(); const ids = new Set<string>();
   for (const m of plan.milestones) {
     if (!m.id || !m.goal || !m.gate) { p.push(`A milestone lacks id, goal or gate: ${JSON.stringify(m).slice(0, 60)}`); continue; }
     if (ids.has(m.id)) p.push(`Milestone id ${m.id} is used twice`); ids.add(m.id);
-    const files = [...String(m.gate).matchAll(/factory\/acceptance\/[\w.\-]+/g)].map((x) => x[0]);
-    if (!files.length) p.push(`${m.id}: the gate runs no file from factory/acceptance/`);
+    const files = [...new Set([...[...String(m.gate).matchAll(/factory\/acceptance\/[\w.\-]+/g)].map((x) => x[0]), ...listed.filter((f) => String(m.gate).includes(f))])];
+    if (!files.length) p.push(`${m.id}: the gate runs no file from factory/acceptance/${listed.length ? ` and none from ${TESTS_FILE}` : ""}`);
     for (const f of files) { if (!existsSync(join(root, f))) p.push(`${m.id}: gate file ${f} does not exist`); used.add(f); }
     for (const s of m.steps || []) {
       if (!s.id || !s.goal || !s.files?.length) p.push(`${m.id}: a step lacks id, goal or files`);
