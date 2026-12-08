@@ -69,6 +69,7 @@
   <li><b>Rules of the plan.</b> For example "no network, no new dependencies", each with a sentence that says what to do instead.</li>
 </ul>
 <div class="warn"><b>Not a sandbox</b>These checks stop honest mistakes. They are not a security boundary against a model that is trying to get out. If you need isolation, run pi inside a container.</div>
+<p><b>What else a worker has.</b> A worker is started as <code>pi -p -e pi-factory</code>, so it also loads every package, extension, skill and prompt template you installed in pi. Nothing turns those off yet. Each session records what it had loaded, in <code>factory/progress.jsonl</code> (event <code>loaded</code>) and in its row in the window, and the window marks in amber anything that is neither built into pi nor part of pi-factory. Choosing what a worker may load is planned in <a href="https://github.com/denizhoxha/pi-factory/issues/6">issue #6</a>.</p>
 
 <h2 id="cost">Cost: a ceiling, and a record</h2>
 <p>Each milestone has a budget in minutes, turns and output tokens. When it runs out the harness checks the gate mid-work and steers the model to step back and simplify; after a set number of overruns it stops for you. The whole run has a hard cap. A worker that thinks in circles, or goes silent, is stopped on its own.</p>
