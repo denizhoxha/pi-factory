@@ -1,0 +1,2 @@
+$ node --check src/*.js
+exit 0

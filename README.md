@@ -2,7 +2,7 @@
 
 **You approve the plan. Code enforces it. The model does the work in between.**
 
-pi-factory is a harness for the [pi](https://pi.dev/) coding agent. You say what you want, answer a few questions, and approve a contract, its tests and a plan. The harness then runs AI workers milestone by milestone, through gates, reviews and budgets that are checked by code, and shows everything in one window.
+pi-factory is a harness for the [pi](https://pi.dev/) coding agent. You say what you want, answer a few questions, and approve a contract, its tests and a plan. The harness then runs AI workers milestone by milestone (several at once where the plan says they are independent), through gates, reviews and budgets that are checked by code, and shows everything in one window.
 
 **Documentation: <https://denizhoxha.github.io/pi-factory/>**
 

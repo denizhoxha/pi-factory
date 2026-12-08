@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tryoutFaults } from "./tryout.ts";
 import { pipelineOf } from "./build.ts";
+import { milestoneGraph, stageGraph } from "./graph.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const PLANNING = "factory/planning.json";
@@ -192,6 +193,8 @@ export function validatePlan(root: string): string[] {
     if (m.steps?.length) p.push(...deriveWaves(m).faults);
   }
   for (const f of testFiles(root)) if (!used.has(f)) p.push(`${f} is not used by any gate`);
+  // Dependencies between milestones and between stages (issue #2): unknown, itself, listed after it, a circle, an advisory need.
+  p.push(...milestoneGraph(plan).faults, ...(Array.isArray(plan.pipeline) ? stageGraph(plan.pipeline).faults : []));
   return p;
 }
 
@@ -280,8 +283,15 @@ export function flowPreview(plan: any): { lines: string[]; faults: string[]; dat
   const limits = [b.minutes && `${b.minutes} min`, b.turns && `${b.turns} turns`, b.tokens && `${b.tokens} tokens`].filter(Boolean).join(" / ");
   lines.push(`RUN  cap: ${plan.cap?.runTokens ? plan.cap.runTokens + " output tokens" : "none"} · per milestone: ${limits || "no budget"} · ${plan.maxAttempts} attempts · up to ${par} workers at once`);
   lines.push(`     every gate is run first: a green milestone is skipped with no model call`);
+  const mg = milestoneGraph(plan); const sg = stageGraph(pipelineOf(plan)); faults.push(...mg.faults, ...sg.faults);
+  if (mg.graph) {
+    lines.push(`     milestones run as a graph: those in one wave are built at the same time, each in its own worktree; they merge in listed order`);
+    mg.waves.forEach((w, i) => lines.push(`     milestone wave ${i + 1}: ${w.join(", ")}`));
+    for (const e of mg.edges.filter((x) => x.kind !== "needs")) lines.push(`     order derived by code: ${e.to} after ${e.from}: ${e.kind === "file" ? "both write" : "both gates run"} ${e.file}`);
+  }
+  if (sg.graph) lines.push(`     stages run as a graph: ${sg.waves.map((w) => w.join(" + ")).join(" → ")}`);
   for (const m of plan.milestones || []) {
-    lines.push(""); lines.push(`${m.id}  ${m.goal}`);
+    lines.push(""); lines.push(`${m.id}  ${m.goal}${mg.graph && mg.needs[m.id]?.length ? `  (after ${mg.needs[m.id].join(", ")})` : ""}`);
     if (m.approach) lines.push(`  1. main session writes approach/${m.id}.md  →  ⏸ waits for your approval`);
     if (m.steps?.length) {
       const w = deriveWaves(m); faults.push(...w.faults);
@@ -302,13 +312,16 @@ export function flowPreview(plan: any): { lines: string[]; faults: string[]; dat
   for (const g of plan.humanGates || []) lines.push(`     human gate: ${g}`);
   const stepOf = (st: PlanStep) => ({ id: st.id, goal: st.goal, files: st.files || [], needs: st.needs || [], check: st.check || "" });
   const pipeline = pipelineOf(plan).map((s) => ({ id: s.id, title: s.title, kind: s.kind, blocking: s.blocking !== false, only: Array.isArray(s.only) ? s.only : null,
-    rounds: s.kind === "agent" ? Math.max(1, s.rounds ?? 3) : 0, fixCycles: s.fixCycles ?? 3 }));
+    rounds: s.kind === "agent" ? Math.max(1, s.rounds ?? 3) : 0, fixCycles: s.fixCycles ?? 3, ...(sg.graph ? { needs: sg.needs[s.id] || [] } : {}) }));
   const data = {
     run: { cap: plan.cap?.runTokens || 0, budget: b, maxAttempts: plan.maxAttempts, parallel: par, checker: !!plan.checker, humanGates: plan.humanGates || [],
       tryout: plan.tryout ? String(plan.tryout.kind || "none") : "", reworkRounds: REWORK_ROUNDS },
     pipeline,
+    // The milestone graph and the stage graph, when the plan uses `needs`. Without them: a chain in listed order, as before.
+    ...(mg.graph || mg.nodeFaults.length ? { graph: { waves: mg.waves, edges: mg.edges, faults: mg.nodeFaults } } : {}),
+    ...(sg.graph || sg.nodeFaults.length ? { stageGraph: { waves: sg.waves, edges: sg.edges, faults: sg.nodeFaults } } : {}),
     milestones: (plan.milestones || []).map((m: any) => { const w = m.steps?.length ? deriveWaves(m) : { waves: [], derived: [], edges: [], stepFaults: [], stuck: [] };
-      return { id: m.id, goal: m.goal, gate: m.gate, approach: !!m.approach, derived: w.derived, edges: w.edges, stepFaults: w.stepFaults,
+      return { id: m.id, goal: m.goal, gate: m.gate, approach: !!m.approach, ...(mg.graph ? { needs: mg.needs[m.id] || [] } : {}), derived: w.derived, edges: w.edges, stepFaults: w.stepFaults,
         // Steps caught in a circle are in no wave. They are still drawn, after the last wave, marked with the fault.
         stuck: w.stuck.map(stepOf), stages: pipeline.filter((s) => !s.only || s.only.includes(m.id)).map((s) => s.id),
         waves: w.waves.map((wave: PlanStep[]) => wave.map(stepOf)) }; }),

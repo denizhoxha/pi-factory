@@ -7,13 +7,14 @@
     "build.ts",
     "tryout.ts",
     "starter/lint.mjs",
-    "capabilities.ts"
+    "capabilities.ts",
+    "graph.ts"
   ],
   "ratchet": {
     "index.ts": {
-      "lines": 75,
-      "branches": 72,
-      "functions": 79
+      "lines": 78,
+      "branches": 74,
+      "functions": 81
     },
     "ui.ts": {
       "lines": 100,
