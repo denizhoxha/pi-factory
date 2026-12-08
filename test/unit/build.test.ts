@@ -205,6 +205,6 @@ describe("buildView", () => {
 });
 
 // Bug: `\b` after ✓ or ✗ needs a word character next, so "✓ name" and "✗ name" lines are never counted.
-test("gatePassCount counts ✓ lines", { todo: "bug: filed as a separate issue" }, () => {
+test("gatePassCount counts ✓ lines", { todo: "bug #13" }, () => {
   assert.equal(gatePassCount("  ✓ adds\n  ✓ subtracts"), 2);
 });

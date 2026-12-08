@@ -342,6 +342,6 @@ describe("flowPreview", () => {
 });
 
 // Bug: /factory flow runs flowPreview on an unvalidated plan; a step without "files" makes it throw instead of reporting a fault.
-test("flowPreview reports a step without files instead of throwing", { todo: "bug: filed as a separate issue" }, () => {
+test("flowPreview reports a step without files instead of throwing", { todo: "bug #12" }, () => {
   assert.doesNotThrow(() => flowPreview({ milestones: [{ id: "M", goal: "g", gate: "x", steps: [{ id: "s", goal: "g" }] }] }));
 });

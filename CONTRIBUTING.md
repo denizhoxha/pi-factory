@@ -93,5 +93,5 @@ A line that cannot be reached is deleted. If it must stay (a guard, a timeout to
 A test may show a bug in the harness. Do not change behaviour in the same pull request as the tests: file an issue, and keep the test as a `todo` test that names it, so the suite stays green and the bug stays visible:
 
 ```ts
-test("bareWait sees `while :;` as an endless loop", { todo: "bug: #12" }, () => { … });
+test("bareWait sees `while :;` as an endless loop", { todo: "bug #11" }, () => { … });
 ```

@@ -237,6 +237,6 @@ test("outsideDelete returns the first path a delete reaches outside the project 
 });
 
 // Bug: `while :; do sleep 3; done` is the usual form of an endless loop, but `:` followed by `;` is read as a real condition.
-test("bareWait sees `while :;` as an endless loop", { todo: "bug: filed as a separate issue" }, () => {
+test("bareWait sees `while :;` as an endless loop", { todo: "bug #11" }, () => {
   assert.equal(bareWait("while :; do sleep 3; done"), Infinity);
 });

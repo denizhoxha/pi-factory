@@ -290,7 +290,7 @@ export function flowPreview(plan: any): { lines: string[]; faults: string[]; dat
     run: { cap: plan.cap?.runTokens || 0, budget: b, maxAttempts: plan.maxAttempts, parallel: par, checker: !!plan.checker, humanGates: plan.humanGates || [] },
     milestones: (plan.milestones || []).map((m: any) => { const w = m.steps?.length ? deriveWaves(m) : { waves: [], derived: [] };
       return { id: m.id, goal: m.goal, gate: m.gate, approach: !!m.approach, derived: w.derived,
-        /* node:coverage ignore next */ // why: the lines above already read st.files, so a step without files never gets here (see the todo test)
+        /* node:coverage ignore next */ // why: the lines above already read st.files, so a step without files never gets here (bug #12)
         waves: w.waves.map((wave: any[]) => wave.map((st) => ({ id: st.id, goal: st.goal, files: st.files || [], needs: st.needs || [], check: st.check || "" }))) }; }),
   };
   return { lines, faults, data };
