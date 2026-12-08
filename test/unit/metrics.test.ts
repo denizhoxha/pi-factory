@@ -1,0 +1,165 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { analyze, family, signalsText } from "../../metrics.ts";
+
+test("family groups commands so repeats show up", () => {
+  const cases: [string, string][] = [
+    ["cd x && node -e \"1\"", "node -e"],
+    ["cd a; cd b && node tools/a.mjs b", "node tools/a.mjs"],
+    ["node --input-type=module -e x", "node -e"],
+    ["node --test x", "node --test"],
+    ["timeout 5 npm test", "npm test"],
+    ["time git status", "git status"],
+    ["python3 'scripts/x/y.py'", "python3 scripts/x"],
+    ["ls -la", "ls"],
+    ["node", "node"],
+    ["   ", "(empty)"],
+  ];
+  for (const [cmd, want] of cases) assert.equal(family(cmd), want, cmd);
+});
+
+let clock = Date.parse("2026-01-01T00:00:00Z");
+const at = (sec = 1) => new Date((clock += sec * 1000)).toISOString();
+const user = (text: string, extra: any = {}) => ({ type: "message", timestamp: at(), message: { role: "user", content: text }, ...extra });
+const assistant = (calls: any[] = [], usage: any = {}, extra: any = {}) => ({ type: "message", timestamp: at(), message: { role: "assistant", content: [{ type: "text", text: "ok" }, ...calls], usage }, ...extra });
+const call = (id: string, name: string, args: any) => ({ type: "toolCall", id, name, arguments: args });
+const result = (id: string, text: string, extra: any = {}, sec = 1) => ({ type: "message", timestamp: at(sec), message: { role: "toolResult", toolCallId: id, content: [{ type: "text", text }], ...extra } });
+
+test("analyze counts tokens, tools, phases and signals from session entries", () => {
+  clock = Date.parse("2026-01-01T00:00:00Z");
+  const long = "node -e \"" + "x".repeat(320) + "\"";
+  const big = "y".repeat(6000 * 4);
+  const entries: any[] = [
+    { type: "compaction" }, { type: "compaction" }, { type: "compaction" },
+    { type: "message" },
+    user("# Planning stage 2 of 5: Contract\nwrite it"),
+    assistant([call("c1", "bash", { command: long }), call("c2", "bash", JSON.stringify({ command: long })), call("c3", "read", "{'path': 'a.md'}")],
+      { input: 100, output: 30000, reasoning: 25000, cacheRead: 50, cost: { total: 0.5 } }),
+    result("c1", "out", { durationMs: 200 }),
+    result("c2", "out", { durationMs: 300 }),
+    result("c3", "content", { toolName: "read" }),
+    assistant([call("c4", "read", { path: "a.md" }), call("c5", "read", { path: "a.md" }), call("c6", "bash", "not json")]),
+    result("c4", "content"), result("c5", "content"),
+    result("c6", big, { isError: true, durationMs: 10 }),
+    user("Milestone M1 of 2: build"),
+    assistant([call("c7", "bash", { command: "npm test" }), call("c8", "ask_human", {}), call("c9", "write", {})], { output: 10 }),
+    result("c7", "Error: boom\nmore", { isError: true }), result("c8", "yes", { toolName: "ask_human", durationMs: 5000 }),
+    result("c9", "", { isError: true }), result("c9", "   \n", { isError: true }),
+    user("Before any code for milestone M2 do this"),
+    assistant(),
+    { type: "message", timestamp: "bad", message: { role: "toolResult", toolCallId: "nope", toolName: "grep", content: "plain text result" } },
+  ];
+  for (let i = 0; i < 4; i++) entries.push(assistant([call(`r${i}`, "bash", { command: `git diff ${i}` })]), result(`r${i}`, "d"));
+  entries.push(assistant([call("b1", "read", { path: "b.md" }), call("b2", "bash", { command: "cat big" })]), result("b1", "b"), result("b2", "w".repeat(4 * 2000)));
+  entries.push(user("hello"));
+  const events = [{ event: "blocked" }, { event: "regulated" }, { event: "regulated" }, { event: "lint" }, { event: "budget" }, { event: "budget" },
+    { event: "cap" }, { event: "rework" }, { event: "worker" }, ...Array(3).fill({ event: "gate", by: "harness", pass: false }), { event: "gate", by: "harness", pass: true }, { event: "gate", by: "human", pass: false }];
+  const a = analyze(entries, events, 85);
+
+  assert.equal(a.totals.turns, 9);
+  assert.equal(a.totals.input, 100); assert.equal(a.totals.output, 30010); assert.equal(a.totals.reasoning, 25000);
+  assert.equal(a.totals.cacheRead, 50); assert.equal(a.totals.cost, 0.5);
+  assert.equal(a.totals.compactions, 3); assert.equal(a.totals.toolCalls, 17); assert.equal(a.totals.toolErrors, 4);
+  assert.equal(a.totals.humanMs, 5000); assert.equal(a.totals.toolMs, 510);
+  assert.deepEqual(a.harness, { blocked: 3, lint: 1, budget: 2, caps: 1, reworks: 1, redGates: 3, workers: 1 });
+  assert.deepEqual(a.phases.map((p) => p.name), ["Planning: Contract", "Build: M1", "Build: M2"]);
+  assert.deepEqual(a.phases.map((p) => p.turns), [2, 1, 6]);
+  assert.equal(a.phases[0].input, 150);
+  assert.deepEqual(a.reads.map((r) => [r.path, r.count]), [["a.md", 3]]);
+  assert.equal(a.commands[0].family, "not", "a single call with a large output ranks first");
+  assert.equal(a.commands.find((c) => c.family === "git diff")!.calls, 4);
+  assert.equal(a.commands.find((c) => c.family === "node -e")!.inline, 2);
+  assert.deepEqual(a.big.map((b) => b.tokens), [6000, 2000], "largest re-sent output first");
+  assert.ok(a.tools.find((t) => t.name === "grep"));
+
+  const titles = a.signals.map((s) => `${s.level} ${s.title}`);
+  assert.deepEqual(titles, [
+    "high Long inline scripts: node -e ×2",
+    "high Large tool output: 6.0k tokens",
+    "high Context compacted 3 times",
+    "high Context is 85% full",
+    "medium Repeated command: git diff ×4",
+    "medium Same file read 3 times: a.md",
+    "medium Large tool output: 2.0k tokens",
+    "medium Same failure 2 times",
+    "medium 83% of output tokens were reasoning",
+    "medium 3 red gate attempts",
+    "medium 2 budget overruns",
+    "low 3 blocked commands",
+  ]);
+  assert.equal(a.signals.find((s) => s.title.startsWith("Same failure"))!.evidence, "write: error");
+});
+
+test("analyze keeps sessions apart and labels their phases", () => {
+  clock = Date.parse("2026-01-01T00:00:00Z");
+  const entries = [
+    { ...assistant([call("a", "bash", { command: "ls" })]), __s: "w:1", __label: "Workers: M1" },
+    { ...result("a", "x".repeat(4 * 1500)), __s: "w:1" },
+    { ...assistant(), __s: "w:1" },
+    { ...assistant(), __s: "w:2" },
+    { ...user("plain"), __s: "w:3" },
+  ];
+  const odd = [
+    { type: "message", __s: "w:4", message: { role: "toolResult", toolCallId: "zz", content: undefined } },
+    { type: "message", __s: "w:4", message: { role: "assistant", content: undefined } },
+    { type: "message", __s: "w:4", message: { role: "assistant", content: [{ type: "thinking", thinking: "hm" }, { type: "image" }, { type: "toolCall", id: "q", name: "bash" }] } },
+    { type: "message", __s: "w:4", message: { role: "toolResult", toolCallId: "q", content: "r" } },
+    { type: "message", __s: "w:5", message: { role: "toolResult", toolCallId: "q", content: "r" } },
+  ];
+  const a = analyze([...entries, ...odd] as any);
+  assert.deepEqual(a.phases.map((p) => p.name), ["Workers: M1", "Start", "Chat"]);
+  assert.deepEqual(a.tools.map((t) => t.name).sort(), ["?", "bash"]);
+  assert.equal(a.commands.find((c) => c.family === "(empty)")!.calls, 2, "both results of the same call count");
+  assert.equal(a.totals.carried, 1500, "one later turn in the same session re-sends the result");
+  assert.equal(a.big[0].carried, 1500);
+  assert.equal(a.totals.wallMs, 2000);
+  assert.deepEqual(a.signals.map((s) => s.title), ["Large tool output: 1.5k tokens"]);
+});
+
+test("signal thresholds: medium below, high above", () => {
+  clock = Date.parse("2026-01-01T00:00:00Z");
+  const entries: any[] = [{ type: "compaction" }];
+  for (let i = 0; i < 8; i++) entries.push(assistant([call(`g${i}`, "bash", { command: "make all" })]), result(`g${i}`, "ok"));
+  entries.push(assistant([call("big", "read", { path: "huge" })]));
+  entries.push(result("big", "z".repeat(4 * 4_000_000)));
+  for (let i = 0; i < 11; i++) entries.push(assistant());
+  const a = analyze(entries, [{ event: "budget" }], 65);
+  assert.deepEqual(a.signals.map((s) => `${s.level} ${s.title}`), [
+    "high Repeated command: make ×8",
+    "high Large tool output: 4.00M tokens",
+    "medium Context compacted 1 time",
+    "medium Context is 65% full",
+    "medium 1 budget overrun",
+  ]);
+  assert.match(a.signals[1].evidence, /about 44\.0M tokens re-sent/);
+  const plain = analyze([]);
+  assert.deepEqual(plain.signals, []);
+  assert.equal(plain.totals.turns, 0);
+});
+
+test("small repeated reads and plain commands give no signal", () => {
+  clock = Date.parse("2026-01-01T00:00:00Z");
+  const entries: any[] = [];
+  for (let i = 0; i < 5; i++) entries.push(assistant([call(`l${i}`, "bash", { command: "ls" })]), result(`l${i}`, "a"));
+  for (let i = 0; i < 2; i++) entries.push(assistant([call(`r${i}`, "read", { path: "b" })]), result(`r${i}`, "b"));
+  entries.push(assistant([call("n", "read", {})]), result("n", "x"));
+  const a = analyze(entries);
+  assert.deepEqual(a.signals, []);
+  assert.deepEqual(a.reads.map((r) => r.count), [2]);
+});
+
+test("signalsText lists the totals, the signals and the commands", () => {
+  clock = Date.parse("2026-01-01T00:00:00Z");
+  const long = "node -e \"" + "x".repeat(320) + "\"";
+  const entries: any[] = [];
+  for (let i = 0; i < 2; i++) entries.push(assistant([call(`c${i}`, "bash", { command: long })], { output: 1500 }), result(`c${i}`, "r"));
+  entries.push(assistant([call("d", "bash", { command: "ls" })]), result("d", "r"));
+  const t = signalsText(analyze(entries));
+  assert.equal(t.split("\n")[0], "Session so far: 3 turns, 3.0k output tokens (0 reasoning), 0 tokens of context sent, 3 tool calls (0 failed), 0 compactions.");
+  assert.match(t, /1\. \[high\] Long inline scripts: node -e ×2\n   Evidence: 2 scripts over 300 characters/);
+  assert.match(t, /- node -e ×2, 2 output tokens, 2 long inline scripts\. e\.g\. node -e/);
+  assert.match(t, /- ls ×1, 1 output tokens\. e\.g\. ls$/);
+  assert.match(signalsText(analyze([])), /\(none above the thresholds\)/);
+  const many = analyze([assistant([], { output: 2_000_000, cacheRead: 12_000_000 })]);
+  assert.match(signalsText(many), /2\.00M output tokens .* 12\.0M tokens of context sent/);
+});

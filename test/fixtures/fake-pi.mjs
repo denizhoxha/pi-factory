@@ -1,0 +1,48 @@
+#!/usr/bin/env node
+// Fake `pi --mode json -p` for tests: speaks pi's JSON event stream and makes scripted file edits. No model is called.
+// The harness starts it the way it starts pi: [--mode json -p --session-dir D --session-id ID -e EXT [--model M] PROMPT].
+// What it does comes from the script in FAKE_PI_SCRIPT, a JSON list of rules; the first rule whose `match` (a regex)
+// is found in the prompt and that still has uses left decides:
+//   { "match": "Step M1/a", "times": 1, "write": { "a.js": "…" }, "text": "DONE", "tokens": 100, "exit": 0, "sleepMs": 0,
+//     "think": 0, "tool": "write", "stopReason": "stop", "cost": 0.01 }
+// Uses are counted in FAKE_PI_SCRIPT + ".uses", so a rule with "times" applies to that many processes in a row.
+// Each run is appended to FAKE_PI_SCRIPT + ".log" (label, cwd, env flags), so a test can see who ran, where, and with what.
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+
+const args = process.argv.slice(2);
+const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : ""; };
+const prompt = args[args.length - 1];
+const scriptFile = process.env.FAKE_PI_SCRIPT;
+const rules = scriptFile ? JSON.parse(readFileSync(scriptFile, "utf8")) : [];
+const usesFile = `${scriptFile}.uses`;
+const uses = existsSync(usesFile) ? JSON.parse(readFileSync(usesFile, "utf8")) : {};
+const i = rules.findIndex((r, n) => new RegExp(r.match, "m").test(prompt) && (r.times === undefined || (uses[n] || 0) < r.times));
+const rule = i >= 0 ? rules[i] : { text: "DONE" };
+if (i >= 0) { uses[i] = (uses[i] || 0) + 1; writeFileSync(usesFile, JSON.stringify(uses)); }
+if (scriptFile) appendFileSync(`${scriptFile}.log`, JSON.stringify({ rule: i, step: (/^Step (\S+):/m.exec(prompt) || [])[1] || "", first: prompt.split("\n")[0].slice(0, 120), cwd: process.cwd(),
+  files: process.env.PI_FACTORY_WORKER_FILES || "", readonly: process.env.PI_FACTORY_READONLY === "1", model: opt("--model") }) + "\n");
+
+const out = (e) => process.stdout.write(JSON.stringify(e) + "\n");
+const sid = opt("--session-id"); const dir = opt("--session-dir");
+if (dir && sid) { mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, `2026-01-01_${sid}.jsonl`), JSON.stringify({ type: "message", message: { role: "user", content: prompt.slice(0, 200) } }) + "\n"); }
+
+out({ type: "agent_start" });
+out({ type: "message_update", assistantMessageEvent: { type: "thinking_start" } });
+if (rule.think) out({ type: "message_update", assistantMessageEvent: { type: "thinking_delta", delta: "x".repeat(rule.think) } });
+out({ type: "message_update", assistantMessageEvent: { type: "unknown_kind" } });
+for (const [p, text] of Object.entries(rule.write || {})) {
+  out({ type: "message_update", assistantMessageEvent: { type: "toolcall_start", toolName: rule.tool || "write" } });
+  out({ type: "message_update", assistantMessageEvent: { type: "toolcall_delta", delta: JSON.stringify({ path: p }) } });
+  out({ type: "tool_execution_start", toolName: rule.tool || "write", args: { path: p } });
+  mkdirSync(dirname(join(process.cwd(), p)), { recursive: true }); writeFileSync(join(process.cwd(), p), text);
+  out({ type: "message_end", message: { role: "assistant", content: [{ type: "toolCall", name: "write" }], usage: { input: 10, output: 5 } } });
+}
+out({ type: "message_update", assistantMessageEvent: { type: "text_start" } });
+out({ type: "message_update", assistantMessageEvent: { type: "text_delta", delta: String(rule.text ?? "DONE") } });
+out({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: String(rule.text ?? "DONE") }], stopReason: rule.stopReason || "stop",
+  usage: { input: 100, output: rule.tokens ?? 50, cost: { total: rule.cost ?? 0.01 } }, model: "fake-model", provider: "fake" } });
+out({ type: "message_end", message: { role: "user", content: "ignored" } });
+process.stdout.write("not json\n");
+const finish = () => { if (rule.stderr) process.stderr.write(rule.stderr); process.exit(rule.exit ?? 0); };
+if (rule.sleepMs) setTimeout(finish, rule.sleepMs); else finish();

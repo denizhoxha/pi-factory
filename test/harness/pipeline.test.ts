@@ -1,0 +1,77 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import "./setup.ts";
+import { approveAndRun, makeProject, plan } from "./setup.ts";
+import { events, loadHarness, useFakeWorker } from "./fake-pi.ts";
+
+const workersOk = [
+  { match: "^Step M1/a:", write: { "a.js": "A\n" }, text: "DONE" },
+  { match: "^Step M1/b:", write: { "b.js": "B\n" }, text: "DONE" },
+];
+const review = (over: any = {}) => ({ id: "review", title: "Review", kind: "agent", prompt: "review.md", blocking: true, ...over });
+
+test("a review finding goes to a fixer at most fixCycles times, then the run asks the human", async () => {
+  const dir = makeProject(plan({ pipeline: [review({ fixCycles: 2, rounds: 2 })] }));
+  const w = useFakeWorker([...workersOk,
+    { match: "^You are the reviewer", text: "MUST-FIX: a.js has no error handling\nNOTE: naming" },
+    { match: "^You fix findings", write: { "a.js": "A\n", "notes.txt": "tried" }, text: "DONE" },
+  ], dir);
+  const f = await loadHarness();
+  await approveAndRun(f, dir);
+  const fixes = events(dir, "fix");
+  assert.equal(fixes.length, 2, "two fix cycles, no more");
+  assert.ok(fixes.every((x) => x.merged), "each fix kept the gate green, so it was merged");
+  const blocked = events(dir, "stage-blocked");
+  assert.equal(blocked.length, 1); assert.equal(blocked[0].stage, "review");
+  assert.match(f.notes.at(-1)!.text, /M1: Review still has open findings after 2 fix cycles/);
+  assert.equal(events(dir, "delivered").length, 0);
+  const evidence = readFileSync(join(dir, "factory/evidence/M1/review.txt"), "utf8");
+  assert.match(evidence, /--- Review round 1\nMUST-FIX/); assert.match(evidence, /--- Fix 2: merged, the gate is green/);
+  const roles = w.log().map((x) => (x.readonly ? "read-only" : x.files ? "writer" : "other"));
+  assert.deepEqual(roles.filter((r) => r === "read-only").length, 4, "two review rounds and one check after each fix");
+});
+
+test("a fix that turns the gate red is thrown away; a fix that settles the finding delivers the milestone", async () => {
+  const dir = makeProject(plan({ checker: true, humanGates: ["looks right"], pipeline: [review(), { id: "sec", title: "Security", kind: "agent", prompt: "security.md", blocking: false },
+    { id: "cmd", title: "Command", kind: "command", run: "test -f fixed-{milestone}.txt", only: ["M1"] }] }));
+  useFakeWorker([...workersOk,
+    { match: "^You are the reviewer", times: 1, text: "MUST-FIX: b.js must say B loudly" },
+    { match: "^You are the reviewer", text: "OK" },
+    { match: "security", text: "NOTE: fine" },
+    { match: "^You fix findings from the Review", times: 1, write: { "b.js": "broken\n" }, text: "DONE" },
+    { match: "^You fix findings from the Review", write: { "b.js": "B\n", "fixed-M1.txt": "" }, text: "DONE" },
+    { match: "^You fix findings from the Command", write: { "fixed-M1.txt": "y" }, text: "DONE" },
+    { match: "^You are the checker", text: "OK: R1\nPROBLEM: R2 — no test" },
+  ], dir);
+  const f = await loadHarness();
+  await approveAndRun(f, dir);
+  const fixes = events(dir, "fix").map((x) => [x.stage, x.cycle, x.merged]);
+  assert.deepEqual(fixes[0], ["review", 1, false]); assert.deepEqual(fixes[1], ["review", 2, true]);
+  const d = events(dir, "delivered"); assert.equal(d.length, 1);
+  const stages = events(dir, "stage").map((x) => `${x.stage}:${x.pass}`);
+  assert.ok(stages.includes("sec:true")); assert.ok(stages.includes("cmd:true"));
+  const checker = events(dir, "checker"); assert.equal(checker[0].problems, 1);
+  assert.ok(existsSync(join(dir, "factory/evidence/M1/checker.txt")));
+  assert.match(f.notes.at(-1)!.text, /all 1 gates are green/);
+});
+
+test("the token cap stops a run between pipeline stages", async () => {
+  const dir = makeProject(plan({ cap: { runTokens: 300 }, pipeline: [review()] }));
+  useFakeWorker([...workersOk, { match: "^You are the reviewer", text: "OK", tokens: 500 }], dir);
+  const f = await loadHarness();
+  await approveAndRun(f, dir);
+  assert.equal(events(dir, "cap").length, 1);
+  assert.match(f.notes.at(-1)!.text, /reached its cap of 300 output tokens/);
+  assert.equal(events(dir, "delivered").length, 0);
+});
+
+test("the token cap stops the workers before the gate", async () => {
+  const dir = makeProject(plan({ cap: { runTokens: 60 } }));
+  useFakeWorker(workersOk.map((r) => ({ ...r, tokens: 100 })), dir);
+  const f = await loadHarness();
+  await approveAndRun(f, dir);
+  assert.equal(events(dir, "cap").length, 1);
+  assert.match(events(dir, "stop").at(-1).reason, /reached its cap of 60 output tokens/);
+});

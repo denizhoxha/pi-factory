@@ -117,7 +117,8 @@
 <h2 id="limits">Limits you should know</h2>
 <ul>
   <li><b>Not a sandbox.</b> The file and command checks stop honest mistakes, not a determined attacker.</li>
-  <li><b>One platform so far.</b> Built and tested on macOS with pi 1.8 and Node.js 25.</li>
+  <li><b>One platform so far.</b> Built and used on macOS with pi 1.8 and Node.js 25.</li>
+  <li><b>What CI tests.</b> Every push and pull request runs the type check, the linter, the unit tests, the harness tests and one end-to-end build, on macOS and Linux with Node.js 22 and the newest Node.js. The rules that keep workers honest (commands, plan checks, flow order) are at 100% test coverage; the rest of the harness has a coverage floor that may only rise. pi itself and the models are not tested: CI replaces them with a fake pi that replays scripted answers. Linux results are reported, not required.</li>
   <li><b>One model so far.</b> Tested mainly with a local Qwen model. Other models that can call tools should work; they are untried.</li>
   <li><b>A fix after the try-out is informal.</b> When you hand a failed check to pi, the fix is made in the main session and does not pass review and commit the way a milestone does.</li>
   <li><b>You merge.</b> The factory commits to its own branch and stops there.</li>
