@@ -23,7 +23,7 @@ const at = (dir: string, pred: (e: any) => boolean) => events(dir).findIndex(pre
 
 async function twoAtOnce(slow: "M1" | "M2") {
   const dir = makeProject(plan({ parallel: 2, milestones: [ms("M1", "a.js", []), ms("M2", "c.js", [])] }), gates([["M1", "a.js", "A"], ["M2", "c.js", "C"]]));
-  const w = useFakeWorker([worker("M1", { "a.js": "A\n" }, { sleepMs: slow === "M1" ? 1500 : 0 }), worker("M2", { "c.js": "C\n" }, { sleepMs: slow === "M2" ? 1500 : 0 })], dir);
+  const w = useFakeWorker([worker("M1", { "a.js": "A\n" }, { sleepMs: slow === "M1" ? 2500 : 0 }), worker("M2", { "c.js": "C\n" }, { sleepMs: slow === "M2" ? 2500 : 0 })], dir);
   const f = await loadHarness();
   await approveAndRun(f, dir);
   return { dir, f, w };
@@ -140,7 +140,9 @@ test("stages with needs: independent ones run, a failed blocking stage stops onl
   const f = await loadHarness();
   await approveAndRun(f, dir);
   assert.equal(events(dir, "graph").length, 0, "no milestone has needs: the milestones run as before");
-  assert.deepEqual(events(dir, "stage").map((e) => `${e.stage}:${e.pass}`), ["lint:true", "sec:true", "unit:false", "review:true"]);
+  // Stages of one wave finish in any order: compare each wave as a set. e2e needs the failed unit, so it never runs.
+  const ran = events(dir, "stage").map((e) => `${e.stage}:${e.pass}`);
+  assert.deepEqual(ran.slice(0, 2).sort(), ["lint:true", "sec:true"]); assert.deepEqual(ran.slice(2).sort(), ["review:true", "unit:false"]);
   assert.deepEqual(events(dir, "stage-blocked").map((e) => e.stage), ["unit"]);
   assert.match(f.notes.at(-1)!.text, /M1: unit still has open findings after 0 fix cycles/);
   assert.match(await git(dir, "log", "--format=%s"), /^M1: before unit, review$/m, "the stages of one wave start from one commit");
