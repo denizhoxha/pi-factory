@@ -25,10 +25,11 @@
   <tr><th>Command</th><th>What it does</th></tr>
   <tr><td><code>/factory ui</code></td><td>Opens the Factory window.</td></tr>
   <tr><td><code>/factory triage &lt;idea&gt;</code></td><td>Suggests a light plan or a full plan for the idea, with reasons.</td></tr>
-  <tr><td><code>/factory new &lt;idea&gt;</code></td><td>Starts the full plan: interview, contract, tests, test check, plan.</td></tr>
+  <tr><td><code>/factory new &lt;idea&gt;</code></td><td>Starts the full plan: interview, contract, tests, test check, plan. In an existing project (a git repository root with commits and files of its own) it plans a change and starts with Discovery; it refuses a dirty working tree.</td></tr>
+  <tr><td><code>/factory new --change &lt;idea&gt;</code><br><code>/factory new --product &lt;idea&gt;</code></td><td>Chooses the mode instead of detecting it: a change to this project, or a new product in this folder.</td></tr>
   <tr><td><code>/factory light &lt;idea&gt;</code></td><td>Starts a light plan: one milestone, at most four files.</td></tr>
   <tr><td><code>/factory next</code></td><td>Accepts the current planning stage, if its check is green.</td></tr>
-  <tr><td><code>/factory testcheck</code></td><td>Runs the test of the tests.</td></tr>
+  <tr><td><code>/factory testcheck</code></td><td>Runs the test of the tests. In a change, the quick read-only check.</td></tr>
   <tr><td><code>/factory validate</code></td><td>Checks the plan file and lists its faults. No model call.</td></tr>
   <tr><td><code>/factory flow</code></td><td>Prints what a run will do: waves, workers, files, gates, limits.</td></tr>
   <tr><td><code>/factory approve</code></td><td>Reviews and locks the contract, the tests and the plan. Interactive only.</td></tr>
@@ -83,11 +84,42 @@
   <tr><td><code>tryout</code></td><td>How the finished product is started and tried. <code>kind</code> is <code>web</code>, <code>api</code>, <code>cli</code> or <code>none</code>; <code>start</code> is a command with <code>{port}</code>, or <code>"static"</code>; <code>examples</code> are requests or commands a person runs with one click.</td></tr>
   <tr><td><code>humanGates</code></td><td>What only a person can judge. Shown on the Try it page.</td></tr>
   <tr><td><code>git</code></td><td><code>false</code>: never touch git. No branch, no worktrees, no commits.</td></tr>
+  <tr><td><code>mode</code></td><td><code>"change"</code>: a change to an existing project. Written by the harness when planning started as a change.</td></tr>
+  <tr><td><code>baseline</code></td><td>A change only. <code>run</code>: the existing suite, or the part of it that covers the change, without the new acceptance tests and the known failures. It must be green before the build, and runs after every green milestone gate; red makes the milestone red. <code>full</code> (optional): the whole suite, run once before the run is reported done.</td></tr>
 </table>
+
+<h3 id="change-plan">A plan for a change</h3>
+<p>When planning is a change, the harness starts the plan with what Discovery found:</p>
+<pre><code>{
+  "mode": "change",
+  "baseline": { "run": "npm test -- test/greet.test.mjs", "full": "npm test" },
+  "approved": [ …, "factory/tests.json", "factory/DISCOVERY.md", "test/shout.test.mjs", "test/keep.test.mjs" ],
+  "locked":   [ …, "test/shout.test.mjs", "test/keep.test.mjs" ],
+  "commands": { "install": { "run": "npm ci" }, "test": { "run": "npm test" }, "project-lint": { "run": "npm run lint" },
+                "test-file": { "run": "node {args}" }, … },
+  "rules": [ { "id": "install-locked", "match": "^npm ci\\s*$", "decision": "allow", "reason": "Installs what the lock file already names." }, … ]
+}</code></pre>
+<ul>
+  <li><b>Gates</b> run the project's own test files listed in <code>factory/tests.json</code> (files under <code>factory/acceptance/</code> still work). Every listed file must be used by some gate.</li>
+  <li><b>Steps</b> may name existing files. A file that no step lists cannot be changed by a worker; one that changes anyway is recorded as off-plan.</li>
+  <li><b>Commands the starter denies</b>: the plan may allow installing what the lock file names (<code>npm ci</code>, <code>pnpm install --frozen-lockfile</code>, <code>pip install -r requirements.txt</code>, <code>poetry install</code>, <code>uv sync</code>, <code>go mod download</code>, <code>cargo fetch</code> …) with an <code>allow</code> rule. An allow rule that would also admit a new package (<code>npm install &lt;pkg&gt;</code>, <code>pip install &lt;pkg&gt;</code>, <code>cargo add</code>, <code>go get</code> …) is a plan fault, unless the contract has a <code>## New dependencies</code> section.</li>
+  <li><b>Linting</b>: the starter lint hook stays; the project's own linter from Discovery is the command <code>project-lint</code>.</li>
+</ul>
+<p><code>factory/tests.json</code>, written in the tests stage:</p>
+<pre><code>{ "run": "node {file}",
+  "acceptance": ["test/shout.test.mjs"],
+  "characterisation": ["test/keep.test.mjs"] }</code></pre>
+<p><code>run</code> runs one file; the harness puts the path where <code>{file}</code> is. The harness knows nothing else about the language: a Python project writes <code>"python -m pytest -q {file}"</code>.</p>
+<h3 id="change-contract">A contract for a change</h3>
+<p>Headings: <code>## Problem</code>, <code>## Change</code>, <code>## Must not change</code> (numbered <code>K1.</code>, <code>K2.</code> …, or "none"), <code>## Requirements</code> (<code>R1.</code> …), <code>## Seams</code>, <code>## Decisions</code>, <code>## Out of scope</code>, and <code>## New dependencies</code> only when one is allowed. Every K needs a characterisation test with <code>[K1]</code> in its name, every R an acceptance test with <code>[R1]</code>.</p>
 
 <h2 id="files">Files in your project</h2>
 <table>
   <tr><th>File</th><th>What it holds</th></tr>
+  <tr><td><code>factory/DISCOVERY.md</code></td><td>A change: what Discovery found in the project (stack, commands, test suite, layout, conventions, change areas, known failures).</td></tr>
+  <tr><td><code>factory/discovery.json</code></td><td>A change: what happened when the harness ran the install, build and test commands.</td></tr>
+  <tr><td><code>factory/tests.json</code></td><td>A change: the test files in the project's own folder, and the command that runs one.</td></tr>
+  <tr><td><code>factory/CHANGE.md</code></td><td>A change: the summary written at the end of the run, fit for a pull request description.</td></tr>
   <tr><td><code>factory/draft/DECISIONS.md</code></td><td>Your answers from the interview.</td></tr>
   <tr><td><code>factory/CONTRACT.md</code></td><td>The contract.</td></tr>
   <tr><td><code>factory/acceptance/</code></td><td>The acceptance tests.</td></tr>

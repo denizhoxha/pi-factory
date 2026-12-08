@@ -26,7 +26,7 @@
 </table>
 
 <h2 id="planning">Planning: five stages, each closed by a check and by you</h2>
-<p>Planning happens in a conversation with pi, but it is not free-form. There are five stages. In each one pi writes a document, code checks the document, and you accept it. Nothing is locked while you plan, so you can change your mind as often as you like.</p>
+<p>Planning happens in a conversation with pi, but it is not free-form. There are five stages (six for a change to an existing project, see <a href="#change">below</a>). In each one pi writes a document, code checks the document, and you accept it. Nothing is locked while you plan, so you can change your mind as often as you like.</p>
 <table class="wrapfirst">
   <tr><th>Stage</th><th>pi writes</th><th>Code checks before you can go on</th></tr>
   <tr><td>1. Interview</td><td>Your decisions, from one question at a time</td><td>All sections are there and no question is left open</td></tr>
@@ -37,6 +37,15 @@
 </table>
 <p>Then you approve. Approval stores a fingerprint of the contract, the tests and the plan. From then on those files are locked. If you reopen planning later, you approve again, and the log keeps both revisions.</p>
 <div class="note"><b>A shorter path</b>For a small change there is the <i>light plan</i>: one milestone, at most four files, one test that fails now, a small budget. It goes through the same build pipeline. If the work turns out bigger, the build stops and offers the full plan.</div>
+
+<h2 id="change">Changing an existing project</h2>
+<p>In a folder that is the root of a git repository with commits and files of its own, planning is a <b>change</b> by default (the Start tab lets you choose a new product instead). Three things are added, and planning has six stages instead of five.</p>
+<ul>
+  <li><b>Discovery</b> comes before the interview. pi reads the project, read-only, starting from a summary code makes of the tracked files (counts per folder and extension, the manifests and CI files that exist), and writes <code>factory/DISCOVERY.md</code>. Code then <i>runs</i> the install, build and test commands it names and records exit code, time and output. Discovery closes only when install and build work, and the suite is green or its known failures are listed and accepted by you.</li>
+  <li><b>Characterisation tests</b> pin what must not change. The contract lists it under <code>## Must not change</code> as <code>K1.</code>, <code>K2.</code> …; each K gets a test, in the project's own test folder and runner, that must <i>pass</i> on today's code before anything is built. The new acceptance tests must <i>fail</i> on it. Both are run by code at the tests stage, and both are locked when you approve.</li>
+  <li><b>The baseline gate</b> is the existing suite (<code>baseline.run</code> in the plan). It must be green before a run starts. After every green milestone gate it runs again, and a red baseline makes the milestone red: the failure goes back to the builder like any red gate, and the run stops for you when the attempts are used up. A slow suite can run a selected part per milestone and the whole of it once at the end (<code>baseline.full</code>).</li>
+</ul>
+<p>Two rules protect your work. Planning a change does not start on a dirty tree, and a run started from your branch refuses when files other than the factory's own and the approved ones are uncommitted: the factory never commits them. The build runs on its own branch, started from yours. In a change, testing the tests is the quick read-only check only: building a throwaway copy of an existing codebase from the contract alone is not possible, and the characterisation and acceptance tests have already been run on the real code.</p>
 
 <h2 id="testcheck">Testing the tests</h2>
 <p>Everything downstream trusts the acceptance tests. So the fourth planning stage attacks them, before any product code exists.</p>

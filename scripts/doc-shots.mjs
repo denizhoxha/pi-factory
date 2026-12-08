@@ -11,7 +11,7 @@ const read = (f) => readFileSync(join(root, f), 'utf8');
 const plan = JSON.parse(read('factory/plan.json')); const events = ui.readEvents(root);
 const branch = [...events].reverse().find((e) => e.event === 'git' && e.on)?.branch || '';
 const safe = (s) => JSON.stringify(s).replace(/</g, '\\u003c');
-const common = { stages: pl.STAGES.map((s) => ({ id: s.id, title: s.title })), agents: [], approaches: [], spent: { runTokens: 0, cap: plan.cap?.runTokens || 0, msTokens: 0, msCap: plan.budget?.tokens || 0 }, session: {}, sessions: [], changed: [], commands: Object.entries(plan.commands || {}).map(([name, c]) => ({ name, description: c.description, takesArgs: c.run.includes('{args}') })),
+const common = { stages: pl.stagesFor('new').map((s) => ({ id: s.id, title: s.title, prompt: pl.promptFor(s.id, 'new') })), mode: 'new', repo: null, agents: [], approaches: [], spent: { runTokens: 0, cap: plan.cap?.runTokens || 0, msTokens: 0, msCap: plan.budget?.tokens || 0 }, session: {}, sessions: [], changed: [], commands: Object.entries(plan.commands || {}).map(([name, c]) => ({ name, description: c.description, takesArgs: c.run.includes('{args}') })),
   working: false, question: null, pipeline: B.pipelineOf(plan), stageTemplates: Object.values(B.STAGE_TEMPLATES), pipelineEditable: true, triage: null, light: null, tcStamp: null, tcRuns: [], tryout: null, chat: [],
   tests: pl.testFiles(root), product: ['index.html', 'js/logic.js', 'test/logic.test.js', 'tools/lint-rules.mjs', 'tools/exercise-logic.mjs'],
   exists: { 'factory/draft/DECISIONS.md': true, 'factory/CONTRACT.md': true, 'factory/plan.json': true, 'factory/IMPROVEMENTS.md': false } };
@@ -84,6 +84,27 @@ for (const f of existsSync(dir) ? readdirSync(dir).filter((x) => x.endsWith('.js
   n++; let first = true; for (const e of es) { entries.push({ ...e, __s: `w:${id}`, ...(first && e.type === 'message' ? { __label: label } : {}) }); if (e.type === 'message') first = false; }
 }
 const metrics = { ...M.analyze(entries, events, 0), scope: 'project', sessions: n, session: '', at: new Date().toISOString(), trend: db.trend(root), families: db.families(root) };
+// 11 and 12. A change to an existing project (#4), from scripts/sample-change: copied to a temp folder and committed, so the
+// harness's own code inspects the repository and runs the commands its DISCOVERY.md names. The sample itself is written by hand.
+{
+  const bf = await import(`${F}/brownfield.ts`); const { cpSync, mkdtempSync } = await import('node:fs'); const { execFileSync, spawnSync } = await import('node:child_process'); const { tmpdir } = await import('node:os');
+  const src = join(F, 'scripts/sample-change'); const dir = join(mkdtempSync(join(tmpdir(), 'pf-shots-')), 'greet'); cpSync(src, dir, { recursive: true, filter: (p) => !p.endsWith('README.md') || dirname(p) !== src });
+  const g = (...a) => execFileSync('git', ['-c', 'user.name=you', '-c', 'user.email=you@localhost', ...a], { cwd: dir });
+  g('init', '-q', '-b', 'main'); g('add', '-A', '--', '.', ':(exclude)factory'); g('commit', '-q', '-m', 'greet 1.4');
+  const sh = async (cmd, cwd) => { const r = spawnSync('bash', ['-c', cmd], { cwd, encoding: 'utf8' }); return { code: r.status ?? 1, out: `${r.stdout}${r.stderr}` }; };
+  const repo = await bf.inspectRepo(dir, sh); const disc = await bf.checkDiscovery(dir, sh);
+  if (disc.length) throw new Error(`the sample's Discovery does not pass: ${disc.join('; ')}`);
+  const cstages = pl.stagesFor('change').map((s) => ({ id: s.id, title: s.title, prompt: pl.promptFor(s.id, 'change') }));
+  const cblank = { ...blank, name: 'greet', root: '~/code/greet', stages: cstages, mode: 'change', repo: { ...repo, tracked: repo.tracked.length } };
+  const cidea = "Add a shout function: shout('hi') returns 'HI'. greet must not change.";
+  page('11-change-start', cblank, `tab = 'start'; cache.idea = ${safe(cidea)};`);
+  const ran = JSON.parse(readFileSync(join(dir, 'factory/discovery.json'), 'utf8')).results;
+  page('12-discovery', { ...cblank, exists: { 'factory/DISCOVERY.md': true, 'factory/draft/DECISIONS.md': false, 'factory/CONTRACT.md': false, 'factory/tests.json': false, 'factory/plan.json': false, 'factory/CHANGE.md': false, 'factory/IMPROVEMENTS.md': false },
+    planning: { active: true, mode: 'change', idea: cidea, stage: 'discovery', problems: [] },
+    chat: [{ role: 'tool', text: 'harness → pi: Planning stage 1 of 6: Discovery' }, { role: 'assistant', text: `Read package.json, README.md, src/ and test/. Wrote **factory/DISCOVERY.md**.` },
+      { role: 'tool', text: `harness ran test: \`${ran.test.cmd}\` → exit ${ran.test.code} in ${ran.test.ms} ms` }] },
+    `docPath = 'factory/DISCOVERY.md'; cache['doc:' + docPath] = ${safe(readFileSync(join(dir, 'factory/DISCOVERY.md'), 'utf8'))}; tab = 'docs';`);
+}
 page('08-metrics', done, `cache.metrics = ${safe(metrics)}; cache.mScope = 'project'; tab = 'metrics';`);
 console.log('pages written to', out, '·', n, 'sessions in metrics');
 process.exit(0);
