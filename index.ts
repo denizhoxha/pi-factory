@@ -23,6 +23,7 @@ import { families, fileHistory, forgetProject, snapshotDb, stats, syncDb, trend,
 import { readEvents } from "./ui.ts";
 import { tmpdir } from "node:os";
 import { parseDecision } from "./decide.ts";
+import { inventory } from "./capabilities.ts";
 import { DISK_SCAN, bareWait, judged, notAllowed, outsideDelete, segments } from "./regulator.ts";
 import { agentBrief, tryExample, tryOrigin, tryStart, tryState, tryStop, tryoutOf } from "./tryout.ts";
 import { type Rec, type StageDef, STAGE_TEMPLATES, buildView, gatePassCount, healthSignals, pipelineOf, readRecs, saveRec } from "./build.ts";
@@ -845,7 +846,9 @@ export default async function (pi: any) {
       const t0 = Date.now(); const id = randomUUID();
       const model = settings().models?.[modelRole(meta.role)] || modelArg;
       const args = [...(process.argv[1] ? [process.argv[1]] : []), "--mode", "json", "-p", "--session-dir", abs("factory/.sessions"), "--session-id", id, "-e", SELF, ...(model ? ["--model", model] : []), prompt];
-      const proc = spawn(process.argv[1] ? process.execPath : "pi", args, { cwd, env: { ...process.env, PI_FACTORY_LOG: abs(PROGRESS), ...env }, stdio: ["ignore", "pipe", "pipe"] });
+      // PI_FACTORY_LOADED: where the session writes what it had loaded (capabilities.ts). Recorded only, nothing is turned off.
+      const loadedFile = abs(`factory/.sessions/${id}.loaded.json`);
+      const proc = spawn(process.argv[1] ? process.execPath : "pi", args, { cwd, env: { ...process.env, PI_FACTORY_LOG: abs(PROGRESS), PI_FACTORY_LOADED: loadedFile, ...env }, stdio: ["ignore", "pipe", "pipe"] });
       procs.add(proc);
       let buf = "", text = "", err = "";
       // Guards against a worker that is alive but not working. Each one stops the worker and names the cause.
@@ -877,7 +880,7 @@ export default async function (pi: any) {
           note(`${e.toolName} ${String(a.path || a.command || a.name || "").split("\n")[0].slice(0, 120)}`);
         }
         if (e.type === "message_end" && msg?.role === "assistant") {
-          metricsChanged();
+          metricsChanged(); readLoaded();
           const u = msg.usage || {};
           rec.stream = undefined; thinkChars = 0;
           if (msg.stopReason === "length" && !(msg.content || []).some((c: any) => c.type === "toolCall")) stopFor("thinking loop", "its reply reached the model's output limit before it did anything");
@@ -888,7 +891,8 @@ export default async function (pi: any) {
         }
       };
       rec.cwd = relative(root, cwd) || ".";
-      const finish = (code: number, last: string) => { rec.stream = undefined; rec.ended = Date.now();
+      const readLoaded = () => { if (!rec.loaded) try { rec.loaded = JSON.parse(readFileSync(loadedFile, "utf8")); } catch { /* not written yet */ } };
+      const finish = (code: number, last: string) => { rec.stream = undefined; rec.ended = Date.now(); readLoaded();
         try { const f = readdirSync(abs("factory/.sessions")).find((n) => n.endsWith(`_${id}.jsonl`)); if (f) rec.logFile = `factory/.sessions/${f}`; } catch { /* not saved */ } rec.now = last; rec.summary = tail(text || tail(err, 5), 4).slice(0, 500); saveRec(root, rec); pushAgents();
         done({ code, text: text || tail(err, 5), tokensOut: rec.tokensOut, turns: rec.turns, ms: Date.now() - t0, rec }); };
       proc.stdout.on("data", (d: Buffer) => { buf += d.toString(); const lines = buf.split("\n"); buf = lines.pop() || ""; lines.forEach(onLine); });
@@ -1376,6 +1380,16 @@ export default async function (pi: any) {
     addChat("tool", `${event.toolName} ${String(a.path || a.command || a.name || "").split("\n")[0].slice(0, 110)}`);
   });
   pi.on("agent_start", async () => { working = true; pushState(); });
+  // A session the factory started takes stock of what pi loaded into it, once, before its first model call (issue #6, step 1).
+  let stocked = false;
+  pi.on("before_agent_start", async (event: any) => {
+    const file = process.env.PI_FACTORY_LOADED; if (!SPAWNED || !file || stocked) return; stocked = true;
+    try {
+      const loaded = inventory(pi, event?.systemPromptOptions, SELF);
+      mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, JSON.stringify(loaded));
+      log("loaded", { session: relative(dirname(file), file).replace(/\.loaded\.json$/, ""), ...loaded });
+    } catch { /* recording must never stop a worker */ }
+  });
   pi.on("agent_settled", async (event: any, ctx: any) => {
     working = false; clearLive();
     if (!planning?.active) return pushState();
