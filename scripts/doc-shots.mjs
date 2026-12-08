@@ -71,6 +71,9 @@ page('07-tryit', { ...done, tryout: { spec, ...tr, checks, branch, agent: null }
 // 6. Build: the finished run of this project (written after 7 so the banner offers Try it).
 const lastM = plan.milestones[plan.milestones.length - 1].id; const evf = (n) => { try { return read(`factory/evidence/${lastM}/${n}.txt`); } catch { return ''; } };
 page('06-build', { ...done, tryout: { spec, ...tr, checks, branch, agent: null } }, `cache['ev:${lastM}/review'] = ${safe(evf('review'))}; cache.bs = 'g:review'; cache.bsUser = true; tab = 'build';`);
+// 6c. One session in Build: what the plan allowed it to load, and what it had (issue #6). Only when a record says so.
+const allowedRec = B.readRecs(root).filter((r) => r.allowed && r.loaded).pop();
+if (allowedRec) page('06c-session', { ...done, tryout: { spec, ...tr, checks, branch, agent: null } }, `cache.bm = '${allowedRec.milestone}'; cache.bmUser = true; cache.bs = 's:${allowedRec.id}'; cache.bsUser = true; cache.bt = 'live'; tab = 'build';`);
 // 8. Metrics: every session of the project, measured from the saved logs.
 const entries = []; let n = 0; const recs = new Map(B.readRecs(root).map((r) => [r.id, r]));
 const load = (file) => { try { return readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch { return []; } };

@@ -7,6 +7,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { readEvents, readJsonl } from "./ui.ts";
 import { stopKind } from "./db.ts";
+import type { Allowed } from "./allowlist.ts";
 import type { Loaded } from "./capabilities.ts";
 
 /** One stage between a green gate and the commit. `agent` stages are read-only reviewers; `command` stages are scripts. */
@@ -43,6 +44,8 @@ export type Rec = {
   logFile?: string; cwd?: string; piSession?: string; changed?: string[];
   /** What pi had loaded into this session: tools, skills, prompt templates, extensions, and what of it is beyond pi and pi-factory (capabilities.ts). */
   loaded?: Loaded;
+  /** What the approved plan allowed this session to load beyond pi and pi-factory (allowlist.ts). */
+  allowed?: Allowed;
   /** The pi session that started this one (the mother): the id of the main session the human talks to. Empty on main sessions. */
   parent?: string;
   /** While it runs: what the model is producing right now, from its stream. Not saved. */

@@ -23,7 +23,8 @@ import { families, fileHistory, forgetProject, snapshotDb, stats, syncDb, trend,
 import { readEvents } from "./ui.ts";
 import { tmpdir } from "node:os";
 import { parseDecision } from "./decide.ts";
-import { inventory } from "./capabilities.ts";
+import { inventory, origin } from "./capabilities.ts";
+import { MCP_FILE, allowedFor, allowedPaths, mcpServers, piArgs, serverOf, toolVerdict, type Grant } from "./allowlist.ts";
 import { DISK_SCAN, bareWait, judged, notAllowed, outsideDelete, segments } from "./regulator.ts";
 import { agentBrief, tryExample, tryOrigin, tryStart, tryState, tryStop, tryoutOf } from "./tryout.ts";
 import { type Rec, type StageDef, STAGE_TEMPLATES, buildView, gatePassCount, healthSignals, pipelineOf, readRecs, saveRec } from "./build.ts";
@@ -49,7 +50,9 @@ type Plan = {
   /** Lint hook: after every write/edit of a matching file, run the command ({file} = path). A failure is appended to the tool result. */
   lint?: { files: string; run: string }[];
   /** Regulator: ordered rules for bash commands; the first match on any segment decides. The reason tells the model what to do instead. */
-  rules?: { id: string; match: string; decision: "deny" | "allow"; reason?: string }[];
+  rules?: { id: string; match?: string; tool?: string; decision: "deny" | "allow"; reason?: string }[];
+  /** What the sessions the factory starts may load beyond pi and pi-factory, by "default", role and pipeline stage (allowlist.ts). */
+  capabilities?: Record<string, Grant>;
   /** Project commands the model calls by name through the `check` tool, instead of writing scripts. */
   commands?: Record<string, { run: string; description: string }>;
   /** Stages every milestone passes between its green gate and its commit (default: review). Locked with the plan. */
@@ -81,6 +84,8 @@ const tryCurl = (seg: string) => {
   return urls.length > 0 && urls.every((u) => u === TRY_ORIGIN || u.startsWith(TRY_ORIGIN + "/")) && !/\s(-o|-O|-T|-K|--output|--remote-name|--upload-file|--config)\b/.test(seg);
 };
 const SPAWNED = !!process.env.PI_FACTORY_LOG;                 // this process is an agent the harness started, not the human's own pi
+// What the harness gave this session on purpose (allowlist.ts): MCP servers by name, files by absolute path, and where the servers are defined.
+const ALLOWED: { mcp: string[]; paths: string[]; mcpFile: string } = { mcp: [], paths: [], mcpFile: "", ...JSON.parse(process.env.PI_FACTORY_ALLOWED || "{}") };
 const THINK_LIMIT = Number(process.env.PI_FACTORY_THINK_LIMIT) || 60_000;   // characters of thinking in one turn before a worker is stopped
 const STALL_MS = Number(process.env.PI_FACTORY_STALL_MS) || 240_000;        // silence from a worker before it counts as hung
 const CMD_LIMIT_S = Number(process.env.PI_FACTORY_CMD_LIMIT) || 120;        // longest a spawned agent's shell command may run
@@ -845,16 +850,19 @@ export default async function (pi: any) {
     return new Promise((done) => {
       const t0 = Date.now(); const id = randomUUID();
       const model = settings().models?.[modelRole(meta.role)] || modelArg;
-      const args = [...(process.argv[1] ? [process.argv[1]] : []), "--mode", "json", "-p", "--session-dir", abs("factory/.sessions"), "--session-id", id, "-e", SELF, ...(model ? ["--model", model] : []), prompt];
-      // PI_FACTORY_LOADED: where the session writes what it had loaded (capabilities.ts). Recorded only, nothing is turned off.
+      // Nothing the user installed in pi is loaded: only pi-factory and what the approved plan allows this role and stage (allowlist.ts).
+      const allowed = allowedFor(plan, meta.role, meta.stage);
+      const args = [...(process.argv[1] ? [process.argv[1]] : []), "--mode", "json", "-p", "--session-dir", abs("factory/.sessions"), "--session-id", id, ...piArgs(allowed, root), "-e", SELF, ...(model ? ["--model", model] : []), prompt];
+      // PI_FACTORY_LOADED: where the session writes what it had loaded (capabilities.ts). PI_FACTORY_ALLOWED: what it was given on purpose.
       const loadedFile = abs(`factory/.sessions/${id}.loaded.json`);
-      const proc = spawn(process.argv[1] ? process.execPath : "pi", args, { cwd, env: { ...process.env, PI_FACTORY_LOG: abs(PROGRESS), PI_FACTORY_LOADED: loadedFile, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+      const given = JSON.stringify({ mcp: allowed.mcp, paths: allowedPaths(allowed, root), mcpFile: abs(MCP_FILE) });
+      const proc = spawn(process.argv[1] ? process.execPath : "pi", args, { cwd, env: { ...process.env, PI_FACTORY_LOG: abs(PROGRESS), PI_FACTORY_LOADED: loadedFile, PI_FACTORY_ALLOWED: given, ...env }, stdio: ["ignore", "pipe", "pipe"] });
       procs.add(proc);
       let buf = "", text = "", err = "";
       // Guards against a worker that is alive but not working. Each one stops the worker and names the cause.
       let thinkChars = 0, lastEvent = Date.now(), guard = "";
       const stopFor = (verdict: string, why: string) => { if (guard || rec.verdict) return; guard = verdict; rec.verdict = verdict; rec.guard = why; note(`stopped: ${why}`); proc.kill("SIGTERM"); setTimeout(() => { try { proc.kill("SIGKILL"); } catch { /* gone */ } }, 5000); };
-      const rec: Rec = { id, run: runNo, label, role: meta.role, milestone: meta.milestone || "", stage: meta.stage || "", step: meta.step, rework: meta.rework, model: model || "", started: t0, parent: session.id,
+      const rec: Rec = { id, run: runNo, label, role: meta.role, milestone: meta.milestone || "", stage: meta.stage || "", step: meta.step, rework: meta.rework, model: model || "", started: t0, parent: session.id, allowed,
         turns: 0, tokensIn: 0, tokensOut: 0, cost: 0, worktree: meta.worktree ? relative(root, meta.worktree) : "", branch: meta.branch || branch, files: meta.files, task: prompt, lines: [], now: "starting…" };
       agents.push(rec); if (agents.length > 120) agents.splice(0, agents.length - 120);
       const note = (line: string) => { rec.now = line; rec.lines.push(`${new Date().toTimeString().slice(0, 8)}  ${line}`); if (rec.lines.length > 14) rec.lines.shift(); pushAgents(); };
@@ -1380,12 +1388,18 @@ export default async function (pi: any) {
     addChat("tool", `${event.toolName} ${String(a.path || a.command || a.name || "").split("\n")[0].slice(0, 110)}`);
   });
   pi.on("agent_start", async () => { working = true; pushState(); });
+  // A session the factory started connects only the MCP servers the plan gave it, as defined in factory/mcp.json.
+  // Values such as \${TOKEN} are filled in by pi from the environment when it connects; the factory never reads or logs them.
+  if (SPAWNED && ALLOWED.mcp.length) {
+    try { const defs = mcpServers(dirname(dirname(ALLOWED.mcpFile))) || {}; for (const name of ALLOWED.mcp) if (defs[name]) pi.registerMcpServer(name, defs[name]); }
+    catch (e: any) { log("mcp-failed", { why: String(e?.message || e).slice(0, 200) }); }
+  }
   // A session the factory started takes stock of what pi loaded into it, once, before its first model call (issue #6, step 1).
   let stocked = false;
   pi.on("before_agent_start", async (event: any) => {
     const file = process.env.PI_FACTORY_LOADED; if (!SPAWNED || !file || stocked) return; stocked = true;
     try {
-      const loaded = inventory(pi, event?.systemPromptOptions, SELF);
+      const loaded = inventory(pi, event?.systemPromptOptions, SELF, ALLOWED);
       mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, JSON.stringify(loaded));
       log("loaded", { session: relative(dirname(file), file).replace(/\.loaded\.json$/, ""), ...loaded });
     } catch { /* recording must never stop a worker */ }
@@ -1416,6 +1430,12 @@ export default async function (pi: any) {
       : `The harness checked this planning step and it is not done (automatic check ${a.n} of ${AUTO_FIX_MAX}). Fix these, then stop:\n- ${planning.problems.join("\n- ")}`, ctx);
   }
 
+  /** A tool that is neither pi's own nor pi-factory's: an MCP tool, or one an allowed extension registered. */
+  const outsideTool = (name: string) => {
+    if (serverOf(name, {})) return true;
+    const info = pi.getAllTools?.().find((t: any) => t.name === name)?.sourceInfo;
+    return !!info && !["builtin", "pi-factory"].includes(origin(info, SELF));
+  };
   // Block writes to locked files. A bash command is checked heuristically; the hash check after
   // every agent run is the real lock.
   pi.on("tool_call", async (event: any) => {
@@ -1434,6 +1454,13 @@ export default async function (pi: any) {
       const gone = outsideDelete(early.command, root, process.cwd(), tmpdir());
       if (gone) { log("regulated", { rule: "delete-outside", command: early.command.slice(0, 160) }); return { block: true, reason: `${gone} is outside the project. Delete only inside the project folder or a temp folder.` }; }
     }
+    // Tools that are neither pi's nor the factory's (MCP servers, allowed extensions) are logged like shell commands and judged
+    // by the plan's tool rules. A session the factory started may reach only the MCP servers the plan gave it.
+    if (event.toolName !== "bash" && (SPAWNED || plan)) {
+      const no = toolVerdict(event.toolName, early, SPAWNED ? ALLOWED.mcp : null, plan?.rules || []);
+      if ((SPAWNED && outsideTool(event.toolName)) || no) log(no ? "regulated" : "tool-call", { tool: event.toolName, ...(no ? { rule: no.rule } : {}), input: JSON.stringify(early).slice(0, 200) });
+      if (no) return { block: true, reason: no.reason };
+    }
     if (!plan) return;
     const input = event.input || {};
     if (WORKER_FILES && WRITE_TOOLS.has(event.toolName) && input.path && !WORKER_FILES.includes(rel(input.path)) && !rel(input.path).startsWith("scratch/")) {
@@ -1448,7 +1475,7 @@ export default async function (pi: any) {
       const cmd: string = input.command;
       // Rules see the whole command first (a quoted script may contain ; or |), then each segment.
       for (const seg of judged(cmd)) {
-        const rule = (plan.rules || []).find((r) => new RegExp(r.match, "s").test(seg));
+        const rule = (plan.rules || []).find((r) => r.match !== undefined && new RegExp(r.match, "s").test(seg));
         if (!rule || tryCurl(seg)) continue;
         if (rule.decision === "allow") continue;
         log("regulated", { rule: rule.id, command: seg.slice(0, 160) });

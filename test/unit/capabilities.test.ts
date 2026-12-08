@@ -27,10 +27,10 @@ test("inventory records what an installed package added, and flags it", () => {
   const l = inventory(fakePi, { skills: [{ name: "fake-skill", filePath: "/x" }], contextFiles: [{ path: "/p/AGENTS.md", content: "" }] }, SELF);
   assert.deepEqual(l.tools.map((t) => `${t.name}:${t.from}`), ["read:builtin", "check:pi-factory", "fake_tool:npm:fake"]);
   assert.deepEqual(l.skills, [{ name: "fake-skill", from: "npm:fake" }]);
-  assert.deepEqual(l.prompts, [{ name: "tidy", from: "local" }]);
+  assert.deepEqual(l.prompts, [{ name: "tidy", from: "/home/u/.pi/agent/prompts/tidy.md" }]);
   assert.deepEqual(l.extensions, ["/home/u/fake/ext.ts", "/home/u/hooks.ts", "pi-factory"]);
   assert.deepEqual(l.contextFiles, ["/p/AGENTS.md"]);
-  assert.deepEqual(l.extra, ["tool fake_tool (npm:fake)", "skill fake-skill (npm:fake)", "prompt tidy (local)", "extension /home/u/fake/ext.ts", "extension /home/u/hooks.ts"]);
+  assert.deepEqual(l.extra, ["tool fake_tool (npm:fake)", "skill fake-skill (npm:fake)", "prompt tidy (/home/u/.pi/agent/prompts/tidy.md)", "extension /home/u/fake/ext.ts", "extension /home/u/hooks.ts"]);
 });
 
 test("a session with only pi and pi-factory has nothing extra", () => {
@@ -57,7 +57,27 @@ test("inventory names skills from the prompt options and extensions without a pa
       { name: "skill:unlisted", source: "skill", sourceInfo: { path: "/p/unlisted/SKILL.md", source: "npm:p" } }],
   };
   const l = inventory(pi, { skills: [{ name: "listed" }, { name: "own", filePath: "/q/own/SKILL.md", source: "local" }] }, SELF);
-  assert.deepEqual(l.skills, [{ name: "listed", from: "npm:p" }, { name: "own", from: "local" }, { name: "unlisted", from: "npm:p" }]);
+  assert.deepEqual(l.skills, [{ name: "listed", from: "npm:p" }, { name: "own", from: "/q/own/SKILL.md" }, { name: "unlisted", from: "npm:p" }]);
   assert.deepEqual(l.extensions, ["npm:nopath"]);
   assert.deepEqual(l.contextFiles, []);
+});
+
+test("origin names what was given on the command line by its path, and a local item without a path as local", () => {
+  assert.equal(origin({ path: "/proj/skills/review/SKILL.md", source: "local" }, SELF), "/proj/skills/review/SKILL.md");
+  assert.equal(origin({ source: "local" }, SELF), "local");
+});
+
+test("what the plan gave a session is not listed as extra; MCP tools are named by their server", () => {
+  const pi = {
+    getAllTools: () => [{ name: "mcp__docs__search", sourceInfo: { path: "builtin:mcp", source: "builtin" } }, { name: "mcp__mine__x", sourceInfo: { path: "builtin:mcp", source: "builtin" } },
+      { name: "lint_tool", sourceInfo: { path: "/proj/tools/ext/lint.ts", source: "local" } }],
+    getCommands: () => [{ name: "skill:review", source: "skill", sourceInfo: { path: "/proj/skills/review/SKILL.md", source: "local" } }],
+  };
+  const l = inventory(pi, {}, SELF, { mcp: ["docs"], paths: ["/proj/skills/review", "/proj/tools/ext/lint.ts"] });
+  assert.deepEqual(l.tools.map((t) => t.from), ["mcp:docs", "mcp:mine", "/proj/tools/ext/lint.ts"]);
+  assert.deepEqual(l.extensions, ["/proj/tools/ext/lint.ts"]);
+  assert.deepEqual(l.extra, ["tool mcp__mine__x (mcp:mine)"]);
+  assert.deepEqual(inventory(pi, {}, SELF).extra.length, 4);
+  assert.deepEqual(extra({ tools: [{ name: "mcp__my_docs__a", from: "mcp:my_docs" }], skills: [], prompts: [], extensions: [] }, { mcp: ["my-docs"] }), []);
+  assert.deepEqual(extra({ tools: [], skills: [{ name: "s", from: "/proj/skills/s/SKILL.md" }], prompts: [], extensions: [] }, { paths: ["/proj/skills/s/"] }), []);
 });

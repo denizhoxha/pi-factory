@@ -79,7 +79,12 @@
   <tr><td><code>pipeline</code></td><td>Stages between a green gate and the commit. Default: review.</td></tr>
   <tr><td><code>lint</code></td><td>Commands run after every edit of a matching file. A failure is shown to the model at once.</td></tr>
   <tr><td><code>commands</code></td><td>Named project commands, for the model and for you.</td></tr>
-  <tr><td><code>rules</code></td><td>Shell commands that are refused, each with a reason that says what to do instead.</td></tr>
+  <tr><td><code>rules</code></td><td>Shell commands that are refused, each with a reason that says what to do instead. A rule with <code>tool</code> (a tool name, <code>*</code> matches anything) instead of <code>match</code> judges tool calls from MCP servers and extensions the same way, for example <code>{"id": "no-new-issues", "tool": "mcp__tracker__create_*", "decision": "deny", "reason": "Report it instead."}</code>.</td></tr>
+  <tr><td><code>capabilities</code></td><td>What the sessions the factory starts may load beyond pi and pi-factory. Keys are <code>default</code>, a role (<code>worker</code>, <code>fixer</code>, <code>reviewer</code>, <code>checker</code>, <code>explorer</code>, <code>triage</code>, <code>testsanity</code>, <code>reference</code>) or a pipeline stage id; a session gets the union of <code>default</code>, its role and its stage. Each names <code>skills</code>, <code>extensions</code> and <code>prompts</code> by path inside the project (covered by <code>approved</code>), and <code>mcp</code> servers by name from <code>factory/mcp.json</code>. Default: nothing. Example:
+<pre>"capabilities": {
+  "review": { "skills": ["factory/skills/code-review"] },
+  "worker": { "mcp": ["docs"] }
+}</pre></td></tr>
   <tr><td><code>tryout</code></td><td>How the finished product is started and tried. <code>kind</code> is <code>web</code>, <code>api</code>, <code>cli</code> or <code>none</code>; <code>start</code> is a command with <code>{port}</code>, or <code>"static"</code>; <code>examples</code> are requests or commands a person runs with one click.</td></tr>
   <tr><td><code>humanGates</code></td><td>What only a person can judge. Shown on the Try it page.</td></tr>
   <tr><td><code>git</code></td><td><code>false</code>: never touch git. No branch, no worktrees, no commits.</td></tr>
@@ -98,6 +103,7 @@
   <tr><td><code>factory/evidence/</code></td><td>What each pipeline stage reported, per milestone.</td></tr>
   <tr><td><code>factory/.sessions/</code></td><td>The saved conversation of every worker, reviewer and fixer.</td></tr>
   <tr><td><code>factory/stages/</code></td><td>Optional: your own versions of the prompts, for this project only.</td></tr>
+  <tr><td><code>factory/mcp.json</code></td><td>Optional: the MCP servers the plan's <code>capabilities</code> may name, in pi's <code>mcp.json</code> format. Credentials are written as <code>${NAME}</code> and come from your environment; the plan check refuses a written-out secret header and a <code>!command</code> value.</td></tr>
   <tr><td><code>tools/</code></td><td>The linter and the scripts behind the named commands.</td></tr>
 </table>
 <p>The product itself is written wherever the plan's steps say, outside <code>factory/</code>.</p>
@@ -121,7 +127,9 @@
   <li><b>What CI tests.</b> Every push and pull request runs the type check, the linter, the unit tests, the harness tests and one end-to-end build, on macOS and Linux with Node.js 22 and the newest Node.js. The rules that keep workers honest (commands, plan checks, flow order) are at 100% test coverage; the rest of the harness has a coverage floor that may only rise. pi itself and the models are not tested: CI replaces them with a fake pi that replays scripted answers. Linux results are reported, not required.</li>
   <li><b>One model so far.</b> Tested mainly with a local Qwen model. Other models that can call tools should work; they are untried.</li>
   <li><b>A fix after the try-out is informal.</b> When you hand a failed check to pi, the fix is made in the main session and does not pass review and commit the way a milestone does.</li>
-  <li><b>Workers inherit your pi packages.</b> Every package, extension, skill and prompt template installed in your pi is loaded into each worker too. They are recorded per session, not judged: the regulator judges shell commands, not tool calls from other extensions or MCP servers.</li>
+  <li><b>What is judged.</b> Shell commands are judged by the command allow-list and the plan's <code>rules</code>. Calls to tools from MCP servers and allowed extensions are logged and judged only by the plan's tool rules (<code>"tool"</code>), by name: what a tool does with its arguments is not checked. pi's own file tools are judged by the file locks.</li>
+  <li><b>Your other MCP servers start too.</b> A session that the plan allows an MCP server gets pi's built-in MCP support, which also starts the servers in your <code>~/.pi/agent/mcp.json</code>. Their calls are refused and they are listed in amber, but they do connect. Sessions without an allowed server have no MCP at all.</li>
+  <li><b>Context files still load.</b> <code>AGENTS.md</code> and <code>CLAUDE.md</code> files are loaded into every session, as pi does, and recorded per session.</li>
   <li><b>You merge.</b> The factory commits to its own branch and stops there.</li>
 </ul>
 <div class="next"><a href="window.html">← The window</a><a href="acknowledgements.html">Acknowledgements →</a></div>

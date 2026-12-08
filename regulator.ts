@@ -116,7 +116,7 @@ export function projectHeads(plan: any): string[] {
 }
 /** One line for the model and the window: what an agent may run in this project. */
 export function allowedSummary(plan: any): string {
-  const own = projectHeads(plan); const extra = (plan?.rules || []).filter((r: any) => r.decision === "allow").map((r: any) => r.id);
+  const own = projectHeads(plan); const extra = (plan?.rules || []).filter((r: any) => r.decision === "allow" && r.match !== undefined).map((r: any) => r.id);
   return ["reading and searching (ls, cat, head, tail, grep, rg, find, sed, awk, diff, wc, sort, jq)", "files inside the project (mkdir, touch, cp, mv, rm)", "git status, diff, log, show", "npm test, npm run",
     own.length ? `this project's own commands (${own.join(", ")})` : "", extra.length ? `what the plan allows by rule (${extra.join(", ")})` : ""].filter(Boolean).join("; ");
 }
@@ -127,7 +127,8 @@ export function allowedSummary(plan: any): string {
 export function notAllowed(cmd: string, plan: any, root: string, also?: (part: string) => boolean): { head: string; reason: string } | null {
   const parts = ran(cmd);
   if (!parts) return { head: "(unreadable)", reason: "This command could not be read: a quote or a here-document is not closed. Write it as simple commands; put a longer script in a file under scratch/ and run that file." };
-  const rules: { match: string; decision: string }[] = plan?.rules || []; const own = projectHeads(plan);
+  // Tool rules (with "tool", no "match") judge tool calls, not shell commands (allowlist.ts).
+  const rules: { match: string; decision: string }[] = (plan?.rules || []).filter((r: any) => r.match !== undefined); const own = projectHeads(plan);
   for (const p of parts) {
     if (rules.find((r) => new RegExp(r.match, "s").test(p))?.decision === "allow" || also?.(p)) continue;
     let head = headOf(p);
