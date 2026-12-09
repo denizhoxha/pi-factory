@@ -157,3 +157,14 @@ test("without git a graph plan runs one milestone at a time, in listed order", a
   assert.ok(at(dir, (e) => e.event === "fanout" && e.milestone === "M2") > at(dir, (e) => e.event === "delivered" && e.milestone === "M1"));
   assert.match(f.notes.at(-1)!.text, /all 2 gates are green/);
 });
+
+test("in a graph run the baseline of a change runs in the milestone's worktree, where its work is (bug #26)", async () => {
+  // The existing suite breaks as soon as a.js says A. Run in the main folder, where a.js does not exist yet, it would stay green.
+  const dir = makeProject(plan({ parallel: 2, maxAttempts: 1, baseline: { run: "grep -qx A a.js && { echo 'baseline broken by a.js'; exit 1; } || exit 0" }, milestones: [ms("M1", "a.js", [])] }), gates([["M1", "a.js", "A"]]));
+  useFakeWorker([worker("M1", { "a.js": "A\n" })], dir);
+  const f = await loadHarness();
+  await approveAndRun(f, dir);
+  const red = events(dir, "baseline").filter((e) => !e.pass);
+  assert.ok(red.length >= 1, "the worktree's baseline is red");
+  assert.equal(events(dir, "delivered").length, 0, "so the milestone is not delivered");
+});

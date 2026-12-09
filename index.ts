@@ -186,20 +186,20 @@ export default async function (pi: any) {
     const output = `${r.stdout || ""}${r.stderr || ""}`.trim();
     // A change is green only when the existing suite still is: the baseline runs after a green gate, and its failure is the gate's.
     if (r.code === 0 && plan?.baseline?.run) {
-      const b = await baseline(plan.baseline.run);
+      const b = await baseline(plan.baseline.run, dir);
       if (!b.pass) return { pass: false, code: b.code, output: `${output}\n\nThe milestone's tests pass, but the existing suite (baseline \`${plan.baseline.run}\`) is red now. Whatever broke it is part of this milestone:\n${b.output}`.trim(), ms: Date.now() - t };
     }
     // A bundle's architecture check needs the whole import graph, so it runs here, at the gate, and its failure is the gate's.
     for (const a of r.code === 0 ? plan?.architecture || [] : []) {
-      const x = await pi.exec("bash", ["-c", a.run], { cwd: root, timeout: 300_000 }); const out = tail(`${x.stdout || ""}${x.stderr || ""}`.trim(), 40);
+      const x = await pi.exec("bash", ["-c", a.run], { cwd: dir, timeout: 300_000 }); const out = tail(`${x.stdout || ""}${x.stderr || ""}`.trim(), 40);
       log("architecture", { bundle: a.bundle, pass: x.code === 0, out: tail(out, 20) });
       if (x.code !== 0) return { pass: false, code: x.code, output: `${output}\n\nThe milestone's tests pass, but the architecture check of the ${a.bundle} bundle (\`${a.run}\`) found imports in a forbidden direction. They are part of this milestone:\n${out}`.trim(), ms: Date.now() - t };
     }
     return { pass: r.code === 0, code: r.code, output, ms: Date.now() - t };
   }
-  async function baseline(cmd: string): Promise<GateResult> {
+  async function baseline(cmd: string, dir = root): Promise<GateResult> {
     const t = Date.now();
-    const r = await pi.exec("bash", ["-c", cmd], { cwd: root, timeout: 1_800_000 });
+    const r = await pi.exec("bash", ["-c", cmd], { cwd: dir, timeout: 1_800_000 });
     const res = { pass: r.code === 0, code: r.code, output: tail(`${r.stdout || ""}${r.stderr || ""}`.trim(), 40), ms: Date.now() - t };
     log("baseline", { cmd, pass: res.pass, ms: res.ms, out: tail(res.output, 20) });
     return res;
