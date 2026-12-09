@@ -31,7 +31,7 @@ export type FlowStage = {
   /** Skills (a folder with SKILL.md, or the .md itself): added to an ask stage's prompt, granted to an agent stage's session. */
   skills?: string[];
   /** Hook 10: commands that must pass, after the engine's checks, before the human may leave the stage. */
-  beforeAccept?: Command[];
+  beforeAccept?: (string | Command)[];
 };
 /** A stage as a child flow writes it: only `id` is required; `before` places a new stage in front of a parent's stage. */
 export type StagePatch = Partial<FlowStage> & { id: string; before?: string };
@@ -39,15 +39,17 @@ export type StagePatch = Partial<FlowStage> & { id: string; before?: string };
 export const HOOK_EVENTS = ["approved", "delivered", "stage-blocked", "done"] as const;
 export type Hooks = {
   /** Hook 11: commands that must pass before a milestone's delivery commit. */
-  beforeCommit?: Command[];
+  beforeCommit?: (string | Command)[];
   /** Hook 12: commands told about an event. They observe: a failure is logged, never fatal. */
-  on?: Partial<Record<(typeof HOOK_EVENTS)[number], Command[]>>;
+  on?: Partial<Record<(typeof HOOK_EVENTS)[number], (string | Command)[]>>;
 };
 export type Flow = {
   id: string; version: string; title: string; description?: string; extends?: string; stages: FlowStage[];
   hooks?: Hooks;
   /** Build pipeline stages every milestone of this flow runs, after the plan's own (#47). The plan cannot drop them. */
   pipeline?: { add: any[] };
+  /** Written by resolveFlow: this flow's reference, then its parent's, down to the flow it all extends. */
+  chain?: string[];
 };
 type Raw = Omit<Flow, "stages"> & { stages: StagePatch[] };
 
@@ -89,8 +91,9 @@ export function resolveFlow(raw: Raw, load: (ref: string) => Raw = (ref) => read
   const me = `${raw.id}@${raw.version}`;
   if (seen.includes(me)) throw new Error(`flow ${[...seen, me].join(" → ")} extends itself`);
   const { stages: patches, ...head } = raw;
-  if (!raw.extends) return { ...head, stages: patches.map(full) };
+  if (!raw.extends) return { ...head, chain: [me], stages: patches.map(full) };
   const parent = resolveFlow(load(raw.extends), load, [...seen, me]);
+  head.chain = [me, ...parent.chain!];
   const stages = parent.stages.map((s) => ({ ...s, checks: [...s.checks] }));
   const hooks = addHooks(parent.hooks, raw.hooks); const add = [...(parent.pipeline?.add || []), ...(raw.pipeline?.add || [])];
   Object.assign(head, { hooks, pipeline: add.length ? { add } : undefined });

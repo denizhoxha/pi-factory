@@ -77,6 +77,28 @@ describe("buildView", () => {
     assert.deepEqual(buildView(project(), {}, live()).milestones, []);
   });
 
+  test("a flow's build stages and its beforeCommit hooks get their rows (#48)", () => {
+    const dir = project();
+    const flow: any = { id: "f", version: "1.0.0", title: "f", stages: [], hooks: { beforeCommit: ["licences", { run: "sbom" }] }, pipeline: { add: [{ id: "sec", title: "Security", kind: "command", run: "x" }] } };
+    events(dir, [{ event: "approved", at: iso(0) }, { event: "hook-refused", hook: "beforeCommit", milestone: "M1", why: "licences exited 1", at: iso(5) },
+      { event: "hook-refused", hook: "beforeCommit", milestone: "M3", at: iso(6) }, { event: "delivered", milestone: "M2", commit: "abc", at: iso(7) }]);
+    const v = buildView(dir, plan(), live({ flow }));
+    assert.deepEqual(v.stages.map((s: any) => s.id), ["build", "gate", "review", "sec", "beforeCommit", "commit"]);
+    assert.deepEqual(v.stages.find((s: any) => s.id === "beforeCommit"), { id: "beforeCommit", title: "Before commit", kind: "hook", runs: ["licences", "sbom"] });
+    assert.deepEqual(v.milestones.map((m: any) => m.stages.beforeCommit), [{ status: "fail", note: "licences exited 1" }, { status: "pass", note: "2 hooks passed" }, { status: "fail", note: "refused" }]);
+    const one = buildView(dir, plan(), live({ flow: { ...flow, hooks: { beforeCommit: ["x"] } } }));
+    assert.deepEqual(one.milestones[1].stages.beforeCommit, { status: "pass", note: "1 hook passed" });
+    const none = buildView(project(), plan(), live({ flow: { ...flow, hooks: undefined } }));
+    assert.deepEqual(none.stages.map((s: any) => s.id), ["build", "gate", "review", "sec", "commit"]);
+    assert.equal(none.milestones[0].stages.beforeCommit, undefined);
+    assert.deepEqual(buildView(project(), plan(), live({ flow: null })).milestones[0].stages.beforeCommit, undefined);
+    const paused = project();
+    events(paused, [{ event: "approved", at: iso(0) }, { event: "stage-blocked", milestone: "M1", stage: "beforeCommit", title: "beforeCommit hook", text: "x exited 1", at: iso(1) }]);
+    assert.equal(buildView(paused, plan(), live({ flow })).now.sub, "Your flow's hook can only be passed: have the cause fixed, then Run");
+    const fresh = buildView(project(), plan(), live({ flow }));
+    assert.deepEqual(fresh.milestones[0].stages.beforeCommit, { status: "none", note: "" });
+  });
+
   test("a run in progress: sessions, stages, revisions and the live line", () => {
     const dir = project();
     events(dir, [

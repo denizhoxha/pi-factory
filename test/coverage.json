@@ -15,7 +15,8 @@
     "bundles/ts-three-tier/lint-rules.mjs",
     "commands.ts",
     "rules.ts",
-    "flow.ts"
+    "flow.ts",
+    "flowview.ts"
   ],
   "ratchet": {
     "index.ts": {

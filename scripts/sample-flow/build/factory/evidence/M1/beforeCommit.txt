@@ -1,0 +1,4 @@
+$ node tools/acme/licences.mjs
+
+passed
+
