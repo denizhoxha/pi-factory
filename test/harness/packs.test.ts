@@ -20,18 +20,18 @@ const git = (dir: string, ...args: string[]) => execFileSync("git", ["-c", "user
 const json = (dir: string, f: string) => JSON.parse(readFileSync(join(dir, f), "utf8"));
 
 /**
- * The company's pack repository: acme-bmad@1.0.0 (its own interview prompt, a contract check, a self-test that fails
- * when the project holds a file named "pack-broken") on top of bmad@7.2.1 (a brief stage before the interview), on top
+ * The company's pack repository (its framework pack is named fwk, so it does not meet the shipped bmad pack): acme-bmad@1.0.0 (its own interview prompt, a contract check, a self-test that fails
+ * when the project holds a file named "pack-broken") on top of fwk@7.2.1 (a brief stage before the interview), on top
  * of standard@1.0.0. Both packs live in one repository, tagged v1.0.0.
  */
 function packRepo(): string {
   const dir = project({
-    "bmad/pack.json": JSON.stringify({ id: "bmad", version: "7.2.1", title: "BMAD", extends: "standard@1.0.0", sources: [{ repo: "github.com/bmad-code-org/BMAD-METHOD", tag: "v7.2.1", path: "skills/analyst" }] }),
-    "bmad/flow.json": JSON.stringify({ id: "bmad", version: "7.2.1", title: "BMAD", extends: "standard@1.0.0", stages: [{ id: "brief", title: "Brief", before: "interview", prompt: "brief.md", produces: "factory/draft/BRIEF.md", checks: [], skills: ["{pack}/skills/analyst"] }] }),
-    "bmad/stages/brief.md": "# BMAD brief for {idea}\n",
-    "bmad/skills/analyst/SKILL.md": "Ask like an analyst.\n",
-    "acme-bmad/pack.json": JSON.stringify({ id: "acme-bmad", version: "1.0.0", title: "ACME on BMAD", extends: "bmad@7.2.1", selfTest: "test ! -f pack-broken && test -f {pack}/stages/1-interview.md", flowSources: { bmad: "git:./packs-repo-placeholder#v1.0.0" } }),
-    "acme-bmad/flow.json": JSON.stringify({ id: "acme-bmad", version: "1.0.0", title: "ACME on BMAD", extends: "bmad@7.2.1", stages: [{ id: "contract", checks: [{ run: "grep -q ACME- factory/CONTRACT.md", about: "the contract names an ACME ticket" }] }] }),
+    "fwk/pack.json": JSON.stringify({ id: "fwk", version: "7.2.1", title: "BMAD", extends: "standard@1.0.0", sources: [{ repo: "github.com/bmad-code-org/BMAD-METHOD", tag: "v7.2.1", path: "skills/analyst" }] }),
+    "fwk/flow.json": JSON.stringify({ id: "fwk", version: "7.2.1", title: "BMAD", extends: "standard@1.0.0", stages: [{ id: "brief", title: "Brief", before: "interview", prompt: "brief.md", produces: "factory/draft/BRIEF.md", checks: [], skills: ["{pack}/skills/analyst"] }] }),
+    "fwk/stages/brief.md": "# BMAD brief for {idea}\n",
+    "fwk/skills/analyst/SKILL.md": "Ask like an analyst.\n",
+    "acme-bmad/pack.json": JSON.stringify({ id: "acme-bmad", version: "1.0.0", title: "ACME on BMAD", extends: "fwk@7.2.1", selfTest: "test ! -f pack-broken && test -f {pack}/stages/1-interview.md", flowSources: { fwk: "git:./packs-repo-placeholder#v1.0.0" } }),
+    "acme-bmad/flow.json": JSON.stringify({ id: "acme-bmad", version: "1.0.0", title: "ACME on BMAD", extends: "fwk@7.2.1", stages: [{ id: "contract", checks: [{ run: "grep -q ACME- factory/CONTRACT.md", about: "the contract names an ACME ticket" }] }] }),
     "acme-bmad/stages/1-interview.md": "# ACME interview for {idea}\n",
   });
   // The company pack names where its parent comes from: the same repository.
@@ -45,25 +45,25 @@ test("J5: the project's flow pulls the company pack and its parent from git, sho
   const src = packRepo(); const dir = project(ownFlow(src));
   const f = await loadHarness(); const c = f.ctx(dir);
   await f.factory("new --product a calculator", c);
-  assert.match(notes(f), /planning with project@1\.0\.0 → acme-bmad@1\.0\.0 → bmad@7\.2\.1 → standard@1\.0\.0 \(3 changes from standard@1\.0\.0\)/);
+  assert.match(notes(f), /planning with project@1\.0\.0 → acme-bmad@1\.0\.0 → fwk@7\.2\.1 → standard@1\.0\.0 \(3 changes from standard@1\.0\.0\)/);
   const resolved = json(dir, RESOLVED);
-  assert.deepEqual(resolved.chain, ["project@1.0.0", "acme-bmad@1.0.0", "bmad@7.2.1", "standard@1.0.0"]);
+  assert.deepEqual(resolved.chain, ["project@1.0.0", "acme-bmad@1.0.0", "fwk@7.2.1", "standard@1.0.0"]);
   assert.deepEqual(resolved.stages.map((s: any) => s.id), ["brief", "interview", "contract", "tests", "testcheck", "plan", "approve"]);
-  assert.deepEqual(resolved.stages[0].skills, ["tools/flow/bmad/skills/analyst"], "{pack} points into the project's copy");
-  assert.deepEqual(events(dir, "pack-installed").map((e) => e.packs), [["acme-bmad", "bmad"]]);
+  assert.deepEqual(resolved.stages[0].skills, ["tools/flow/fwk/skills/analyst"], "{pack} points into the project's copy");
+  assert.deepEqual(events(dir, "pack-installed").map((e) => e.packs), [["acme-bmad", "fwk"]]);
   const commit = git(src, "rev-parse", "HEAD").trim();
   assert.deepEqual(json(dir, "tools/flow/acme-bmad/.origin.json"), { source: "git", from: `git:${src}#v1.0.0`, commit });
   assert.equal(json(dir, TESTED)["acme-bmad@1.0.0"].commit, commit, "the self-test passed and is on record");
-  // The first stage is bmad's, with its prompt and skill; the interview uses acme's prompt.
-  assert.match(f.sent.at(-1)!.text, /^# BMAD brief for a calculator\n[^]*--- Skill: tools\/flow\/bmad\/skills\/analyst\nAsk like an analyst\./);
+  // The first stage is fwk's, with its prompt and skill; the interview uses acme's prompt.
+  assert.match(f.sent.at(-1)!.text, /^# BMAD brief for a calculator\n[^]*--- Skill: tools\/flow\/fwk\/skills\/analyst\nAsk like an analyst\./);
   write(dir, { "factory/draft/BRIEF.md": "brief" });
   await f.factory("next", c);
   assert.match(f.sent.at(-1)!.text, /^# ACME interview for a calculator/);
   // The packs are the human's: the model cannot change them.
   const call = async (toolName: string, input: any) => (await f.emit("tool_call", { toolName, input }, c))[0];
   assert.match((await call("write", { path: join(dir, "tools/flow/acme-bmad/flow.json") })).reason, /tools\/flow\/ holds the flow packs the human chose/);
-  assert.match((await call("bash", { command: "echo x > tools/flow/bmad/stages/brief.md" })).reason, /holds the flow packs/);
-  assert.equal(await call("bash", { command: "cat tools/flow/bmad/stages/brief.md" }), undefined, "reading is fine");
+  assert.match((await call("bash", { command: "echo x > tools/flow/fwk/stages/brief.md" })).reason, /holds the flow packs/);
+  assert.equal(await call("bash", { command: "cat tools/flow/fwk/stages/brief.md" }), undefined, "reading is fine");
 });
 
 test("J5: a pinned pack is fetched once; a moved tag does not change it; a minor update reruns its self-test, which can block planning", async () => {
@@ -92,7 +92,7 @@ test("J5: a plan may pin the pack itself, with flowSources", async () => {
   const dir = project({ "factory/plan.json": JSON.stringify({ flow: "acme-bmad@1.0.0", flowSources: { "acme-bmad": `git:${src}#v1.0.0` } }) });
   const f = await loadHarness();
   await f.factory("new --product a calculator", f.ctx(dir));
-  assert.deepEqual(json(dir, RESOLVED).chain, ["acme-bmad@1.0.0", "bmad@7.2.1", "standard@1.0.0"]);
+  assert.deepEqual(json(dir, RESOLVED).chain, ["acme-bmad@1.0.0", "fwk@7.2.1", "standard@1.0.0"]);
   assert.equal(json(dir, "factory/planning.json").flow, "acme-bmad@1.0.0");
 });
 
