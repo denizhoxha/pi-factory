@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { tryoutFaults } from "./tryout.ts";
 import { pipelineOf } from "./build.ts";
 import { milestoneGraph, stageGraph } from "./graph.ts";
-import { flowFor, projectFlow } from "./flow.ts";
+import { INSTALLED_FLOWS, RESOLVED, flowFor, projectFlow } from "./flow.ts";
 import { bundleFaults, bundlePrompt, catalog, installBundles, installedBundles, selfTest } from "./bundles.ts";
 import { type Mode, baselineFaults, changeContractFaults, changePlanFaults, changeTestFiles, checkChangeTests, checkDiscovery, projectMode } from "./brownfield.ts";
 
@@ -24,11 +24,20 @@ export type StageId = string;
 /** The prompt a stage sends in a mode ("" for a stage that sends none). */
 export const promptFor = (stage: string, mode: Mode): string => flowFor(mode).stages.find((x) => x.id === stage)?.prompt || "";
 
-/** A project can replace any built-in prompt with its own copy in factory/stages/<file>. */
-export const promptPath = (file: string, root = "") => {
+/** The prompt a pack of the flow's chain ships in tools/flow/<id>/stages/<file>, the pack nearest the project first (#51); "" when none does. */
+export function packPrompt(root: string, file: string, chain?: string[]): string {
+  if (!chain) { try { chain = JSON.parse(readFileSync(join(root, RESOLVED), "utf8")).chain; } catch { chain = []; } }
+  for (const ref of chain || []) { const f = join(root, INSTALLED_FLOWS, ref.split("@")[0], "stages", file); if (existsSync(f)) return f; }
+  return "";
+}
+/**
+ * A project can replace any built-in prompt with its own copy in factory/stages/<file>. After that come the plan's bundles,
+ * then the packs of the flow's chain (`chain`, else the one in factory/flow.resolved.json), then pi-factory's own.
+ */
+export const promptPath = (file: string, root = "", chain?: string[]) => {
   const own = root ? join(root, "factory/stages", file) : "";
   if (own && existsSync(own)) return own;
-  return (root && bundlePrompt(root, file)) || join(here, "stages", file);
+  return (root && (bundlePrompt(root, file) || packPrompt(root, file, chain))) || join(here, "stages", file);
 };
 export const stagePrompt = (file: string, vars: Record<string, string>, root = "") =>
   Object.entries(vars).reduce((s, [k, v]) => s.split(`{${k}}`).join(v), readFileSync(promptPath(file, root), "utf8"));
@@ -83,7 +92,7 @@ export const TOOLS = [
   { name: "check", what: "The model runs a named project command from plan.json instead of writing a script.", origin: "From lights-on: commands over scripts." },
 ];
 export function promptList(root: string) {
-  return PROMPTS.map((p) => { const path = promptPath(p.file, root); return { ...p, source: root && path.startsWith(join(root, "factory")) ? "project" : root && path.startsWith(join(root, "tools/bundle")) ? "bundle" : "built-in", text: readFileSync(path, "utf8") }; });
+  return PROMPTS.map((p) => { const path = promptPath(p.file, root); return { ...p, source: root && path.startsWith(join(root, "factory")) ? "project" : root && path.startsWith(join(root, "tools/bundle")) ? "bundle" : root && path.startsWith(join(root, INSTALLED_FLOWS)) ? "pack" : "built-in", text: readFileSync(path, "utf8") }; });
 }
 
 const read = (root: string, p: string) => (existsSync(join(root, p)) ? readFileSync(join(root, p), "utf8") : "");

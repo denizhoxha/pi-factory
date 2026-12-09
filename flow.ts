@@ -45,23 +45,39 @@ export type Hooks = {
 };
 export type Flow = {
   id: string; version: string; title: string; description?: string; extends?: string; stages: FlowStage[];
+  /** The flows this one is made of, itself first: ["acme-bmad@1.0.0", "bmad@7.2.1", "standard@1.0.0"] (#51). */
+  chain?: string[];
+  /** Where packs this flow extends come from, by id: "git:github.com/acme/factory-packs#v1.0.0" (#51). */
+  flowSources?: Record<string, string>;
   hooks?: Hooks;
   /** Build pipeline stages every milestone of this flow runs, after the plan's own (#47). The plan cannot drop them. */
   pipeline?: { add: any[] };
 };
 type Raw = Omit<Flow, "stages"> & { stages: StagePatch[] };
+/** Reads a flow by reference; `compatible` when the reference comes from an `extends` (versionFits). */
+export type Loader = (ref: string, compatible?: boolean) => Raw;
 
 /** The flow each planning mode runs. */
 export const MODE_FLOWS: Record<Mode, string> = { new: "standard@1.0.0", change: "standard-change@1.0.0" };
 
-/** Reads a flow by reference (`id@version`) from `dir`. Throws when it does not exist or its version differs. */
-export function readFlow(ref: string, dir = FLOWS): Raw {
+/**
+ * Whether `have` may stand for `want`. A pin (`compatible` false) is exact. A parent named in `extends` is compatible
+ * when it has the same major version and is at least the one named, so a pack keeps receiving pi-factory's minor updates (#51).
+ */
+export function versionFits(have: string, want: string, compatible = false): boolean {
+  if (have === want) return true;
+  if (!compatible) return false;
+  const [a, b] = [have, want].map((v) => String(v).split(".").map(Number));
+  return a.length === 3 && a.every(Number.isInteger) && a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] >= b[2]));
+}
+/** Reads a flow by reference (`id@version`) from `dir`. Throws when it does not exist or its version does not fit (versionFits). */
+export function readFlow(ref: string, dir = FLOWS, compatible = false): Raw {
   const r = parseRef(ref);
   if (!r) throw new Error(`"${ref}" is not a flow reference (id@1.2.3)`);
   const file = join(dir, r.id, "flow.json");
   if (!existsSync(file)) throw new Error(`flow "${r.id}" does not exist`);
   const raw = JSON.parse(readFileSync(file, "utf8"));
-  if (raw.version !== r.version) throw new Error(`flow "${r.id}" is version ${raw.version}, not ${r.version}`);
+  if (!versionFits(raw.version, r.version, compatible)) throw new Error(`flow "${r.id}" is version ${raw.version}, not ${compatible ? `${r.version} or a later ${r.version.split(".")[0]}.x` : r.version}`);
   return raw;
 }
 
@@ -85,12 +101,13 @@ function addHooks(a: Hooks = {}, b: Hooks = {}): Hooks | undefined {
 }
 
 /** A flow with its `extends` chain applied. Throws on a cycle or a `before` that names no stage. */
-export function resolveFlow(raw: Raw, load: (ref: string) => Raw = (ref) => readFlow(ref), seen: string[] = []): Flow {
+export function resolveFlow(raw: Raw, load: Loader = (ref, compatible) => readFlow(ref, FLOWS, compatible), seen: string[] = []): Flow {
   const me = `${raw.id}@${raw.version}`;
   if (seen.includes(me)) throw new Error(`flow ${[...seen, me].join(" → ")} extends itself`);
   const { stages: patches, ...head } = raw;
-  if (!raw.extends) return { ...head, stages: patches.map(full) };
-  const parent = resolveFlow(load(raw.extends), load, [...seen, me]);
+  if (!raw.extends) return { ...head, chain: [me], stages: patches.map(full) };
+  const parent = resolveFlow(load(raw.extends, true), load, [...seen, me]);
+  head.chain = [me, ...parent.chain!];
   const stages = parent.stages.map((s) => ({ ...s, checks: [...s.checks] }));
   const hooks = addHooks(parent.hooks, raw.hooks); const add = [...(parent.pipeline?.add || []), ...(raw.pipeline?.add || [])];
   Object.assign(head, { hooks, pipeline: add.length ? { add } : undefined });
@@ -119,10 +136,16 @@ export const INSTALLED_FLOWS = "tools/flow";
 /** The flow a project plans with, resolved when planning starts: locked from then on, and hashed at approval (#46). */
 export const RESOLVED = "factory/flow.resolved.json";
 
+/** Every string in a pack's flow with `{pack}` replaced by the pack's folder in the project, tools/flow/<id> (#51). */
+export function packPaths<T>(raw: T, id: string): T {
+  const dir = `${INSTALLED_FLOWS}/${id}`;
+  const walk = (v: any): any => typeof v === "string" ? v.split("{pack}").join(dir) : Array.isArray(v) ? v.map(walk) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)])) : v;
+  return walk(raw);
+}
 /** Reads a flow for a project: its copy in tools/flow/<id>/ when there is one, else the shipped flow. */
-export const loaderFor = (root: string) => (ref: string): Raw => {
+export const loaderFor = (root: string): Loader => (ref, compatible = false) => {
   const id = parseRef(ref)?.id;
-  return id && existsSync(join(root, INSTALLED_FLOWS, id, "flow.json")) ? readFlow(ref, join(root, INSTALLED_FLOWS)) : readFlow(ref);
+  return id && existsSync(join(root, INSTALLED_FLOWS, id, "flow.json")) ? packPaths(readFlow(ref, join(root, INSTALLED_FLOWS), compatible), id) : readFlow(ref, FLOWS, compatible);
 };
 /** A flow reference resolved the way a project sees it. Throws as readFlow and resolveFlow do. */
 export const resolveFor = (root: string, ref: string): Flow => { const load = loaderFor(root); return resolveFlow(load(ref), load); };
