@@ -123,10 +123,12 @@ test("R6: a worker writing a file outside its step is refused, and so is a locke
   assert.equal(out.own, null, "its own file is fine");
   assert.equal(out.other.reason, "Your step may write only: a.js (and scratch/). b.js is not on that list.");
   assert.match(out.locked.reason, /may modify locked files \(factory\/acceptance\/m1\.test\.mjs\)/, "the engine's guard on locked files applies to a worker too");
-  assert.deepEqual(events(dir, "off-list").map((e) => e.path), ["b.js"]);
+  assert.equal(out.shell.reason, "Your step may write only: a.js (and scratch/). c.js is not on that list.", "a shell redirect is refused too (bug #52)");
+  assert.deepEqual(out.shellOk, [null, null, null], "its own file, scratch/, /dev/null and unresolvable targets pass");
+  assert.deepEqual(events(dir, "off-list").map((e) => e.path), ["b.js", "c.js"]);
 });
 
-test("a worker's file outside its step never reaches the delivery (R6, bug #52)", { todo: "bug #52" }, async () => {
+test("a worker's file outside its step never reaches the delivery (R6, bug #52)", async () => {
   const dir = makeProject();
   useFakeWorker([   // the fake worker writes as a shell command would: the write tool's guard never sees it
     { match: "^Step M1/a:", write: { "a.js": "A\n", "c.js": "sneaky\n" }, text: "DONE" },

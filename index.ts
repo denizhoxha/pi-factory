@@ -1060,12 +1060,28 @@ export default async function (pi: any) {
     try { if (existsSync(abs("node_modules"))) symlinkSync(abs("node_modules"), join(dir, "node_modules")); } catch { /* no dependencies */ }
     return { dir, branch: br };
   }
+  /**
+   * R6 (bug #52): a file a worker wrote outside its step's list never reaches the run's branch, however it was written
+   * (a shell command too). It is put back as HEAD has it; scratch/ stays the worker's. Returns the paths dropped.
+   */
+  async function dropOffList(wt: Worktree, allowed: string[], staged?: string[]): Promise<string[]> {
+    if (!allowed.length) return [];
+    if (!staged) { await git(["add", "-A"], wt.dir); staged = (await git(["diff", "--cached", "--name-only"], wt.dir)).out.split("\n").filter(Boolean); }
+    const off = staged.filter((n) => !allowed.includes(n) && !n.startsWith("scratch/"));
+    if (!off.length) return off;
+    await git(["reset", "-q", "--", ...off], wt.dir);
+    for (const n of off) { if ((await git(["cat-file", "-e", `HEAD:${n}`], wt.dir)).ok) await git(["checkout", "-q", "HEAD", "--", n], wt.dir); else rmSync(join(wt.dir, n), { force: true }); }
+    log("off-plan-reverted", { branch: wt.branch, paths: off });
+    return off;
+  }
   let mergeChain: Promise<unknown> = Promise.resolve();
   /** Commit what the worker wrote in its worktree and merge it into the run's branch. Merges run one at a time. */
   function mergeWorktree(wt: Worktree, msg: string, allowed: string[], into = root): Promise<{ ok: boolean; commit: string; offPlan: string[]; changed: string[] }> {
     const job = async () => {
       await git(["add", "-A"], wt.dir);
-      const names = (await git(["diff", "--cached", "--name-only"], wt.dir)).out.split("\n").filter(Boolean);
+      const all = (await git(["diff", "--cached", "--name-only"], wt.dir)).out.split("\n").filter(Boolean);
+      const off = await dropOffList(wt, allowed, all);
+      const names = all.filter((n) => !off.includes(n));
       let commit = "", ok = true;
       if (names.length) {
         await git([...ident, "commit", "-q", "-m", msg], wt.dir); commit = (await git(["rev-parse", "--short", "HEAD"], wt.dir)).out;
@@ -1073,7 +1089,7 @@ export default async function (pi: any) {
         if (!mr.ok) { ok = false; await git(["merge", "--abort"], into); log("git-fault", { what: "merge", branch: wt.branch, out: mr.out.slice(0, 300) }); }
       }
       await git(["worktree", "remove", "--force", wt.dir]); if (ok) await git(["branch", "-D", wt.branch]);
-      return { ok, commit, offPlan: names.filter((n) => !allowed.includes(n)), changed: names };
+      return { ok, commit, offPlan: all.filter((n) => !allowed.includes(n)), changed: all };
     };
     return serial(job);
   }
@@ -1124,6 +1140,7 @@ export default async function (pi: any) {
     const r = await slots.run(() => runPi(prompt, files.length ? { PI_FACTORY_WORKER_FILES: JSON.stringify(files) } : {}, `${m.id}/fix-${st.id}`, plan!.budget?.minutes ?? 20, wt?.dir || pl.dir,
       { role: "fixer", milestone: m.id, stage: st.id, step: `fix ${cycle}`, files, worktree: wt?.dir, branch: wt?.branch }));
     tokensOut += r.tokensOut;
+    if (wt) await dropOffList(wt, files);   // the gate judges only what can be merged
     const g = await pi.exec("bash", ["-c", m.gate], { cwd: wt?.dir || pl.dir, timeout: 600_000 });
     const gateOut = tail(`${g.stdout || ""}${g.stderr || ""}`.trim(), 20);
     let merged = g.code === 0, why = "";
@@ -1771,6 +1788,9 @@ export default async function (pi: any) {
         log("blocked", { tool: "bash", command: input.command.slice(0, 200) });
         return { block: true, reason: `This command may modify locked files (${hit}). Locked files are approved by the human.` };
       }
+      // A worker's shell redirect to a project file outside its step is refused like a write tool would be (R6, bug #52).
+      const offList = WORKER_FILES ? [...cmd.matchAll(REDIRECT_TARGETS)].map((m) => m[1].replace(/^["']|["']$/g, "")).filter((t) => !/[$`]/.test(t)).map(rel).find((t) => !t.startsWith("..") && !isAbsolute(t) && !t.startsWith("scratch/") && !WORKER_FILES.includes(t)) : undefined;
+      if (offList) { log("off-list", { path: offList, tool: "bash" }); return { block: true, reason: `Your step may write only: ${WORKER_FILES!.join(", ")} (and scratch/). ${offList} is not on that list.` }; }
     }
   });
 

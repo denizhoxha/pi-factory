@@ -82,10 +82,10 @@ test("two milestones that write the same file are never built together: code der
 });
 
 test("a pause stops only its milestone and what needs it; the rest is delivered, then the run stops", async () => {
-  const p = plan({ pipeline: [{ id: "chk", title: "Check", kind: "command", run: "test ! -f bad.js", fixCycles: 0 }],
+  const p = plan({ pipeline: [{ id: "chk", title: "Check", kind: "command", run: "test ! -f a.js", fixCycles: 0 }],
     milestones: [ms("M1", "a.js", []), ms("M2", "c.js", []), ms("M3", "d.js", ["M1"])] });
   const dir = makeProject(p, gates([["M1", "a.js", "A"], ["M2", "c.js", "C"], ["M3", "d.js", "D"]]));
-  useFakeWorker([worker("M1", { "a.js": "A\n", "bad.js": "x" }), worker("M2", { "c.js": "C\n" }, { sleepMs: 600 })], dir);
+  useFakeWorker([worker("M1", { "a.js": "A\n" }), worker("M2", { "c.js": "C\n" }, { sleepMs: 600 })], dir);
   const f = await loadHarness();
   await approveAndRun(f, dir);
   assert.deepEqual(order(dir, "stage-blocked"), ["M1"]);
@@ -95,14 +95,16 @@ test("a pause stops only its milestone and what needs it; the rest is delivered,
   assert.match(await git(dir, "branch", "--list", "factory/ms-m1"), /factory\/ms-m1$/, "the paused milestone keeps its branch for the next run");
 });
 
-test("a merge that conflicts although the plan kept the files apart pauses that milestone", async () => {
+test("a milestone's write to another milestone's file is dropped, so plans kept apart merge cleanly (R6, bug #52)", async () => {
   const dir = makeProject(plan({ milestones: [ms("M1", "a.js", []), ms("M2", "c.js", [])] }), gates([["M1", "a.js", "A"], ["M2", "c.js", "C"]]));
   useFakeWorker([worker("M1", { "a.js": "A\n" }), worker("M2", { "c.js": "C\n", "a.js": "mine\n" })], dir);
   const f = await loadHarness();
   await approveAndRun(f, dir);
-  assert.deepEqual(events(dir, "git-fault").filter((e) => e.what === "merge" && e.milestone).map((e) => e.milestone), ["M2"]);
-  assert.deepEqual(order(dir, "delivered"), ["M1"]);
-  assert.match(f.notes.at(-1)!.text, /M2: its branch factory\/ms-m2 conflicts with factory\/demo-app although the plan keeps their files apart/);
+  assert.deepEqual(events(dir, "git-fault").filter((e) => e.what === "merge"), []);
+  assert.deepEqual(order(dir, "delivered").sort(), ["M1", "M2"]);
+  assert.equal(await git(dir, "show", "factory/demo-app:a.js"), "A", "a.js is M1's");
+  assert.ok(events(dir, "off-plan-reverted").some((e) => e.paths.includes("a.js")));
+  assert.ok(f.notes.length > 0);
 });
 
 test("a milestone without steps goes to the main session when it is next in line; the graph goes on after it", async () => {

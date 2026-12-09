@@ -35,7 +35,8 @@ test("a review finding goes to a fixer at most fixCycles times, then the run ask
 
 test("a fix that turns the gate red is thrown away; a fix that settles the finding delivers the milestone", async () => {
   const dir = makeProject(plan({ checker: true, humanGates: ["looks right"], pipeline: [review(), { id: "sec", title: "Security", kind: "agent", prompt: "security.md", blocking: false },
-    { id: "cmd", title: "Command", kind: "command", run: "test -f fixed-{milestone}.txt", only: ["M1"] }] }));
+    { id: "cmd", title: "Command", kind: "command", run: "test -f fixed-{milestone}.txt", only: ["M1"] }],
+    milestones: [{ id: "M1", goal: "write a and b", gate: "node factory/acceptance/m1.test.mjs", steps: [{ id: "a", goal: "write a.js", files: ["a.js"] }, { id: "b", goal: "write b.js", files: ["b.js", "fixed-M1.txt"] }] }] }));
   useFakeWorker([...workersOk,
     { match: "^You are the reviewer", times: 1, text: "MUST-FIX: b.js must say B loudly" },
     { match: "^You are the reviewer", text: "OK" },
