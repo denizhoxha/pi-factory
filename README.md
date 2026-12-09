@@ -2,7 +2,7 @@
 
 **You approve the plan. Code enforces it. The model does the work in between.**
 
-pi-factory is a harness for the [pi](https://pi.dev/) coding agent. You say what you want, answer a few questions, and approve a contract, its tests and a plan. The harness then runs AI workers milestone by milestone, through gates, reviews and budgets that are checked by code, and shows everything in one window.
+pi-factory is a harness for the [pi](https://pi.dev/) coding agent. You say what you want built or changed, in a new folder or in a project you already have, answer a few questions, and approve a contract, its tests and a plan. The harness then runs AI workers milestone by milestone, through gates, reviews and budgets that are checked by code, and shows everything in one window.
 
 **Documentation: <https://denizhoxha.github.io/pi-factory/>**
 
@@ -18,11 +18,13 @@ mkdir my-product && cd my-product
 pi "/factory ui"
 ```
 
+To change a project you already have, commit your work and run `pi "/factory ui"` at the root of its repository instead: planning then starts with Discovery, which reads the project and runs its install, build and test commands, and the existing suite guards every milestone ([Change an existing project](https://denizhoxha.github.io/pi-factory/getting-started.html#change)).
+
 Then follow [Getting started](https://denizhoxha.github.io/pi-factory/getting-started.html), which shows what you should see after every step.
 
 ## What it does
 
-1. **You decide what "correct" means.** pi interviews you, then writes a contract with numbered requirements and a test for each. You approve them.
+1. **You decide what "correct" means.** pi interviews you, then writes a contract with numbered requirements and a test for each. You approve them. In an existing project pi first reads the code, and the contract also says what must not change, pinned by tests that pass on today's code.
 2. **The tests get tested.** A fresh worker builds a throwaway version from the contract alone; small bugs are planted in it; the tests must catch at least 80%.
 3. **The factory builds it.** Workers build each milestone in their own git worktree. A gate runs the tests, a reviewer reads the change, a fixer repairs findings, then it is committed.
 4. **You try the result.** The harness starts the finished product and checks that it answers. You, or an agent, mark what only a person can judge. Nothing is merged before that.

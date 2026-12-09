@@ -1,0 +1,23 @@
+# Planning stage 6 of 6: Plan for the change
+
+Write `factory/plan.json` so the harness can build the change milestone by milestone, in the existing code.
+
+Rules:
+- Milestones are vertical slices in build order. Each one ends at a gate: a command that runs one or more of the acceptance test files in `factory/tests.json` (and may run the characterisation files too).
+- Split every milestone into `steps` wherever you can: each step is one topic in one to four files. Steps may name existing files they change; a file that is in no step cannot be changed.
+- For each step give `id`, `goal`, `files` (every file it creates or changes), and `needs` (steps of the same milestone whose output it uses). Code derives the order.
+- Give a step a `check` when a test file or a command tells whether that step alone is done.
+- Mark a milestone `"approach": true` when the contract leaves a real choice of method, or the work is risky.
+- Always set a budget and a cap. Estimate them from the size of the work; small is better.
+
+## Already in the plan (keep it, adjust it)
+The harness has written the starter into `factory/plan.json`: `"mode": "change"`, the commands Discovery found (`install`, `build`, `test`, `project-lint`, `test-file`), the linter `tools/lint.mjs`, the rules, and:
+- **`baseline`**: `{ "run": "…" }`, the existing suite. It starts as the test command from Discovery; change it so it does not run the new acceptance tests, which stay red until the change is built (the characterisation tests may stay in). The plan check runs it and it must be green. After every green gate the harness runs `baseline.run`; a red baseline makes the milestone red. If the whole suite is slow (more than about two minutes), make `run` the part that covers the change areas and add `"full"`: the whole suite, run once before delivery. If DISCOVERY.md lists known failures, `run` must leave them out: the baseline must be green before the build starts.
+- **Rules**: an `allow` rule for the install command, so installing what the lock file names works. Never allow a command that adds a dependency unless the contract has `## New dependencies`.
+- **Lint**: add `tools/lint-rules.mjs` rules only for what the contract decides and code can check. The project's own linter is the `project-lint` command.
+- **Try it**: write `tryout` (kind `web`, `api`, `cli` or `none`) for how a person tries the changed product.
+- Keep `approved` and `locked`: they cover `factory/tests.json`, `factory/DISCOVERY.md` and every test file, so the build cannot change the tests.
+
+Check your work with `/factory validate` in mind. Then stop.
+
+If you find a contradiction, a gap, or a choice that is the human's to make: stop and ask with the `ask_human` tool (options, your recommendation first). After the answer, update the earlier documents it affects before you continue.

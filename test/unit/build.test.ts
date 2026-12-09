@@ -71,7 +71,7 @@ describe("buildView", () => {
     assert.deepEqual(v.milestones[1].stages.build, { status: "none", note: "main session" });
     assert.deepEqual(v.milestones[2].stages.build, { status: "none", note: "1 step" });
     assert.deepEqual(v.totals, { tokensOut: 0, cost: 0, cap: 9000, planCap: 9000, capUsed: 0, ms: 0 });
-    assert.deepEqual(v.git, { branch: "", commits: [] }); assert.equal(v.mainId, "main-1");
+    assert.deepEqual(v.git, { branch: "", base: "", commits: [] }); assert.equal(v.mainId, "main-1");
     const bare = buildView(project(), { milestones: [] }, live({ cap: 5 }));
     assert.deepEqual([bare.totals.cap, bare.totals.planCap], [5, 0]);
     assert.deepEqual(buildView(project(), {}, live()).milestones, []);
@@ -82,7 +82,7 @@ describe("buildView", () => {
     events(dir, [
       { at: iso(0), event: "approved" }, { at: iso(1), event: "run" },
       { at: iso(2), event: "gate", milestone: "M1", pass: false, out: "ok 1\nnot ok 2" },
-      { at: iso(3), event: "approved" }, { at: iso(4), event: "run" }, { at: iso(5), event: "git", branch: "factory/p" },
+      { at: iso(3), event: "approved" }, { at: iso(4), event: "run" }, { at: iso(5), event: "git", branch: "factory/p", base: "main" },
       { at: iso(6), event: "gate", milestone: "M1", pass: false, out: "PASS a\nFAIL b\nFAIL c" },
       { at: iso(7), event: "stage", milestone: "M1", stage: "review", pass: false, mustFix: 2, notes: 1 },
       { at: iso(8), event: "stage", milestone: "M3", stage: "review", status: "waived", notes: 3 },
@@ -107,7 +107,7 @@ describe("buildView", () => {
     assert.equal(m1.tokensOut, 100 + 50 + 10 + 10); assert.equal(m1.gateOut, "PASS a\nFAIL b\nFAIL c");
     assert.match(v.now.title, /^M1 · Build · a: a+$/); assert.equal(v.now.title.length, 150);
     assert.match(v.now.sub, /^2 sessions working · rework round 1 of 2 · gate red \d s ago$/);
-    assert.equal(v.git.branch, "factory/p");
+    assert.equal(v.git.branch, "factory/p"); assert.equal(v.git.base, "main");
     assert.deepEqual(v.totals.capUsed, 50 + 10 + 10);
     assert.equal(v.health, null); assert.equal(v.blocked, null); assert.equal(v.escalate, null);
   });

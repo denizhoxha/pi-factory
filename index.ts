@@ -16,7 +16,7 @@ import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { APPROVED_COPY, SNAPSHOTS, buildHtml, buildState, runAlive, snapshot, snapshotNames } from "./ui.ts";
-import { PLANNING, STAGES, type StageId, checkLight, checkStage, deriveWaves, flowPreview, isSlow, listMutants, promptList, PROMPTS, TOOLS, sourceFiles, stagePrompt, testFiles, validatePlan } from "./planning.ts";
+import { PLANNING, STAGES, type StageId, promptFor, stagesFor, checkLight, checkStage, deriveWaves, flowPreview, isSlow, listMutants, promptList, PROMPTS, TOOLS, sourceFiles, stagePrompt, testFiles, validatePlan } from "./planning.ts";
 import { mkdtempSync, renameSync } from "node:fs";
 import { analyze, signalsText } from "./metrics.ts";
 import { families, fileHistory, forgetProject, snapshotDb, stats, syncDb, trend, whereSession } from "./db.ts";
@@ -27,6 +27,7 @@ import { inventory, origin } from "./capabilities.ts";
 import { MCP_FILE, allowedFor, allowedPaths, mcpServers, piArgs, serverOf, toolVerdict, type Grant } from "./allowlist.ts";
 import { DISK_SCAN, bareWait, judged, notAllowed, outsideDelete, segments } from "./regulator.ts";
 import { agentBrief, tryExample, tryOrigin, tryStart, tryState, tryStop, tryoutOf } from "./tryout.ts";
+import { CHANGE, DISCOVERY, type Mode, type Repo, TESTS, changeStarter, changeSummary, discoveryBlock, inspectRepo, readTests, repoSummary, strangers } from "./brownfield.ts";
 import { type Rec, type StageDef, STAGE_TEMPLATES, buildView, gatePassCount, healthSignals, pipelineOf, readRecs, saveRec } from "./build.ts";
 
 /** `needs`: steps of the same milestone that must finish first. `check`: a command that tells whether this step alone is done. */
@@ -61,6 +62,10 @@ type Plan = {
   light?: boolean;
   /** false: never touch git (no integration branch, no worktrees, no commits). */
   git?: boolean;
+  /** "change": a change to an existing project (brownfield.ts). */
+  mode?: Mode;
+  /** A change: the existing suite. `run` after every green gate (a red baseline makes the milestone red), `full` once before delivery. */
+  baseline?: { run: string; full?: string };
 };
 type GateResult = { pass: boolean; code: number; output: string; ms: number };
 
@@ -69,6 +74,7 @@ const APPROVALS = "factory/approvals.json";
 const PROGRESS = "factory/progress.jsonl";
 const WRITE_TOOLS = new Set(["write", "edit"]);
 const BASH_WRITES = /(\btee\b|\bsed\s+-[a-z]*i|\bperl\s+-[a-z]*i|\brm\b|\bmv\b|\bcp\b|\btruncate\b|\bchmod\b|\bln\b|writeFile|\bopen\([^)]*['"]w)/;
+const PASS_LINE = /^\s*(PASS(ED)?\b|ok\b|✓|✔)/;
 const REDIRECT_TARGETS = /(?:^|[^0-9&>])>{1,2}\s*([^\s;|&>]+)/g;
 
 const globToRegex = (g: string) => new RegExp("^" + g.split("**").map((x) => x.split("*").map((y) => y.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join("[^/]*")).join(".*") + "$");
@@ -116,7 +122,7 @@ export default async function (pi: any) {
   const mainRecs = new Map<string, Rec>();   // the main session's share of each milestone, in this run
   const startMilestone = (i: number) => { current = i; attempts = 0; overruns = 0; msTurns = 0; msTokens = 0; msStart = Date.now(); };
   // Planning state (factory/planning.json): which stage the human and the model are in before the first approval.
-  type Planning = { active: boolean; idea: string; stage: StageId | "light"; light?: boolean; problems: string[]; testcheck?: any; quick?: any; rework?: { milestone: string }; autostart?: boolean; autoFix?: { stage: string; n: number }; accepted?: Record<string, string> };
+  type Planning = { active: boolean; idea: string; mode?: Mode; stage: StageId | "light"; light?: boolean; problems: string[]; testcheck?: any; quick?: any; rework?: { milestone: string }; autostart?: boolean; autoFix?: { stage: string; n: number }; accepted?: Record<string, string> };
   let planning: Planning | null = null;
   let triage: any = null;   // the suggestion for the idea the human typed: light plan, full plan, or keep talking
   const chat: { role: string; text: string; at: string }[] = [];
@@ -175,7 +181,19 @@ export default async function (pi: any) {
     const t = Date.now();
     const r = await pi.exec("bash", ["-c", m.gate], { cwd: root, timeout: 600_000 });
     const output = `${r.stdout || ""}${r.stderr || ""}`.trim();
+    // A change is green only when the existing suite still is: the baseline runs after a green gate, and its failure is the gate's.
+    if (r.code === 0 && plan?.baseline?.run) {
+      const b = await baseline(plan.baseline.run);
+      if (!b.pass) return { pass: false, code: b.code, output: `${output}\n\nThe milestone's tests pass, but the existing suite (baseline \`${plan.baseline.run}\`) is red now. Whatever broke it is part of this milestone:\n${b.output}`.trim(), ms: Date.now() - t };
+    }
     return { pass: r.code === 0, code: r.code, output, ms: Date.now() - t };
+  }
+  async function baseline(cmd: string): Promise<GateResult> {
+    const t = Date.now();
+    const r = await pi.exec("bash", ["-c", cmd], { cwd: root, timeout: 1_800_000 });
+    const res = { pass: r.code === 0, code: r.code, output: tail(`${r.stdout || ""}${r.stderr || ""}`.trim(), 40), ms: Date.now() - t };
+    log("baseline", { cmd, pass: res.pass, ms: res.ms, out: tail(res.output, 20) });
+    return res;
   }
 
   const log = (event: string, data: Record<string, unknown> = {}) => {
@@ -256,7 +274,7 @@ export default async function (pi: any) {
     build: plan ? buildView(root, plan, { running, current, working, agents, branch, gateWatch, mainId: session.id, awaiting, cap: capNow() }) : null,
     pipelineEditable: !running, stageTemplates: Object.values(STAGE_TEMPLATES).map((t) => { const sc = t.kind === "command" ? (String(t.run || "").match(/\btools\/[\w./-]+/) || [])[0] : ""; return sc && !existsSync(abs(sc)) ? { ...t, missing: sc } : t; }), pipeline: plan ? pipelineOf(plan) : [],
     agents: agents.filter((a) => a.role !== "main").slice(-12).map((a) => ({ ...a, task: undefined, seconds: Math.round(((a.ended || Date.now()) - a.started) / 1000) })), changed: changedSinceAccepted(), tests: testFiles(root), product: productFiles(),
-    exists: Object.fromEntries(["factory/draft/DECISIONS.md", "factory/CONTRACT.md", "factory/plan.json", "factory/IMPROVEMENTS.md"].map((f) => [f, existsSync(abs(f))])), session, sessions: sessionList(), question: pending ? { id: pending.id, question: pending.question, options: pending.options, recommended: pending.recommended } : null, flow: plan ? flowPreview(plan) : null, stages: STAGES.map((st) => ({ id: st.id, title: st.title })), chat: chat.slice(-200), working, awaiting,
+    exists: Object.fromEntries(["factory/draft/DECISIONS.md", "factory/CONTRACT.md", "factory/plan.json", "factory/IMPROVEMENTS.md", DISCOVERY, TESTS, CHANGE].map((f) => [f, existsSync(abs(f))])), session, sessions: sessionList(), question: pending ? { id: pending.id, question: pending.question, options: pending.options, recommended: pending.recommended } : null, flow: plan ? flowPreview(plan) : null, stages: stagesFor(modeNow()).map((st) => ({ id: st.id, title: st.title, prompt: promptFor(st.id, modeNow()) })), mode: modeNow(), repo: repoInfo ? { ...repoInfo, tracked: repoInfo.tracked.length } : null, chat: chat.slice(-200), working, awaiting,
     approaches: approachState(), spent: { runTokens: tokensOut, cap: plan?.cap?.runTokens || 0, msTokens, msCap: plan?.budget?.tokens || 0 },
     commands: Object.entries(plan?.commands || {}).map(([name, c]) => ({ name, description: c.description, takesArgs: c.run.includes("{args}") })) });
   // Metrics are pushed, not polled: whatever changes the numbers (a finished model turn of pi or of a worker, a logged
@@ -405,6 +423,16 @@ export default async function (pi: any) {
     const lock = checkApprovals();
     if (!lock.ok) return ctx.ui.notify(`factory: cannot run. approvals: ${lock.problems.join("; ")}`, "error");
     if (running || scanning) return ctx.ui.notify("factory: a run is already active (use /factory stop first)", "warning");
+    // Never sweep the human's uncommitted work into the factory's first commit. On the factory's own branch, uncommitted work is the factory's.
+    if (plan!.git !== false) {
+      const repo = await inspectRepo(root, shell); const odd = repo.commits && repo.branch !== factoryBranch() ? strangers(repo.dirty, plan!.approved) : [];
+      if (odd.length) { log("dirty", { files: odd.slice(0, 50) }); return ctx.ui.notify(`factory: cannot run. ${odd.length} file${odd.length === 1 ? " has" : "s have"} uncommitted changes that are not part of the plan. Commit or stash them first, the factory never commits them: ${odd.slice(0, 12).join(", ")}${odd.length > 12 ? ` and ${odd.length - 12} more` : ""}`, "error"); }
+    }
+    // A change starts from a green baseline: the first run after an approval checks the existing suite before anything is built.
+    if (plan!.baseline?.run && !lastEvent((e) => e.event === "run")) {
+      const b = await baseline(plan!.baseline.run);
+      if (!b.pass) return ctx.ui.notify(`factory: cannot run. The existing suite (baseline \`${plan!.baseline.run}\`) is red before any change. Leave the known failures out of the baseline in the plan, or fix them first:\n${tail(b.output, 12)}`, "error");
+    }
     tryStop("a new run started");
     scanning = true; pushState(); ctx.ui.notify("factory: scanning gates… (a browser gate can take ~15 s)", "info");
     approvalsAtStart = readFileSync(abs(APPROVALS), "utf8");
@@ -421,13 +449,13 @@ export default async function (pi: any) {
     await gitSetup();
     const next = await advance(0).finally(() => { scanning = false; });
     if (!running) return;
-    if (next.index === -1) { if (plan!.checker) await runChecker(); return stop(ctx, `all ${plan!.milestones.length} gates are green`); }
+    if (next.index === -1) { const why = await finishChange(); if (why) return stop(ctx, why, "warning"); if (plan!.checker) await runChecker(); return stop(ctx, `all ${plan!.milestones.length} gates are green`); }
     startMilestone(next.index);
     pi.sendUserMessage(enter(plan!.milestones[current], next.result!));
   }
   async function openWindow(ctx: any) {
     if (win) { pushState(); return ctx.ui.notify("factory: the window is already open", "info"); }
-    noteSession(ctx, "window");
+    noteSession(ctx, "window"); refreshRepo().catch(() => {});
     const g = await loadGlimpse(); const { open } = g.mod;
     const host = factoryApp(g.entry); const before = process.env.GLIMPSE_BINARY_PATH;
     if (host) process.env.GLIMPSE_BINARY_PATH = host;   // only for this window: other extensions keep the stock host
@@ -495,7 +523,7 @@ export default async function (pi: any) {
           setTimeout(() => pi.sendUserMessage("/factory restart", { expandPromptTemplates: true }), 900);
         }
         else if (msg.type === "chat") { if (planning?.autoFix) { planning.autoFix = undefined; savePlanning(); } if (pending) { const p = pending; pending = null; addChat("user", String(msg.text || "")); p.resolve(String(msg.text || "")); } else say(String(msg.text || ""), ctx); }
-        else if (msg.type === "new") { triage = null; startPlanning(String(msg.idea || ""), ctx); }
+        else if (msg.type === "new") { triage = null; await startPlanning(String(msg.idea || ""), ctx, msg.mode === "change" || msg.mode === "new" ? msg.mode : undefined); }
         else if (msg.type === "triage") await runTriage(String(msg.idea || ""), ctx);
         else if (msg.type === "triage-clear") { triage = null; pushState(); }
         else if (msg.type === "start-light") startLight(String(msg.idea || ""), ctx);
@@ -693,23 +721,38 @@ export default async function (pi: any) {
     if (!planning) return;
     // A rework repairs an approved plan: it is checked as a whole and goes straight back to approval, no planning stage is repeated.
     if (planning.rework && planning.stage !== "approve") { planning.problems = [...await checkStage(root, "contract", shell), ...await checkStage(root, "plan", shell)]; loadPlanOnly(); savePlanning(); return; }
-    planning.problems = planning.light && planning.stage === "light" ? await checkLight(root, shell) : planning.stage === "testcheck"
+    planning.problems = planning.light && planning.stage === "light" ? await checkLight(root, shell) : planning.stage === "testcheck" && planning.mode === "change"
+      // A change has no throwaway reference: its tests were run on the real code at the tests stage. What is left is the quick look for tests that cannot pass.
+      ? (planning.quick?.state === "done" && !planning.quick.findings.length ? [] : [planning.quick?.findings?.length ? `The quick check found tests that cannot pass:\n- ${planning.quick.findings.join("\n- ")}` : "The tests have not been checked yet (Test check runs the quick check)"])
+      : planning.stage === "testcheck"
       ? (planning.testcheck?.ok ? [] : [planning.testcheck ? "The test check did not pass (see its result)" : "The tests have not been checked yet"])
       : planning.stage === "approve" ? [] : await checkStage(root, planning.stage as StageId, shell);
     loadPlanOnly(); savePlanning();
   }
   const loadPlanOnly = () => { try { plan = existsSync(abs(PLAN)) ? JSON.parse(readFileSync(abs(PLAN), "utf8")) : null; } catch { plan = null; } };
-  function startPlanning(idea: string, ctx: any) {
+  /**
+   * Start planning. In an existing project (a git root with commits and files of its own) planning is a change and starts with Discovery,
+   * unless the human chose a new product. A change never starts on a dirty tree: the human's uncommitted work is theirs.
+   */
+  async function startPlanning(idea: string, ctx: any, chosen?: Mode) {
     if (!idea.trim()) return ctx.ui.notify("factory: describe what to build, e.g. /factory new a 3D Rubik's cube with shuffle and solve", "warning");
     if (running) return ctx.ui.notify("factory: a run is active", "warning");
-    planning = { active: true, idea: idea.trim(), stage: "interview", problems: ["the interview has not finished yet"] };
-    mkdirSync(abs("factory/draft"), { recursive: true }); savePlanning(); noteSession(ctx, "planning"); log("planning", { stage: "interview", session: session.id });
-    say(stagePrompt("1-interview.md", { idea: planning.idea }, root), ctx);
+    const repo = await refreshRepo(); const mode: Mode = chosen || (repo.existing ? "change" : "new");
+    if (mode === "change" && !repo.existing) return ctx.ui.notify(`factory: this folder is not an existing project the factory can change (${repo.reason}). Use New product instead`, "warning");
+    if (mode === "change" && repo.dirty.length) { log("dirty", { files: repo.dirty.slice(0, 50) }); return ctx.ui.notify(`factory: cannot start a change on a dirty working tree. Commit or stash these first, the factory never commits them: ${repo.dirty.slice(0, 12).join(", ")}${repo.dirty.length > 12 ? ` and ${repo.dirty.length - 12} more` : ""}`, "error"); }
+    const first = mode === "change" ? "discovery" : "interview";
+    planning = { active: true, idea: idea.trim(), mode, stage: first, problems: [`the ${first} has not finished yet`] };
+    mkdirSync(abs("factory/draft"), { recursive: true }); savePlanning(); noteSession(ctx, "planning"); log("planning", { stage: first, mode, session: session.id });
+    say(stagePrompt(promptFor(first, mode), { idea: planning.idea, summary: repoSummary(repo.tracked) }, root), ctx);
   }
+  /** What this folder is (an existing project, a new one, dirty or not): shown on the Start tab, refreshed when planning starts or the window opens. */
+  let repoInfo: Repo | null = null;
+  const refreshRepo = async () => { repoInfo = await inspectRepo(root, shell); pushState(); return repoInfo; };
+  const modeNow = (): Mode => (planning?.active ? planning.mode : plan?.mode) || "new";
   // What the human accepted, file by file: a hash, and a copy to compare against later.
   const ACCEPTED = "factory/.accepted";
   const stageFiles = (stage: string): string[] =>
-    stage === "interview" ? ["factory/draft/DECISIONS.md"] : stage === "contract" ? ["factory/CONTRACT.md"] : stage === "tests" ? testFiles(root)
+    stage === "discovery" ? [DISCOVERY] : stage === "interview" ? ["factory/draft/DECISIONS.md"] : stage === "contract" ? ["factory/CONTRACT.md"] : stage === "tests" ? [...testFiles(root), ...(existsSync(abs(TESTS)) ? [TESTS] : [])]
     : stage === "plan" ? [PLAN, ...productFiles().filter((f) => f.startsWith("tools/"))] : [];
   function recordAccepted(stage: string) {
     if (!planning) return;
@@ -720,8 +763,8 @@ export default async function (pi: any) {
   /** Files that are not what the human accepted any more. Stages accepted before this record existed get today's state as their baseline. */
   function changedSinceAccepted(): string[] {
     if (!planning?.active || planning.light) return [];
-    const now = STAGES.findIndex((x) => x.id === planning!.stage); let added = false;
-    for (const st of STAGES.slice(0, now)) for (const f of stageFiles(st.id)) if (existsSync(abs(f)) && !(planning.accepted || {})[f]) { recordAccepted(st.id); added = true; break; }
+    const order = stagesFor(planning.mode || "new"); const now = order.findIndex((x) => x.id === planning!.stage); let added = false;
+    for (const st of order.slice(0, now)) for (const f of stageFiles(st.id)) if (existsSync(abs(f)) && !(planning.accepted || {})[f]) { recordAccepted(st.id); added = true; break; }
     if (added) savePlanning();
     return Object.entries(planning.accepted || {}).filter(([f, h]) => !existsSync(abs(f)) || hashFile(f) !== h).map(([f]) => f);
   }
@@ -747,10 +790,10 @@ export default async function (pi: any) {
     if (planning.problems.length && !(skip && planning.stage === "testcheck")) return ctx.ui.notify(`factory: this stage is not done:\n- ${planning.problems.join("\n- ")}`, "warning");
     recordAccepted(planning.stage);
     if (skip && planning.stage === "testcheck") { planning.testcheck = { ...(planning.testcheck || {}), skipped: true }; log("testcheck-skipped", { quick: planning.quick?.state === "done" ? "clean" : "none" }); }
-    const i = STAGES.findIndex((st) => st.id === planning!.stage); const next = STAGES[Math.min(i + 1, STAGES.length - 1)];
+    const order = stagesFor(planning.mode || "new"); const i = order.findIndex((st) => st.id === planning!.stage); const next = order[Math.min(i + 1, order.length - 1)];
     planning.stage = next.id; planning.autoFix = undefined; planning.problems = next.prompt ? ["pi has not finished this stage yet"] : []; savePlanning(); log("planning", { stage: next.id });
     if (next.id === "plan") installStarter();
-    if (next.prompt) say(stagePrompt(next.prompt, { idea: planning.idea }, root), ctx);
+    if (next.prompt) say(stagePrompt(promptFor(next.id, planning.mode || "new"), { idea: planning.idea }, root), ctx);
   }
   /**
    * Every project starts with deterministic checks in place: a linter that runs after each edit, command rules,
@@ -766,6 +809,12 @@ export default async function (pi: any) {
         approved: ["factory/CONTRACT.md", "factory/plan.json", "factory/acceptance/**", "tools/**"], locked: ["factory/**", "tools/**"],
         maxAttempts: 4, parallel: 3, checker: true, budget: { minutes: 20, turns: 40, tokens: 40000, maxOverruns: 2 }, cap: { runTokens: 300000 },
         milestones: [], humanGates: [], ...starter };
+      if (planning?.mode === "change") {
+        // A change starts from what Discovery found: its commands, the existing suite as the baseline, and installing from the lock file allowed.
+        const ch = changeStarter(root);
+        Object.assign(skeleton, { mode: "change", baseline: ch.baseline, approved: [...skeleton.approved, ...ch.approved], locked: [...skeleton.locked, ...ch.locked],
+          commands: { ...skeleton.commands, ...ch.commands }, rules: [...ch.rules, ...skeleton.rules] });
+      }
       writeFileSync(abs(PLAN), JSON.stringify(skeleton, null, 2) + "\n");
     }
     loadPlanOnly(); log("starter-installed", { files: ["tools/lint.mjs", PLAN] });
@@ -792,6 +841,7 @@ export default async function (pi: any) {
   /** Test the tests without trusting anyone: a fresh worker builds a reference in a temp folder, then mechanical mutants must make the tests fail. */
   async function runTestcheck(ctx: any) {
     if (!planning?.active || working) return ctx.ui.notify("factory: the test check needs an idle planning session", "warning");
+    if (planning.mode === "change") { await runQuick(ctx); return refreshProblems(); }
     const files = testFiles(root).filter((f) => !isSlow(root, f));
     const tmp = mkdtempSync(join(tmpdir(), "pi-factory-ref-"));
     cpSync(abs("factory"), join(tmp, "factory"), { recursive: true });
@@ -923,6 +973,19 @@ export default async function (pi: any) {
     if (always || !(await git(["diff", "--cached", "--quiet"])).ok) await git([...ident, "commit", "-q", "--allow-empty", "-m", msg]);
     return (await git(["rev-parse", "--short", "HEAD"])).out;
   }
+  const factoryBranch = () => `factory/${(plan!.name || folderName()).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "build"}`;
+  /** A change ends with factory/CHANGE.md (fit for a pull request), after the whole existing suite, when the plan names one, is green. Returns why to stop, or "". */
+  async function finishChange(): Promise<string> {
+    if (plan!.mode !== "change") return "";
+    if (plan!.baseline?.full && !(await baseline(plan!.baseline.full)).pass) return `every gate is green, but the whole existing suite (\`${plan!.baseline.full}\`) is red, so it needs the human`;
+    const g = sinceApproved().find((e) => e.event === "git" && e.on); const start = gitOn ? g?.commit || "" : "";
+    const lines = async (args: string[]) => (start ? (await git(args)).out.split("\n").filter(Boolean) : []);
+    const files = await lines(["diff", "--name-only", start, "HEAD", "--", ".", ":(exclude)factory"]);
+    const commits = await lines(["log", "--format=%h %s", `${start}..HEAD`]);
+    writeFileSync(abs(CHANGE), changeSummary({ contract: readFileSync(abs(plan!.contract), "utf8"), tests: readTests(root), files, commits, base: g?.base || "", branch }));
+    log("change-summary", { files: files.length, commits: commits.length }); await commitAll("factory: CHANGE.md");
+    return "";
+  }
   /** The run works on its own branch (factory/<project>), so the human's branch stays as it was until they merge. */
   async function gitSetup(): Promise<void> {
     gitOn = false; branch = "";
@@ -934,7 +997,7 @@ export default async function (pi: any) {
       ident = (await git(["config", "user.email"])).out ? [] : ["-c", "user.name=pi-factory", "-c", "user.email=pi-factory@localhost"];
       const have = existsSync(abs(".gitignore")) ? readFileSync(abs(".gitignore"), "utf8").split("\n") : []; const missing = IGNORE.filter((l) => !have.includes(l));
       if (missing.length) appendFileSync(abs(".gitignore"), `${have.length && have[have.length - 1] !== "" ? "\n" : ""}${missing.join("\n")}\n`);
-      const want = `factory/${(plan!.name || folderName()).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "build"}`;
+      const want = factoryBranch(); const base = (await git(["branch", "--show-current"])).out;
       if (!(await git(["rev-parse", "--verify", "-q", "HEAD"])).ok) await git(["symbolic-ref", "HEAD", `refs/heads/${want}`]);
       else if ((await git(["branch", "--show-current"])).out !== want) {
         const exists = (await git(["rev-parse", "--verify", "-q", `refs/heads/${want}`])).ok;
@@ -942,7 +1005,7 @@ export default async function (pi: any) {
         if (!r.ok) { log("git", { on: false, why: r.out.slice(0, 200) }); return; }
       }
       await git(["worktree", "prune"]);
-      gitOn = true; branch = want; const start = await commitAll("factory: start of run"); log("git", { on: true, branch, commit: start });
+      gitOn = true; branch = want; const start = await commitAll("factory: start of run"); log("git", { on: true, branch, base: base === want ? readEvents(root).reverse().find((e) => e.event === "git" && e.base)?.base || "" : base, commit: start });
     } catch (e: any) { gitOn = false; log("git", { on: false, why: String(e?.message || e).slice(0, 200) }); }
   }
   type Worktree = { dir: string; branch: string };
@@ -1241,7 +1304,8 @@ export default async function (pi: any) {
       const why: string[] = [];
       if (st.check) { const r = await pi.exec("bash", ["-c", st.check], { cwd: root, timeout: 300_000 }); if (r.code !== 0) why.push(`$ ${st.check}\n${tail(`${r.stdout || ""}${r.stderr || ""}`.trim(), 15)}`); }
       const v = verdicts.get(`${m.id}/${st.id}`); if (v && v !== "done" && v !== "deviation") why.push(`the last worker ended as: ${v}`);
-      const named = gateOutput.split("\n").filter((l) => st.files.some((f) => l.includes(f)));
+      // Only lines that are not a pass name a culprit: `ok 1 - a.js parses` or `PASS a.js` says the step's part works (#14).
+      const named = gateOutput.split("\n").filter((l) => !PASS_LINE.test(l) && st.files.some((f) => l.includes(f)));
       if (named.length) why.push(`the gate output names your files:\n${named.slice(0, 8).join("\n")}`);
       if (why.length) out.set(st.id, why.join("\n"));
     }
@@ -1461,6 +1525,11 @@ export default async function (pi: any) {
       if ((SPAWNED && outsideTool(event.toolName)) || no) log(no ? "regulated" : "tool-call", { tool: event.toolName, ...(no ? { rule: no.rule } : {}), input: JSON.stringify(early).slice(0, 200) });
       if (no) return { block: true, reason: no.reason };
     }
+    // Discovery reads the existing project and writes only under factory/.
+    if (planning?.active && planning.stage === "discovery" && !SPAWNED) {
+      const why = discoveryBlock(event.toolName, early, rel);
+      if (why) { log("blocked", { tool: event.toolName, stage: "discovery", path: early.path ? rel(early.path) : undefined }); return { block: true, reason: why }; }
+    }
     if (!plan) return;
     const input = event.input || {};
     if (WORKER_FILES && WRITE_TOOLS.has(event.toolName) && input.path && !WORKER_FILES.includes(rel(input.path)) && !rel(input.path).startsWith("scratch/")) {
@@ -1645,6 +1714,7 @@ export default async function (pi: any) {
       const next = await advance(current);   // starts at this milestone: its green gate still has to pass the pipeline
       if (!running) return;
       if (next.index === -1) {
+        const why = await finishChange(); if (why) { stop(ctx, why, "warning"); return; }
         if (plan.checker) await runChecker();
         const human = (plan.humanGates || []).map((g) => `- ${g}`).join("\n");
         stop(ctx, `all ${plan.milestones.length} gates are green. Human gates left:\n${human}`);
@@ -1669,7 +1739,12 @@ export default async function (pi: any) {
       loadPlan(ctx.cwd);
       const [cmd, ...restArgs] = (args || "status").trim().split(/\s+/); const rest = restArgs.join(" ");
       if (cmd === "ui") { if (!ctx.hasUI) return ctx.ui.notify("factory: the window needs interactive pi", "error"); ideaDraft = rest; return openWindow(ctx); }
-      if (cmd === "new") { if (ctx.hasUI && !win) { try { await openWindow(ctx); } catch { /* no window: questions fall back to the terminal */ } } return startPlanning(rest, ctx); }
+      if (cmd === "new") {
+        if (ctx.hasUI && !win) { try { await openWindow(ctx); } catch { /* no window: questions fall back to the terminal */ } }
+        // --change / --product override what the folder looks like: a change to this project, or a new product.
+        const flag = /^--(change|product)\b\s*/.exec(rest);
+        return startPlanning(flag ? rest.slice(flag[0].length) : rest, ctx, flag ? (flag[1] === "change" ? "change" : "new") : undefined);
+      }
       if (cmd === "restart") {
         if (!planning?.idea) return ctx.ui.notify("factory: nothing to restart (use /factory new <idea>)", "warning");
         if (existsSync(abs(APPROVALS))) return ctx.ui.notify("factory: this project is approved. Use Reopen planning to change it; restart is for planning that was never approved.", "warning");
