@@ -112,9 +112,8 @@ Every picture in `docs/img/` is the real window page (`web/index.html`), filled 
 
 | Pictures | Source | Made by |
 |---|---|---|
-| 01–04, 06, 07, 08, 09 | A real run on a Mac: the Rubik's cube project, built with a local Qwen model. | `scripts/doc-shots.mjs` on that project, which only exists on that Mac. Retaking them is issue #10. |
-| 05, 06c, 10, 11-change-start, 12-discovery, 13-bundle, 14-bundle-gate | Sample projects in `scripts/`: `sample-project` (hand-written plan and logs), `sample-change` and `sample-bundle` (copied and inspected by the harness's own code; run `npm run bundle-tools` first). | `scripts/doc-shots.mjs scripts/sample-project <out>` |
-| 05b | The sample project too, but the committed picture differs from what the script makes today (#22). | `scripts/doc-shots.mjs scripts/sample-project <out>` |
+| 01–04, 06, 07, 08, 09 | A real run on a Mac: the Rubik's cube project, built with a local Qwen model. | `scripts/doc-shots.mjs` on that project, which only exists on that Mac. They are kept as they are; the Flow and Pipeline pictures come from the sample project instead (#10 closed). |
+| 05, 05b, 06c, 10, 11-change-start, 12-discovery, 13-bundle, 14-bundle-gate | Sample projects in `scripts/`: `sample-project` (hand-written plan and logs), `sample-change` and `sample-bundle` (copied and inspected by the harness's own code; run `npm run bundle-tools` first). 05b scrolls itself to the running milestone, so it comes out byte for byte. | `scripts/doc-shots.mjs scripts/sample-project <out>` |
 | 11-flow-graph, 12-build-parallel, 13-flow-graph-running, 14-pipeline-graph | `scripts/sample-graph-project`: a real run of the harness with git, gates and stages, whose workers are the scripted fake pi. | `scripts/sample-graph.mjs`, then `scripts/doc-shots.mjs scripts/sample-graph-project <out>` |
 | 15 | The self-hosted run that fixed #11–#13 (project files of that run). | `scripts/self-host/shot.mjs` |
 | 16–21 | `scripts/sample-flow/`: real harness runs with company flows, the BMad pack, a pack fetched from a local git tag, and `/factory adapt`, with the scripted fake pi as the model. | `scripts/sample-flow.mjs`, then `scripts/flow-shots.mjs <out> --png [numbers]` |
