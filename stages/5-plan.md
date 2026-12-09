@@ -24,6 +24,15 @@ The harness has written the starter into `factory/plan.json` (keys `lint`, `rule
   `expect` is a short text the answer must contain. Use only commands the contract allows; do not add a dependency for this.
 - **Rules.** Add a `rules` entry only for something the contract forbids. Each needs a reason that says what to do instead.
 
+## Bundle: ready-made checks for this kind of project
+A bundle brings lint, an architecture check at every gate, commands and prompts that fit a kind of project, already tested. Available:
+{bundles}
+
+If one fits the contract (its language and its structure), add it to plan.json with its version: `"bundles": ["ts-three-tier@1.0.0"]`. If none fits, leave `bundles` out: the starter is enough. Never pick a bundle the contract contradicts (another language, other folders). When the choice is not clear, ask with `ask_human`, your recommendation first.
+- The plan check copies the bundle into `tools/bundle/<id>/` and checks it; the human approves it with the plan. Read its `bundle.json`: its layers (the folders each layer owns, and which layer may use which) bind your step files. Put each file in the layer the bundle says.
+- If the bundle needs tools (`requires`), run the project command `bundle-tools` once through the `check` tool: it installs exactly the versions the bundle was tested with. That is the only install allowed.
+- Your own `tools/lint-rules.mjs` still comes on top: the bundle's rules are general, yours come from this contract. Do not copy the bundle's rules into it.
+
 Shape of the parts you write (the starter keys stay as they are):
 ```json
 { "name": "…",

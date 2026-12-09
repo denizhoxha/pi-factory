@@ -37,9 +37,15 @@
       ],
       "score": 89
     },
-    "starter/lint.mjs": {
+    "bundles/js-plain/lint.mjs": {
       "tests": [
         "test/unit/lint.test.ts"
+      ],
+      "score": 100
+    },
+    "bundles.ts": {
+      "tests": [
+        "test/unit/bundles.test.ts"
       ],
       "score": 100
     }

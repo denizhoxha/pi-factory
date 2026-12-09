@@ -11,7 +11,7 @@
 <body>
 <header class="top"><div class="in">
   <a class="brand" href="index.html"><img src="img/icon.png" alt="">pi-factory</a>
-  <nav aria-label="Pages"><a href="getting-started.html">Getting started</a><a href="how-it-works.html" aria-current="page">How it works</a><a href="window.html">The window</a><a href="reference.html">Reference</a><a href="acknowledgements.html">Acknowledgements</a><a href="https://github.com/denizhoxha/pi-factory">GitHub</a></nav>
+  <nav aria-label="Pages"><a href="getting-started.html">Getting started</a><a href="how-it-works.html" aria-current="page">How it works</a><a href="window.html">The window</a><a href="reference.html">Reference</a><a href="writing-bundles.html">Writing a bundle</a><a href="acknowledgements.html">Acknowledgements</a><a href="https://github.com/denizhoxha/pi-factory">GitHub</a></nav>
 </div></header>
 <main>
 <div class="kicker">How it works</div>
@@ -97,6 +97,18 @@
 <figure><img src="img/13-flow-graph-running.png" alt="The Flow tab during a run of a plan with needs: M1 is merged; M2 and M3 are both marked running, building in their worktrees; M4 waits for both. Below, M1's stages: Lint, Review and Security side by side, End to end under Lint and Review." width="2880" height="1800"><figcaption><b>Two milestones in flight.</b> Notice M2 and M3 in one column, both <b>▶ building in its worktree</b>, and the two arrows into M4: it starts only when both are merged. Below, Lint, Review and Security run side by side; End to end waits for Lint and Review.</figcaption></figure>
 <p><b>What is still fixed.</b> The two bounded loops (rework after a red gate, fix and check after a finding) are unchanged. Edges carry no conditions. A <code>needs</code> may only name a milestone or stage listed before it. Without git there is one folder, so a graph plan runs one milestone at a time, in listed order, and its stages one at a time. A light plan has one milestone.</p>
 <p>The run also watches itself. Two or more signs that the <i>plan</i> is wrong, rather than the work, pause it before another worker starts: workers that report blockers, rework rounds without a single new passing test, files changed that no step lists.</p>
+
+<h2 id="bundles">Bundles: checks that fit the kind of project</h2>
+<p>The plan stage offers <b>bundles</b>: the checks a kind of project needs, written and tested once instead of invented per run. The planner proposes one that fits the contract (and, in an existing project, its files); you approve it with the plan. It is copied into <code>tools/bundle/</code> and locked, so a later version of the bundle cannot change an approved run.</p>
+<table class="wrapfirst">
+  <tr><th>When</th><th>What runs</th></tr>
+  <tr><td>After each edit</td><td>The starter linter with the bundle's rules and your contract's rules (<code>tools/lint-rules.mjs</code>), then the bundle's other linters (for <code>ts-three-tier</code>: ESLint). A problem goes straight back to the model.</td></tr>
+  <tr><td>At each gate</td><td>After the acceptance tests are green, the bundle's <b>architecture check</b>, which needs the whole import graph. A forbidden import makes the milestone red, with a message that names the allowed directions, and the normal rework loop takes it from there.</td></tr>
+  <tr><td>Review</td><td>A bundle may bring its own reviewer prompt; <code>ts-three-tier</code>'s also asks whether code sits in the right layer.</td></tr>
+</table>
+<p>Bundle rules are general; your contract's rules are specific, and they come on top: the plan's own lint, rules and commands always win over a bundle's.</p>
+<pre><code>src/ui/page.ts imports src/data/db.ts [architecture] the ui layer may not use the data layer.
+Allowed directions: ui → api, api → data. Go through the api layer instead.</code></pre>
 
 <h2 id="regulator">What workers may do</h2>
 <p>A worker is a model with a shell. Three checks, all code, stand between it and your machine:</p>

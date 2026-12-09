@@ -1,0 +1,26 @@
+{
+  "name": "notes",
+  "contract": "factory/CONTRACT.md",
+  "approved": ["factory/CONTRACT.md", "factory/plan.json", "factory/acceptance/**", "tools/**"],
+  "locked": ["factory/**", "tools/**"],
+  "maxAttempts": 4,
+  "parallel": 3,
+  "checker": true,
+  "budget": { "minutes": 20, "turns": 40, "tokens": 40000, "maxOverruns": 2 },
+  "cap": { "runTokens": 300000 },
+  "bundles": ["ts-three-tier@1.0.0"],
+  "milestones": [
+    { "id": "M1", "goal": "Store notes and list them through the api (R1-R3).", "gate": "node factory/acceptance/m1-notes.test.mjs",
+      "steps": [
+        { "id": "store", "goal": "src/data/notes.ts: keep notes in a JSON file; add, list, remove.", "files": ["src/data/notes.ts"] },
+        { "id": "api", "goal": "src/api/notes.ts: list newest first, reject empty notes.", "files": ["src/api/notes.ts"], "needs": ["store"] }
+      ] },
+    { "id": "M2", "goal": "Show the notes in the page and add one from a form (R4-R5).", "gate": "node factory/acceptance/m2-page.test.mjs",
+      "steps": [
+        { "id": "list", "goal": "src/ui/list.ts: draw the notes the api returns.", "files": ["src/ui/list.ts"] },
+        { "id": "page", "goal": "index.html: the form and the list.", "files": ["index.html"], "needs": ["list"] }
+      ] }
+  ],
+  "tryout": { "kind": "web", "start": "static", "url": "/index.html" },
+  "humanGates": ["Adding a note shows it at the top of the list."]
+}

@@ -28,6 +28,8 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci --ignore-scripts
+      - name: Tools of the shipped bundles (for their tests)
+        run: npm run bundle-tools
       - name: Type check
         run: npm run typecheck
       - name: Lint
@@ -53,4 +55,5 @@ jobs:
           node-version: "22"
           cache: npm
       - run: npm ci --ignore-scripts
+      - run: npm run bundle-tools
       - run: npm run test:mutation
