@@ -182,6 +182,11 @@ export async function checkStage(root: string, stage: StageId, exec: Exec): Prom
   const st = projectFlow(root, projectMode(root)).stages.find((s) => s.id === stage);
   const p: string[] = [];
   for (const name of st?.checks || []) {
+    if (typeof name !== "string") {   // a project's own check (#47): a command, exit 0 passes
+      const r = await exec(name.run, root, (name.timeoutSec ?? 120) * 1000);
+      if (r.code !== 0) p.push(`${name.about || name.run} failed (exit ${r.code}): ${r.out.trim().split("\n").slice(-5).join(" | ").slice(0, 400)}`);
+      continue;
+    }
     const c = CHECKS[name];
     if (!c) { p.push(`the flow names the check "${name}", which does not exist`); continue; }
     if (c.ifClean && p.length) continue;

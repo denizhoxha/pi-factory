@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CORE_STAGES, FLOWS, INSTALLED_FLOWS, KINDS, MODE_FLOWS, RESOLVED, flowFaults, flowFor, loaderFor, projectFlow, readFlow, resolveFlow, resolveFor, validateFlow, type Flow } from "../../flow.ts";
+import { CORE_STAGES, FLOWS, INSTALLED_FLOWS, KINDS, MODE_FLOWS, PROJECT_FLOW, RESOLVED, cmd, flowFaults, flowPipeline, projectRaw, startFlow, flowFor, loaderFor, projectFlow, readFlow, resolveFlow, resolveFor, validateFlow, type Flow } from "../../flow.ts";
 import { CHECKS, checkStage, promptFor, stagesFor } from "../../planning.ts";
 import { REPO, fakeExec, project } from "../helpers.ts";
 
@@ -199,4 +199,110 @@ describe("validateFlow (#46)", () => {
   test("shape faults come first, marked shape", () => {
     assert.deepEqual(validateFlow(edit("interview", { checks: ["ghost"] }), names, exists), ['shape: stage "interview" names the check "ghost", which does not exist']);
   });
+});
+
+describe("a project's own flow (#47)", () => {
+  const base = raw("base", [
+    { id: "contract", title: "Contract", kind: "ask", prompt: "c.md", checks: ["a"], beforeAccept: ["echo base"], skills: ["s1"] },
+    { id: "import", kind: "command", run: "old" },
+  ], { hooks: { beforeCommit: ["lint"], on: { done: ["n1"], weird: ["w"] } }, pipeline: { add: [{ id: "sec", kind: "command", run: "x" }] } });
+  test("a child adds checks, skills, hooks and build stages after its parent's, and may change a command", () => {
+    const child = raw("child", [
+      { id: "contract", checks: ["a", { run: "grep -q Owner CONTRACT.md" }, { run: "grep -q Owner CONTRACT.md" }], skills: ["s1", "s2"], beforeAccept: [{ run: "echo base" }, "echo mine"] },
+      { id: "import", run: "new" },
+    ], { extends: "base@1.0.0", hooks: { beforeCommit: [{ run: "lint" }, "licence"], on: { done: ["n2"], delivered: ["d"] } }, pipeline: { add: [{ id: "e2e", kind: "command", run: "y" }] } });
+    const f = resolveFlow(child, loader([base]));
+    const c = f.stages.find((s) => s.id === "contract")!;
+    assert.deepEqual(c.checks, ["a", { run: "grep -q Owner CONTRACT.md" }]);
+    assert.deepEqual(c.skills, ["s1", "s2"]);
+    assert.deepEqual(c.beforeAccept, [{ run: "echo base" }, { run: "echo mine" }]);
+    assert.equal(f.stages.find((s) => s.id === "import")!.run, "new");
+    assert.deepEqual(f.hooks, { beforeCommit: [{ run: "lint" }, { run: "licence" }], on: { done: [{ run: "n1" }, { run: "n2" }], weird: [{ run: "w" }], delivered: [{ run: "d" }] } });
+    assert.deepEqual(f.pipeline!.add.map((p) => p.id), ["sec", "e2e"]);
+  });
+  test("a child without hooks or build stages, of a parent without them, has none; untouched fields stay", () => {
+    const parent = raw("p", [{ id: "contract", kind: "ask", prompt: "c.md", checks: [] }]);
+    const f = resolveFlow(raw("c", [{ id: "contract", title: "Contract!" }, { id: "brief", before: "contract", skills: ["k"] }], { extends: "p@1.0.0" }), loader([parent]));
+    assert.equal("hooks" in f, false); assert.equal("pipeline" in f, false);
+    assert.deepEqual(f.stages[0], { id: "brief", title: "brief", kind: "ask", prompt: "", produces: "", checks: [], skills: ["k"] });
+    assert.deepEqual(Object.keys(f.stages[1]).sort(), ["checks", "id", "kind", "produces", "prompt", "title"]);
+    const g = resolveFlow(raw("c", [], { extends: "p@1.0.0", hooks: { on: {} } }), loader([parent]));
+    assert.equal("hooks" in g, false);
+  });
+  test("the project flow file: none, a flow with defaults, and which flow planning starts with", () => {
+    const dir = project();
+    assert.equal(projectRaw(dir), null);
+    assert.equal(startFlow(dir, "new").ref, "standard@1.0.0");
+    assert.equal(startFlow(dir, "change").flow.stages[0].id, "discovery");
+    mkdirSync(join(dir, "factory"), { recursive: true }); writeFileSync(join(dir, PROJECT_FLOW), JSON.stringify({ extends: "standard@1.0.0", stages: [{ id: "brief", before: "interview" }] }));
+    assert.deepEqual(projectRaw(dir), { id: "project", version: "1.0.0", title: "This project's flow", stages: [{ id: "brief", before: "interview" }], extends: "standard@1.0.0" });
+    const own = startFlow(dir, "new");
+    assert.equal(own.ref, PROJECT_FLOW); assert.equal(own.flow.stages[0].id, "brief");
+    assert.equal(startFlow(dir, "new", "standard@1.0.0").flow.stages[0].id, "interview", "a flow named on the command wins");
+  });
+  test("build stages: the flow's come after the plan's, and replace a plan stage with the same id", () => {
+    const plan = [{ id: "review", n: 1 }, { id: "sec", n: 2 }];
+    assert.deepEqual(flowPipeline(plan, null), plan);
+    assert.deepEqual(flowPipeline(plan, {}), plan);
+    assert.deepEqual(flowPipeline(plan, { pipeline: { add: [{ id: "sec", n: 3 }, { id: "e2e", n: 4 }] } }).map((s: any) => s.n), [1, 3, 4]);
+  });
+  test("cmd: a bare string is a command", () => {
+    assert.deepEqual(cmd("x"), { run: "x" }); const c = { run: "y", timeoutSec: 3 }; assert.equal(cmd(c), c);
+  });
+  test("shape faults of what a project flow adds", () => {
+    const st = (s: any) => ({ id: "x", title: "X", kind: "ask", prompt: "", produces: "", checks: [], ...s });
+    const flow: Flow = { id: "f", version: "1.0.0", title: "f", stages: [
+      st({ id: "own", checks: [{ run: "true" }, { run: " " }, { about: "no run" }] }),
+      st({ id: "conv", kind: "command" }), st({ id: "conv2", kind: "command", run: "ok" }),
+      st({ id: "agent", kind: "agent" }), st({ id: "testcheck", kind: "agent" }),
+      st({ id: "sk", skills: ["here", "gone"], beforeAccept: ["", { run: "fine" }] }),
+      st({ id: "approve", kind: "human", beforeAccept: ["x"] }),
+    ], hooks: { beforeCommit: [{ run: "" }], on: { done: ["ok"], delivered: [""], nope: ["x"] } as any },
+    pipeline: { add: [{ id: "a", kind: "command", run: "r" }, { id: "a", kind: "agent", prompt: "p.md" }, { kind: "agent", prompt: "gone.md" }, { id: "c", kind: "command" }, { id: "d", kind: "other" }] } };
+    assert.deepEqual(flowFaults(flow, [], (f) => f === "p.md", (p) => p === "here"), [
+      'stage "own" has a check without a command to run', 'stage "own" has a check without a command to run',
+      'stage "conv" is a command stage without a command to run',
+      'stage "agent" is an agent stage without a prompt',
+      'stage "sk" uses the skill gone, which does not exist', 'stage "sk" has a beforeAccept hook without a command to run',
+      'stage "approve" cannot have beforeAccept hooks: put them on "plan", or use hooks.on.approved',
+      "a beforeCommit hook has no command to run",
+      'a hook on "delivered" has no command to run',
+      'hooks.on names the event "nope"; the events are approved, delivered, stage-blocked, done',
+      'pipeline.add has a stage without an id, or the id "a" twice',
+      'pipeline.add has a stage without an id, or the id "undefined" twice',
+      'pipeline.add stage "undefined" needs kind "command" with run, or kind "agent" with a prompt that exists',
+      'pipeline.add stage "c" needs kind "command" with run, or kind "agent" with a prompt that exists',
+      'pipeline.add stage "d" needs kind "command" with run, or kind "agent" with a prompt that exists',
+    ]);
+    assert.deepEqual(flowFaults({ ...flow, stages: [], hooks: { on: { done: undefined } } as any, pipeline: { add: [null] } }, [], () => true),
+      ['pipeline.add has a stage without an id, or the id "undefined" twice', 'pipeline.add stage "undefined" needs kind "command" with run, or kind "agent" with a prompt that exists']);
+    const good = flowFor("new");
+    assert.deepEqual(validateFlow({ ...good, stages: good.stages.map((s) => (s.id === "interview" ? { ...s, skills: ["gone"] } : s)) }, Object.keys(CHECKS), () => true, () => false),
+      ['shape: stage "interview" uses the skill gone, which does not exist']);
+  });
+  test("checkStage runs a project's own check: exit 0 passes, anything else is a finding with the end of its output", async () => {
+    const dir = project({ [RESOLVED]: JSON.stringify({ ...flowFor("new"), stages: [{ id: "contract", title: "C", kind: "ask", prompt: "", produces: "", checks: [
+      { run: "check-owner", about: "an owner is named" }, { run: "check-slow", timeoutSec: 2 }] }] }) });
+    const seen: [string, number][] = [];
+    const exec = async (c: string, _cwd: string, ms: number) => { seen.push([c, ms]); return c === "check-owner" ? { code: 0, out: "" } : { code: 1, out: "l1\nl2\nl3\nl4\nl5\nl6\n" }; };
+    assert.deepEqual(await checkStage(dir, "contract", exec), ["check-slow failed (exit 1): l2 | l3 | l4 | l5 | l6"]);
+    assert.deepEqual(seen, [["check-owner", 120_000], ["check-slow", 2000]]);
+    const failing = async () => ({ code: 2, out: "" });
+    assert.deepEqual(await checkStage(dir, "contract", failing), ["an owner is named failed (exit 2): ", "check-slow failed (exit 2): "]);
+  });
+});
+
+test("a child gives a parent's stage its first skills and hooks; without a check for skills, every skill counts as there (#47)", () => {
+  const parent = raw("p", [{ id: "contract", kind: "ask", prompt: "c.md", checks: [] }]);
+  const f = resolveFlow(raw("c", [{ id: "contract", skills: ["k"], beforeAccept: ["b"] }], { extends: "p@1.0.0" }), loader([parent]));
+  assert.deepEqual([f.stages[0].skills, f.stages[0].beforeAccept], [["k"], [{ run: "b" }]]);
+  assert.deepEqual(flowFaults(f, [], () => true), []);
+});
+
+test("every rule the flow validator names is one of the factory's rules", async () => {
+  const { RULES } = await import("../../rules.ts");
+  const empty: Flow = { id: "e", version: "1.0.0", title: "e", stages: [{ id: "approve", title: "A", kind: "ask", prompt: "", produces: "", checks: [] }, { id: "contract", title: "C", kind: "ask", prompt: "", produces: "", checks: [] }, { id: "tests", title: "T", kind: "ask", prompt: "", produces: "", checks: [] }, { id: "plan", title: "P", kind: "ask", prompt: "", produces: "", checks: [] }] };
+  const named = new Set(validateFlow(empty, [], () => true).map((f) => f.split(":")[0]));
+  for (const id of ["R1", "R2", "R3", "R8"]) assert.ok(named.has(id), id);
+  for (const id of named) assert.ok(RULES.some((r: any) => r.id === id), `${id} is not in RULES`);
 });
