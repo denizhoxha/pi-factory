@@ -133,7 +133,7 @@ test("status, stop and the commands a human types", async () => {
   await f.factory("flow", c);
   assert.match(f.notes.at(-1)!.text, /^RUN  cap: 100000 output tokens/);
   await f.factory("nonsense", c);
-  assert.match(f.notes.at(-1)!.text, /^factory: use new <idea>/);
+  assert.match(f.notes.at(-1)!.text, /^factory: unknown command "nonsense"\. Use new \[--flow <id@version>\] .*\| restart \| .*\| where <session id>$/);
   await f.factory("db", c);
   assert.match(f.notes.at(-1)!.text, /store .*metrics\.db/);
   await f.factory("db rebuild", c);
