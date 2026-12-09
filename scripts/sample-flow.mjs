@@ -4,6 +4,7 @@
 //   planning/  planning stopped at the contract, where the company's own check refuses it
 //   build/     an approved plan of two milestones, run: M1 delivered, M2 stopped by the company's beforeCommit hook
 //   refused/   a flow that leaves out the test check, refused before planning starts
+//   adapt/     /factory adapt (#50) on BMad docs and a company's way of shipping, waiting for approval
 // Usage: node --experimental-strip-types scripts/sample-flow.mjs   (then scripts/flow-shots.mjs)
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -99,5 +100,17 @@ const IDEA = 'A small expense tracker: add an expense, list them, and total a mo
   await f.factory(`new --product ${IDEA}`, f.ctx(dir));
   console.log('refused:', f.notes.at(-1)?.text);
   keep(dir, 'refused', ['factory']);
+}
+
+// 4. AI adapt (#50): the scripted model maps BMad and Acme's way of shipping; the engine checks the mapping and the pack.
+{
+  const { MAPPING_BMAD, packFiles, under } = await import(`${F}/test/fixtures/adapt/sample.ts`);
+  const dir = project({ 'docs/bmad-method.md': readFileSync(join(F, 'test/fixtures/adapt/bmad-method.md'), 'utf8'), 'docs/how-we-ship.md': readFileSync(join(F, 'test/fixtures/adapt/how-we-ship.md'), 'utf8') });
+  useFakeWorker([{ match: '^You are mapping a way of working', text: MAPPING_BMAD },
+    { match: '^You are writing the flow pack', write: under('factory/adapt/pack/acme-bmad', packFiles('acme-bmad', 'bmad@7.2.1')), text: 'DONE' }], dir);
+  const f = await loadHarness();
+  await f.factory('adapt acme-bmad docs/bmad-method.md docs/how-we-ship.md', f.ctx(dir));
+  console.log('adapt:', f.notes.at(-1)?.text.split('\n')[0]);
+  keep(dir, 'adapt', ['factory']);
 }
 process.exit(0);
