@@ -12,6 +12,8 @@ const out = {
   other: await call("write", { path: "b.js" }),
   locked: await call("bash", { command: "echo 'process.exit(0)' > factory/acceptance/m1.test.mjs" }),
   shell: await call("bash", { command: "echo sneaky > c.js" }),
+  away: [await call("bash", { command: "echo x > ../../a.js" }), await call("bash", { command: `cp a.js ${process.env.PI_FACTORY_PROJECT || "/nowhere"}/.worktrees/m2/a.js` }),
+    await call("bash", { command: "cat ../../a.js && echo y > /tmp/pf-guard-ok.txt" })],
   shellOk: [await call("bash", { command: "echo A > a.js && echo x >> scratch/n.txt" }), await call("bash", { command: "node t.mjs > /dev/null 2>&1" }), await call("bash", { command: "echo x > \"$TMPDIR/x\"" })],
 };
 process.stdout.write(JSON.stringify(out));

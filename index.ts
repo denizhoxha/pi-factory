@@ -95,6 +95,9 @@ const globToRegex = (g: string) => new RegExp("^" + g.split("**").map((x) => x.s
 const SELF = fileURLToPath(import.meta.url);
 /** Worker mode: this process is one step of a parallel group. It may write only its own files. */
 const WORKER_FILES: string[] | null = process.env.PI_FACTORY_WORKER_FILES ? JSON.parse(process.env.PI_FACTORY_WORKER_FILES) : null;
+/** The project's main folder, as the harness that started this worker sees it: a worker in a worktree never writes there (bug #57). */
+const PROJECT_ROOT = process.env.PI_FACTORY_PROJECT || "";
+const within = (base: string, p: string) => { const r = relative(base, p); return r === "" || (!r.startsWith("..") && !isAbsolute(r)); };
 const READ_ONLY = process.env.PI_FACTORY_READONLY === "1";
 /** An explorer may send requests to the running product and nowhere else, and may not save what comes back. */
 const TRY_ORIGIN = process.env.PI_FACTORY_TRY_ORIGIN || "";
@@ -1036,7 +1039,7 @@ export default async function (pi: any) {
       // PI_FACTORY_LOADED: where the session writes what it had loaded (capabilities.ts). PI_FACTORY_ALLOWED: what it was given on purpose.
       const loadedFile = abs(`factory/.sessions/${id}.loaded.json`);
       const given = JSON.stringify({ mcp: allowed.mcp, paths: allowedPaths(allowed, root), mcpFile: abs(MCP_FILE) });
-      const proc = spawn(process.argv[1] ? process.execPath : "pi", args, { cwd, env: { ...process.env, PI_FACTORY_LOG: abs(PROGRESS), PI_FACTORY_LOADED: loadedFile, PI_FACTORY_ALLOWED: given, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+      const proc = spawn(process.argv[1] ? process.execPath : "pi", args, { cwd, env: { ...process.env, PI_FACTORY_LOG: abs(PROGRESS), PI_FACTORY_LOADED: loadedFile, PI_FACTORY_ALLOWED: given, PI_FACTORY_PROJECT: root, ...env }, stdio: ["ignore", "pipe", "pipe"] });
       procs.add(proc); procOf.set(proc, meta.milestone || "");
       let buf = "", text = "", err = "";
       // Guards against a worker that is alive but not working. Each one stops the worker and names the cause.
@@ -1861,6 +1864,14 @@ export default async function (pi: any) {
     if (WORKER_FILES && WRITE_TOOLS.has(event.toolName) && input.path && !WORKER_FILES.includes(rel(input.path)) && !rel(input.path).startsWith("scratch/")) {
       log("off-list", { path: rel(input.path) });
       return { block: true, reason: `Your step may write only: ${WORKER_FILES.join(", ")} (and scratch/). ${rel(input.path)} is not on that list.` };
+    }
+    // R6 (bug #57): a worker in a worktree writes nothing in the project's main folder or in another worktree, by any path.
+    if (WORKER_FILES && PROJECT_ROOT && event.toolName === "bash" && typeof input.command === "string") {
+      const cmd: string = input.command;
+      const named = [...[...cmd.matchAll(REDIRECT_TARGETS)].map((m) => m[1]), ...segments(cmd).filter((seg) => BASH_WRITES.test(seg)).flatMap((seg) => seg.split(/\s+/))];
+      const away = named.map((t) => t.replace(/^["']|["']$/g, "")).filter((t) => t && !/[$`*?]/.test(t) && (t.includes("/") || t.startsWith("..")))
+        .find((t) => { const at = resolve(root, t); return within(PROJECT_ROOT, at) && !within(root, at); });
+      if (away) { log("off-list", { path: away, tool: "bash", outside: true }); return { block: true, reason: `Your step works only in its own folder. ${away} is elsewhere in the project (its main folder or another milestone's worktree). Write only your step's files: ${WORKER_FILES.join(", ")} (and scratch/).` }; }
     }
     if (!plan) return;
     if (WRITE_TOOLS.has(event.toolName) && input.path && isLocked(input.path)) {
