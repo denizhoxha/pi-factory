@@ -27,7 +27,7 @@ import { inventory, origin } from "./capabilities.ts";
 import { MCP_FILE, allowedFor, allowedPaths, mcpServers, piArgs, serverOf, toolVerdict, type Grant } from "./allowlist.ts";
 import { DISK_SCAN, bareWait, judged, notAllowed, outsideDelete, segments } from "./regulator.ts";
 import { agentBrief, tryExample, tryOrigin, tryStart, tryState, tryStop, tryoutOf } from "./tryout.ts";
-import { CHANGE, DISCOVERY, type Mode, type Repo, TESTS, changeStarter, changeSummary, discoveryBlock, inspectRepo, readTests, repoSummary, strangers } from "./brownfield.ts";
+import { CHANGE, DISCOVERY, SELF_REFUSAL, holdsSelf, type Mode, type Repo, TESTS, changeStarter, changeSummary, discoveryBlock, inspectRepo, readTests, repoSummary, strangers } from "./brownfield.ts";
 import { BASE, BUILTIN, bundleView, catalogText, starterKeys, withBundles } from "./bundles.ts";
 import { type Rec, type StageDef, STAGE_TEMPLATES, buildView, gatePassCount, healthSignals, pipelineOf, readRecs, saveRec } from "./build.ts";
 import { type StageState, blockedBy, limiter, milestoneGraph, nextInLine, readyToStart, stageGraph, stagesReady } from "./graph.ts";
@@ -434,6 +434,7 @@ export default async function (pi: any) {
     return Object.keys(files).length;
   }
   async function doRun(ctx: any) {
+    if (holdsSelf(root, SELF)) return ctx.ui.notify(SELF_REFUSAL, "error");
     const lock = checkApprovals();
     if (!lock.ok) return ctx.ui.notify(`factory: cannot run. approvals: ${lock.problems.join("; ")}`, "error");
     if (running || scanning) return ctx.ui.notify("factory: a run is already active (use /factory stop first)", "warning");
@@ -750,6 +751,7 @@ export default async function (pi: any) {
    * unless the human chose a new product. A change never starts on a dirty tree: the human's uncommitted work is theirs.
    */
   async function startPlanning(idea: string, ctx: any, chosen?: Mode) {
+    if (holdsSelf(root, SELF)) return ctx.ui.notify(SELF_REFUSAL, "error");
     if (!idea.trim()) return ctx.ui.notify("factory: describe what to build, e.g. /factory new a 3D Rubik's cube with shuffle and solve", "warning");
     if (running) return ctx.ui.notify("factory: a run is active", "warning");
     const repo = await refreshRepo(); const mode: Mode = chosen || (repo.existing ? "change" : "new");
@@ -1253,6 +1255,7 @@ export default async function (pi: any) {
   }
   /** The light path: one prompt, one check, one approval. It skips the interview, the long contract and the test of the tests; it does not skip the gate, the file list, the budget or the approval. */
   function startLight(idea: string, ctx: any) {
+    if (holdsSelf(root, SELF)) return ctx.ui.notify(SELF_REFUSAL, "error");
     if (!idea.trim()) return ctx.ui.notify("factory: describe the change, e.g. /factory light add an undo button", "warning");
     if (running) return ctx.ui.notify("factory: a run is active", "warning");
     // An earlier plan and its approval are put away (nothing is deleted). The product, its contract and its tests stay.

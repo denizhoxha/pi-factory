@@ -36,6 +36,17 @@ export function projectMode(root: string): Mode {
   return m === "change" ? "change" : "new";
 }
 
+/**
+ * The factory never changes the code it is running from (issue #7): true when `self` (the running extension's file)
+ * is inside the project folder `root`. Building pi-factory with pi-factory needs two copies: an installed tool and a separate clone.
+ */
+export function holdsSelf(root: string, self: string): boolean {
+  const real = (p: string) => { try { return realpathSync(p); } catch { return p; } };
+  const r = real(root).replace(/\/+$/, ""); const f = real(self);
+  return f === r || f.startsWith(r + "/");
+}
+export const SELF_REFUSAL = "factory: this folder holds the pi-factory that is running. The factory never changes the code it runs from: install a released copy as the tool and plan the change in a separate clone (see CONTRIBUTING.md, Building pi-factory with pi-factory)";
+
 // ---------- the repository ----------
 /** Paths from `git status --porcelain`: a rename counts as its new name, quoted names are unquoted. */
 export function porcelainPaths(out: string): string[] {
