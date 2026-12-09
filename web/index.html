@@ -378,7 +378,7 @@ function renderNow() {
   const R = S.scanning ? ['blue', '⟳ checking gates', 'The harness is running the gates. No model call.']
     : S.question ? ['amber', '❓ pi is waiting for your answer', 'pi asked you a question in Chat.']
     : S.working ? ['blue', '▶ pi is working', 'The model is thinking, writing or running a tool.']
-    : S.running ? ['blue', `▶ building ${S.currentId}${(S.agents || []).filter((a) => !a.ended).length ? ` · ${(S.agents || []).filter((a) => !a.ended).length} agent${(S.agents || []).filter((a) => !a.ended).length > 1 ? 's' : ''} working` : ''}`, 'A run is active. The Build tab shows what each agent is doing.']
+    : S.running ? ['blue', `▶ building ${S.currentId || ((S.build && S.build.milestones) || []).filter((m) => m.inFlight).map((m) => m.id).join(', ')}${(S.agents || []).filter((a) => !a.ended).length ? ` · ${(S.agents || []).filter((a) => !a.ended).length} agent${(S.agents || []).filter((a) => !a.ended).length > 1 ? 's' : ''} working` : ''}`, 'A run is active. The Build tab shows what each agent is doing.']
     : S.elsewhere ? ['blue', `▶ building ${S.currentId} in another session`, 'Another pi session is driving a run of this project.']
     : ['grey', '■ pi is idle', 'pi is not doing anything. It waits for you: accept the stage, comment on a document, or write in Chat.'];
   rs.className = 'pill ' + R[0]; rs.textContent = R[1]; rs.title = R[2];
@@ -941,7 +941,8 @@ function renderViewNow() {
     const f = S.flow; const D = f && f.data;
     if (!D || !D.milestones.length) { v.innerHTML = `<p class="note">${f ? 'The plan has no milestones yet. The flow appears when pi has written them.' : 'No plan yet. The flow appears when the plan is written.'}</p>`; return; }
     const k = (n) => (n >= 1000 ? `${n / 1000}k` : String(n)); const R = D.run, bud = R.budget || {};
-    const stat = Object.fromEntries(S.milestones.map((m) => [m.id, m.id === S.currentId && m.status !== 'green' ? 'now' : m.status]));
+    const inF = new Set(((S.build && S.build.milestones) || []).filter((x) => x.inFlight).map((x) => x.id));
+    const stat = Object.fromEntries(S.milestones.map((m) => [m.id, (m.id === S.currentId || inF.has(m.id)) && m.status !== 'green' ? 'now' : m.status]));
     const sel = cache.flowSel || { t: 'run' }; const on = (t, m, st) => (sel.t === t && sel.m === m && sel.s === st ? 'on' : '');
     const node = (cls, t, m, st, html, tip) => `<div class="fn ${cls} ${on(t, m, st)}" data-ft="${t}" data-fm="${m || ''}" data-fs="${st || ''}" title="${esc(tip || 'Click for details')}">${html}</div>`;
     const live = !!(S.build && ((S.build.sessions || []).length || S.build.runs));
@@ -951,8 +952,9 @@ function renderViewNow() {
     const ckSt = checker ? (!checker.ended ? 'run' : recState(checker)) : 'none', trySt = allDone ? (S.tryout && (S.tryout.checks || []).length && S.tryout.checks.every((c) => c.ok) ? 'pass' : 'wait') : 'none';
     const flow = `<div class="flow">
       ${node('start', 'run', '', '', `<b>Start of a run</b><small>every gate is checked first · green milestones are skipped</small>`)}
+      ${D.graph ? `<div class="arrow"></div><div class="fms graphms">${node('mhead', 'graph', '', '', `<b>Milestones as a graph</b><small>one column builds at the same time, each milestone in its own worktree · merged into the branch in listed order</small>`)}<div class="gwrap">${msGraphSvg(D, sel)}</div></div>` : ''}
       ${D.milestones.map((m) => `<div class="arrow"></div><div class="fms graphms ${stat[m.id] || ''}">
-          ${node('mhead', 'ms', m.id, '', `<span class="pill ${stat[m.id] === 'green' ? 'green' : stat[m.id] === 'red' ? 'red' : stat[m.id] === 'now' ? 'blue' : 'grey'}">${esc(m.id)}${stat[m.id] === 'now' ? ' · ▶ now' : stat[m.id] === 'green' ? ' · ✓' : ''}</span><b>${esc(m.goal)}</b>`)}
+          ${node('mhead', 'ms', m.id, '', `<span class="pill ${stat[m.id] === 'green' ? 'green' : stat[m.id] === 'red' ? 'red' : stat[m.id] === 'now' ? 'blue' : 'grey'}">${esc(m.id)}${stat[m.id] === 'now' ? ' · ▶ now' : stat[m.id] === 'green' ? ' · ✓' : ''}</span><b>${esc(m.goal)}</b>${D.graph ? `<small>${(m.needs || []).length ? `after ${m.needs.map(esc).join(', ')}` : 'needs nothing: starts right away'}</small>` : ''}`)}
           <div class="gwrap">${milestoneSvg(m, D, sel)}</div>
         </div>`).join('')}
       ${R.checker ? endNode('end', 'end', `${stw(ckSt)}<b>Checker</b><small>${ckSt === 'none' ? 'after the last milestone: a read-only agent tries to refute the result' : GSTATE[ckSt][1]}</small>`, 'Once, after the last milestone') : ''}
@@ -962,13 +964,15 @@ function renderViewNow() {
     const M = sel.m ? D.milestones.find((x) => x.id === sel.m) : null; const ST = M && sel.s ? [...M.waves.flat(), ...(M.stuck || [])].find((x) => x.id === sel.s) : null;
     const PS = sel.s ? D.pipeline.find((x) => x.id === sel.s) : null;
     const row = (a2, v2) => `<tr><td style="white-space:nowrap;color:var(--muted)">${a2}</td><td>${v2}</td></tr>`;
-    const what = sel.t === 'step' && ST ? `step “${ST.id}” of milestone ${M.id}` : sel.t === 'gate' && M ? `the gate of milestone ${M.id}` : sel.t === 'approach' && M ? `the approach approval of milestone ${M.id}` : (sel.t === 'ms' || sel.t === 'main') && M ? `milestone ${M.id}` : sel.t === 'end' ? 'the end of the run (checker and human gates)' : sel.t === 'try' ? 'the Try it step at the end of the run' : (sel.t === 'stage' || sel.t === 'fix') && M ? `the ${PS ? PS.title : sel.s} stage of milestone ${M.id}` : sel.t === 'commit' && M ? `the commit of milestone ${M.id}` : 'the run settings (limits, attempts, workers)';
+    const MG = D.graph; const into = (id) => (MG ? MG.edges.filter((e) => e.to === id) : []);
+    const what = sel.t === 'graph' ? 'the order of the milestones (which ones are built at the same time)' : sel.t === 'step' && ST ? `step “${ST.id}” of milestone ${M.id}` : sel.t === 'gate' && M ? `the gate of milestone ${M.id}` : sel.t === 'approach' && M ? `the approach approval of milestone ${M.id}` : (sel.t === 'ms' || sel.t === 'main') && M ? `milestone ${M.id}` : sel.t === 'end' ? 'the end of the run (checker and human gates)' : sel.t === 'try' ? 'the Try it step at the end of the run' : (sel.t === 'stage' || sel.t === 'fix') && M ? `the ${PS ? PS.title : sel.s} stage of milestone ${M.id}` : sel.t === 'commit' && M ? `the commit of milestone ${M.id}` : 'the run settings (limits, attempts, workers)';
     const detail = sel.t === 'step' && ST ? `<h3>Step ${esc(ST.id)}</h3><p>${esc(ST.goal)}</p><table>${row('Milestone', esc(M.id))}${row('Writes', ST.files.map((x) => `<code>${esc(x)}</code>`).join(' '))}
           ${row('Runs after', ST.needs.length ? ST.needs.map(esc).join(', ') : 'nothing: it can start right away')}${row('Done when', ST.check ? `<code>${esc(ST.check)}</code>` : 'the worker checks its own files')}
           ${row('Who', 'a fresh worker agent with an empty context; it can write only these files')}
           ${(M.edges || []).filter((e) => e.to === ST.id && e.kind === 'file').map((e) => row('Order derived', `after ${esc(e.from)}: both write <code>${esc(e.file)}</code>`)).join('')}
           ${(M.stepFaults || []).filter((x) => x.step === ST.id).map((x) => row('<span class="warn">Plan fault</span>', `<span class="warn">${esc(x.text)}</span>`)).join('')}</table>`
       : (sel.t === 'stage' || sel.t === 'fix') && M && PS ? `<h3>${esc(PS.title)} · ${esc(M.id)}</h3><p>${PS.kind === 'agent' ? 'A read-only agent reviews the milestone after its gate is green.' : 'A command; exit 0 passes.'}</p><table>
+          ${D.stageGraph ? row('Waits for', (PS.needs || []).length ? `${PS.needs.map(esc).join(', ')} to pass` : 'only the green gate: it starts with the other stages that need nothing') : ''}
           ${row('Kind', PS.blocking ? 'blocking: every finding must be settled before the commit' : 'advisory: it only reports; the milestone goes on')}
           ${PS.kind === 'agent' ? row('Looks', `up to ${PS.rounds}; a look that finds nothing new ends the search`) : ''}
           ${PS.blocking ? row('Fix loop', PS.fixCycles ? `findings go to a fixer, then the ${PS.kind === 'agent' ? 'reviewer' : 'command'} checks again, at most ${PS.fixCycles} time${PS.fixCycles > 1 ? 's' : ''}` : 'none') + row('Still open', 'the run stops and asks you: send it back, or accept the findings') : ''}
@@ -980,14 +984,23 @@ function renderViewNow() {
           ${row('Still red', 'the run stops and comes to you')}</table>`
       : sel.t === 'approach' && M ? `<h3>Approach approval for ${esc(M.id)}</h3><p>Before any code, pi writes a short note: the method, the data structures and their size, the expected cost, the risks. The run pauses until you approve it in “Needs you”. If the note changes later, the run stops.</p>`
       : (sel.t === 'ms' || sel.t === 'main') && M ? `<h3>${esc(M.id)}</h3><p>${esc(M.goal)}</p><table>${row('Steps', M.waves.flat().length ? M.waves.map((w, i) => `wave ${i + 1}: ${w.map((x) => esc(x.id)).join(', ')}`).join('<br>') : 'none: the main session builds it')}
-          ${row('Order', M.derived.length ? M.derived.map(esc).join('<br>') : 'from each step’s “needs”')}${row('Gate', `<code>${esc(M.gate)}</code>`)}${row('Approach approval', M.approach ? 'yes, before any code' : 'no')}
+          ${row('Order', M.derived.length ? M.derived.map(esc).join('<br>') : 'from each step’s “needs”')}
+          ${MG ? row('Waits for', into(M.id).length ? into(M.id).map((e) => e.kind === 'needs' ? `${esc(e.from)}: the plan says so` : `${esc(e.from)}: ${e.kind === 'file' ? 'both write' : 'both gates run'} <code>${esc(e.file)}</code>`).join('<br>') : 'nothing: it starts when the run starts') : ''}
+          ${(MG && MG.faults || []).filter((x) => x.id === M.id).map((x) => row('<span class="warn">Plan fault</span>', `<span class="warn">${esc(x.text)}</span>`)).join('')}${row('Gate', `<code>${esc(M.gate)}</code>`)}${row('Approach approval', M.approach ? 'yes, before any code' : 'no')}
           ${row('Limits', [bud.minutes && `${bud.minutes} min`, bud.turns && `${bud.turns} turns`, bud.tokens && `${k(bud.tokens)} tokens`].filter(Boolean).join(' · ') || 'none')}</table>`
+      : sel.t === 'graph' && MG ? `<h3>Milestones as a graph</h3><p>The plan gives milestones a <code>needs</code> list, so code derives which of them can be built at the same time. Each one is built in its own git worktree, from the branch as it is when everything it needs is merged.</p><table>
+          ${MG.waves.map((w, i) => row(`Column ${i + 1}`, w.map(esc).join(', '))).join('')}
+          ${row('Derived', MG.edges.filter((e) => e.kind !== 'needs').map((e) => `${esc(e.to)} after ${esc(e.from)}: ${e.kind === 'file' ? 'both write' : 'both gates run'} <code>${esc(e.file)}</code>`).join('<br>') || 'nothing: no two milestones write the same file or run the same test')}
+          ${row('Merge order', 'always the earliest milestone in the list whose needs are merged; one that finished first waits for it. So the branch is the same whoever finishes first.')}
+          ${row('After a merge', 'the gates of every merged milestone run again on the branch; a red one stops the run for you')}
+          ${row('Without steps', 'the main session builds it, alone: nothing else builds meanwhile')}
+          ${row('A pause', 'stops that milestone and what needs it; the others go on, then the run stops for you')}</table>`
       : sel.t === 'end' ? `<h3>End of the run</h3><table>${row('Checker', R.checker ? 'a read-only agent reads the contract and the code and tries to refute the result' : 'off')}
           ${row('Only you can judge', R.humanGates.length ? `<ul>${R.humanGates.map((g) => `<li>${esc(g)}</li>`).join('')}</ul>` : 'nothing listed')}</table>`
       : `<h3>Run settings</h3><table>${row('Whole run', R.cap ? `stops at ${k(R.cap)} output tokens` : '<span class="warn">no cap</span>')}
           ${row('Per milestone', [bud.minutes && `${bud.minutes} min`, bud.turns && `${bud.turns} turns`, bud.tokens && `${k(bud.tokens)} tokens`].filter(Boolean).join(' · ') || '<span class="warn">no budget</span>')}
           ${row('Over budget', bud.maxOverruns ? `the harness checks the gate and steers pi; after ${bud.maxOverruns} overruns it stops for you` : '—')}
-          ${row('Attempts', `${R.maxAttempts} per milestone`)}${row('Workers at once', R.parallel)}</table>`;
+          ${row('Attempts', `${R.maxAttempts} per milestone`)}${row('Workers at once', D.graph ? `${R.parallel}, shared by every milestone in flight` : R.parallel)}</table>`;
     v.innerHTML = `<p class="note" style="margin:0 0 6px">What a run will do, top to bottom. Code derived this order from the plan; the model does not decide it. ${live ? 'During a run, click a box to open what it did in Build.' : 'Click any box.'}</p>
       ${graphLegend(live)}
       ${f.faults.length ? `<ul>${f.faults.map((x) => `<li class="warn">${esc(x)}</li>`).join('')}</ul>` : ''}
@@ -1367,6 +1380,77 @@ function chainSvg(x0, y, stages, o) {
   return { svg: s, y, gy };
 }
 
+/** Where a milestone stands, for the milestone graph: from the Build data. */
+function msState(id) {
+  const B = S.build; const M = B && B.milestones.find((x) => x.id === id); if (!M) return { state: 'none', sub: '' };
+  if (M.delivered) return { state: 'pass', sub: `merged${M.commit ? ' · ' + M.commit : ''}` };
+  if ((B.blocked && B.blocked.milestone === id) || (B.health && B.health.milestone === id) || (B.stopped && B.stopped.milestone === id && !S.running)) return { state: 'wait', sub: 'waiting for you' };
+  if (M.waitsToMerge) return { state: 'run', sub: 'built · waits for its turn to merge' };
+  if (M.inFlight || (S.running && S.currentId === id)) return { state: 'run', sub: M.inFlight ? 'building in its worktree' : 'the main session builds it' };
+  return { state: 'none', sub: '' };
+}
+/** The milestones as a graph: one column per wave, an arrow for each need and each order code derived. */
+function msGraphSvg(D, sel) {
+  const MG = D.graph; const NW = 220, NH = 59, GAP = 70, VG = 14, X0 = 14, Y0 = 6; const pos = {}; let s = ''; let H = 0;
+  const faultsOf = (id) => (MG.faults || []).filter((f) => f.id === id);
+  const placed = new Set(MG.waves.flat()); const cols = [...MG.waves, ...(D.milestones.some((m) => !placed.has(m.id)) ? [D.milestones.filter((m) => !placed.has(m.id)).map((m) => m.id)] : [])];
+  cols.forEach((col, i) => { let y = Y0 + 16; col.forEach((id) => { const h = NH + faultsOf(id).length * 15; pos[id] = { x: X0 + i * (NW + GAP), y, h }; y += h + VG; }); H = Math.max(H, y); s += gtext(X0 + i * (NW + GAP), Y0 + 8, `column ${i + 1} · ${col.length > 1 ? col.length + ' at once' : '1 milestone'}`, 'colh'); });
+  for (const e of MG.edges) {
+    const a = pos[e.from], b = pos[e.to]; if (!a || !b) continue;
+    const x1 = a.x + NW, y1 = a.y + NH / 2, x2 = b.x, y2 = b.y + NH / 2, mx = (x1 + x2) / 2;
+    const tip = e.kind === 'needs' ? `${e.to} needs ${e.from}` : `${e.to} after ${e.from}: ${e.kind === 'file' ? 'both write' : 'both gates run'} ${e.file}`;
+    s += gline(`M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2 - 1},${y2}`, e.kind === 'needs' ? '' : 'file', tip);
+    if (e.kind !== 'needs') s += `<text x="${mx}" y="${(y1 + y2) / 2 - 4}" class="gx elab" text-anchor="middle">${esc(clip(String(e.file).split('/').pop(), 12))}<title>${esc(tip)}</title></text>`;
+  }
+  for (const m of D.milestones) {
+    const p = pos[m.id]; if (!p) continue; const st = msState(m.id); const fl = faultsOf(m.id);
+    s += gnode(p.x, p.y, NW, p.h, { cls: `step ${fl.length ? 'fault' : ''} ${sel.t === 'ms' && sel.m === m.id ? 'on' : ''}`, title: m.id, state: st.state, sub: m.goal,
+      extra: [st.sub ? (st.state === 'run' ? { text: st.sub, cls: 'live' } : st.sub) : m.waves.length ? `${m.waves.flat().length} step${m.waves.flat().length === 1 ? '' : 's'} · workers` : 'main session, alone', ...fl.map((f) => ({ text: '⚠ ' + (f.kind === 'circle' ? 'waits in a circle' : f.kind === 'later' ? `needs ${f.need}, listed after it` : f.kind === 'unknown-need' ? `no milestone “${f.need}”` : f.text), cls: 'bad' }))],
+      data: `data-ft="ms" data-fm="${esc(m.id)}" data-fs=""`, tip: `${m.id}: ${m.goal}${(m.needs || []).length ? `\nneeds ${m.needs.join(', ')}` : ''}${fl.length ? '\n' + fl.map((f) => '⚠ ' + f.text).join('\n') : ''}` });
+  }
+  const W = X0 + cols.length * (NW + GAP) - GAP + 10;
+  return `<svg class="graph" width="${W}" height="${H + 4}" viewBox="0 0 ${W} ${H + 4}">${GDEFS}${s}</svg>`;
+}
+/** Waves of stages from their needs, as in the plan: [] when no stage has needs (a chain). */
+function stageWavesOf(stages) {
+  if (!stages.some((x) => Array.isArray(x.needs))) return [];
+  const lvl = {}; const waves = [];
+  for (const x of stages) { const l = Math.max(-1, ...(x.needs || []).map((n) => (lvl[n] === undefined ? -1 : lvl[n]))) + 1; lvl[x.id] = l; (waves[l] = waves[l] || []).push(x.id); }
+  return waves;
+}
+/** Gate → stages side by side where their needs allow → Commit. Used instead of chainSvg when the stages are a graph. */
+function stageGraphSvg(x0, y, stages, waves, o) {
+  const { NH, CW, AR } = G; const SW = 176, SG = 22; let s = ''; const L = o.live || {}; const pos = {};
+  const sub = (key, planned) => { const l = L[key]; return l && l.state !== 'none' ? (l.state === 'run' || l.state === 'back' ? { text: `${GSTATE[l.state][1]} · ${l.who}`, cls: 'live' } : `${GSTATE[l.state][1]}${l.who ? ' · ' + l.who : ''}`) : planned; };
+  const at = (key) => (L[key] ? L[key].state : undefined);
+  const dat = (t, st) => { const k = t === 'gate' ? 'gate' : t === 'commit' ? 'commit' : 'stage:' + st; return `data-ft="${t}" data-fm="${o.mid || ''}" data-fs="${st || ''}" data-row="${L[k] ? L[k].row : ''}"`; };
+  const on = (t, st) => (o.sel && o.sel.t === t && o.sel.m === o.mid && (o.sel.s || '') === (st || '') ? 'on' : '');
+  const byId = Object.fromEntries(stages.map((x) => [x.id, x]));
+  const rows = waves.map((w) => w.filter((id) => byId[id])).filter((w) => w.length);
+  s += gnode(x0, y, CW, NH, { cls: `gate ${on('gate')}`, glyph: '◆', title: 'Gate', state: at('gate'), sub: sub('gate', o.gateSub || 'acceptance tests, run by code'), data: dat('gate'), tip: o.gateTip || 'The milestone’s acceptance tests. Code runs them; the exit code decides.' });
+  const gy = y; const gate = { x: x0, y, w: CW }; y += NH + AR + 8;
+  rows.forEach((row) => {
+    row.forEach((id, k) => {
+      const st = byId[id]; const adv = !st.blocking; const x = x0 + k * (SW + SG); pos[id] = { x, y, w: SW };
+      const what = adv ? 'advisory: only reports' : `blocking${st.fixCycles ? ` · fix ≤${st.fixCycles}×` : ''}`;
+      s += gnode(x, y, SW, NH, { cls: `stage ${adv ? 'adv' : ''} ${on('stage', id)}`, glyph: st.kind === 'agent' ? '⚙' : '$', title: st.title, state: at('stage:' + id), sub: sub('stage:' + id, what), data: dat('stage', id),
+        tip: `${st.title}: ${(st.needs || []).length ? `waits for ${st.needs.join(', ')} to pass` : 'starts when the gate is green'}. ${adv ? 'Advisory: it only reports.' : `Blocking: findings go to a fixer, at most ${st.fixCycles} cycle${st.fixCycles === 1 ? '' : 's'}; still open, it stops what needs it and you are asked.`}` });
+    });
+    y += NH + AR + 8;
+  });
+  const down = (a, b, cls, tip) => { const x1 = a.x + a.w / 2, y1 = a.y + NH, x2 = b.x + b.w / 2, y2 = b.y; s += gline(`M${x1},${y1} C${x1},${(y1 + y2) / 2} ${x2},${(y1 + y2) / 2} ${x2},${y2 - 1}`, cls, tip); };
+  for (const id of Object.keys(pos)) { const ns = (byId[id].needs || []).filter((n) => pos[n]); if (!ns.length) down(gate, pos[id], '', 'starts when the gate is green'); for (const n of ns) down(pos[n], pos[id], '', `${byId[id].title} waits for ${byId[n].title} to pass`); }
+  const commit = { x: x0, y, w: CW };
+  const sinks = Object.keys(pos).filter((id) => byId[id].blocking && !Object.keys(pos).some((o2) => (byId[o2].needs || []).includes(id)));
+  for (const id of sinks) down(pos[id], commit, '', 'every blocking stage passed');
+  if (!sinks.length) down(gate, commit, '', 'every blocking stage passed');
+  s += gnode(x0, y, CW, NH, { cls: `commit ${on('commit')}`, glyph: '●', title: 'Commit', state: at('commit'), sub: sub('commit', 'one commit on the build branch'), data: dat('commit'), tip: 'One commit per delivered milestone, on the build’s own branch.' });
+  const W = Math.max(...rows.map((r) => r.length), 1) * (SW + SG);
+  s += gtext(x0 + Math.max(W, CW) + 8, gy + NH + 20, 'stages side by side run at the same time', 'loopt');
+  s += gtext(x0 + Math.max(W, CW) + 8, gy + NH + 35, 'a failed blocking stage stops only what needs it', 'loopt');
+  return { svg: s, y: y + NH, gy, w: Math.max(W, CW) + 340 };
+}
+
 /** One milestone: approach (if any), its steps as a graph in waves, then the chain. */
 function milestoneSvg(m, D, sel) {
   const { NW, NH, GAP, VG, PAD, HEAD, LANE, AR, CW } = G; const L = liveOf(m) || null; const R = D.run;
@@ -1425,14 +1509,15 @@ function milestoneSvg(m, D, sel) {
   const gx = FX + 24;
   s += gline(`M${gx + CW / 2},${y} L${gx + CW / 2},${y + AR + 7}`, '', 'when the build is done, code runs the gate'); y += AR + 8;
   const stages = m.stages.map((id) => D.pipeline.find((x) => x.id === id)).filter(Boolean);
-  const ch = chainSvg(gx, y, stages, { live: L, mid: m.id, sel, gateSub: clip(m.gate.replace(/node factory\/acceptance\//g, '').replace(/\.test\.mjs/g, ''), 30), gateTip: m.gate });
+  const chOpts = { live: L, mid: m.id, sel, gateSub: clip(m.gate.replace(/node factory\/acceptance\//g, '').replace(/\.test\.mjs/g, ''), 30), gateTip: m.gate };
+  const ch = D.stageGraph ? stageGraphSvg(gx, y, stages, D.stageGraph.waves, chOpts) : chainSvg(gx, y, stages, chOpts);
   s += ch.svg;
   // The rework loop: from a red gate back into the build.
   const ly = ch.gy + NH / 2; const backY = fy + Math.min(fh / 2, 40);
   s += gline(`M${gx},${ly} L8,${ly} L8,${backY} L${FX - 1},${backY}`, 'loop', 'red gate: back to the build');
   s += gtext(gx + CW + 12, ch.gy + 18, m.waves.length ? `↺ red: only the blamed steps are built again,` : `↺ red: the gate output goes back to the main session,`, 'loopt');
   s += gtext(gx + CW + 12, ch.gy + 33, m.waves.length ? `at most ${R.reworkRounds || 2} rounds; then the main session takes over` : `at most ${R.maxAttempts} attempts; still red: you are asked`, 'loopt');
-  const W = Math.max(FX + fw + 8, gx + CW + 44 + 150 + 240, gx + CW + 340), H = ch.y + 4;
+  const W = Math.max(FX + fw + 8, gx + CW + 44 + 150 + 240, gx + CW + 340, gx + (ch.w || 0)), H = ch.y + 4;
   return `<svg class="graph" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${GDEFS}${s}</svg>`;
 }
 
@@ -1450,25 +1535,26 @@ function pipelineSvg() {
   const stages = (S.pipeline || []).map((x) => ({ id: x.id, title: x.title, kind: x.kind, blocking: x.blocking !== false, only: Array.isArray(x.only) ? x.only : null, rounds: x.kind === 'agent' ? Math.max(1, x.rounds ?? 3) : 0, fixCycles: x.fixCycles ?? 3 }));
   s += gnode(FX, 4, CW, NH, { cls: 'step solo', glyph: '⚒', title: 'Build', sub: 'workers, or the main session', tip: 'Workers build the milestone’s steps; a milestone without steps is built by the main session.' });
   s += gline(`M${FX + CW / 2},${4 + NH} L${FX + CW / 2},${4 + NH + AR - 1}`, '', 'when the build is done, code runs the gate');
-  const ch = chainSvg(FX, 4 + NH + AR, stages, { sel: {} });
+  const sw = stageWavesOf((S.pipeline || []).map((x) => ({ id: x.id, needs: x.needs })));
+  const ch = sw.length ? stageGraphSvg(FX, 4 + NH + AR, stages.map((x, i) => ({ ...x, needs: S.pipeline[i].needs || [] })), sw, { sel: {} }) : chainSvg(FX, 4 + NH + AR, stages, { sel: {} });
   s += ch.svg;
   const ly = ch.gy + NH / 2; s += gline(`M${FX},${ly} L8,${ly} L8,${4 + NH / 2} L${FX - 1},${4 + NH / 2}`, 'loop', 'red gate: back to the build');
   s += gtext(FX + CW + 12, ch.gy + 18, `↺ red: back to the build (blamed steps only, at most ${(S.flow && S.flow.data && S.flow.data.run.reworkRounds) || 2} rounds;`, 'loopt');
   s += gtext(FX + CW + 12, ch.gy + 33, `without steps: the main session, at most ${S.maxAttempts || 'maxAttempts'} attempts)`, 'loopt');
-  const W = FX + CW + 44 + 150 + 250, H = ch.y + 4;
+  const W = Math.max(FX + CW + 44 + 150 + 250, FX + (ch.w || 0)), H = ch.y + 4;
   return `<div class="gwrap"><svg class="graph" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${GDEFS}${s}</svg></div>`;
 }
 function pipelineHtml() {
   const P = S.pipeline || [], can = !S.running, T = (S.stageTemplates || []).filter((t) => !P.some((x) => x.id === t.id));
   const num = (i, key, cur, list, unit) => can ? `<select data-pnum="${i}" data-key="${key}">${list.map((n) => `<option value="${n}" ${n === cur ? 'selected' : ''}>${n} ${unit}${n === 1 ? '' : 's'}</option>`).join('')}</select>` : `${cur} ${unit}${cur === 1 ? '' : 's'}`;
   const fixed = (name, what, mode) => `<tr><td style="white-space:nowrap;vertical-align:top"><b>${name}</b></td><td style="white-space:normal">${what}</td><td style="white-space:nowrap;vertical-align:top" class="note">${mode}</td><td></td></tr>`;
-  return `<div class="row" style="margin:0 0 6px"><b style="font-size:14px">Pipeline</b><span class="note" style="margin:0">What every milestone passes, in this order, before it counts as delivered. Part of the plan; yours to change while no run is active.</span></div>
+  return `<div class="row" style="margin:0 0 6px"><b style="font-size:14px">Pipeline</b><span class="note" style="margin:0">What every milestone passes, ${(S.pipeline || []).some((x) => Array.isArray(x.needs)) ? 'as drawn: stages side by side run at the same time,' : 'in this order,'} before it counts as delivered. Part of the plan; yours to change while no run is active.</span></div>
     ${pipelineSvg()}${graphLegend(false, false)}
     <table>
       ${fixed('1 · Build', 'Workers build the milestone’s steps, each in its own git worktree, and may write only the files of their step. A milestone without steps is built by the main session.', 'always')}
       ${fixed('2 · Gate', 'The milestone’s acceptance tests, run by code. Red sends the work back to the builders; nothing after this runs on a red gate.', 'always · blocking')}
       ${P.map((x, i) => `<tr><td style="white-space:nowrap;vertical-align:top"><b>${i + 3} · ${esc(x.title)}</b></td>
-        <td style="white-space:normal">${esc(stageWhat(x))} <span class="note" style="margin:0">${x.kind === 'agent' ? `Prompt: <a class="open" data-prompt="${esc(x.prompt || '')}">${esc(x.prompt || '')}</a>` : `Runs: <code>${esc(x.run || '')}</code>`}${x.only ? ` · only for ${esc(x.only.join(', '))}` : ''}</span>
+        <td style="white-space:normal">${esc(stageWhat(x))} <span class="note" style="margin:0">${Array.isArray(x.needs) ? `Waits for: ${x.needs.length ? esc(x.needs.join(', ')) : 'only the gate'} · ` : ''}${x.kind === 'agent' ? `Prompt: <a class="open" data-prompt="${esc(x.prompt || '')}">${esc(x.prompt || '')}</a>` : `Runs: <code>${esc(x.run || '')}</code>`}${x.only ? ` · only for ${esc(x.only.join(', '))}` : ''}</span>
           ${can && x.blocking !== false ? `<div class="row" style="margin:4px 0 0">${x.kind === 'agent' ? num(i, 'rounds', x.rounds ?? 3, [1, 2, 3, 4], 'look') : ''}${num(i, 'fixCycles', x.fixCycles ?? 3, [0, 1, 2, 3, 5], 'fix cycle')}</div>` : ''}</td>
         <td style="white-space:nowrap;vertical-align:top">${can ? `<button data-pblock="${i}" title="Blocking: every finding must be settled before the milestone is delivered. Advisory: it only reports.">${x.blocking === false ? 'advisory' : 'blocking'}</button>` : `<span class="note">${x.blocking === false ? 'advisory' : 'blocking'}</span>`}</td>
         <td style="white-space:nowrap;vertical-align:top">${can ? `${i > 0 ? `<button data-pmove="${i}" data-d="-1" title="Earlier">↑</button>` : ''}${i < P.length - 1 ? `<button data-pmove="${i}" data-d="1" title="Later">↓</button>` : ''}<button data-pdel="${i}">Remove</button>` : ''}</td></tr>`).join('')}
@@ -1542,7 +1628,7 @@ function renderBuild(v) {
   const pend = (S.approaches || []).filter((a) => a.exists && !a.approved);
   const icon = { run: '▶', pause: '✋', done: '✓', idle: '■' }[B.now.state];
   const tok = (m) => `${fmtTok(m.tokensOut)}${m.budget ? ` of ${fmtTok(m.budget)}` : ''} tok · ${fmtCost(m.cost)}`;
-  const pillOf = (m) => (m.delivered ? 'green' : m.id === S.currentId && S.running ? 'blue' : m.stages.gate.status === 'fail' ? 'red' : 'grey');
+  const pillOf = (m) => (m.delivered ? 'green' : (m.id === S.currentId || m.inFlight || m.waitsToMerge) && S.running ? 'blue' : m.stages.gate.status === 'fail' ? 'red' : 'grey');
 
   // ---- detail of the selected row
   let head = '', kv = '', out = '';
@@ -1649,7 +1735,7 @@ ${r.guard ? `<div>Stopped because</div><div style="color:var(--amber,#e0a030)">$
     <div class="bcard"><div class="row" style="margin:0 0 8px"><span class="note" style="margin:0">Milestones · one bar per stage: ${B.stages.map((x) => esc(x.title.toLowerCase())).join(', ')}</span><span class="spacer"></span>
         <span class="n" style="font:11.5px ui-monospace,Menlo,monospace;color:var(--muted)">${B.totals.cap ? `<span class="${B.totals.capUsed >= 0.85 * B.totals.cap ? 'warn' : ''}" title="The cap in the plan covers all work since you approved this revision. At the cap the build stops for you; approving a new revision starts a new allowance.">${fmtTok(B.totals.capUsed)} of ${fmtTok(B.totals.cap)} tok cap${B.revision > 1 ? ' in revision ' + B.revision : ''}</span> · ` : ''}${B.totals.capUsed !== B.totals.tokensOut || !B.totals.cap ? `${fmtTok(B.totals.tokensOut)} tok in all · ` : ''}${fmtDur(B.totals.ms)} · ${fmtCost(B.totals.cost)}</span></div>
       <div class="bms">${B.milestones.map((m) => `<button class="bm ${m.id === M.id ? 'sel' : ''}" data-bm="${m.id}" title="${esc(m.goal)}"><span class="g"><span class="pill ${pillOf(m)}">${esc(m.id)}</span> ${esc(m.goal)}</span>
-        <span class="u">${m.tokensOut || m.delivered ? tok(m) : 'not started'}${m.commit ? ` · ${esc(m.commit)}` : ''}</span>
+        <span class="u">${m.inFlight && S.running ? '▶ in flight · ' : ''}${m.waitsToMerge ? 'built, waits to merge · ' : ''}${m.tokensOut || m.delivered ? tok(m) : 'not started'}${m.commit ? ` · ${esc(m.commit)}` : ''}${(m.needs || []).length && !m.delivered ? ` · after ${esc(m.needs.join(', '))}` : ''}</span>
         <span class="bst">${B.stages.map((x) => `<i class="${(m.stages[x.id] || {}).status || 'none'}" title="${esc(x.title)}: ${STLABEL[(m.stages[x.id] || {}).status || 'none'][1]}"></i>`).join('')}</span></button>`).join('')}</div></div>
     <div class="bgrid"><div class="bcard" style="padding:8px 6px" id="bTree">${tree}</div>
       <div class="bcard"><div style="margin-bottom:8px">${head}</div><div class="bkv">${kv}</div>

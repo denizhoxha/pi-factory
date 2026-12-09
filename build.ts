@@ -60,7 +60,8 @@ export function readRecs(root: string): Rec[] {
   return [...byId.values()];
 }
 
-type Live = { running: boolean; current: number; working: boolean; agents: Rec[]; branch: string; gateWatch: { id: string; pass: boolean; at: number } | null; mainId: string; awaiting?: string; cap?: number };
+/** `inFlight`: milestones being built in their own worktree now (graph runs, issue #2); several may be in flight at once. */
+type Live = { running: boolean; current: number; working: boolean; agents: Rec[]; branch: string; gateWatch: { id: string; pass: boolean; at: number } | null; mainId: string; awaiting?: string; cap?: number; inFlight?: string[] };
 const passCount = (out: string) => (out.match(/^\s*(PASS|ok|✓)\b/gm) || []).length;
 const failCount = (out: string) => (out.match(/^\s*(FAIL|not ok|✗)\b/gm) || []).length;
 
@@ -89,6 +90,8 @@ export function buildView(root: string, plan: any, live: Live) {
   const lastOf = (pred: (e: any) => boolean) => { for (let i = events.length - 1; i >= 0; i--) if (pred(events[i])) return events[i]; return null; };
   const lastStop = lastOf((e) => e.event === "stop"); const lastRun = lastOf((e) => e.event === "run");
   const curId = live.running && live.current >= 0 ? plan.milestones[live.current]?.id : "";
+  const flying = live.running ? live.inFlight || [] : [];
+  const busyMs = (id: string) => id === curId || flying.includes(id);
 
   const milestones = (plan.milestones || []).map((m: any) => {
     const mine = recs.filter((r) => r.milestone === m.id);
@@ -99,9 +102,9 @@ export function buildView(root: string, plan: any, live: Live) {
     // A gate that is red because nothing was built yet is not a failure: it is the starting point.
     const built = !!g && mine.some((r: any) => r.stage === "build" && !r.rev && r.ended && r.ended > Date.parse(g.at) - 1000 && !(r.role === "main" && (waitsApproach || !!m.steps?.length)));
     const counts = g ? `${passCount(g.out || "")} of ${passCount(g.out || "") + failCount(g.out || "")} pass` : "";
-    st.gate = { status: g ? (g.pass ? "pass" : built || m.id !== curId ? "fail" : "none") : "none", note: g ? (g.pass ? "" : built || m.id !== curId ? counts : `not built yet · ${counts}`) : "", at: g?.at };
+    st.gate = { status: g ? (g.pass ? "pass" : built || !busyMs(m.id) ? "fail" : "none") : "none", note: g ? (g.pass ? "" : built || !busyMs(m.id) ? counts : `not built yet · ${counts}`) : "", at: g?.at };
     const nSteps = m.steps?.length ? `${m.steps.length} step${m.steps.length > 1 ? "s" : ""}` : "main session";
-    st.build = { status: g?.pass ? "pass" : m.id === curId ? "run" : mine.some((r) => r.stage === "build" && !(r as any).rev) ? "fail" : "none",
+    st.build = { status: g?.pass ? "pass" : busyMs(m.id) ? "run" : mine.some((r) => r.stage === "build" && !(r as any).rev) ? "fail" : "none",
       note: waitsApproach ? `approach note first, then ${nSteps}` : nSteps };
     for (const s of custom) {
       const e = lastOf((x) => x.event === "stage" && x.milestone === m.id && x.stage === s.id);
@@ -110,10 +113,12 @@ export function buildView(root: string, plan: any, live: Live) {
       st[s.id] = { status: busy ? "run" : skipped ? "skip" : !e ? "none" : e.status === "waived" ? "waived" : e.pass ? "pass" : s.blocking === false ? "advisory" : "fail",
         note: e ? [e.mustFix ? `${e.mustFix} must-fix` : "", e.notes ? `${e.notes} note${e.notes > 1 ? "s" : ""}` : "", e.status === "waived" ? "accepted by you" : ""].filter(Boolean).join(", ") : "" };
     }
-    st.commit = { status: done ? "pass" : "none", note: done?.commit || "" };
+    // Graph runs: built and committed in its worktree, it waits for its turn to merge (plan order), so the branch never depends on timing.
+    const waitsToMerge = !done && !!lastOf((e) => e.event === "built" && e.milestone === m.id);
+    st.commit = { status: done ? "pass" : "none", note: done?.commit || (waitsToMerge ? "built · waits for its turn to merge" : "") };
     const sum = (k: "tokensOut" | "cost" | "tokensIn") => mine.reduce((a, r) => a + (r[k] || 0), 0);
     const ms = mine.reduce((a, r) => a + ((r.ended || Date.now()) - r.started), 0);
-    return { id: m.id, goal: m.goal, gate: m.gate, approach: !!m.approach, steps: (m.steps || []).map((x: any) => x.id), waitsApproach, stages: st, delivered: !!done, commit: done?.commit || "",
+    return { id: m.id, goal: m.goal, gate: m.gate, approach: !!m.approach, steps: (m.steps || []).map((x: any) => x.id), waitsApproach, stages: st, inFlight: flying.includes(m.id), waitsToMerge, needs: Array.isArray(m.needs) ? m.needs : [], delivered: !!done, commit: done?.commit || "",
       tokensOut: sum("tokensOut"), tokensIn: sum("tokensIn"), cost: sum("cost"), ms, budget: plan.budget?.tokens || 0, gateOut: g?.out || "" };
   });
 
@@ -121,9 +126,11 @@ export function buildView(root: string, plan: any, live: Live) {
     const h = lastOf((e) => e.event === "plan-health" || e.event === "plan-health-waived" || e.event === "replan");
     return h && h.event === "plan-health" ? { milestone: h.milestone, signals: h.signals || [] } : null;
   })();
+  // A blocking stage still open, until that milestone's stages run again or it is delivered. Other milestones' events do not clear it.
   const blocked = (() => {
-    const e = lastOf((x) => x.event === "stage-blocked" || x.event === "stage" || x.event === "delivered");
-    return e && e.event === "stage-blocked" && !live.running ? { milestone: e.milestone, stage: e.stage, title: e.title, text: e.text || "" } : null;
+    const e = lastOf((x) => x.event === "stage-blocked"); if (!e || live.running) return null;
+    const later = events.slice(events.lastIndexOf(e) + 1).some((x) => (x.event === "stage" || x.event === "delivered") && x.milestone === e.milestone);
+    return later ? null : { milestone: e.milestone, stage: e.stage, title: e.title, text: e.text || "" };
   })();
 
   const escalate = (() => {
@@ -141,9 +148,10 @@ export function buildView(root: string, plan: any, live: Live) {
   if (live.running) {
     const a = busy[busy.length - 1];
     now = a ? { state: "run", title: `${a.milestone} · ${stageTitle(a.stage)} · ${a.step || a.role}: ${a.now}`.slice(0, 150),
-        sub: [busy.length > 1 ? `${busy.length} sessions working` : "", rework?.event === "rework" && rework.milestone === a.milestone ? `rework round ${rework.round} of 2` : "",
+        sub: [flying.length > 1 ? `${flying.length} milestones in flight: ${flying.join(", ")}` : "", busy.length > 1 ? `${busy.length} sessions working` : "", rework?.event === "rework" && rework.milestone === a.milestone ? `rework round ${rework.round} of 2` : "",
           live.gateWatch && live.gateWatch.id === a.milestone ? `gate ${live.gateWatch.pass ? "green" : "red"} ${Math.max(0, Math.round((Date.now() - live.gateWatch.at) / 1000))} s ago` : a.stage === "build" ? "the gate is checked every 45 s" : ""].filter(Boolean).join(" · ") }
       : live.awaiting && live.awaiting === curId ? { state: "run", title: `${curId} · pi is writing how it wants to build this, for your approval`, sub: "No code is written yet. When the note is ready, this screen pauses and asks you. Chat shows it thinking." }
+      : flying.length ? { state: "run", title: `${flying.join(", ")} · the harness is checking`, sub: "Built milestones merge in plan order" }
       : { state: "run", title: curId ? `${curId} · ${live.working ? "the main session is building" : "the harness is checking"}` : "The harness is checking the gates", sub: live.working ? "See Chat for what it writes" : "No model call" };
   } else if (escalate) now = { state: "pause", title: "Paused for you · this is bigger than a light task", sub: "Switch to the full plan, or try once more as it is" };
   else if (health) now = { state: "pause", title: `Paused for you · ${health.milestone}: the plan may be wrong`, sub: "No worker starts until you decide" };

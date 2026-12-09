@@ -6,6 +6,8 @@ Rules:
 - Milestones are vertical slices in build order. Each one ends at a gate: one or more of the acceptance test files. A finished milestone is verifiable on its own and small enough for one fresh context.
 - Split every milestone into `steps` wherever you can: each step is one topic in one to four files, small enough for a fresh worker with no other context. A milestone with a single file and topic needs no steps.
 - For each step give `id`, `goal`, `files` (every file it creates or changes), and `needs` (the steps of the same milestone whose output it uses; an import counts). Do not decide the order or the groups yourself: code derives which steps run in parallel from `files` and `needs`.
+- Milestones may say what they wait for. Leave `needs` out everywhere and the milestones run one after another, in listed order. Give a milestone `"needs": ["M1", …]` (the milestones whose code or behaviour it uses; `[]` for none) and the plan becomes a graph: milestones whose needs are delivered are built at the same time, each in its own worktree, and merged in listed order. Only list milestones that come earlier in the list. Code adds the order where two milestones write the same file or their gates run the same test file; do not try to avoid that by hand. Use `needs` only when milestones really are independent (different files, different requirements); when in doubt, leave it out.
+- Pipeline stages may do the same: `"needs": ["review"]` on a stage makes it wait for that stage's pass; stages without a need on each other run at the same time. A stage cannot need an advisory stage (`"blocking": false`), and without any `needs` the stages run in listed order.
 - Give a step a `check` when one of the acceptance files, or a command, tells whether that step alone is done. After a red gate only steps with failing evidence are reworked.
 - Mark a milestone `"approach": true` when the contract leaves a real choice of method, or the work is risky (hard algorithm, large tables, performance limits). The human approves the approach before any code.
 - Always set a budget and a cap. Estimate them from the size of the work; small is better.
@@ -29,11 +31,13 @@ Shape of the parts you write (the starter keys stay as they are):
   "cap": { "runTokens": 300000 },
   "milestones": [ { "id": "M1", "goal": "…", "gate": "node factory/acceptance/m1-….test.mjs", "approach": false,
       "steps": [ { "id": "model", "goal": "…", "files": ["src/cube.js"] },
-                 { "id": "page", "goal": "…", "files": ["index.html"], "needs": ["model"], "check": "node factory/acceptance/m1-….test.mjs" } ] } ],
+                 { "id": "page", "goal": "…", "files": ["index.html"], "needs": ["model"], "check": "node factory/acceptance/m1-….test.mjs" } ] },
+    { "id": "M2", "goal": "…", "gate": "node factory/acceptance/m2-….test.mjs", "needs": ["M1"], "steps": [ … ] },
+    { "id": "M3", "goal": "…", "gate": "node factory/acceptance/m3-….test.mjs", "needs": ["M1"], "steps": [ … ] } ],
   "tryout": { "kind": "web", "start": "static", "url": "/index.html" },
   "humanGates": ["what only a human can judge"] }
 ```
-Check your work with `/factory validate` in mind: every gate file must exist and be used, and plan.json must stay valid JSON.
+Check your work with `/factory validate` in mind: every gate file must exist and be used, every `needs` must name an earlier milestone (or stage), and plan.json must stay valid JSON.
 Then stop.
 
 If you find a contradiction, a gap, or a choice that is the human's to make: stop and ask with the `ask_human` tool (options, your recommendation first). Do not bury the question in a message, and do not decide it yourself. After the answer, update the earlier documents it affects (`factory/draft/DECISIONS.md`, `factory/CONTRACT.md`) before you continue.

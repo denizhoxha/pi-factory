@@ -57,13 +57,15 @@
   <tr><td><code>approved</code>, <code>locked</code></td><td>What your approval covers, and what nobody may write afterwards.</td></tr>
   <tr><td><code>milestones[].gate</code></td><td>The command that decides whether the milestone is done.</td></tr>
   <tr><td><code>milestones[].steps</code></td><td>One worker per step. <code>files</code> is what it may write, <code>needs</code> what must finish first, <code>check</code> a command for this step alone. Code derives the order; steps that share no file and no need run in parallel.</td></tr>
+  <tr><td><code>milestones[].needs</code></td><td>The milestones that must be delivered first, by id, each listed before this one. Leave it out on every milestone and they run in listed order. Give it to any milestone (<code>[]</code> for none) and the milestones are a graph: those whose needs are delivered are built at the same time, each in its own worktree, and merged in listed order. Code adds an edge where two milestones write the same file or their gates run the same test file. See <a href="how-it-works.html#graph">How it works</a>.</td></tr>
   <tr><td><code>milestones[].approach</code></td><td><code>true</code>: the model first writes how it wants to build the milestone, and the run pauses until you approve that note.</td></tr>
   <tr><td><code>maxAttempts</code></td><td>How often a red gate is sent back before the run stops for you.</td></tr>
-  <tr><td><code>parallel</code></td><td>The most workers at once.</td></tr>
+  <tr><td><code>parallel</code></td><td>The most workers at once. With milestones in flight at the same time, one limit for all of them, fixers and reviewers included.</td></tr>
   <tr><td><code>budget</code></td><td>Per milestone: minutes, turns, output tokens, and how many overruns are steered before the run stops.</td></tr>
   <tr><td><code>cap.runTokens</code></td><td>The hard limit on output tokens for all work under this approval.</td></tr>
   <tr><td><code>checker</code></td><td>Run a read-only agent at the end that tries to refute the result.</td></tr>
   <tr><td><code>pipeline</code></td><td>Stages between a green gate and the commit. Default: review.</td></tr>
+  <tr><td><code>pipeline[].needs</code></td><td>The stages that must pass first, by id, each listed before this one. Without it on any stage they run in listed order. With it, stages whose needs have passed run at the same time, and a blocking stage still open after its fix cycles stops only the stages that need it. A stage cannot need an advisory stage.</td></tr>
   <tr><td><code>lint</code></td><td>Commands run after every edit of a matching file. A failure is shown to the model at once.</td></tr>
   <tr><td><code>commands</code></td><td>Named project commands, for the model and for you.</td></tr>
   <tr><td><code>rules</code></td><td>Shell commands that are refused, each with a reason that says what to do instead.</td></tr>
@@ -74,6 +76,33 @@
   <tr><td><code>baseline</code></td><td>A change only. <code>run</code>: the existing suite, or the part of it that covers the change, without the new acceptance tests and the known failures. It must be green before the build, and runs after every green milestone gate; red makes the milestone red. <code>full</code> (optional): the whole suite, run once before the run is reported done.</td></tr>
 </table>
 
+<h3 id="diamond">A diamond</h3>
+<p>M2 and M3 both need M1 and are built at the same time; M4 needs both. In each milestone Lint and Review run at the same time, and End to end only when both passed. Security only reports.</p>
+<pre><code>"milestones": [
+  { "id": "M1", "goal": "Notes: add, list and delete", "gate": "node factory/acceptance/m1.test.mjs", "needs": [], "steps": [ … ] },
+  { "id": "M2", "goal": "Save notes to a file",        "gate": "node factory/acceptance/m2.test.mjs", "needs": ["M1"], "steps": [ … ] },
+  { "id": "M3", "goal": "Search notes by word",        "gate": "node factory/acceptance/m3.test.mjs", "needs": ["M1"], "steps": [ … ] },
+  { "id": "M4", "goal": "Command line",                "gate": "node factory/acceptance/m4.test.mjs", "needs": ["M2", "M3"], "steps": [ … ] }
+],
+"pipeline": [
+  { "id": "lint",     "title": "Lint",       "kind": "command", "run": "node --check src/*.js",       "needs": [] },
+  { "id": "review",   "title": "Review",     "kind": "agent",   "prompt": "review.md",                 "needs": [] },
+  { "id": "e2e",      "title": "End to end", "kind": "command", "run": "node tools/e2e.mjs {milestone}", "needs": ["lint", "review"] },
+  { "id": "security", "title": "Security",   "kind": "agent",   "prompt": "security.md", "blocking": false, "needs": [] }
+]</code></pre>
+<h3 id="faults">Plan faults about needs</h3>
+<p><code>/factory validate</code>, the plan check before approval and the Flow tab report these:</p>
+<table class="wrapfirst">
+  <tr><th>Fault</th><th>Example</th></tr>
+  <tr><td>An unknown id</td><td><code>milestone M3: needs "M9", which is not a milestone of this plan</code></td></tr>
+  <tr><td>Itself</td><td><code>milestone M2: needs itself</code></td></tr>
+  <tr><td>Listed after it</td><td><code>milestone M2: needs M4, which is listed after it: list M4 first</code></td></tr>
+  <tr><td>A circle</td><td><code>milestone M1: waits in a circle: M1 → M2</code></td></tr>
+  <tr><td>Not a list</td><td><code>milestone M2: "needs" must be a list of milestone ids</code></td></tr>
+  <tr><td>A stage that needs an advisory stage</td><td><code>stage e2e: needs security, which is advisory: an advisory stage only reports, so nothing can wait for its pass</code></td></tr>
+  <tr><td>A stage that needs build, gate or commit</td><td><code>stage e2e: needs "gate", which runs before every stage anyway</code></td></tr>
+  <tr><td>Two stages with one id</td><td><code>stage e2e: another stage has the same id</code></td></tr>
+</table>
 <h3 id="change-plan">A plan for a change</h3>
 <p>When planning is a change, the harness starts the plan with what Discovery found:</p>
 <pre><code>{

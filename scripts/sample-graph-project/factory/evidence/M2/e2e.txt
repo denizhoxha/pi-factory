@@ -1,0 +1,2 @@
+$ node tools/e2e.mjs {milestone}
+✓ end to end: M2

@@ -1,0 +1,202 @@
+{
+  "name": "Notes",
+  "contract": "factory/CONTRACT.md",
+  "approved": [
+    "factory/CONTRACT.md",
+    "factory/plan.json",
+    "factory/acceptance/**",
+    "tools/**"
+  ],
+  "locked": [
+    "factory/**",
+    "tools/**"
+  ],
+  "maxAttempts": 2,
+  "parallel": 3,
+  "budget": {
+    "minutes": 15,
+    "tokens": 30000,
+    "turns": 40,
+    "maxOverruns": 2
+  },
+  "cap": {
+    "runTokens": 400000
+  },
+  "lint": [
+    {
+      "files": "**.js",
+      "run": "node tools/lint.mjs {file}"
+    },
+    {
+      "files": "**.mjs",
+      "run": "node tools/lint.mjs {file}"
+    },
+    {
+      "files": "**.html",
+      "run": "node tools/lint.mjs {file}"
+    },
+    {
+      "files": "**.json",
+      "run": "node tools/lint.mjs {file}"
+    }
+  ],
+  "rules": [
+    {
+      "id": "no-network",
+      "match": "^(curl|wget|git\\s+(clone|pull|fetch|push)|npm\\s+(i|install|add)|npx|pip3?\\s+install)\\b",
+      "decision": "deny",
+      "reason": "No network and no new dependencies, unless the contract allows one. Write it from scratch."
+    },
+    {
+      "id": "no-sudo",
+      "match": "^sudo\\b",
+      "decision": "deny",
+      "reason": "No sudo."
+    },
+    {
+      "id": "inline-script",
+      "match": "^node\\s+(--input-type=module\\s+)?-e\\s[\\s\\S]{400,}",
+      "decision": "deny",
+      "reason": "This inline script is long. Use a project command through the `check` tool. If none fits, save the script as scratch/<name>.mjs and run that, so it can be reused."
+    },
+    {
+      "id": "long-sleep",
+      "match": "^sleep\\s+([3-9]\\d|\\d{3,})",
+      "decision": "deny",
+      "reason": "Do not wait longer than 30 s."
+    }
+  ],
+  "commands": {
+    "lint": {
+      "run": "node tools/lint.mjs $(find . -type f \\( -name '*.js' -o -name '*.mjs' -o -name '*.html' \\) -not -path './factory/*' -not -path './node_modules/*' -not -path './scratch/*' -not -path './tools/*' -not -path './.*')",
+      "description": "Lint every source file"
+    },
+    "gates": {
+      "run": "for t in factory/acceptance/*.test.mjs; do head -1 $t | grep -q '@slow' && continue; printf '%s: ' $t; node $t >/dev/null 2>&1 && echo pass || echo FAIL; done",
+      "description": "One line per fast acceptance file: pass or FAIL"
+    },
+    "failing": {
+      "run": "node factory/acceptance/{args} 2>&1 | grep -iE 'fail|error|✗' | head -15",
+      "description": "Only the failing lines of one acceptance file, e.g. args \"m1-cube-core.test.mjs\""
+    }
+  },
+  "tryout": {
+    "kind": "cli",
+    "examples": [
+      {
+        "title": "list",
+        "run": "node src/cli.js list",
+        "expect": "notes"
+      }
+    ]
+  },
+  "pipeline": [
+    {
+      "id": "lint",
+      "title": "Lint",
+      "kind": "command",
+      "run": "node --check src/*.js",
+      "blocking": true,
+      "needs": []
+    },
+    {
+      "id": "review",
+      "title": "Review",
+      "kind": "agent",
+      "prompt": "review.md",
+      "blocking": true,
+      "needs": []
+    },
+    {
+      "id": "e2e",
+      "title": "End to end",
+      "kind": "command",
+      "run": "node tools/e2e.mjs {milestone}",
+      "blocking": true,
+      "needs": [
+        "lint",
+        "review"
+      ]
+    },
+    {
+      "id": "security",
+      "title": "Security",
+      "kind": "agent",
+      "prompt": "security.md",
+      "blocking": false,
+      "needs": []
+    }
+  ],
+  "milestones": [
+    {
+      "id": "M1",
+      "goal": "Notes: add, list and delete",
+      "gate": "node factory/acceptance/m1.test.mjs",
+      "needs": [],
+      "steps": [
+        {
+          "id": "notes",
+          "goal": "Notes: add, list and delete",
+          "files": [
+            "src/notes.js"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "M2",
+      "goal": "Save notes to a file and load them again",
+      "gate": "node factory/acceptance/m2.test.mjs",
+      "needs": [
+        "M1"
+      ],
+      "steps": [
+        {
+          "id": "store",
+          "goal": "Save notes to a file and load them again",
+          "files": [
+            "src/store.js"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "M3",
+      "goal": "Search notes by word",
+      "gate": "node factory/acceptance/m3.test.mjs",
+      "needs": [
+        "M1"
+      ],
+      "steps": [
+        {
+          "id": "search",
+          "goal": "Search notes by word",
+          "files": [
+            "src/search.js"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "M4",
+      "goal": "Command line: add, list, find",
+      "gate": "node factory/acceptance/m4.test.mjs",
+      "needs": [
+        "M2",
+        "M3"
+      ],
+      "steps": [
+        {
+          "id": "cli",
+          "goal": "Command line: add, list, find",
+          "files": [
+            "src/cli.js"
+          ]
+        }
+      ]
+    }
+  ],
+  "humanGates": [
+    "the command line reads well"
+  ]
+}
