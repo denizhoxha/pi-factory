@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { project, write } from "../helpers.ts";
-import { FACTORY_VERSION, ORIGIN, TESTED, fetchPack, flowChanges, installPacks, installedPack, packFaults, packHash, packsToTest, parseSource, runGit, testPack, testPacks } from "../../packs.ts";
+import { FACTORY_VERSION, ORIGIN, TESTED, fetchPack, installPacks, installedPack, packFaults, packHash, packsToTest, parseSource, runGit, testPack, testPacks } from "../../packs.ts";
 import { loaderFor, packPaths, readFlow, resolveFlow, resolveFor, versionFits } from "../../flow.ts";
 import { packPrompt, promptList, promptPath } from "../../planning.ts";
 
@@ -212,25 +212,6 @@ test("promptPath finds a pack's prompts after the project's and the bundles', ne
   assert.equal(packPrompt(project(), "1-interview.md"), "", "no resolved flow yet: no chain");
   write(root, { "factory/stages/1-interview.md": "own" });
   assert.equal(promptPath("1-interview.md", root), join(root, "factory/stages/1-interview.md"));
-});
-
-test("flowChanges: what a flow adds or changes compared with the shipped flow it ends in", () => {
-  const flow = resolveFlow({ id: "acme", version: "1.0.0", title: "a", extends: "standard@1.0.0",
-    stages: [{ id: "brief", kind: "command", run: "x", before: "interview" }, { id: "interview", prompt: "acme.md", skills: ["s/pm"], beforeAccept: [{ run: "h", about: "legal" }] }, { id: "contract", checks: [{ run: "t" }, "decisions"] }],
-    hooks: { beforeCommit: [{ run: "scan" }], on: { delivered: [{ run: "n", about: "notify" }] } }, pipeline: { add: [{ id: "sec", kind: "command", run: "s" }] } } as any);
-  assert.deepEqual(flowChanges(flow, STANDARD), [
-    'adds the command stage "brief"',
-    'stage "interview": prompt is "acme.md"',
-    'stage "interview": grants the skill s/pm',
-    'stage "interview": beforeAccept legal',
-    'stage "contract": adds the check t',
-    'stage "contract": adds the check decisions',
-    "beforeCommit scan",
-    "on delivered: notify",
-    'adds the build stage "sec"',
-  ]);
-  assert.deepEqual(flowChanges(resolveFlow(STANDARD), STANDARD), []);
-  assert.deepEqual(flowChanges(resolveFlow(STANDARD), STANDARD, (f) => (f === "2-contract.md" ? "tools/flow/acme/stages/2-contract.md" : "")), ['stage "contract": prompt from tools/flow/acme/stages/2-contract.md']);
 });
 
 test("a pack's source repository can be a path relative to the project", () => {

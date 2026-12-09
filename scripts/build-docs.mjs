@@ -5,7 +5,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const D = join(dirname(fileURLToPath(import.meta.url)), '..', 'docs');
 const REPO = 'https://github.com/denizhoxha/pi-factory';
-const NAV = [['index', 'Home'], ['getting-started', 'Getting started'], ['how-it-works', 'How it works'], ['window', 'The window'], ['reference', 'Reference'], ['writing-bundles', 'Writing a bundle'], ['acknowledgements', 'Acknowledgements']];
+const NAV = [['index', 'Home'], ['getting-started', 'Getting started'], ['how-it-works', 'How it works'], ['window', 'The window'], ['reference', 'Reference'], ['writing-bundles', 'Writing a bundle'], ['writing-flows', 'Writing a flow'], ['acknowledgements', 'Acknowledgements']];
 for (const f of readdirSync(join(D, '_src')).filter((x) => x.endsWith('.html'))) {
   const name = f.replace(/\.html$/, ''); const raw = readFileSync(join(D, '_src', f), 'utf8');
   const meta = (k) => (raw.match(new RegExp(`<!--\\s*${k}:\\s*(.*?)\\s*-->`)) || [])[1] || '';

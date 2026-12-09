@@ -31,7 +31,7 @@ export type FlowStage = {
   /** Skills (a folder with SKILL.md, or the .md itself): added to an ask stage's prompt, granted to an agent stage's session. */
   skills?: string[];
   /** Hook 10: commands that must pass, after the engine's checks, before the human may leave the stage. */
-  beforeAccept?: Command[];
+  beforeAccept?: (string | Command)[];
 };
 /** A stage as a child flow writes it: only `id` is required; `before` places a new stage in front of a parent's stage. */
 export type StagePatch = Partial<FlowStage> & { id: string; before?: string };
@@ -39,19 +39,19 @@ export type StagePatch = Partial<FlowStage> & { id: string; before?: string };
 export const HOOK_EVENTS = ["approved", "delivered", "stage-blocked", "done"] as const;
 export type Hooks = {
   /** Hook 11: commands that must pass before a milestone's delivery commit. */
-  beforeCommit?: Command[];
+  beforeCommit?: (string | Command)[];
   /** Hook 12: commands told about an event. They observe: a failure is logged, never fatal. */
-  on?: Partial<Record<(typeof HOOK_EVENTS)[number], Command[]>>;
+  on?: Partial<Record<(typeof HOOK_EVENTS)[number], (string | Command)[]>>;
 };
 export type Flow = {
   id: string; version: string; title: string; description?: string; extends?: string; stages: FlowStage[];
-  /** The flows this one is made of, itself first: ["acme-bmad@1.0.0", "bmad@7.2.1", "standard@1.0.0"] (#51). */
-  chain?: string[];
   /** Where packs this flow extends come from, by id: "git:github.com/acme/factory-packs#v1.0.0" (#51). */
   flowSources?: Record<string, string>;
   hooks?: Hooks;
   /** Build pipeline stages every milestone of this flow runs, after the plan's own (#47). The plan cannot drop them. */
   pipeline?: { add: any[] };
+  /** Written by resolveFlow: this flow's reference, then its parent's, down to the flow it all extends. */
+  chain?: string[];
 };
 type Raw = Omit<Flow, "stages"> & { stages: StagePatch[] };
 /** Reads a flow by reference; `compatible` when the reference comes from an `extends` (versionFits). */

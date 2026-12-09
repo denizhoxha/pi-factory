@@ -55,6 +55,9 @@
   .stage > span:first-child { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--line); display: grid; place-items: center; font-size: 11px; background: var(--panel); z-index: 1; }
   .stage:not(:last-of-type)::before { content: ""; position: absolute; left: 9px; top: 24px; bottom: -6px; width: 2px; background: var(--line); }
   .stage.now { color: var(--text); font-weight: 600; } .stage.now > span:first-child { border-color: var(--blue); background: var(--blue); color: #fff; }
+  .stage .kind { font-size: 11px; color: var(--muted); font-weight: 400; margin-left: 6px; }
+  .flowhead { font-size: 12px; margin: 0 0 8px; } .flowhead code { font-size: 11px; }
+  .chk { display: block; font-size: 12px; margin: 1px 0; } .chk .src { color: var(--muted); }
   .stage.done { color: var(--text); } .stage.done > span:first-child { border-color: var(--green); background: var(--green-bg); color: var(--green); }
   .now-box { margin-top: 10px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); }
   .now-box > b:first-child { display: block; margin-bottom: 2px; } .now-box.wait { background: var(--blue-bg); border-color: var(--blue); } .now-box.you { background: var(--amber-bg); border-color: var(--amber); } .now-box.ok { background: var(--green-bg); border-color: var(--green); }
@@ -482,6 +485,37 @@ const DOCS_CHANGE = [['factory/DISCOVERY.md', 'Discovery'], ...DOCS_NEW.slice(0,
 const docsNow = () => (S.mode === 'change' ? DOCS_CHANGE : DOCS_NEW);
 const defaultDoc = () => { const DOCS = docsNow(); const want = { discovery: 'factory/DISCOVERY.md', interview: DOCS_NEW[0][0], contract: DOCS_NEW[1][0], tests: 'factory/tests.json', plan: DOCS_NEW[2][0] }[S.planning && S.planning.stage] || DOCS_NEW[1][0]; const ok = (p) => !(S.exists && S.exists[p] === false); return ok(want) ? want : DOCS.map((d) => d[0]).filter(ok).pop() || want; };
 function openDoc(path) { docPath = path; send({ type: 'doc', path }); if (path && !path.startsWith('factory/') && !path.startsWith('approach/')) send({ type: 'file-history', path }); renderView(); }
+/** The flow on the approval screen: its chain, and the hooks that will run during the build. */
+function flowLine() {
+  const FV = S.flowView; if (!FV || !FV.chain.length) return '';
+  const hooks = [...FV.beforeCommit.map((h) => `before each commit: <code>${esc(h.run)}</code>`), ...FV.on.map((h) => `on ${esc(h.event)}: <code>${esc(h.run)}</code>`), ...FV.pipeline.map((p) => `build stage <b>${esc(p.title)}</b>`)];
+  return `<span class="note" style="margin:0">Flow</span><span><code>${FV.chain.map(esc).join(' → ')}</code>${FV.changes.length ? ` · ${FV.changes.length} change${FV.changes.length > 1 ? 's' : ''} from ${esc(FV.chain[FV.chain.length - 1])}` : ''}${hooks.length ? `<div class="note" style="margin:2px 0 0">${hooks.join(' · ')}</div>` : ''}</span>`;
+}
+/** The flow the project plans with (#48): its chain, and what it changes from the flow it extends. */
+function flowHead() {
+  const FV = S.flowView; if (!FV || !FV.chain.length) return '';
+  const n = FV.changes.length;
+  return `<div class="flowhead">Flow <code>${FV.chain.map(esc).join(' → ')}</code>${n ? ` · <a class="open" id="aFlowDiff">${n} change${n > 1 ? 's' : ''} from ${esc(FV.chain[FV.chain.length - 1])}</a>` : ''}
+    ${cache.flowDiff && n ? `<ul style="margin:4px 0 0">${FV.changes.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}</div>`;
+}
+const srcOf = (from) => (from ? `added by ${esc(from)}` : '');
+function stageTip(v) { return [v.produces ? `writes ${v.produces}` : '', v.prompt ? `prompt ${v.prompt} (${v.promptFrom})` : '', v.run ? `runs ${v.run}` : '', v.checks.length ? `${v.checks.length} check${v.checks.length > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · '); }
+/** The current stage as the flow defines it: what it writes, where its prompt and skills come from, and its checks, the engine's locked ones apart from added ones. */
+function stageCard(v) {
+  const rows = [v.produces ? `Writes <code>${esc(v.produces)}</code>` : '', v.prompt ? `Prompt <code>${esc(v.prompt)}</code> <span class="note">(${v.promptFrom === 'project' ? 'this project\'s own copy' : v.promptFrom === 'pack' ? 'from a pack' : 'built-in'})</span>` : '',
+    v.run ? `Runs <code>${esc(v.run)}</code>` : '', ...v.skills.map((k) => `Skill <code>${esc(k.path)}</code> <span class="note">${srcOf(k.from) || 'from the flow'}</span>`)].filter(Boolean);
+  const checks = v.checks.map((c) => `<span class="chk">${c.engine ? '🔒' : '＋'} ${esc(c.label)} <span class="src">${c.engine ? 'engine check' : srcOf(c.from) || 'flow check'}</span></span>`).join('')
+    + v.beforeAccept.map((h) => `<span class="chk">⇥ before accepting: <code>${esc(h.run)}</code> <span class="src">${srcOf(h.from)}</span></span>`).join('');
+  if (!rows.length && !checks) return '';
+  return `<details class="bcard" style="margin:6px 0 0" ${cache.stageCard ? 'open' : ''} id="dStage"><summary style="cursor:pointer" class="note">This stage in the flow</summary>${rows.map((r) => `<div style="font-size:12px;margin:2px 0">${r}</div>`).join('')}${checks ? `<div style="margin-top:4px">${checks}</div>` : ''}</details>`;
+}
+/** A flow the factory refused (#46): each broken rule in plain words, as the factory's rule list says it. */
+function refusedBox() {
+  const R = S.flowRefused; if (!R) return '';
+  return `<div class="now-box you"><b>The flow ${esc(R.flow)} was refused</b>It would break the factory's rules, so planning did not start:
+    <ul>${R.faults.map((f) => `<li>${f.rule ? `<b>${esc(f.rule)}</b> ${esc(f.title)}: ` : ''}${esc(f.text)}</li>`).join('')}</ul>
+    <p class="note" style="margin:6px 0 0">Change the flow file and start again. A flow can add stages, checks and hooks; it cannot leave out what holds these rules.</p></div>`;
+}
 function renderPlanning() {
   const P = S.planning; const el = $('planning');
   if (P && P.light && P.active) { el.innerHTML = `<p class="note" style="margin:0">A light plan is being written. Open <a class="open" id="goLight">Light plan</a> to read and approve it.</p>`; $('goLight').onclick = () => { tab = 'light'; render(); }; return; }
@@ -490,14 +524,17 @@ function renderPlanning() {
       <div class="row" style="margin-top:8px"><button id="bReplan" ${S.running ? 'disabled' : ''}>Reopen planning</button></div>`
       : `<p class="note" style="margin:0 0 6px">What do you want to build? pi interviews you, then writes the contract, the tests and the plan. You approve each step.</p>
       <textarea id="idea" rows="5" placeholder="e.g. A 3D Rubik's cube in the browser with shuffle and auto solve">${esc(cache.idea ?? S.ideaDraft ?? '')}</textarea>
-      <div class="row" style="margin-top:8px"><button class="primary" id="bNew">Start planning</button></div>`;
+      <div class="row" style="margin-top:8px"><button class="primary" id="bNew">Start planning</button></div>${refusedBox()}`;
     if ($('idea')) $('idea').oninput = () => (cache.idea = $('idea').value);
     if ($('bNew')) $('bNew').onclick = () => { const idea = $('idea').value.trim(); if (idea) { tab = 'chat'; send({ type: 'new', idea }); } };
     if ($('bReplan')) $('bReplan').onclick = () => send({ type: 'replan', stage: 'contract' });
     return;
   }
   const i = S.stages.findIndex((s) => s.id === P.stage); const tc = P.testcheck;
-  const stages = S.stages.map((s, k) => `<div class="stage ${k < i || !P.active ? 'done' : k === i ? 'now' : ''}"><span>${k < i || !P.active ? '✓' : k + 1}</span><span>${esc(s.title)}</span></div>`).join('');
+  const FV = S.flowView || { stages: [], changes: [], chain: [] };
+  const KIND = { ask: 'pi asks you', agent: 'an agent works', command: 'a command runs', human: 'you decide' };
+  const sv = (id) => FV.stages.find((x) => x.id === id);
+  const stages = flowHead() + S.stages.map((s, k) => { const v = sv(s.id); return `<div class="stage ${k < i || !P.active ? 'done' : k === i ? 'now' : ''}" title="${v ? esc(stageTip(v)) : ''}"><span>${k < i || !P.active ? '✓' : k + 1}</span><span>${esc(s.title)}${v ? `<span class="kind">${KIND[v.kind] || v.kind}${v.from ? ' · added by ' + esc(v.from) : ''}</span>` : ''}</span></div>`; }).join('') + (P.active && sv(P.stage) ? stageCard(sv(P.stage)) : '');
   let body = '';
   if (P.active && P.stage === 'testcheck') {
     { const V = tcVerdict();
@@ -570,6 +607,8 @@ function renderPlanning() {
       : '<button id="bRestart" title="A new pi session with an empty context, and the interview from question 1. Current drafts move to factory/.archive/">Start over from scratch</button>'}</div>`;
   el.innerHTML = `<p style="margin:0 0 6px"><b>${esc(P.idea)}</b></p>${stages}${body}`;
   const on = (id, fn) => { if ($(id)) $(id).onclick = fn; };
+  on('aFlowDiff', () => { cache.flowDiff = !cache.flowDiff; render(); });
+  if ($('dStage')) $('dStage').ontoggle = () => { cache.stageCard = $('dStage').open; };
   on('bRedo', () => { tab = 'chat'; send({ type: 'chat', text: 'My last answer was a mistake. Discard it, ask me that same question again with ask_human, and wait for my answer before you go on.' }); render(); });
   on('bWrap', () => { tab = 'chat'; send({ type: 'chat', text: 'That is enough questions. Use your recommendations for everything you have not asked yet, and write factory/draft/DECISIONS.md now.' }); render(); });
   on('bRestart', () => { cache.restart = true; render(); }); on('bRestartNo', () => { cache.restart = false; render(); }); on('bRestartYes', () => { cache.restart = false; send({ type: 'restart' }); });
@@ -1170,7 +1209,8 @@ function renderViewNow() {
         ${grp('Acceptance tests', files.filter((f) => f.startsWith('factory/acceptance/')), 'how “done” is checked')}
         ${grp('Plan', files.filter((f) => /plan\.json/.test(f)), 'milestones, limits, rules')}
         ${grp('Checks and tools', files.filter((f) => f.startsWith('tools/')), 'linter and commands')}
-        ${grp('Other', files.filter((f) => !/CONTRACT|plan\.json/.test(f) && !f.startsWith('factory/acceptance/') && !f.startsWith('tools/')), '')}</table>`;
+        ${grp('Flow', files.filter((f) => /^factory\/flow(\.resolved)?\.json$/.test(f)), S.flowView && S.flowView.chain.length ? esc(S.flowView.chain.join(' → ')) : 'the stages and hooks')}
+        ${grp('Other', files.filter((f) => !/CONTRACT|plan\.json/.test(f) && !/^factory\/flow(\.resolved)?\.json$/.test(f) && !f.startsWith('factory/acceptance/') && !f.startsWith('tools/')), '')}</table>`;
     const warn = [P.testcheck && P.testcheck.skipped ? 'You skipped “Test the tests”, so nobody has checked whether these tests would catch a wrong product.' : '',
       (S.changed || []).length ? `Changed since you accepted them: ${(S.changed || []).map(esc).join(', ')}. Open them in Documents to see what changed.` : ''].filter(Boolean);
     const head = S.approvals.ok ? `<div class="now-box ok"><b>🔒 Revision ${S.revision || 1} approved and locked</b>Every file below matches what you approved. The model cannot change them. To change one, reopen planning; you then approve again.</div>`
@@ -1183,7 +1223,7 @@ function renderViewNow() {
           Click a file name to read it first.</div>`
       : `<div class="now-box you"><b>Revision ${(S.revision || 1) + 1}: changed since revision ${S.revision || 1}, which you approved</b>A run cannot start until you approve this revision. The exact lines are below.<ul>${S.approvals.problems.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>`;
     const how = `<div class="bcard" style="margin-top:10px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px"><span class="note" style="margin:0">Pipeline</span><span>${pipelineLine()}</span>
-      <span class="note" style="margin:0">Limits</span><span>${limitsLine()}</span><span></span><span><a class="open" data-planctl="pipeline">Pipeline tab →</a> · <a class="open" data-planctl="limits">Limits in the plan →</a></span></div>`;
+      <span class="note" style="margin:0">Limits</span><span>${limitsLine()}</span>${flowLine()}<span></span><span><a class="open" data-planctl="pipeline">Pipeline tab →</a> · <a class="open" data-planctl="limits">Limits in the plan →</a></span></div>`;
     v.innerHTML = head + `<h2 style="margin-top:12px">How it will be built</h2><p class="note">Two parts of the plan that are easy to overlook: what each milestone must pass, and what the build may spend.</p>` + how + (S.approvals.ok ? '' : `<div class="row" style="margin:10px 0"><button class="primary" id="bConfirm">${first ? `Approve and lock ${files.length} files` : `Approve revision ${(S.revision || 1) + 1}`}</button>${confirming ? '<button id="bCancel">Not now</button>' : ''}</div>`) +
       (d ? `<div style="margin-top:6px">${table}${!first && d.text.trim() ? `<p class="note"><b>What changed since your approval</b></p>${diffHtml(d.text)}` : ''}</div>` : '<p class="note">Loading…</p>');
     linkDocs(v);
@@ -1202,7 +1242,7 @@ function renderViewNow() {
     document.querySelectorAll('[data-cmd]').forEach((b) => (b.onclick = () => { const name = b.dataset.cmd; busy = 'cmd:' + name; renderView(); send({ type: 'command', name, args: cache['args:' + name] || '' }); }));
   } else {
     v.innerHTML = `<table>${S.events.slice().reverse().map((e) => {
-      const cls = e.event === 'gate' ? (e.pass ? 'green' : 'red') : /blocked|regulated|lock|budget|lint|fault/.test(e.event) ? 'amber' : e.event === 'worker' ? (e.verdict === 'done' ? 'green' : 'amber') : /approved|run|fanout|checker/.test(e.event) ? 'blue' : 'grey';
+      const cls = e.event === 'gate' ? (e.pass ? 'green' : 'red') : /blocked|regulated|lock|budget|lint|fault|refused|hook-failed/.test(e.event) ? 'amber' : e.event === 'worker' ? (e.verdict === 'done' ? 'green' : 'amber') : /approved|run|fanout|checker/.test(e.event) ? 'blue' : 'grey';
       const what = e.event === 'worker' ? `worker ${e.milestone}/${e.step}: ${e.verdict}` : e.event === 'gate' ? `${e.pass ? '✓' : '✗'} gate ${e.milestone}${e.attempt ? ` (attempt ${e.attempt})` : e.by === 'harness-scan' ? ' (scan)' : ''}` : `${e.event}${e.milestone ? ' ' + e.milestone : ''}`;
       return `<tr><td class="t">${esc(e.at.slice(11, 19))}</td><td><span class="pill ${cls}">${esc(what)}</span></td><td>${esc(e.text)}</td></tr>`;
     }).join('')}</table>`;
@@ -1231,7 +1271,7 @@ function renderStart(v) {
         <span class="spacer"></span><span class="note" style="margin:0">${esc((T.model || '').split('/').pop() || 'the model')} · ${fmtTok(T.tokensOut || 0)} tokens · ${fmtCost(T.cost || 0)}</span></div></div>`;
   }
   v.innerHTML = `<div style="max-width:860px;margin:0 auto">
-    ${repoCard()}
+    ${refusedBox()}${repoCard()}
     <div class="bcard"><b style="font-size:15px">${S.hasPlan || cache.mode === 'change' ? 'What do you want to change or add?' : 'What do you want built?'}</b>
       <p class="note" style="margin:2px 0 8px">Describe it in your own words. The harness suggests how much planning it needs; you accept the suggestion or choose yourself. Nothing is built before a plan is approved and locked.</p>
       <textarea id="ideaBox" rows="5" placeholder="A 3D Rubik's cube in the browser with shuffle and auto solve">${esc(idea)}</textarea>
@@ -1688,7 +1728,7 @@ ${r.guard ? `<div>Stopped because</div><div style="color:var(--amber,#e0a030)">$
   } else {
     const st = R.st, info = R.info; const def = (S.pipeline || []).find((x) => x.id === st.id);
     head = `<b style="font-size:14px">${esc(st.title)}</b> <span class="pill ${STLABEL[info.status][0]}">${STLABEL[info.status][1]}</span>${st.advisory ? ' <span class="pill amber">advisory</span>' : ''}`;
-    const what = { build: 'Workers, one per step of the plan, each in its own git worktree. A milestone without steps is built by the main session.', gate: 'The milestone\'s acceptance tests, run by the harness. No model call.', commit: 'The harness commits the milestone on the run\'s branch when every blocking stage has passed.' }[st.id]
+    const what = { build: 'Workers, one per step of the plan, each in its own git worktree. A milestone without steps is built by the main session.', gate: 'The milestone\'s acceptance tests, run by the harness. No model call.', commit: 'The harness commits the milestone on the run\'s branch when every blocking stage has passed.', beforeCommit: `Your flow's beforeCommit hook${(st.runs || []).length > 1 ? 's' : ''}, run by the harness after every other stage: ${(st.runs || []).join(' · ')}. A non-zero exit or a timeout stops the delivery; no fixer is sent, and it cannot be accepted away. Fix the cause, then click Run.` }[st.id]
       || (def ? (def.kind === 'agent' ? `A read-only agent with the prompt ${def.prompt}.` : `The command ${def.run}`) + (def.blocking === false ? ' Advisory: it reports, it does not stop delivery.' : ' Blocking: it looks until a round finds nothing new, the build fixes every finding and the fix is checked again. You are asked only if findings stay open after the last fix cycle.') : 'Runs once, after the last milestone.');
     kv = `<div>Stage</div><div>${esc(what)}</div>
       <div>Sessions</div><div>${R.mine.length || 'none'}${R.mine.length ? ` · ${fmtTok(R.mine.reduce((a, r) => a + r.tokensOut, 0))} tokens · ${fmtCost(R.mine.reduce((a, r) => a + r.cost, 0))}` : ''}</div>
@@ -1747,7 +1787,9 @@ ${r.guard ? `<div>Stopped because</div><div style="color:var(--amber,#e0a030)">$
       <table>${B.escalate.reasons.map((x) => `<tr><td style="white-space:nowrap"><b>${esc(x.title)}</b></td><td>${esc(x.detail)}</td></tr>`).join('')}</table>
       <div class="row" style="margin:8px 0 0"><button class="primary" id="bEscFull">Switch to the full plan</button><button id="bEscRetry" title="Runs the same light plan again from the start">Try once more</button>
       <span class="note" style="margin:0">The build stopped instead of growing the task. The full plan starts with an interview and keeps what this attempt showed.</span></div></div>` : ''}
-    ${B.blocked ? `<div class="bcard warn"><b style="font-size:14px">${esc(B.blocked.milestone)}: ${esc(B.blocked.title)} still has open findings after every fix cycle</b><pre class="bout" style="min-height:0;margin:8px 0">${esc(B.blocked.text)}</pre>
+    ${B.blocked && B.blocked.stage === 'beforeCommit' ? `<div class="bcard warn"><b style="font-size:14px">${esc(B.blocked.milestone)}: your flow's beforeCommit hook refused the delivery</b><pre class="bout" style="min-height:0;margin:8px 0">${esc(B.blocked.text)}</pre>
+      <div class="row" style="margin:0"><button data-goto="chat">Discuss in Chat</button><span class="note" style="margin:0">A flow's hook can only be passed, not accepted away. Have the cause fixed (tell pi in Chat), then click Run.</span></div></div>` : ''}
+    ${B.blocked && B.blocked.stage !== 'beforeCommit' ? `<div class="bcard warn"><b style="font-size:14px">${esc(B.blocked.milestone)}: ${esc(B.blocked.title)} still has open findings after every fix cycle</b><pre class="bout" style="min-height:0;margin:8px 0">${esc(B.blocked.text)}</pre>
       <div class="row" style="margin:0"><button id="bWaive" title="Record that you accept these findings, and continue with the next stage.">Accept the findings and continue</button><button data-goto="chat">Discuss in Chat</button><span class="note" style="margin:0">To have it fixed, tell pi in Chat what to change, then click Run.</span></div></div>` : ''}
     <div class="bcard"><div class="row" style="margin:0 0 8px"><span class="note" style="margin:0">Milestones · one bar per stage: ${B.stages.map((x) => esc(x.title.toLowerCase())).join(', ')}</span><span class="spacer"></span>
         <span class="n" style="font:11.5px ui-monospace,Menlo,monospace;color:var(--muted)">${B.totals.cap ? `<span class="${B.totals.capUsed >= 0.85 * B.totals.cap ? 'warn' : ''}" title="The cap in the plan covers all work since you approved this revision. At the cap the build stops for you; approving a new revision starts a new allowance.">${fmtTok(B.totals.capUsed)} of ${fmtTok(B.totals.cap)} tok cap${B.revision > 1 ? ' in revision ' + B.revision : ''}</span> · ` : ''}${B.totals.capUsed !== B.totals.tokensOut || !B.totals.cap ? `${fmtTok(B.totals.tokensOut)} tok in all · ` : ''}${fmtDur(B.totals.ms)} · ${fmtCost(B.totals.cost)}</span></div>

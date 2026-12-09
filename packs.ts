@@ -219,22 +219,3 @@ export async function testPacks(root: string, chain: string[], installed: string
   mkdirSync(join(root, "factory"), { recursive: true }); writeFileSync(join(root, TESTED), JSON.stringify(rec, null, 1) + "\n");
   return out;
 }
-
-/** What a flow changes compared with the shipped flow its chain ends in: one line per change (#51, J5; the window shows them). */
-export function flowChanges(flow: { stages: any[]; hooks?: any; pipeline?: { add: any[] } }, base: { stages: any[] }, promptFrom: (file: string) => string = () => ""): string[] {
-  const out: string[] = [];
-  for (const s of flow.stages) {
-    const b = base.stages.find((x) => x.id === s.id);
-    if (!b) { out.push(`adds the ${s.kind} stage "${s.id}"`); continue; }
-    for (const k of ["title", "kind", "prompt", "produces", "run"]) if ((s[k] ?? "") !== (b[k] ?? "")) out.push(`stage "${s.id}": ${k} is ${JSON.stringify(s[k] ?? "")}`);
-    const from = s.prompt && s.prompt === b.prompt ? promptFrom(s.prompt) : "";   // the same file name, replaced by a pack or the project
-    if (from) out.push(`stage "${s.id}": prompt from ${from}`);
-    for (const c of s.checks.slice(b.checks.length)) out.push(`stage "${s.id}": adds the check ${typeof c === "string" ? c : c.about || c.run}`);
-    for (const k of s.skills || []) if (!(b.skills || []).includes(k)) out.push(`stage "${s.id}": grants the skill ${k}`);
-    for (const h of s.beforeAccept || []) out.push(`stage "${s.id}": beforeAccept ${h.about || h.run}`);
-  }
-  for (const h of flow.hooks?.beforeCommit || []) out.push(`beforeCommit ${h.about || h.run}`);
-  for (const [e, hs] of Object.entries(flow.hooks?.on || {})) for (const h of hs as any[]) out.push(`on ${e}: ${h.about || h.run}`);
-  for (const s of flow.pipeline?.add || []) out.push(`adds the build stage "${s.id}"`);
-  return out;
-}

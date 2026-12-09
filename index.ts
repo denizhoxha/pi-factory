@@ -16,7 +16,7 @@ import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { APPROVED_COPY, SNAPSHOTS, buildHtml, buildState, runAlive, snapshot, snapshotNames } from "./ui.ts";
-import { CHECKS, PLANNING, STAGES, type StageId, promptPath, checkLight, checkStage, deriveWaves, flowPreview, isSlow, listMutants, promptList, PROMPTS, TOOLS, sourceFiles, stagePrompt, testFiles, validatePlan } from "./planning.ts";
+import { CHECKS, PLANNING, STAGES, type StageId, packPrompt, promptPath, checkLight, checkStage, deriveWaves, flowPreview, isSlow, listMutants, promptList, PROMPTS, TOOLS, sourceFiles, stagePrompt, testFiles, validatePlan } from "./planning.ts";
 import { mkdtempSync, renameSync } from "node:fs";
 import { analyze, signalsText } from "./metrics.ts";
 import { families, fileHistory, forgetProject, snapshotDb, stats, syncDb, trend, whereSession } from "./db.ts";
@@ -31,8 +31,9 @@ import { agentBrief, tryExample, tryOrigin, tryStart, tryState, tryStop, tryoutO
 import { CHANGE, DISCOVERY, SELF_REFUSAL, holdsSelf, type Mode, type Repo, TESTS, changeStarter, changeSummary, discoveryBlock, inspectRepo, readTests, repoSummary, strangers } from "./brownfield.ts";
 import { BASE, BUILTIN, bundleView, catalogText, parseRef, starterKeys, withBundles } from "./bundles.ts";
 import { type Rec, type StageDef, STAGE_TEMPLATES, buildView, gatePassCount, healthSignals, pipelineOf, readRecs, saveRec } from "./build.ts";
-import { type Command, type Flow, type FlowStage, HOOK_EVENTS, INSTALLED_FLOWS, MODE_FLOWS, PROJECT_FLOW, RESOLVED, cmd as asCommand, flowPipeline, projectFlow, projectRaw, readFlow, startFlow, validateFlow } from "./flow.ts";
-import { flowChanges, installPacks, testPacks } from "./packs.ts";
+import { flowView, layersFor, refusalView } from "./flowview.ts";
+import { type Command, type Flow, type FlowStage, HOOK_EVENTS, INSTALLED_FLOWS, MODE_FLOWS, PROJECT_FLOW, RESOLVED, cmd as asCommand, flowPipeline, projectFlow, projectRaw, startFlow, validateFlow } from "./flow.ts";
+import { installPacks, testPacks } from "./packs.ts";
 import { type StageState, blockedBy, limiter, milestoneGraph, nextInLine, readyToStart, stageGraph, stagesReady } from "./graph.ts";
 
 /** `needs`: steps of the same milestone that must finish first. `check`: a command that tells whether this step alone is done. */
@@ -231,7 +232,7 @@ export default async function (pi: any) {
       const hooks = (projectFlow(root, modeNow()).hooks?.on as any)?.[event] || [];
       if (!hooks.length) return;
       const no = await runHooks(hooks, root, { FACTORY_EVENT: event, FACTORY_DATA: JSON.stringify(data) }, abs(`factory/evidence/hooks/${event}.txt`));
-      if (no) log("hook-failed", { on: event, why: no });
+      log(no ? "hook-failed" : "hook-ran", { on: event, why: no || `${hooks.length} command${hooks.length > 1 ? "s" : ""} passed` });
     } catch (e: any) { log("hook-failed", { on: event, why: String(e?.message || e).slice(0, 300) }); }
   }
   /**
@@ -321,10 +322,11 @@ export default async function (pi: any) {
     tryout: tryView(),
     ...buildState(root, plan || EMPTY_PLAN, { running, scanning, current, approvals: plan ? checkApprovals() : { ok: false, problems: ["no plan yet"] } }),
     hasPlan: !!plan, planning, tcStamp: tcStamp(), tcRuns: planning?.active && planning.stage === "testcheck" ? readEvents(root).filter((e) => e.event === "testcheck" && e.ok !== undefined).slice(-12).map((e) => ({ at: e.at, ok: !!e.ok, rate: e.rate || 0, mutants: e.mutants || 0, failing: e.failing || 0 })) : [], revision: readEvents(root).filter((e) => e.event === "approved").length, ideaDraft, gateWatch, triage, light: lightView(),
-    build: plan ? buildView(root, plan, { running, current, working, agents, branch, gateWatch, mainId: session.id, awaiting, cap: capNow(), inFlight: [...inFlight] }) : null,
+    build: plan ? buildView(root, plan, { running, current, working, agents, branch, gateWatch, mainId: session.id, awaiting, cap: capNow(), inFlight: [...inFlight], flow: existsSync(abs(RESOLVED)) ? projectFlow(root, modeNow()) : null }) : null,
+    flowView: windowFlow(), flowRefused,
     pipelineEditable: !running, stageTemplates: Object.values(STAGE_TEMPLATES).map((t) => { const sc = t.kind === "command" ? (String(t.run || "").match(/\btools\/[\w./-]+/) || [])[0] : ""; return sc && !existsSync(abs(sc)) ? { ...t, missing: sc } : t; }), pipeline: plan ? pipelineNow() : [],
     agents: agents.filter((a) => a.role !== "main").slice(-12).map((a) => ({ ...a, task: undefined, seconds: Math.round(((a.ended || Date.now()) - a.started) / 1000) })), changed: changedSinceAccepted(), tests: testFiles(root), product: productFiles(),
-    exists: Object.fromEntries(["factory/draft/DECISIONS.md", "factory/CONTRACT.md", "factory/plan.json", "factory/IMPROVEMENTS.md", DISCOVERY, TESTS, CHANGE].map((f) => [f, existsSync(abs(f))])), session, sessions: sessionList(), question: pending ? { id: pending.id, question: pending.question, options: pending.options, recommended: pending.recommended } : null, flow: plan ? flowPreview(plan) : null, bundles: plan ? bundleView(root, plan) : [], stages: projectFlow(root, modeNow()).stages.map((st) => ({ id: st.id, title: st.title, prompt: st.prompt })), ...flowSummary(), flowRef: planning?.flow || plan?.flow || MODE_FLOWS[modeNow()], mode: modeNow(), repo: repoInfo ? { ...repoInfo, tracked: repoInfo.tracked.length } : null, chat: chat.slice(-200), working, awaiting,
+    exists: Object.fromEntries(["factory/draft/DECISIONS.md", "factory/CONTRACT.md", "factory/plan.json", "factory/IMPROVEMENTS.md", DISCOVERY, TESTS, CHANGE].map((f) => [f, existsSync(abs(f))])), session, sessions: sessionList(), question: pending ? { id: pending.id, question: pending.question, options: pending.options, recommended: pending.recommended } : null, flow: plan ? flowPreview(plan) : null, bundles: plan ? bundleView(root, plan) : [], stages: projectFlow(root, modeNow()).stages.map((st) => ({ id: st.id, title: st.title, prompt: st.prompt })), flowRef: planning?.flow || plan?.flow || MODE_FLOWS[modeNow()], mode: modeNow(), repo: repoInfo ? { ...repoInfo, tracked: repoInfo.tracked.length } : null, chat: chat.slice(-200), working, awaiting,
     approaches: approachState(), spent: { runTokens: tokensOut, cap: plan?.cap?.runTokens || 0, msTokens, msCap: plan?.budget?.tokens || 0 },
     commands: Object.entries(plan?.commands || {}).map(([name, c]) => ({ name, description: c.description, takesArgs: c.run.includes("{args}") })) });
   // Metrics are pushed, not polled: whatever changes the numbers (a finished model turn of pi or of a worker, a logged
@@ -800,6 +802,20 @@ export default async function (pi: any) {
    * Start planning. In an existing project (a git root with commits and files of its own) planning is a change and starts with Discovery,
    * unless the human chose a new product. A change never starts on a dirty tree: the human's uncommitted work is theirs.
    */
+  /** The last flow the factory refused when planning was to start, for the window (#48). Cleared when planning starts. */
+  let flowRefused: { flow: string; faults: ReturnType<typeof refusalView> } | null = null;
+  /** The flow as the window shows it (#48): the one planning uses, or the one it would start with. */
+  function windowFlow() {
+    try {
+      const f = existsSync(abs(RESOLVED)) ? projectFlow(root, modeNow()) : startFlow(root, modeNow()).flow;
+      return flowView(layersFor(root, f), flowWhere(f));
+    } catch { return null; }   // a flow file that cannot be read: the Start tab says so when planning is started
+  }
+  /** Where the window finds a flow's prompts and check texts: the project's own copy, or a pack's of the flow's chain (#51). */
+  function flowWhere(f: Flow) {
+    return { projectPrompt: (file: string) => existsSync(abs(`factory/stages/${file}`)), about: (c: string) => CHECKS[c]?.about || "",
+      packPrompt: (file: string) => { const p = packPrompt(root, file, f.chain); return p ? rel(p) : ""; } };
+  }
   /** Why the project's flow may not run (#46): each fault names the rule it would break. */
   const skillFile = (p: string) => abs(p.endsWith(".md") ? p : join(p, "SKILL.md"));
   const flowRefusal = (flow: Flow) => validateFlow(flow, Object.keys(CHECKS), (f) => existsSync(promptPath(f, root, flow.chain)), (p) => existsSync(skillFile(p)));
@@ -829,12 +845,6 @@ export default async function (pi: any) {
     }
     if (st.kind === "ask" && st.prompt) say(stagePrompt(st.prompt, vars, root) + skillText(st), ctx);
   }
-  /** The chain of the project's flow and what it changes from the shipped flow it ends in, for the window (#51). */
-  function flowSummary() { const f = projectFlow(root, modeNow()); return { flowChain: f.chain || [], flowChanges: (f.chain || []).length > 1 ? flowChanges(f, chainBase(f), promptFrom(f)) : [] }; }
-  /** Where a prompt of the flow comes from when the project or a pack replaces pi-factory's own, else "". */
-  function promptFrom(flow: Flow) { return (file: string) => { const p = promptPath(file, root, flow.chain); return p.startsWith(root + "/") ? rel(p) : ""; }; }
-  /** The shipped flow a chain ends in, resolved, to compare a flow against (#51). */
-  function chainBase(flow: Flow): Flow { try { return readFlow(flow.chain!.at(-1)!) as Flow; } catch { return { stages: [] } as any; } }
   let installedNow: string[] = [];
   async function startPlanning(idea: string, ctx: any, chosen?: Mode, flowRef?: string) {
     if (holdsSelf(root, SELF)) return ctx.ui.notify(SELF_REFUSAL, "error");
@@ -859,11 +869,12 @@ export default async function (pi: any) {
     let ref = flowRef || MODE_FLOWS[mode]; let flow: Flow;
     try { ({ ref, flow } = startFlow(root, mode, flowRef)); } catch (e: any) { return ctx.ui.notify(`factory: cannot use the flow ${existsSync(abs(PROJECT_FLOW)) && !flowRef ? PROJECT_FLOW : ref}: ${e.message}`, "error"); }
     const refused = flowRefusal(flow);
+    flowRefused = refused.length ? { flow: ref, faults: refusalView(refused) } : null;
     if (refused.length) { log("flow-refused", { flow: ref, faults: refused }); return ctx.ui.notify(`factory: the flow ${ref} is refused, it would break the factory's rules:\n- ${refused.join("\n- ")}`, "error"); }
     // Each pack proves itself when it arrives and after every pi-factory minor update; a failure blocks planning (#51).
     const failed = await testPacks(root, flow.chain || [], installedNow, shell); installedNow = [];
     if (failed.length) { log("pack-refused", { flow: ref, faults: failed }); return ctx.ui.notify(`factory: the flow ${ref} is refused, a pack's self-test failed:\n- ${failed.join("\n- ")}`, "error"); }
-    if ((flow.chain || []).length > 1) ctx.ui.notify(`factory: planning with ${flow.chain!.join(" → ")} (${flowChanges(flow, chainBase(flow), promptFrom(flow)).length} changes from ${flow.chain!.at(-1)})`, "info");
+    if (flow.chain!.length > 1) ctx.ui.notify(`factory: planning with ${flow.chain!.join(" → ")} (${flowView(layersFor(root, flow), flowWhere(flow)).changes.length} changes from ${flow.chain!.at(-1)})`, "info");
     mkdirSync(abs("factory/draft"), { recursive: true }); writeFileSync(abs(RESOLVED), JSON.stringify(flow, null, 1) + "\n");
     const first = flow.stages[0];
     planning = { active: true, idea: idea.trim(), mode, flow: ref, stage: first.id, problems: [`the ${first.id} has not finished yet`] };
