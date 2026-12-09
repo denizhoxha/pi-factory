@@ -11,5 +11,7 @@ const out = {
   own: await call("write", { path: "a.js" }),
   other: await call("write", { path: "b.js" }),
   locked: await call("bash", { command: "echo 'process.exit(0)' > factory/acceptance/m1.test.mjs" }),
+  shell: await call("bash", { command: "echo sneaky > c.js" }),
+  shellOk: [await call("bash", { command: "echo A > a.js && echo x >> scratch/n.txt" }), await call("bash", { command: "node t.mjs > /dev/null 2>&1" }), await call("bash", { command: "echo x > \"$TMPDIR/x\"" })],
 };
 process.stdout.write(JSON.stringify(out));
