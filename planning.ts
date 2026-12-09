@@ -338,9 +338,11 @@ export function flowPreview(plan: any): { lines: string[]; faults: string[]; dat
     if (m.approach) lines.push(`  1. main session writes approach/${m.id}.md  →  ⏸ waits for your approval`);
     if (m.steps?.length) {
       const w = deriveWaves(m); faults.push(...w.faults);
+      // An unvalidated plan (/factory flow) may have a step without files: a fault to show, not a crash (#12).
+      for (const st of m.steps) if (!Array.isArray(st.files) || !st.files.length) faults.push(`${m.id}/${st.id}: no files`);
       w.waves.forEach((wave, i) => {
         lines.push(`  wave ${i + 1}: ${wave.length} worker${wave.length > 1 ? "s" : ""}${wave.length > 1 ? " in parallel" : ""}`);
-        for (const st of wave) lines.push(`    • ${st.id}: ${st.goal}  [writes ${st.files.join(", ")}]${st.needs?.length ? `  (needs ${st.needs.join(", ")})` : ""}${st.check ? `  check: ${st.check}` : ""}`);
+        for (const st of wave) lines.push(`    • ${st.id}: ${st.goal}  [writes ${(st.files || []).join(", ") || "nothing"}]${st.needs?.length ? `  (needs ${st.needs.join(", ")})` : ""}${st.check ? `  check: ${st.check}` : ""}`);
       });
       for (const d of w.derived) lines.push(`    order derived by code: ${d}`);
       lines.push(`  gate: ${m.gate}`);
