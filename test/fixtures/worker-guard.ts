@@ -1,0 +1,15 @@
+// R6 in a real worker process: the harness loaded as pi would load it inside a step's worker, with the step's files in
+// PI_FACTORY_WORKER_FILES (set by the parent test). Prints what the tool_call hook answers to each attempted write.
+import { loadHarness } from "../harness/fake-pi.ts";
+
+const dir = process.argv[2];
+const f = await loadHarness();
+const c = f.ctx(dir);
+await f.emit("session_start", {}, c);
+const call = async (toolName: string, input: any) => (await f.emit("tool_call", { toolName, input }, c)).find(Boolean) || null;
+const out = {
+  own: await call("write", { path: "a.js" }),
+  other: await call("write", { path: "b.js" }),
+  locked: await call("bash", { command: "echo 'process.exit(0)' > factory/acceptance/m1.test.mjs" }),
+};
+process.stdout.write(JSON.stringify(out));

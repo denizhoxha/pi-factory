@@ -50,6 +50,12 @@
       ],
       "score": 100
     },
+    "rules.ts": {
+      "tests": [
+        "test/unit/rules.test.ts"
+      ],
+      "score": 100
+    },
     "flow.ts": {
       "tests": [
         "test/unit/flows.test.ts"

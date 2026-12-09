@@ -90,6 +90,10 @@ A line that cannot be reached is deleted. If it must stay (a guard, a timeout to
 
 `npm run test:mutation` uses the factory's own mutation engine (`listMutants` in `planning.ts`): every mechanical change it can make to a pure module (`===` to `!==`, `<` to `>=`, `&&` to `||`, a number plus one, …) is applied in a scratch copy, and the module's unit tests must fail. The score must reach the stored one in `test/mutation.json`, and never less than 80%. CI runs it nightly and on pull requests labelled `mutation`. `--update` stores a higher score.
 
+## The eight rules
+
+`rules.ts` names the eight rules no flow can switch off (issue #43), with the functions that hold each one today. `test/harness/rules.test.ts` attacks every rule once, through the fake pi, in a test whose name starts with the rule's id (`R4: …`); a further test checks there is exactly one per rule. A change that weakens a rule makes its attack pass, so that test fails. If you move or rename a function a rule names, update `enforcedBy`: `test/unit/rules.test.ts` checks the names still exist.
+
 ## Bugs found by tests
 
 A test may show a bug in the harness. Do not change behaviour in the same pull request as the tests: file an issue, and keep the test as a `todo` test that names it, so the suite stays green and the bug stays visible:
