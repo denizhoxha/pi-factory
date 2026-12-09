@@ -93,6 +93,11 @@ const BASH_WRITES = /(\btee\b|\bsed\s+-[a-z]*i|\bperl\s+-[a-z]*i|\brm\b|\bmv\b|\
 const PASS_LINE = /^\s*(PASS(ED)?\b|ok\b|✓|✔)/;
 const REDIRECT_TARGETS = /(?:^|[^0-9&>])>{1,2}\s*([^\s;|&>]+)/g;
 
+/**
+ * A plan as the engine reads it (#86): a converter stage may write plan.json with only `contract` and `milestones`, so the
+ * lists every hook reads are always lists. A key that is missing means "none"; the file itself is not changed here.
+ */
+const wholePlan = <T extends Record<string, any>>(p: T): T => { for (const k of ["approved", "locked", "milestones"]) if (!Array.isArray(p[k])) (p as any)[k] = []; return p; };
 const globToRegex = (g: string) => new RegExp("^" + g.split("**").map((x) => x.split("*").map((y) => y.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join("[^/]*")).join(".*") + "$");
 const SELF = fileURLToPath(import.meta.url);
 /** Worker mode: this process is one step of a parallel group. It may write only its own files. */
@@ -160,7 +165,7 @@ export default async function (pi: any) {
     pattern.endsWith("/**") ? p === pattern.slice(0, -3) || p.startsWith(pattern.slice(0, -2)) : p === pattern;
   // Nothing is locked while the human and the model are still planning: locks protect what was approved.
   // The model may never edit the prompts it is given, in any phase.
-  const isLocked = (p: string) => rel(p).startsWith("factory/stages/") || rel(p).startsWith(`${INSTALLED_FLOWS}/`) || rel(p) === "factory/settings.json" || rel(p) === RESOLVED || rel(p) === PROJECT_FLOW || (!!plan && !planning?.active && plan.locked.some((pat) => matches(rel(p), pat)));
+  const isLocked = (p: string) => rel(p).startsWith("factory/stages/") || rel(p).startsWith(`${INSTALLED_FLOWS}/`) || rel(p) === "factory/settings.json" || rel(p) === RESOLVED || rel(p) === PROJECT_FLOW || (!!plan && !planning?.active && (plan.locked || []).some((pat) => matches(rel(p), pat)));
 
   function listFiles(pattern: string): string[] {
     if (!pattern.endsWith("/**")) return existsSync(abs(pattern)) ? [pattern] : [];
@@ -178,7 +183,7 @@ export default async function (pi: any) {
   const hashFile = (p: string) => createHash("sha256").update(readFileSync(abs(p))).digest("hex");
   const approvedHashes = () => {
     const files: Record<string, string> = {};
-    for (const pat of plan!.approved) for (const f of listFiles(pat)) files[f] = hashFile(f);
+    for (const pat of plan!.approved || []) for (const f of listFiles(pat)) files[f] = hashFile(f);
     // The flow the project planned with is part of what the human approves, whatever plan.json lists (#46).
     if (existsSync(abs(RESOLVED))) files[RESOLVED] = hashFile(RESOLVED);
     if (existsSync(abs(PROJECT_FLOW))) files[PROJECT_FLOW] = hashFile(PROJECT_FLOW);
@@ -695,7 +700,7 @@ export default async function (pi: any) {
 
   function loadPlan(cwd: string) {
     root = cwd;
-    try { plan = existsSync(join(root, PLAN)) ? withBundles(JSON.parse(readFileSync(join(root, PLAN), "utf8")), root) : null; } catch { plan = null; }
+    try { plan = existsSync(join(root, PLAN)) ? wholePlan(withBundles(JSON.parse(readFileSync(join(root, PLAN), "utf8")), root)) : null; } catch { plan = null; }
     try { planning = existsSync(join(root, PLANNING)) ? JSON.parse(readFileSync(join(root, PLANNING), "utf8")) : null; } catch { planning = null; }
     // A run whose pi was killed (terminal closed, crash) never logged its stop. Say so now, so no window waits for a run that is gone.
     if (!WORKER_FILES && !READ_ONLY && plan) { try {
@@ -806,7 +811,7 @@ export default async function (pi: any) {
     const r = planning!.ran?.stage === st.id ? planning!.ran : undefined;
     return !r ? [`${st.title} has not run yet`] : r.state === "running" ? [`${st.title} is still running`] : r.why ? [`${st.title}: ${r.why} (see factory/evidence/planning/${st.id}.txt)`] : [];
   }
-  const loadPlanOnly = () => { try { plan = existsSync(abs(PLAN)) ? withBundles(JSON.parse(readFileSync(abs(PLAN), "utf8")), root) : null; } catch { plan = null; } };
+  const loadPlanOnly = () => { try { plan = existsSync(abs(PLAN)) ? wholePlan(withBundles(JSON.parse(readFileSync(abs(PLAN), "utf8")), root)) : null; } catch { plan = null; } };
   /**
    * Start planning. In an existing project (a git root with commits and files of its own) planning is a change and starts with Discovery,
    * unless the human chose a new product. A change never starts on a dirty tree: the human's uncommitted work is theirs.
@@ -841,6 +846,8 @@ export default async function (pi: any) {
       const no = await runHooks([{ run: st.run }], root, { FACTORY_STAGE: st.id, FACTORY_IDEA: planning.idea }, abs(`factory/evidence/planning/${st.id}.txt`));
       if (!planning?.active || planning.stage !== st.id) return;
       planning.ran = { stage: st.id, state: "done", why: no }; log("flow-stage", { stage: st.id, kind: "command", ok: !no, why: no || undefined });
+      // A converter that wrote plan.json wrote only its own keys: the starter's are added now, not only on entering Plan (#86).
+      if (existsSync(abs(PLAN))) installStarter();
       return refreshProblems();
     }
     if (st.kind === "agent" && st.id !== "testcheck") {
@@ -2010,7 +2017,7 @@ export default async function (pi: any) {
       // Deny rules come first, so their reasons win. Then an agent the harness started may run only what is on the list.
       const no = SPAWNED ? notAllowed(cmd, plan, root, tryCurl) : null;
       if (no) { log("regulated", { rule: "not-allowed", head: no.head, command: cmd.slice(0, 160) }); return { block: true, reason: no.reason }; }
-      const lockedRoots = plan.locked.map((p) => p.replace("/**", ""));
+      const lockedRoots = (plan.locked || []).map((p) => p.replace("/**", ""));
       const redirected = [...cmd.matchAll(REDIRECT_TARGETS)].map((m) => m[1]).find((t) => isLocked(t));
       // Drop the project's own absolute path first, so a folder name such as "my-factory" is not mistaken for "factory/".
       const local = cmd.split(root).join(".");
@@ -2030,9 +2037,9 @@ export default async function (pi: any) {
 
   // Lint hook: project-specific deterministic checks run right after each edit, so bugs surface one turn later, not at the gate.
   pi.on("tool_result", async (event: any) => {
-    if (!plan?.lint || !WRITE_TOOLS.has(event.toolName) || event.isError || !event.input?.path) return;
+    if (!Array.isArray(plan?.lint) || !WRITE_TOOLS.has(event.toolName) || event.isError || !event.input?.path) return;
     const file = rel(event.input.path); const found: string[] = [];
-    for (const l of plan.lint) {
+    for (const l of plan!.lint!) {
       if (!globToRegex(l.files).test(file)) continue;
       const r = await pi.exec("bash", ["-c", l.run.split("{file}").join(`'${file}'`)], { cwd: root, timeout: 60_000 });
       if (r.code !== 0) found.push(tail(`${r.stdout || ""}${r.stderr || ""}`.trim(), 30));
