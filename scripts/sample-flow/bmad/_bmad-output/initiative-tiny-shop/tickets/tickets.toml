@@ -1,0 +1,15 @@
+# Build order: the cart first, then the codes.
+[[epic]]
+id = 1
+slug = "epic-cart"
+title = "Shoppers keep a cart"
+description = "Items go in and out of the cart and the total follows."
+covers = ["CAP-1"]
+
+[[epic]]
+id = 2
+slug = "epic-codes"
+title = "Shoppers pay less with codes"
+description = "A valid code lowers the total."
+covers = ["CAP-2"]
+after = [{ epic = 1, needs = "the cart total" }]

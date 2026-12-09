@@ -1,6 +1,6 @@
 // Builds the pages the documentation screenshots are taken from: the real Factory window, filled with the state of a
 // real finished project. Usage: node --experimental-strip-types scripts/doc-shots.mjs <project folder> <output folder>
-// Then capture each page (see docs/README-screens.md). Planning screens use a short sample conversation.
+// Then capture each page (see "Documentation pictures" in CONTRIBUTING.md). Planning screens use a short sample conversation.
 import { readFileSync, writeFileSync, readdirSync, existsSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';

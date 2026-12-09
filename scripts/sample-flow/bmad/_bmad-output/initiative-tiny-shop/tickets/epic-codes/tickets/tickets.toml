@@ -1,0 +1,15 @@
+[[entry]]
+id = 1
+type = "story"
+title = "Shoppers pay less with a code"
+description = "A shopper applies a percentage code and the total drops by that share."
+verify = "Apply SAVE10 to a 1000 cent cart and the total is 900."
+after = [2]
+risk = "medium"
+
+[[entry]]
+id = 2
+type = "spike"
+title = "Which code formats the shop already prints"
+description = "Read the printed vouchers and list their formats."
+after = []

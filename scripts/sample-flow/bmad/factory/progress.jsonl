@@ -1,0 +1,4 @@
+{"at":"2026-12-09T19:56:37.996Z","event":"pack-installed","packs":["bmad"]}
+{"at":"2026-12-09T19:56:38.089Z","event":"planning","stage":"interview","mode":"new","flow":"bmad@7.2.1","session":"main-session"}
+{"at":"2026-12-09T19:56:38.091Z","event":"planning","stage":"architecture"}
+{"at":"2026-12-09T19:56:38.123Z","event":"planning","stage":"stories"}
