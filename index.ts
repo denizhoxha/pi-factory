@@ -31,6 +31,7 @@ import { agentBrief, tryExample, tryOrigin, tryStart, tryState, tryStop, tryoutO
 import { CHANGE, DISCOVERY, SELF_REFUSAL, holdsSelf, type Mode, type Repo, TESTS, changeStarter, changeSummary, discoveryBlock, inspectRepo, readTests, repoSummary, strangers } from "./brownfield.ts";
 import { BASE, BUILTIN, bundleView, catalogText, starterKeys, withBundles } from "./bundles.ts";
 import { type Rec, type StageDef, STAGE_TEMPLATES, buildView, gatePassCount, healthSignals, pipelineOf, readRecs, saveRec } from "./build.ts";
+import { flowView, layersFor, refusalView } from "./flowview.ts";
 import { type Command, type Flow, type FlowStage, HOOK_EVENTS, MODE_FLOWS, PROJECT_FLOW, RESOLVED, cmd as asCommand, flowPipeline, projectFlow, startFlow, validateFlow } from "./flow.ts";
 import { type StageState, blockedBy, limiter, milestoneGraph, nextInLine, readyToStart, stageGraph, stagesReady } from "./graph.ts";
 
@@ -230,7 +231,7 @@ export default async function (pi: any) {
       const hooks = (projectFlow(root, modeNow()).hooks?.on as any)?.[event] || [];
       if (!hooks.length) return;
       const no = await runHooks(hooks, root, { FACTORY_EVENT: event, FACTORY_DATA: JSON.stringify(data) }, abs(`factory/evidence/hooks/${event}.txt`));
-      if (no) log("hook-failed", { on: event, why: no });
+      log(no ? "hook-failed" : "hook-ran", { on: event, why: no || `${hooks.length} command${hooks.length > 1 ? "s" : ""} passed` });
     } catch (e: any) { log("hook-failed", { on: event, why: String(e?.message || e).slice(0, 300) }); }
   }
   /**
@@ -320,7 +321,8 @@ export default async function (pi: any) {
     tryout: tryView(),
     ...buildState(root, plan || EMPTY_PLAN, { running, scanning, current, approvals: plan ? checkApprovals() : { ok: false, problems: ["no plan yet"] } }),
     hasPlan: !!plan, planning, tcStamp: tcStamp(), tcRuns: planning?.active && planning.stage === "testcheck" ? readEvents(root).filter((e) => e.event === "testcheck" && e.ok !== undefined).slice(-12).map((e) => ({ at: e.at, ok: !!e.ok, rate: e.rate || 0, mutants: e.mutants || 0, failing: e.failing || 0 })) : [], revision: readEvents(root).filter((e) => e.event === "approved").length, ideaDraft, gateWatch, triage, light: lightView(),
-    build: plan ? buildView(root, plan, { running, current, working, agents, branch, gateWatch, mainId: session.id, awaiting, cap: capNow(), inFlight: [...inFlight] }) : null,
+    build: plan ? buildView(root, plan, { running, current, working, agents, branch, gateWatch, mainId: session.id, awaiting, cap: capNow(), inFlight: [...inFlight], flow: existsSync(abs(RESOLVED)) ? projectFlow(root, modeNow()) : null }) : null,
+    flowView: windowFlow(), flowRefused,
     pipelineEditable: !running, stageTemplates: Object.values(STAGE_TEMPLATES).map((t) => { const sc = t.kind === "command" ? (String(t.run || "").match(/\btools\/[\w./-]+/) || [])[0] : ""; return sc && !existsSync(abs(sc)) ? { ...t, missing: sc } : t; }), pipeline: plan ? pipelineNow() : [],
     agents: agents.filter((a) => a.role !== "main").slice(-12).map((a) => ({ ...a, task: undefined, seconds: Math.round(((a.ended || Date.now()) - a.started) / 1000) })), changed: changedSinceAccepted(), tests: testFiles(root), product: productFiles(),
     exists: Object.fromEntries(["factory/draft/DECISIONS.md", "factory/CONTRACT.md", "factory/plan.json", "factory/IMPROVEMENTS.md", DISCOVERY, TESTS, CHANGE].map((f) => [f, existsSync(abs(f))])), session, sessions: sessionList(), question: pending ? { id: pending.id, question: pending.question, options: pending.options, recommended: pending.recommended } : null, flow: plan ? flowPreview(plan) : null, bundles: plan ? bundleView(root, plan) : [], stages: projectFlow(root, modeNow()).stages.map((st) => ({ id: st.id, title: st.title, prompt: st.prompt })), flowRef: planning?.flow || plan?.flow || MODE_FLOWS[modeNow()], mode: modeNow(), repo: repoInfo ? { ...repoInfo, tracked: repoInfo.tracked.length } : null, chat: chat.slice(-200), working, awaiting,
@@ -799,6 +801,15 @@ export default async function (pi: any) {
    * Start planning. In an existing project (a git root with commits and files of its own) planning is a change and starts with Discovery,
    * unless the human chose a new product. A change never starts on a dirty tree: the human's uncommitted work is theirs.
    */
+  /** The last flow the factory refused when planning was to start, for the window (#48). Cleared when planning starts. */
+  let flowRefused: { flow: string; faults: ReturnType<typeof refusalView> } | null = null;
+  /** The flow as the window shows it (#48): the one planning uses, or the one it would start with. */
+  function windowFlow() {
+    try {
+      const f = existsSync(abs(RESOLVED)) ? projectFlow(root, modeNow()) : startFlow(root, modeNow()).flow;
+      return flowView(layersFor(root, f), { projectPrompt: (file) => existsSync(abs(`factory/stages/${file}`)), about: (c) => CHECKS[c]?.about || "" });
+    } catch { return null; }   // a flow file that cannot be read: the Start tab says so when planning is started
+  }
   /** Why the project's flow may not run (#46): each fault names the rule it would break. */
   const skillFile = (p: string) => abs(p.endsWith(".md") ? p : join(p, "SKILL.md"));
   const flowRefusal = (flow: Flow) => validateFlow(flow, Object.keys(CHECKS), (f) => existsSync(promptPath(f, root)), (p) => existsSync(skillFile(p)));
@@ -839,6 +850,7 @@ export default async function (pi: any) {
     let ref = flowRef || MODE_FLOWS[mode]; let flow: Flow;
     try { ({ ref, flow } = startFlow(root, mode, flowRef)); } catch (e: any) { return ctx.ui.notify(`factory: cannot use the flow ${existsSync(abs(PROJECT_FLOW)) && !flowRef ? PROJECT_FLOW : ref}: ${e.message}`, "error"); }
     const refused = flowRefusal(flow);
+    flowRefused = refused.length ? { flow: ref, faults: refusalView(refused) } : null;
     if (refused.length) { log("flow-refused", { flow: ref, faults: refused }); return ctx.ui.notify(`factory: the flow ${ref} is refused, it would break the factory's rules:\n- ${refused.join("\n- ")}`, "error"); }
     mkdirSync(abs("factory/draft"), { recursive: true }); writeFileSync(abs(RESOLVED), JSON.stringify(flow, null, 1) + "\n");
     const first = flow.stages[0];

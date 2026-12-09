@@ -1,0 +1,4 @@
+$ echo "would post to #acme-builds: $FACTORY_EVENT"
+would post to #acme-builds: delivered
+passed
+

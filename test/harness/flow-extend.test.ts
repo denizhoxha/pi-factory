@@ -152,9 +152,11 @@ test("J2: a notify hook is told about events, and its failure is logged, never f
   const f = await loadHarness();
   await approveAndRun(f, dir);
   assert.equal(events(dir, "delivered").length, 1, "the failed hook did not stop the run");
-  assert.ok(await until(() => existsSync(out) && /done/.test(readFileSync(out, "utf8"))));
-  assert.equal(readFileSync(out, "utf8"), "delivered M1\ndone\n");
-  assert.ok(await until(() => events(dir, "hook-failed").length > 0));
+  // Hooks observe in the background, so the two may finish in either order.
+  assert.ok(await until(() => existsSync(out) && readFileSync(out, "utf8").split("\n").filter(Boolean).length === 2, 15000));
+  assert.deepEqual(readFileSync(out, "utf8").split("\n").filter(Boolean).sort(), ["delivered M1", "done"]);
+  assert.ok(await until(() => events(dir, "hook-failed").length > 0, 15000));
+  assert.ok(await until(() => events(dir, "hook-ran").length === 2, 15000), "the hooks that passed are in the run log too");
   assert.deepEqual(events(dir, "hook-failed").map((e) => [e.on, e.why]), [["approved", "the chat is down exited 3"]]);
 });
 

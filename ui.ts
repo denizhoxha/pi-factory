@@ -92,7 +92,7 @@ export function buildState(root: string, plan: any, live: { running: boolean; sc
       refused: Object.entries(events.filter((e) => e.event === "regulated" && e.rule === "not-allowed").reduce((a: any, e: any) => (a[e.head] = (a[e.head] || 0) + 1, a), {})).map(([h, n]) => `${h}${(n as number) > 1 ? " ×" + n : ""}`) },
     milestones: plan.milestones.map((m: any) => ms[m.id]), snapshots: snapshotNames(root),
     events: events.slice(-150).map((e) => ({ at: e.at, event: e.event, milestone: e.milestone, pass: e.pass, attempt: e.attempt, by: e.by,
-      step: e.step, verdict: e.verdict, text: e.summary || e.reason || (e.rule && e.command ? `${e.rule}: ${String(e.command).slice(0, 120)}` : e.rule) || e.path || e.file || (e.command ? String(e.command).slice(0, 140) : "") || (e.problems ? String(e.problems) : "") })),
+      step: e.step, verdict: e.verdict, text: e.summary || e.reason || (e.on && e.why ? `${e.on}: ${e.why}` : e.why) || (e.rule && e.command ? `${e.rule}: ${String(e.command).slice(0, 120)}` : e.rule) || e.path || e.file || (e.command ? String(e.command).slice(0, 140) : "") || (e.problems ? String(e.problems) : "") })),
     at: new Date().toISOString(),
   };
 }

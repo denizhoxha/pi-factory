@@ -1,0 +1,117 @@
+{
+ "id": "project",
+ "version": "1.0.0",
+ "title": "ACME delivery",
+ "extends": "standard@1.0.0",
+ "hooks": {
+  "beforeCommit": [
+   {
+    "run": "node tools/acme/licences.mjs",
+    "about": "every source file carries the ACME licence header"
+   }
+  ],
+  "on": {
+   "delivered": [
+    {
+     "run": "echo \"would post to #acme-builds: $FACTORY_EVENT\""
+    }
+   ]
+  }
+ },
+ "pipeline": {
+  "add": [
+   {
+    "id": "secrets",
+    "title": "Secret scan",
+    "kind": "command",
+    "run": "! grep -rnE 'API_KEY|password=' src",
+    "blocking": true,
+    "fixCycles": 0
+   }
+  ]
+ },
+ "chain": [
+  "project@1.0.0",
+  "standard@1.0.0"
+ ],
+ "stages": [
+  {
+   "id": "interview",
+   "title": "Interview",
+   "kind": "ask",
+   "prompt": "acme-interview.md",
+   "produces": "factory/draft/DECISIONS.md",
+   "checks": [
+    "decisions"
+   ],
+   "skills": [
+    "tools/skills/acme-privacy"
+   ]
+  },
+  {
+   "id": "contract",
+   "title": "Contract",
+   "kind": "ask",
+   "prompt": "2-contract.md",
+   "produces": "factory/CONTRACT.md",
+   "checks": [
+    "contract-exists",
+    "contract-sections",
+    "requirements-numbered",
+    "contract-not-vague",
+    "requirements-examples",
+    {
+     "run": "grep -q '^## Data owner' factory/CONTRACT.md",
+     "about": "CONTRACT.md names a data owner"
+    }
+   ]
+  },
+  {
+   "id": "tests",
+   "title": "Acceptance tests",
+   "kind": "ask",
+   "prompt": "3-tests.md",
+   "produces": "factory/acceptance/",
+   "checks": [
+    "tests-exist",
+    "tests-cover-requirements",
+    "tests-fail-first"
+   ]
+  },
+  {
+   "id": "testcheck",
+   "title": "Test the tests",
+   "kind": "agent",
+   "prompt": "",
+   "produces": "",
+   "checks": []
+  },
+  {
+   "id": "plan",
+   "title": "Plan",
+   "kind": "ask",
+   "prompt": "5-plan.md",
+   "produces": "factory/plan.json",
+   "checks": [
+    "plan-bundles",
+    "plan-valid",
+    "bundle-self-test",
+    "plan-tryout"
+   ],
+   "beforeAccept": [
+    {
+     "run": "node tools/acme/budget.mjs",
+     "about": "the plan stays within ACME's token budget"
+    }
+   ]
+  },
+  {
+   "id": "approve",
+   "title": "Approve",
+   "kind": "human",
+   "prompt": "",
+   "produces": "",
+   "checks": []
+  }
+ ]
+}

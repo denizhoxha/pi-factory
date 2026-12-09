@@ -1,0 +1,4 @@
+$ node tools/acme/licences.mjs
+src/total.js: no ACME licence header
+exit 1
+
