@@ -16,7 +16,7 @@
  *   the story's Verification rows and Verify:   → the requirement's example, which the tests stage turns into a failing test
  *   a spike                                     → not built; listed under Out of scope
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -292,5 +292,7 @@ export function main(argv, root, log = console.log) {
 }
 
 /* node:coverage disable */ // why: runs only as a script; the tests call main()
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) process.exitCode = main(process.argv.slice(2), process.cwd());
+// Run as a script. The paths are compared resolved: under a symlinked folder (every macOS temp folder, a project reached
+// through a link) Node gives import.meta.url resolved and argv[1] as typed, and the import would silently do nothing (#99).
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1])) process.exitCode = main(process.argv.slice(2), process.cwd());
 /* node:coverage enable */
