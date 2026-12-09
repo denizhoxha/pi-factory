@@ -67,6 +67,7 @@ test("J3: planning with bmad@7.2.1, from BMad's questions to an approved plan th
 
   // Contract: the engine's checks pass on the import; changing a requirement by hand is refused.
   assert.match(f.sent.at(-1)!.text, /^# Planning with BMad: Contract/);
+  assert.equal(await call("bash", { command: "node tools/flow/bmad/import.mjs --check contract" }), undefined, "#86: the model can run the pack's own check right after the import");
   const contract = readFileSync(join(dir, "factory/CONTRACT.md"), "utf8");
   write(dir, { "factory/CONTRACT.md": contract.replace("exit with code 2", "exit with code 3") });
   await f.factory("next", c);

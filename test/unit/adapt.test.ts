@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ADAPT_STATE, type AdaptDeps, MAPPING, MAX_ROUNDS, SOURCES, adaptView, collectSources, continueAdapt, draftDir, draftFaults, fetchBlock, hostsOf, mappingFaults, onHosts,
+import { ADAPT_STATE, type AdaptDeps, MAPPING, MAX_ROUNDS, SOURCES, adaptView, collectSources, continueAdapt, draftDir, draftFaults, fetchBlock, hostsOf, keysText, mappingFaults, onHosts,
   parseAdapt, pinAdapted, readAdapt, refusedItems, runAdapt, section, sourceName, validateDraft } from "../../adapt.ts";
 import { TESTED } from "../../packs.ts";
 import { resolveFor } from "../../flow.ts";
@@ -90,6 +90,10 @@ test("runAdapt: mapping, pack, engine check and self-test, then it waits for a p
   assert.deepEqual(calls.map((c) => [c.label, c.files, c.hosts]), [["adapt-read", undefined, ["docs.example"]], ["adapt-generate", [`${draftDir("acme")}/`], []]]);
   assert.match(calls[0].prompt, /^adapt-read\.md\nid=acme\nsources=- factory\/adapt\/sources\/01-docs-example.txt \(from https:\/\/docs.example\/\)/);
   assert.match(calls[1].prompt, /dir=factory\/adapt\/pack\/acme/);
+  // #96: the generator is told every key there is, so it does not invent one.
+  assert.match(calls[1].prompt, /\nkeys=These are all the keys flow\.json may have\. The engine refuses any other key[^\n]*\n- the flow: id, version, title, description, extends, stages, flowSources, hooks, pipeline\n- a stage \(an entry of "stages"\): id, before, title, kind, prompt, run, produces, checks, skills, beforeAccept\n/);
+  assert.match(keysText(), /- a build stage \(an entry of "pipeline\.add"\): id, title, kind, prompt, run, skills, blocking, only, needs, rounds, fixCycles\n/);
+  assert.match(readFileSync(join(import.meta.dirname, "../../stages/adapt-generate.md"), "utf8"), /^\{keys\}$/m);
   assert.deepEqual(s.chain, ["acme@1.0.0", "standard@1.0.0"]);
   assert.deepEqual(s.changes, ["Interview: prompt 1-interview.md → acme-interview.md", "Interview: adds the skill tools/flow/acme/skills/acme-analyst", "Contract: prompt from tools/flow/acme/stages/2-contract.md",
     'Contract: adds the check "CONTRACT.md says what changes and what must not change"', 'Contract: adds the check "The contract names an owner"', "before each delivery commit, runs node tools/flow/acme/check.mjs"]);
@@ -169,6 +173,15 @@ test("validateDraft: the pack, its flow against the rules, its self-test", async
   assert.deepEqual((await validateDraft(root, "acme", exec)).faults, ['R8: "approve" must be a human stage, not ask: only a person approves']);
   draft(packFiles("acme", "standard@1.0.0", { flow: { stages: [{ id: "contract", skills: ["{pack}/skills/owner.md"] }] } }));
   assert.match((await validateDraft(root, "acme", exec)).faults[0], /^shape: .*tools\/flow\/acme\/skills\/owner\.md/);
+  // #96: keys the engine does not read, and a hook written as an object instead of a list, are named in plain words.
+  draft(packFiles("acme", "standard@1.0.0", { flow: { skills: ["x"], stages: [{ id: "contract", extraAsk: [{ title: "Intake brief" }] }], hooks: { beforeCommit: { run: "node {pack}/check.mjs", about: "x" } } } }));
+  assert.deepEqual((await validateDraft(root, "acme", exec)).faults, [
+    "acme: flow.json: hooks.beforeCommit must be a list of commands, each a string or { run, about, timeoutSec }",
+    'acme: flow.json: the flow has the key "skills", which the engine does not know; a flow\'s keys are id, version, title, description, extends, stages, flowSources, hooks, pipeline',
+    'acme: flow.json: stage "contract" has the key "extraAsk", which the engine does not know; a stage\'s keys are id, before, title, kind, prompt, run, produces, checks, skills, beforeAccept']);
+  // A prompt written as {pack}/stages/<file> is the pack's own prompt.
+  draft(packFiles("acme", "standard@1.0.0", { flow: { stages: [{ id: "interview", prompt: "{pack}/stages/acme-interview.md" }] } }));
+  assert.deepEqual((await validateDraft(root, "acme", exec)).faults, []);
   draft(packFiles("acme"));
   const ok = await validateDraft(root, "acme", exec);
   assert.deepEqual(ok.faults, []); assert.ok(!existsSync(join(root, "tools/flow/acme")), "checked in a scratch copy, nothing pinned");

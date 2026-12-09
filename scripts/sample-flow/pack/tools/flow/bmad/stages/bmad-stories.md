@@ -20,4 +20,6 @@ The BMad Method skills for this stage are below, after this prompt, and their fo
 - `{project-root}` is this folder, `{output_folder}` and `{{ config.core.output_folder }}` are `_bmad-output`, `{{ rendered("x") }}` means read the file x of that skill.
 Ask the human the BMad way, in the persona, but always through the `ask_human` tool: one question at a time, 2 to 4 options, your recommendation first. Never ask in plain text.
 
-Do not write the factory's contract, tests or plan: the import does that. Then stop.
+Do not write the factory's contract, tests or plan: the import does that.
+
+The factory builds these stories itself once the plan is approved: its own workers, gates and reviews. So leave out the skill's closing advice about what to do next. Do not tell the human to run `bmad-build`, to start a developer agent or a sprint, or to open a fresh chat for the build: none of that exists here. When the stories pass the check, say in two lines what you sliced and that `/factory next` imports them, then stop.
