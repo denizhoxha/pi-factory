@@ -8,7 +8,7 @@
 <div class="see"><b>What you will have at the end</b>
 A folder <code>tools/flow/&lt;id&gt;/</code> in your project with the pack, the mapping that explains it, and a record of its self-test. Planning with it calls no model to decide the flow.</div>
 
-<p><b>The example.</b> ACME is a made-up company. Its description of how it ships, the mapping, the pack and the logs are from a real run of <code>/factory adapt</code> on a Mac with a local model and pi-factory 0.2.0. It took about twelve minutes. The files of that run are in <code>scripts/sample-adapt/</code> of pi-factory, and the pictures are rendered from them. The run did not go smoothly, and the pack was not perfect. Both are shown, because yours may go the same way.</p>
+<p><b>The example.</b> ACME is a made-up company. Its description of how it ships, the mapping, the pack and the logs are from a real run of <code>/factory adapt</code> on a Mac with a local model. It took about twelve minutes. The run was made before pi-factory refused keys it does not know in a flow file (<a href="https://github.com/denizhoxha/pi-factory/issues/96">issue #96</a>); where today's pi-factory would have acted differently, the page says so. The files of that run are in <code>scripts/sample-adapt/</code> of pi-factory, and the pictures are rendered from them. The run did not go smoothly, and the pack was not perfect. Both are shown, because yours may go the same way.</p>
 
 <h2 id="when">When to use it</h2>
 <p>There are three ways to make the factory plan your way. Pick the smallest one that does the job.</p>
@@ -98,7 +98,7 @@ Fix it (factory/adapt/pack/acme-bmad/) and run /factory adapt next, or start aga
   <img src="img/22-adapt-stopped.png" alt="The Start tab with the Adapt card for acme-bmad@1.0.0: Checking the pack (round 3 of 3). The engine refused: stage security-signoff sends the prompt tools/flow/acme-bmad/stages/security-signoff.md, which does not exist. Below it, the hint to fix factory/adapt/pack/acme-bmad/ by hand or let the model try three more rounds, and a Continue button." width="2880" height="1800">
   <figcaption><b>You should see</b>, when the rounds are used up, the fault under "The engine refused", the folder that holds the draft, and a <b>Continue</b> button. Nothing was pinned.</figcaption>
 </figure>
-<p>The cause was small. The file <code>stages/security-signoff.md</code> was in the draft, but the flow named it as <code>"prompt": "{pack}/stages/security-signoff.md"</code>. A prompt is named by its file name alone, and the factory looks for it in the pack's <code>stages/</code> folder.</p>
+<p>The cause was small. The file <code>stages/security-signoff.md</code> was in the draft, but the flow named it as <code>"prompt": "{pack}/stages/security-signoff.md"</code>. A prompt is named by its file name alone, and the factory looks for it in the pack's <code>stages/</code> folder. Today's pi-factory also reads <code>{pack}/stages/security-signoff.md</code> as that file, so this fault would not stop a run now.</p>
 </section>
 
 <section class="step">
@@ -120,10 +120,10 @@ See factory/adapt/MAPPING.md, then approve it with /factory adapt approve</code>
 
 <section class="step">
 <h2 id="approval">Read the approval view</h2>
-<p>The Start tab now shows everything you need to decide. Read it from top to bottom. It has four parts.</p>
+<p>The Start tab now shows everything you need to decide. The button <b>Approve and pin</b> is at the top of the card, so it is in view however long the lists are. Do not click it yet. Under it are four lists; read them from top to bottom.</p>
 <figure>
-  <img src="img/23-adapt-mapping.png" alt="The Adapt card, ready for approval. Covered: ten steps, from the intake brief to the release notes line. Not covered: posting to the #acme-builds channel, and the tracker itself. Refused, with what the pack does instead: R3, QA sign-off by hand instead of automated tests when the team is in a hurry; R8, hotfixes skip code review; R4, a story is done when the developer says it is done." width="2880" height="1800">
-  <figcaption><b>You should see</b> the mapping first. <b>Covered</b>: the steps the model says the pack handles, each with how. <b>Not covered</b>: what the factory cannot reach, here a chat channel and the ticket tracker. <b>Refused</b>: three of ACME's habits, each with the rule it would break and what the pack does instead.</figcaption>
+  <img src="img/23-adapt-mapping.png" alt="The Adapt card, ready for approval. At its top the button Approve and pin acme-bmad@1.0.0, and a line saying the flow keeps every rule and the pack's self-test passed. Covered: ten steps, from the intake brief to the release notes line. Not covered: posting to the #acme-builds channel, and the tracker itself. Refused, with what the pack does instead: R3, QA sign-off by hand instead of automated tests when the team is in a hurry; R8, hotfixes skip code review; R4, a story is done when the developer says it is done." width="2880" height="1800">
+  <figcaption><b>You should see</b> the button and, next to it, that the flow keeps every rule and the self-test passed. Then the mapping. <b>Covered</b>: the steps the model says the pack handles, each with how. <b>Not covered</b>: what the factory cannot reach, here a chat channel and the ticket tracker. <b>Refused</b>: three of ACME's habits, each with the rule it would break and what the pack does instead.</figcaption>
 </figure>
 <p>The three refusals of the example:</p>
 <table class="wrapfirst">
@@ -132,12 +132,12 @@ See factory/adapt/MAPPING.md, then approve it with /factory adapt approve</code>
   <tr><td>Hotfixes skip code review</td><td><b>R8</b> A person approves and accepts</td><td>Hotfixes still pass the approve and accept stages. A waiver is recorded, and a red gate still blocks the commit.</td></tr>
   <tr><td>A story is done when the developer says it is done</td><td><b>R4</b> A gate is an exit code</td><td>"Done" is the check command exiting zero, plus the recorded human acceptance.</td></tr>
 </table>
-<p>Scroll down for the second half.</p>
+<p>Scroll down to the end of the card.</p>
 <figure>
-  <img src="img/24-adapt-changes.png" alt="The lower half of the Adapt card: Changes from standard (acme-bmad@1.0.0, bmad@7.2.1, standard@1.0.0), a list of 17 changes from the Interview's new title to the build stage ACME licence header on every touched source file; then a line saying the flow keeps every rule and the pack's self-test passed, and the button Approve and pin acme-bmad@1.0.0." width="2880" height="1800">
-  <figcaption><b>You should see</b> <b>Changes from standard</b>, with the chain of flows in brackets: ACME's pack, the BMad pack it extends, and the standard flow under both. Code wrote this list by comparing the resolved flow with <code>standard@1.0.0</code>. Under it: the flow keeps every rule, the self-test passed, and the button <b>Approve and pin</b>.</figcaption>
+  <img src="img/24-adapt-changes.png" alt="The end of the Adapt card: the last covered steps, Not covered, Refused, and Changes from standard (acme-bmad@1.0.0, bmad@7.2.1, standard@1.0.0), a list of 17 changes from the Interview's new title to the build stage ACME licence header on every touched source file." width="2880" height="1800">
+  <figcaption><b>You should see</b> <b>Changes from standard</b>, with the chain of flows in brackets: ACME's pack, the BMad pack it extends, and the standard flow under both. Code wrote this list by comparing the resolved flow with <code>standard@1.0.0</code>. It is the last thing on the card.</figcaption>
 </figure>
-<p>The two halves have different authors. A model wrote the mapping. Code wrote the list of changes. The next step is to compare them.</p>
+<p>The mapping and the list of changes have different authors. A model wrote the mapping. Code wrote the list of changes. The next step is to compare them.</p>
 </section>
 
 <section class="step">
@@ -159,7 +159,15 @@ A covered step is real only if it shows up in the list of changes, or if the map
   <tr><td>QA sign-off by a tester</td><td><b>No.</b></td></tr>
   <tr><td>Release notes line after each delivered story</td><td>Yes: <i>on delivered, runs node tools/flow/acme-bmad/scripts/release-notes.mjs</i>.</td></tr>
 </table>
-<p>Four covered steps are missing, and one is in the wrong place. The reason is in the draft's <code>flow.json</code>. The model wrote the four steps with keys that a flow does not have: <code>extraAsk</code> on the contract and plan stages, and a <code>beforeAccept</code> at the top of the file instead of on a stage. pi-factory 0.2.0 did not refuse keys it does not know. It ignored them, so the pack passed and the four steps did nothing. This is filed as <a href="https://github.com/denizhoxha/pi-factory/issues/96">issue #96</a>. Whatever your version refuses, the comparison is the check that tells you what you are approving.</p>
+<p>Four covered steps are missing, and one is in the wrong place. The reason is in the draft's <code>flow.json</code>. The model wrote the four steps with keys that a flow does not have: <code>extraAsk</code> on the contract and plan stages, and a <code>beforeAccept</code> at the top of the file instead of on a stage. The pi-factory of that run did not refuse a key it did not know. It ignored it, so the pack passed and the four steps did nothing.</p>
+<p><b>What is different today.</b> pi-factory now refuses a flow file with a key it does not know, or with a single object where a list belongs. The model is also given the full list of keys before it writes the pack. The same <code>flow.json</code> would stop at the check of the draft with these faults, and the model would be sent back to fix them:</p>
+<pre><code>acme-bmad: flow.json: the flow has the key "skills", which the engine does not know; a flow's keys are id, version, title, description, extends, stages, flowSources, hooks, pipeline
+acme-bmad: flow.json: the flow has the key "beforeAccept", which the engine does not know; a flow's keys are id, version, title, description, extends, stages, flowSources, hooks, pipeline
+acme-bmad: flow.json: stage "contract" has the key "extraAsk", which the engine does not know; a stage's keys are id, before, title, kind, prompt, run, produces, checks, skills, beforeAccept
+acme-bmad: flow.json: stage "plan" has the key "extraAsk", which the engine does not know; a stage's keys are id, before, title, kind, prompt, run, produces, checks, skills, beforeAccept
+acme-bmad: flow.json: pipeline.add stage "licence-header" has the key "checks", which the engine does not know; a build stage's keys are id, title, kind, prompt, run, skills, blocking, only, needs, rounds, fixCycles</code></pre>
+<p>The first four are the keys named above, with the <code>skills</code> key that was meant to hand out the pack's skill. The fifth, <code>checks</code> on the build stage, only repeated the stage's own command, so nothing was lost there.</p>
+<p>So a pack like this one no longer reaches the approval view. The comparison stays your check all the same, because code still does not hold each line of "Covered" against the flow. A model can write a step into the mapping and leave it out of the pack with no unknown key at all, or build it in the wrong place: the security sign-off above uses only real keys, and no check would have moved it in front of the stories.</p>
 <p>Three more things are worth a minute:</p>
 <ul>
   <li><b>Read the scripts.</b> They are short, and they run in your build. ACME's review hook, for example, passes only when a file <code>REVIEW.md</code> has an <code>Authored-by:</code> and a different <code>Reviewed-by:</code> line. Decide whether that is what you mean by a review.</li>
@@ -171,7 +179,7 @@ A covered step is real only if it shows up in the list of changes, or if the map
 
 <section class="step">
 <h2 id="approve">Approve and pin</h2>
-<p>When the changes are what you want, approve. In the window, click <b>Approve and pin acme-bmad@1.0.0</b>. In pi's terminal:</p>
+<p>When the changes are what you want, approve. In the window, click <b>Approve and pin acme-bmad@1.0.0</b> at the top of the card. In pi's terminal:</p>
 <pre><code>/factory adapt approve</code></pre>
 <p>The terminal command asks once more, "Pin acme-bmad@1.0.0 in tools/flow/acme-bmad/?", with the changes and the refused steps, and waits for Yes or No. The button in the window does not ask again: the click is the approval.</p>
 <p><b>What the harness does.</b> It checks that the draft is still the one that passed, byte for byte. Then it copies the draft to <code>tools/flow/acme-bmad/</code>, puts the mapping and a note of where the pack came from next to it, and records the self-test in <code>factory/pack-tests.json</code>.</p>
@@ -204,8 +212,8 @@ A covered step is real only if it shows up in the list of changes, or if the map
 <pre><code>/factory new --flow acme-bmad@1.0.0 A command-line unit converter in Node.js: km to miles and back, kg to pounds and back, with clear errors for bad input</code></pre>
 <p>The factory copies the BMad pack that ACME's pack extends into <code>tools/flow/bmad/</code>, resolves the chain, checks it against the rules again, and starts the first stage.</p>
 <figure>
-  <img src="img/25-adapt-planning.png" alt="The planning panel at step 1 of 10, Clarify (analyst, PM). Under the idea: Flow acme-bmad@1.0.0, bmad@7.2.1, standard@1.0.0, 17 changes from standard@1.0.0. The stages: Clarify, Architecture, Stories and Import the stories added by bmad@7.2.1, then Contract, Acceptance tests, Test the tests, Plan, Security sign-off by the security engineer added by acme-bmad@1.0.0, and Approve." width="2880" height="1800">
-  <figcaption><b>You should see</b> "planning · step 1 of 10" at the top, the chain <code>acme-bmad@1.0.0 → bmad@7.2.1 → standard@1.0.0</code> under the idea, and ten stages. Each added stage names the pack that added it: four from BMad, and ACME's security sign-off as step 9. Click <b>17 changes from standard@1.0.0</b> to list them again.</figcaption>
+  <img src="img/25-adapt-planning.png" alt="The window with the tab bar above both columns and, on the left, the planning panel at step 1 of 10, Clarify (analyst, PM), with all steps shown. Under the idea: Flow acme-bmad@1.0.0, bmad@7.2.1, standard@1.0.0, 17 changes from standard@1.0.0. The stages: Clarify, then Architecture, Stories and Import the stories added by bmad@7.2.1, then Contract, Acceptance tests, Test the tests, Plan, Security sign-off by the security engineer added by acme-bmad@1.0.0, and Approve." width="2880" height="1800">
+  <figcaption><b>You should see</b> "planning · step 1 of 10" at the top, the chain <code>acme-bmad@1.0.0 → bmad@7.2.1 → standard@1.0.0</code> under the idea, and the current stage with a line <b>9 more steps</b>. Click <b>show</b> on that line to see all ten, as in this picture. Each added stage names the pack that added it: three from BMad, and ACME's security sign-off as step 9. Click <b>17 changes from standard@1.0.0</b> to list them again.</figcaption>
 </figure>
 <p>From here planning works as in <a href="getting-started.html">Getting started</a>: every stage ends with a check and with you. The contract, the tests, the test check and the approval are the factory's own, whatever the pack adds.</p>
 </section>
@@ -285,14 +293,24 @@ A covered step is real only if it shows up in the list of changes, or if the map
       "title": "ACME licence header on every touched source file",
       "run": "node {pack}/scripts/check-licence.mjs" }] }
 }</code></pre>
-<p>The same file also holds the parts that did nothing, described <a href="#check">above</a>:</p>
+<p>The same file also holds the parts that did nothing in this run, described <a href="#check">above</a>. Today each of these keys is refused:</p>
 <pre><code>    { "id": "contract", "extraAsk": [{ "title": "Intake brief", "prompt": "{pack}/stages/intake-brief.md" }, …] },
     { "id": "plan", "extraAsk": [{ "title": "Architecture note with a Data protection section", … }, …] }
   …
+  "skills": ["{pack}/skills/brief-to-requirements"],
   "beforeAccept": { "title": "QA sign-off by a tester", "prompt": "{pack}/stages/qa-signoff.md" }</code></pre>
-<p>The keys a flow does have are listed in <a href="writing-flows.html">Writing a flow</a>: on a stage <code>prompt</code>, <code>title</code>, <code>skills</code>, <code>checks</code>, <code>beforeAccept</code> (commands), and for a new stage <code>before</code>, <code>kind</code>, <code>run</code>, <code>produces</code>; at the top <code>hooks</code> and <code>pipeline.add</code>.</p>
+<p>These are all the keys a flow file may have. Anything else is refused. <a href="writing-flows.html#keys">Writing a flow</a> says what each one does.</p>
+<table class="wrapfirst">
+  <tr><th>Where</th><th>Keys</th></tr>
+  <tr><td>The flow</td><td><code>id</code>, <code>version</code>, <code>title</code>, <code>description</code>, <code>extends</code>, <code>stages</code>, <code>flowSources</code>, <code>hooks</code>, <code>pipeline</code></td></tr>
+  <tr><td>A stage, in <code>stages</code></td><td><code>id</code>, <code>before</code>, <code>title</code>, <code>kind</code>, <code>prompt</code>, <code>run</code>, <code>produces</code>, <code>checks</code>, <code>skills</code>, <code>beforeAccept</code></td></tr>
+  <tr><td>A check or a hook written as an object</td><td><code>run</code>, <code>about</code>, <code>timeoutSec</code></td></tr>
+  <tr><td><code>hooks</code></td><td><code>beforeCommit</code>, <code>on</code></td></tr>
+  <tr><td><code>pipeline</code></td><td><code>add</code></td></tr>
+  <tr><td>A build stage, in <code>pipeline.add</code></td><td><code>id</code>, <code>title</code>, <code>kind</code>, <code>prompt</code>, <code>run</code>, <code>skills</code>, <code>blocking</code>, <code>only</code>, <code>needs</code>, <code>rounds</code>, <code>fixCycles</code></td></tr>
+</table>
 <h3>stages/</h3>
-<p>One prompt file for each stage the pack adds or asks differently. A flow names a prompt by its file name. ACME's sign-off stage sends this:</p>
+<p>One prompt file for each stage the pack adds or asks differently. A flow names a prompt by its file name; <code>{pack}/stages/</code> in front of it is accepted too. ACME's sign-off stage sends this:</p>
 <pre><code># Security sign-off by the security engineer
 
 A human pause, recorded like every other pause (R8): the security engineer must read
@@ -320,7 +338,7 @@ ok("bad file exits 1", run("check-licence.mjs", [join(lic, "bad.js")], lic) === 
 …
 ok("second-person record exits 0", run("check-review.mjs", [join(rev, "good.md")], rev) === 0);
 ok("author reviewing own change exits 1", run("check-review.mjs", [join(rev, "self.md")], rev) === 1);</code></pre>
-<p>Run it yourself from the project folder with <code>node tools/flow/acme-bmad/self-test.mjs</code>. The pack also has a folder <code>skills/</code>. A skill reaches a session only when a stage names it; ACME's <code>brief-to-requirements</code> is named by no stage, so nothing uses it.</p>
+<p>Run it yourself from the project folder with <code>node tools/flow/acme-bmad/self-test.mjs</code>. The pack also has a folder <code>skills/</code>. A skill reaches a session only when a stage names it in its <code>skills</code>. ACME's <code>brief-to-requirements</code> is named only by a <code>skills</code> key at the top of the flow, which is not a key of a flow, so nothing uses it.</p>
 
 <h2 id="hand">Fixing a draft by hand</h2>
 <p>The draft in <code>factory/adapt/pack/&lt;id&gt;/</code> is yours to edit until you approve. This is often faster than another round with the model, and it is the way to add what the mapping promised and the draft left out.</p>
@@ -370,17 +388,20 @@ git push && git push --tags</code></pre>
   <tr><td><code>… is neither a URL nor a file or folder here</code>, or <code>cannot fetch …</code></td><td>A source could not be read. Fix the path or the link and start again.</td></tr>
   <tr><td><code>finish or stop the current run or planning first</code></td><td>Adapt does not start while planning or a build is active in the project.</td></tr>
   <tr><td>"The mapping was refused": <code>MAPPING.md has no "## Refused" section</code>, <code>Refused: "…" names no rule of the factory</code>, or <code>gives no nearest allowed alternative ("instead: …")</code></td><td>The model did not keep the mapping's form in three tries. Edit <code>factory/adapt/MAPPING.md</code> yourself, then <code>/factory adapt next</code>. If nothing in your process is refused, the section stays, empty.</td></tr>
-  <tr><td><code>stage "…" sends the prompt …, which does not exist</code></td><td>The flow names a prompt file that is not in the pack's <code>stages/</code> folder, or names it with a path. Use the file name alone: <code>"prompt": "security-signoff.md"</code>.</td></tr>
+  <tr><td><code>stage "…" sends the prompt …, which does not exist</code>, sometimes followed by <code>write the prompt as the bare file name …</code></td><td>The flow names a prompt file that is not in the pack's <code>stages/</code> folder, or names it with a path. Use the file name alone: <code>"prompt": "security-signoff.md"</code>. <code>{pack}/stages/security-signoff.md</code> is read the same way.</td></tr>
+  <tr><td><code>stage "plan" has the key "extraAsk", which the engine does not know; a stage's keys are id, before, title, …</code>, or the same for <code>the flow</code>, <code>hooks</code>, <code>pipeline</code>, a check, a hook or <code>pipeline.add stage "…"</code></td><td>The flow file uses a key that does not exist. A key the engine does not know would do nothing, so the draft is refused. The message lists the keys allowed in that place; the <a href="writing-flows.html#keys">table of keys</a> has them all. Move what the key was meant to do into a stage, a check, a skill, a hook or a build stage.</td></tr>
+  <tr><td><code>hooks.beforeCommit must be a list of commands, each a string or { run, about, timeoutSec }</code>, or the same for <code>stages</code>, a stage's <code>checks</code>, <code>skills</code> or <code>beforeAccept</code>, <code>hooks.on.delivered</code>, <code>pipeline.add</code></td><td>A list was written as a single object or a string. Put it in square brackets: <code>"beforeCommit": [{ "run": "…" }]</code>.</td></tr>
+  <tr><td><code>hooks must be an object with beforeCommit and on</code>, <code>pipeline must be an object with add</code>, <code>hooks.on must be an object with a list of commands for each event</code></td><td>The opposite mistake: a list where an object belongs. Write <code>"hooks": { "beforeCommit": […], "on": { "delivered": […] } }</code> and <code>"pipeline": { "add": […] }</code>.</td></tr>
   <tr><td><code>stage "…" uses the skill …, which does not exist</code></td><td>A skill is named by its folder, for example <code>{pack}/skills/acme-privacy</code>, and the folder needs a <code>SKILL.md</code>.</td></tr>
   <tr><td><code>… is "…" in pack.json but "…" in flow.json</code>, <code>the pack's id must be …</code>, <code>an adapted pack starts at version 1.0.0</code></td><td><code>pack.json</code> and <code>flow.json</code> must agree on <code>id</code>, <code>version</code> and <code>extends</code>, and carry the id you gave.</td></tr>
-  <tr><td><code>shape: the pack's flow cannot be resolved: …</code></td><td>A part of <code>flow.json</code> has the wrong form, for example an object where a list belongs. Compare the part it names with the examples in <a href="writing-flows.html">Writing a flow</a>.</td></tr>
+  <tr><td><code>shape: the pack's flow cannot be resolved: …</code></td><td>The flow could not be put together with the flows it extends, for example because <code>extends</code> names a flow or a version that is not there. Check <code>extends</code> first.</td></tr>
   <tr><td>A fault that starts with a rule, such as <code>R3: this flow has no "testcheck" stage, so no test would be tested</code></td><td>The draft takes away something a rule needs. A pack may only add. Remove that part of the draft.</td></tr>
   <tr><td><code>acme-bmad: its self-test (node {pack}/self-test.mjs) failed with exit 1: …</code></td><td>The pack's own test failed. Run <code>node factory/adapt/pack/&lt;id&gt;/self-test.mjs</code> from the project folder to see which check.</td></tr>
   <tr><td>The same fault after three rounds</td><td>The model is stuck. Fix that one thing by hand; it is usually one line.</td></tr>
   <tr><td><code>a pack is approved by a person at the keyboard (interactive pi, or the window)</code></td><td><code>/factory adapt approve</code> was given to a pi that cannot ask you, such as <code>pi -p</code>. Use interactive pi, or the button in the window.</td></tr>
   <tr><td><code>there is no adapted pack waiting for approval</code></td><td>The run is not at "Ready for your approval": it is still running, stopped with faults, or already pinned. <code>/factory adapt status</code> says which.</td></tr>
   <tr><td><code>the draft changed after it passed</code></td><td>A file in the draft was edited after validation. <code>/factory adapt next</code> checks it again.</td></tr>
-  <tr><td>The <b>Approve and pin</b> button pinned at once, and the terminal asked first</td><td>Both are approvals by a person. The window shows the whole view before the button, so the click is the answer. The terminal command shows the changes and the refused steps in its question and waits for Yes.</td></tr>
+  <tr><td>The <b>Approve and pin</b> button pinned at once, and the terminal asked first</td><td>Both are approvals by a person. The window shows the mapping and the changes on the same card as the button, so the click is the answer. The terminal command shows the changes and the refused steps in its question and waits for Yes.</td></tr>
   <tr><td><code>not approved</code></td><td>You answered No. Nothing was pinned, and the draft is still there.</td></tr>
 </table>
 

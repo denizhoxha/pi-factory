@@ -54,7 +54,8 @@ pi "/factory ui"</code></pre>
 <p>Describe the product in your own words. A sentence or two is enough, for example:</p>
 <pre><code>A 3D Rubik's cube in the browser: 12 move buttons, Shuffle, Auto Solve.</code></pre>
 <p>Then click <b>Full plan</b>. <b>Suggest a path</b> lets the harness propose one instead: a <i>light plan</i> for a change that fits in one sitting, a <i>full plan</i> for anything bigger. For a first run, take the full plan so you see every stage.</p>
-<div class="see"><b>You should see</b>the left column fill with six planning stages, with Interview marked as the current one, and pi starts to work in the Chat tab.</div>
+<div class="see"><b>You should see</b>"planning · step 1 of 6: Interview" at the top, and in the left column Interview as the current stage with a line <b>5 more steps</b> under it (<b>show</b> lists them). pi starts to work in the Chat tab.</div>
+<p>The window has changed a little since the pictures on this page were taken: the row of tabs now runs across the whole window above both columns, and the left column folds the stages that are done or still to come into one line each.</p>
 </section>
 
 <section class="step">
@@ -67,7 +68,7 @@ pi "/factory ui"</code></pre>
 <p>When pi has no more questions it writes your decisions to a file. The left column then shows the stage's check: a list of problems found by code, or a green box.</p>
 <p>Every planning stage ends the same way:</p>
 <ol>
-  <li>Read what pi wrote, in the <b>Documents</b> tab.</li>
+  <li>Read what pi wrote, in the <b>Documents</b> tab. It lists the documents under the stage that wrote them, with the stage's checks.</li>
   <li>If something is wrong, say so in Chat, or click a line in the document and leave a comment. pi rewrites it.</li>
   <li>When the check is green and you agree, click <b>Accept and go on</b>.</li>
 </ol>
@@ -105,7 +106,7 @@ pi "/factory ui"</code></pre>
   <img src="img/05-flow.png" alt="The Flow tab: each milestone as a graph of its steps, then Gate, the pipeline stages and Commit, with the run settings on the right." width="2880" height="1800">
   <figcaption><b>You should see</b> each milestone as a graph: its steps in columns that run together, an arrow for every step that waits for another, then Gate, the pipeline stages and Commit. Check that the order makes sense and that the loops and their limits are what you want. The limits of the run are on the right. This is what you are about to approve.</figcaption>
 </figure>
-<p>When you agree, click <b>Approve…</b> at the top right, read the summary, and confirm. From this moment the contract, the tests and the plan are locked: the model cannot change them, and if they change anyway the run stops.</p>
+<p>When you agree, click <b>Approve…</b> at the top right. The Approval tab lists the documents you are about to lock, by stage. Read the summary and confirm with <b>Approve and lock</b>. From this moment the contract, the tests and the plan are locked: the model cannot change them, and if they change anyway the run stops.</p>
 <div class="see"><b>You should see</b>the badge at the top turn to "approved", and a green box on the left that says "Approved. Ready to build."</div>
 </section>
 
@@ -159,7 +160,7 @@ pi "/factory ui"</code></pre>
 <section class="step">
 <h2 id="change-idea">Say what to change, and what must stay</h2>
 <p>Describe the change, for example <code>Add a shout function: shout('hi') returns 'HI'. greet must not change.</code>, then click <b>Full plan</b>. From the terminal, <code>/factory new --change &lt;idea&gt;</code> does the same.</p>
-<div class="see"><b>You should see</b>seven planning stages on the left, with <b>Discovery</b> first and current.</div>
+<div class="see"><b>You should see</b>"planning · step 1 of 7: Discovery" at the top, with <b>Discovery</b> as the current stage on the left.</div>
 </section>
 
 <section class="step">
@@ -197,7 +198,7 @@ pi "/factory ui"</code></pre>
 </ul>
 <figure>
   <img src="img/20-bmad-planning.png" alt="The planning panel under bmad@7.2.1 at the Stories stage: nine stages, the stage card with the product owner's skill and the import check, and a green box." width="2880" height="1800">
-  <figcaption><b>You should see</b>, with <code>--flow bmad@7.2.1</code>, nine stages on the left and the chain <code>bmad@7.2.1 → standard@1.0.0</code> under the idea.</figcaption>
+  <figcaption><b>You should see</b>, with <code>--flow bmad@7.2.1</code>, nine stages on the left (<b>show</b> unfolds them) and the chain <code>bmad@7.2.1 → standard@1.0.0</code> under the idea.</figcaption>
 </figure>
 
 <h2>What just happened</h2>

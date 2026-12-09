@@ -25,7 +25,9 @@ const base = (flow) => ({ ...ui.buildState(dir, none, { running: false, scanning
   spent: { runTokens: 0, cap: 0, msTokens: 0, msCap: 0 }, commands: [], pipeline: [], flow: null, build: null, exists: {} });
 const pages = [];
 /** One page: the window with this state. `scroll` is the id of an element the capture scrolls into view first (the visible one: the window draws the card twice). */
-const page = (name, st, extra, scroll = '') => {
+const page = (name, st0, extra, scroll = '') => {
+  // The Documents tab's data, built as index.ts builds it (withDocs): the flow's stages with their documents and checks.
+  const st = { ...st0, docs: ui.docsFor(dir, { view: st0.flowView, planning: st0.planning, plan: null, mode: st0.mode, approvals: st0.approvals, changed: st0.changed, product: st0.product, working: false }) };
   const html = ui.buildHtml(st).replace('render();\n</script>', `${extra} render();\n</script>`).split(dir).join(`~/code/${NAME}`);
   writeFileSync(join(out, `${name}.html`), html); pages.push({ file: join(out, `${name}.html`), scroll });
 };
@@ -38,20 +40,21 @@ const events = read('factory/progress.jsonl').trim().split('\n').map((l) => JSON
   const { changes, chain, sha256, ...rest } = adapt;
   page('22-adapt-stopped', { ...base(FL.flowFor('new')), adapt: { ...rest, step: 'validate', round: ev.round, faults: ev.faults } }, "tab = 'start';");
 }
-// 23, 24. The approval view: the mapping with the refused steps, then the changes from standard and the button.
+// 23, 24. The approval view: the button and the mapping with the refused steps, then, scrolled to the card's end, the changes from standard.
 {
   const st = { ...base(FL.flowFor('new')), adapt: { ...adapt, step: 'approve' } };
   page('23-adapt-mapping', st, "tab = 'start';");
-  page('24-adapt-changes', st, "tab = 'start';", 'bAdaptApprove');
+  page('24-adapt-changes', st, "tab = 'start';", 'adaptBox');
 }
-// 25. Planning with the pinned pack (/factory new --flow acme-bmad@1.0.0 <idea>): the chain and the ten stages.
+// 25. Planning with the pinned pack (/factory new --flow acme-bmad@1.0.0 <idea>): the chain and the ten stages,
+// with the steps to come unfolded (the panel folds them into "9 more steps" until "show" is clicked).
 {
   const flow = JSON.parse(read(FL.RESOLVED)); const P = JSON.parse(read('factory/planning.json'));
   const where = { projectPrompt: () => false, about: (c) => pl.CHECKS[c]?.about || '' };
   const st = { ...base(flow), planning: P, flowView: FV.flowView(FV.layersFor(dir, flow), where), adapt: null,
     exists: { 'factory/draft/DECISIONS.md': false, 'factory/CONTRACT.md': false, 'factory/plan.json': false, 'factory/IMPROVEMENTS.md': false },
     chat: [{ role: 'tool', text: `harness → pi: Planning stage 1 of ${flow.stages.length}: ${flow.stages[0].title}` }] };
-  page('25-adapt-planning', st, "tab = 'chat';");
+  page('25-adapt-planning', st, "cache.stagesOpen = true; tab = 'chat';");
 }
 console.log('pages written to', out);
 if (png) {
