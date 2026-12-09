@@ -12,7 +12,8 @@
     "brownfield.ts",
     "graph.ts",
     "bundles.ts",
-    "bundles/ts-three-tier/lint-rules.mjs"
+    "bundles/ts-three-tier/lint-rules.mjs",
+    "commands.ts"
   ],
   "ratchet": {
     "index.ts": {

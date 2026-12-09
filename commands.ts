@@ -1,0 +1,18 @@
+/**
+ * Project commands (`plan.commands`, run through the `check` tool and the window): filling a template's `{args}` (issue #15). Pure, no I/O.
+ */
+
+/** One shell word in single quotes: nothing inside is special to bash. */
+const quote = (word: string): string => `'${word.replace(/'/g, "'\\''")}'`;
+
+/**
+ * The command line for `bash -c`: `run` with every `{args}` filled from `args`.
+ * - `'{args}'` (single quotes around it in the template): the whole text, `'` escaped, so it stays one argument.
+ * - A bare `{args}`: each whitespace-separated word of `args`, single-quoted, so quotes, `$`, `;`, `|` and backticks are literal; nothing when `args` is empty.
+ * A template without `{args}` is returned as it is.
+ */
+export function fillCommand(run: string, args: string): string {
+  const words = args.split(/\s+/).filter(Boolean).map(quote).join(" ");
+  const escaped = args.replace(/'/g, "'\\''");
+  return run.replace(/'\{args\}'|\{args\}/g, (m) => (m === "{args}" ? words : `'${escaped}'`));
+}
