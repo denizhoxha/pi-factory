@@ -36,7 +36,9 @@ export type Manifest = {
   examples?: Example[];
 };
 export type Source = "built-in" | "external";
-export type Entry = { id: string; version: string; title: string; description: string; detect: string[]; dir: string; source: Source; faults: string[] };
+export type Entry = { id: string; version: string; title: string; description: string; detect: string[]; dir: string; source: Source; faults: string[]; layerDirs: string[] };
+/** The folder a layer's file pattern lives in: its path up to the first wildcard ("src/ui/**" → "src/ui"). */
+export const layerDir = (glob: string) => { const parts = glob.split("/"); const i = parts.findIndex((x) => /[*?[{]/.test(x)); return (i < 0 ? parts : parts.slice(0, i)).join("/"); };
 export type Installed = { id: string; version: string; dir: string; m: Manifest; source: Source; from: string };
 
 const readJson = (f: string): any => { try { return JSON.parse(readFileSync(f, "utf8")); } catch { return null; } };
@@ -100,13 +102,17 @@ export function catalog(dirs = bundleDirs()): Entry[] {
     for (const name of existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort() : []) {
       const bdir = join(dir, name); const m = readJson(join(bdir, "bundle.json")); if (!m) continue;
       const id = String(m.id || name); if (out.has(id)) continue;
-      out.set(id, { id, version: String(m.version), title: String(m.title || id), description: String(m.description || ""), detect: Array.isArray(m.detect) ? m.detect : [], dir: bdir, source, faults: manifestFaults(m, bdir) });
+      out.set(id, { id, version: String(m.version), title: String(m.title || id), description: String(m.description || ""), detect: Array.isArray(m.detect) ? m.detect : [], dir: bdir, source, faults: manifestFaults(m, bdir),
+        layerDirs: m.layers && typeof m.layers === "object" ? Object.values(m.layers).filter((g): g is string => typeof g === "string").map(layerDir).filter(Boolean) : [] });
     }
   }
   return [...out.values()];
 }
-/** Bundles whose `detect` files all exist in the project. The base bundle detects nothing: it is there anyway. */
-export const detected = (root: string, cat: Entry[]) => cat.filter((b) => b.detect.length && b.detect.every((f) => existsSync(join(root, f)))).map((b) => b.id);
+/**
+ * Bundles whose `detect` files all exist in the project, and whose layer folders do too (#33: package.json and tsconfig.json alone
+ * would make every TypeScript project a three-tier web app). The base bundle detects nothing: it is there anyway.
+ */
+export const detected = (root: string, cat: Entry[]) => cat.filter((b) => b.detect.length && [...b.detect, ...b.layerDirs].every((f) => existsSync(join(root, f)))).map((b) => b.id);
 
 /** The list the plan stage shows the model: what can be chosen, and what the files suggest. */
 export function catalogText(root: string, cat = catalog()): string {

@@ -170,3 +170,20 @@ test("in a graph run the baseline of a change runs in the milestone's worktree, 
   assert.ok(red.length >= 1, "the worktree's baseline is red");
   assert.equal(events(dir, "delivered").length, 0, "so the milestone is not delivered");
 });
+
+test("what git ignores but the gate needs is linked into each milestone's worktree, and the links are never committed (#40)", async () => {
+  const needsCache = (file: string, want: string) => gate(file, want).replace("const ok = ", 'const ok = existsSync(".cache/tool.txt") && existsSync("node_modules/dep/i.js") && ');
+  const p = plan({ parallel: 2, worktreeLinks: [".cache"], milestones: [ms("M1", "a.js", []), ms("M2", "c.js", [])] });
+  const dir = makeProject(p, { ".gitignore": "node_modules/\n.cache/\n", ".cache/tool.txt": "made by the install step\n", "node_modules/dep/i.js": "export {};\n",
+    "factory/acceptance/m1.test.mjs": needsCache("a.js", "A"), "factory/acceptance/m2.test.mjs": needsCache("c.js", "C") });
+  useFakeWorker([worker("M1", { "a.js": "A\n" }), worker("M2", { "c.js": "C\n" })], dir);
+  const f = await loadHarness();
+  await approveAndRun(f, dir);
+  assert.deepEqual(events(dir, "rework"), [], "green in the worktree after the workers: nothing to blame");
+  assert.deepEqual(order(dir, "delivered"), ["M1", "M2"]);
+  assert.match(f.notes.at(-1)!.text, /all 2 gates are green/);
+  // ".cache/" matches only a folder, and a link is a file to git: without the exclude entry the worktree's commit would take the link.
+  const files = (await git(dir, "ls-tree", "-r", "--name-only", "factory/demo-app")).split("\n");
+  assert.deepEqual(files.filter((x) => /^(node_modules|\.cache)/.test(x)), [], "neither link reached the branch");
+  assert.equal(await git(dir, "status", "--porcelain"), "");
+});

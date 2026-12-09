@@ -9,6 +9,7 @@
  */
 import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { spawnSync } from "node:child_process";
 
 export type Exec = (cmd: string, cwd: string, timeoutMs: number) => Promise<{ code: number; out: string }>;
 export type Mode = "new" | "change";
@@ -221,6 +222,15 @@ export async function baselineFaults(root: string, exec: Exec): Promise<string[]
   const r = await exec(cmd, root, 1_800_000);
   return r.code === 0 ? [] : [`The baseline \`${cmd}\` is red now (exit ${r.code}), before any change. It must be green: leave out the new acceptance tests and the known failures. ${tailOf(r.out, 3).replace(/\n/g, " ").slice(0, 300)}`.trim()];
 }
+/**
+ * Top-level folders git ignores (#40): a worktree does not have them, so a suite that needs them (.cache, .venv) is red there.
+ * The starter proposes them as plan.worktreeLinks; the human approves the plan. node_modules is always linked.
+ */
+export function ignoredFolders(root: string): string[] {
+  const r = spawnSync("git", ["ls-files", "--others", "--ignored", "--exclude-standard", "--directory"], { cwd: root, encoding: "utf8" });
+  if (r.status !== 0) return [];
+  return r.stdout.split("\n").filter((l) => /^[^/]+\/$/.test(l)).map((l) => l.slice(0, -1)).filter((l) => !["node_modules", "factory", ".worktrees", ".git"].includes(l)).sort();
+}
 /** The starter part of a change plan, from what Discovery found and the tests the human accepted. */
 export function changeStarter(root: string): Record<string, any> {
   const cmds = discoveryCommands(read(root, DISCOVERY)); const t = readTests(root);
@@ -231,8 +241,15 @@ export function changeStarter(root: string): Record<string, any> {
   if (cmds.lint) commands["project-lint"] = { run: cmds.lint, description: "The project's own linters" };
   if (t?.run) commands["test-file"] = { run: t.run.split("{file}").join("{args}"), description: "Run one test file with the project's runner, e.g. args \"tests/test_x.py\"" };
   const files = changeTestFiles(root);
+  // #34: a change has no factory/acceptance/. Its gates and failing commands run the files tests.json lists, with its runner.
+  if (t?.run && files.length) {
+    const one = (f: string) => t.run.split("{file}").join(f);
+    commands.gates = { run: `for f in ${files.map(q).join(" ")}; do printf '%s: ' "$f"; ${one('"$f"')} >/dev/null 2>&1 && echo pass || echo FAIL; done`, description: "One line per test file of factory/tests.json: pass or FAIL" };
+    commands.failing = { run: `${one("{args}")} 2>&1 | grep -iE 'fail|error|not ok|✗' | head -15`, description: `Only the failing lines of one test file of factory/tests.json, e.g. args "${files[0]}"` };
+  }
+  const links = ignoredFolders(root);
   return {
-    mode: "change", commands,
+    mode: "change", commands, ...(links.length ? { worktreeLinks: links } : {}),
     approved: [TESTS, DISCOVERY, ...files], locked: files,
     baseline: { run: cmds.test || "" },
     rules: cmds.install ? [{ id: "install-locked", match: `^${escapeRe(cmds.install)}\\s*$`, decision: "allow", reason: "Installs what the lock file already names." }] : [],

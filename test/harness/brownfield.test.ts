@@ -79,7 +79,8 @@ const KEEP = 'import assert from "node:assert/strict";\nimport { greet } from ".
 
 test("a change to an existing Node project: dirty tree refused, Discovery, change contract, tests in the project's folder, baseline, CHANGE.md", async () => {
   const dir = repo(NODE_PROJECT);
-  useFakeWorker([{ match: "testsanity|CANNOT-PASS|You check", text: "NONE" }], scratch());
+  // #31: the quick check answers only when its prompt lists the change's own test files (a change has no factory/acceptance/).
+  useFakeWorker([{ match: "^- test/shout\\.test\\.mjs$", text: "NONE" }], scratch());
   const f = await loadHarness();
   const c = f.ctx(dir);
   await f.emit("session_start", { reason: "startup" }, c);
@@ -130,9 +131,11 @@ test("a change to an existing Node project: dirty tree refused, Discovery, chang
   write(dir, { "test/keep.test.mjs": KEEP });
   await f.factory("next", c);
   assert.equal(stage(dir), "testcheck");
+  assert.match(lastNote(f), /^factory: now in Test the tests\. Run \/factory testcheck for a quick read-only look for tests that cannot pass, then \/factory next\.$/, "#30: entering a stage without a prompt says what to run");
   await f.factory("next", c);
   assert.match(lastNote(f), /The tests have not been checked yet \(Test check runs the quick check\)/);
   await f.factory("testcheck", c);
+  assert.equal(lastNote(f), "factory: the quick test check found no test that cannot pass. Continue with /factory next.", "#32: the result is said");
   await f.factory("next", c);
   assert.equal(stage(dir), "plan");
 
@@ -142,6 +145,10 @@ test("a change to an existing Node project: dirty tree refused, Discovery, chang
   assert.deepEqual(sk.commands.test, { run: "npm test", description: "The project's existing test suite" });
   for (const x of ["factory/tests.json", "factory/DISCOVERY.md", "test/shout.test.mjs", "test/keep.test.mjs"]) assert.ok(sk.approved.includes(x), x);
   assert.ok(sk.locked.includes("test/shout.test.mjs"));
+  // #34: no command of a change points at factory/acceptance/; gates and failing run the files of tests.json.
+  for (const [k, cmd] of Object.entries(sk.commands as Record<string, any>)) assert.doesNotMatch(cmd.run, /factory\/acceptance/, k);
+  assert.match(sk.commands.gates.run, /^for f in 'test\/shout\.test\.mjs' 'test\/keep\.test\.mjs'; do .*node "\$f"/);
+  assert.match(sk.commands.failing.run, /^node \{args\} 2>&1/);
   const full = { ...sk, name: "shout", tryout: { kind: "none" }, pipeline: [], checker: false,
     milestones: [{ id: "M1", goal: "add shout", gate: "node test/shout.test.mjs && node test/keep.test.mjs" }] };
   writeFileSync(join(dir, "factory/plan.json"), JSON.stringify(full, null, 2));
@@ -150,6 +157,7 @@ test("a change to an existing Node project: dirty tree refused, Discovery, chang
   writeFileSync(join(dir, "factory/plan.json"), JSON.stringify({ ...full, baseline: { run: "node test/greet.test.mjs && node test/keep.test.mjs", full: "npm test" } }, null, 2));
   await f.factory("next", c);
   assert.equal(stage(dir), "approve");
+  assert.match(lastNote(f), /^factory: now in Approve\. Read the contract, the tests and the plan, then run \/factory approve\.$/);
 
   await approveAndRun(f, dir);
   assert.match(f.sent.at(-1)!.text, /^Milestone M1 of 1: add shout/);
