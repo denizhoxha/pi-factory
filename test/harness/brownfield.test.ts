@@ -141,7 +141,9 @@ test("a change to an existing Node project: dirty tree refused, Discovery, chang
 
   // The starter of a change: the commands Discovery found, the baseline, and the tests approved and locked.
   const sk = JSON.parse(readFileSync(join(dir, "factory/plan.json"), "utf8"));
-  assert.equal(sk.mode, "change"); assert.deepEqual(sk.baseline, { run: "npm test" });
+  assert.equal(sk.mode, "change");
+  // #36: the runner takes one file, so code makes the baseline: every test file but the new acceptance test, the whole suite as full.
+  assert.deepEqual(sk.baseline, { run: `for f in 'test/greet.test.mjs' 'test/keep.test.mjs'; do node "$f" || exit 1; done`, full: "npm test" });
   assert.deepEqual(sk.commands.test, { run: "npm test", description: "The project's existing test suite" });
   for (const x of ["factory/tests.json", "factory/DISCOVERY.md", "test/shout.test.mjs", "test/keep.test.mjs"]) assert.ok(sk.approved.includes(x), x);
   assert.ok(sk.locked.includes("test/shout.test.mjs"));
@@ -149,7 +151,8 @@ test("a change to an existing Node project: dirty tree refused, Discovery, chang
   for (const [k, cmd] of Object.entries(sk.commands as Record<string, any>)) assert.doesNotMatch(cmd.run, /factory\/acceptance/, k);
   assert.match(sk.commands.gates.run, /^for f in 'test\/shout\.test\.mjs' 'test\/keep\.test\.mjs'; do .*node "\$f"/);
   assert.match(sk.commands.failing.run, /^node \{args\} 2>&1/);
-  const full = { ...sk, name: "shout", tryout: { kind: "none" }, pipeline: [], checker: false,
+  // A hand-written baseline that runs the new acceptance test too is refused.
+  const full = { ...sk, name: "shout", tryout: { kind: "none" }, pipeline: [], checker: false, baseline: { run: "npm test" },
     milestones: [{ id: "M1", goal: "add shout", gate: "node test/shout.test.mjs && node test/keep.test.mjs" }] };
   writeFileSync(join(dir, "factory/plan.json"), JSON.stringify(full, null, 2));
   await f.factory("next", c);

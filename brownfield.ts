@@ -231,6 +231,12 @@ export function ignoredFolders(root: string): string[] {
   if (r.status !== 0) return [];
   return r.stdout.split("\n").filter((l) => /^[^/]+\/$/.test(l)).map((l) => l.slice(0, -1)).filter((l) => !["node_modules", "factory", ".worktrees", ".git"].includes(l)).sort();
 }
+/** Test files git tracks or would track, by the names the common runners use (x.test.js, x.spec.ts, test_x.py, x_test.py, x_test.go), outside factory/. */
+const TEST_FILE = /(^|\/)(test_[^/]*\.py|[^/]*_test\.(py|go)|[^/]*\.(test|spec)\.[cm]?[jt]sx?)$/;
+export function suiteFiles(root: string): string[] {
+  const r = spawnSync("git", ["ls-files", "--cached", "--others", "--exclude-standard"], { cwd: root, encoding: "utf8" });
+  return r.status === 0 ? r.stdout.split("\n").filter((f) => TEST_FILE.test(f) && !f.startsWith("factory/")).sort() : [];
+}
 /** The starter part of a change plan, from what Discovery found and the tests the human accepted. */
 export function changeStarter(root: string): Record<string, any> {
   const cmds = discoveryCommands(read(root, DISCOVERY)); const t = readTests(root);
@@ -248,10 +254,15 @@ export function changeStarter(root: string): Record<string, any> {
     commands.failing = { run: `${one("{args}")} 2>&1 | grep -iE 'fail|error|not ok|✗' | head -15`, description: `Only the failing lines of one test file of factory/tests.json, e.g. args "${files[0]}"` };
   }
   const links = ignoredFolders(root);
+  // #36: the suite minus the new acceptance tests (red until the change is built), made by code when the runner takes one file.
+  const rest = t?.run.includes("{file}") ? suiteFiles(root).filter((f) => !t.acceptance.includes(f)) : [];
+  const baseline = rest.length && cmds.test
+    ? { run: `for f in ${rest.map(q).join(" ")}; do ${t!.run.split("{file}").join('"$f"')} || exit 1; done`, full: cmds.test }
+    : { run: cmds.test || "" };
   return {
     mode: "change", commands, ...(links.length ? { worktreeLinks: links } : {}),
     approved: [TESTS, DISCOVERY, ...files], locked: files,
-    baseline: { run: cmds.test || "" },
+    baseline,
     rules: cmds.install ? [{ id: "install-locked", match: `^${escapeRe(cmds.install)}\\s*$`, decision: "allow", reason: "Installs what the lock file already names." }] : [],
   };
 }

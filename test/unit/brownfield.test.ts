@@ -5,7 +5,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { CONTRACT, fakeExec, project, read, write } from "../helpers.ts";
 import {
-  CHANGE, DISCOVERY, TESTS, ignoredFolders, baselineFaults, changeContractFaults, changePlanFaults, changeStarter, changeSummary, changeTestFiles, checkChangeTests, checkDiscovery,
+  CHANGE, DISCOVERY, TESTS, ignoredFolders, suiteFiles, baselineFaults, changeContractFaults, changePlanFaults, changeStarter, changeSummary, changeTestFiles, checkChangeTests, checkDiscovery,
   discoveryBlock, discoveryCommands, escapeRe, inspectRepo, keepIds, matchesPattern, porcelainPaths, projectMode, readTests, repoSummary, runTest, section, strangers,
 } from "../../brownfield.ts";
 
@@ -269,4 +269,16 @@ test("ignoredFolders: the top-level folders git ignores, which a worktree lacks 
   assert.deepEqual(ignoredFolders(dir), [".cache", "coverage"]);
   const s = changeStarter(dir);
   assert.deepEqual(s.worktreeLinks, [".cache", "coverage"]);
+});
+
+test("suiteFiles and the baseline made by code: the suite minus the new acceptance tests (#36)", () => {
+  const dir = project({ "src/a.test.js": "", "src/b.spec.tsx": "", "tests/test_x.py": "", "pkg/y_test.go": "", "z_test.py": "", "factory/acceptance/m1.test.mjs": "", "README.md": "", "test/new.test.mjs": "",
+    [DISCOVERY]: DISC("- test: `npm test`"), [TESTS]: '{"run": "node {file}", "acceptance": ["test/new.test.mjs"], "characterisation": []}' });
+  assert.deepEqual(suiteFiles(dir), [], "not a git repository");
+  assert.deepEqual(changeStarter(dir).baseline, { run: "npm test" });
+  spawnSync("git", ["init", "-q"], { cwd: dir });
+  assert.deepEqual(suiteFiles(dir), ["pkg/y_test.go", "src/a.test.js", "src/b.spec.tsx", "test/new.test.mjs", "tests/test_x.py", "z_test.py"]);
+  assert.deepEqual(changeStarter(dir).baseline, { run: `for f in 'pkg/y_test.go' 'src/a.test.js' 'src/b.spec.tsx' 'tests/test_x.py' 'z_test.py'; do node "$f" || exit 1; done`, full: "npm test" });
+  write(dir, { [TESTS]: '{"run": "npm test", "acceptance": ["test/new.test.mjs"], "characterisation": []}' });
+  assert.deepEqual(changeStarter(dir).baseline, { run: "npm test" }, "a runner that takes no file: Discovery's command, for the planner to narrow");
 });
