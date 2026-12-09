@@ -1,7 +1,7 @@
 /** Planning: stage checks, the plan validator and the mutation engine. Pure code, no model calls. */
 import { capabilityFaults } from "./allowlist.ts";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tryoutFaults } from "./tryout.ts";
 import { pipelineOf } from "./build.ts";
@@ -114,6 +114,31 @@ export const testFiles = (root: string) => {
   const own = existsSync(d) ? readdirSync(d).filter((f) => /\.test\.m?js$/.test(f)).sort().map((f) => `factory/acceptance/${f}`) : [];
   return [...new Set([...own, ...changeTestFiles(root)])];
 };
+/** The test files the quick check reads (#31): a change keeps its tests in the project's own folder, listed in tests.json. */
+export const testList = (root: string) => testFiles(root).map((f) => `- ${f}`).join("\n") || "- (no test files yet)";
+/**
+ * What to do in a stage that has no prompt to send (#30): without the window, nobody would know which command continues it.
+ * "" for a stage that speaks for itself (a prompt, or a command that runs).
+ */
+export function stageHint(st: { id: string; title: string; kind: string; prompt?: string; run?: string }, mode = "new"): string {
+  if (st.prompt || (st.kind === "command" && st.run)) return "";
+  if (st.id === "testcheck") return mode === "change"
+    ? `factory: now in ${st.title}. Run /factory testcheck for a quick read-only look for tests that cannot pass, then /factory next.`
+    : `factory: now in ${st.title}. Run /factory testcheck (a reference build and mutants), or /factory next skip for a quick read-only look only.`;
+  if (st.kind === "human") return `factory: now in ${st.title}. Read the contract, the tests and the plan, then run /factory approve.`;
+  return `factory: now in ${st.title}. Run /factory next when it is done.`;
+}
+/** The result of a test check, said to the human (#32): the window shows it, a terminal-only pi would not learn it otherwise. */
+export function testcheckNote(mode: string, quick: { findings?: string[]; state?: string } | null | undefined, full?: { ok?: boolean; rate?: number; mutants?: number; failing?: string[]; survivors?: string[] }): { text: string; level: "info" | "warning" } {
+  if (mode === "change" || !full) {
+    if (!quick || quick.state !== "done") return { text: "factory: the quick test check gave no clear answer. Run /factory testcheck again.", level: "warning" };
+    if (quick.findings?.length) return { text: `factory: the quick test check found tests that cannot pass:\n- ${quick.findings.join("\n- ")}\nFix the tests, then run /factory testcheck again.`, level: "warning" };
+    return { text: "factory: the quick test check found no test that cannot pass. Continue with /factory next.", level: "info" };
+  }
+  if (full.ok) return { text: `factory: the test check passed: the reference passes every test, and the tests caught ${full.rate}% of ${full.mutants} mutants. Continue with /factory next.`, level: "info" };
+  const why = [...(full.failing || []).map((f) => `the reference fails ${f}`), ...(full.survivors || []).slice(0, 5).map((s) => `a mutant survived: ${s}`)];
+  return { text: `factory: the test check did not pass (${full.rate ?? 0}% of ${full.mutants ?? 0} mutants caught; 80% needed)${why.length ? `:\n- ${why.join("\n- ")}` : ""}\nStrengthen the tests, or /factory next skip.`, level: "warning" };
+}
 export const isSlow = (root: string, file: string) => read(root, file).startsWith("// @slow");
 export const requirementIds = (contract: string) => [...new Set([...(section(contract, "Requirements") || "").matchAll(/^\s*(?:[-*]\s*)?\**(R\d+)\b/gm)].map((m) => m[1]))];
 
@@ -154,7 +179,8 @@ export const CHECKS: Record<string, Check> = {
     return p;
   } },
   "contract-not-vague": { about: "No TBD, TODO, etc. or as needed in CONTRACT.md", run: ({ root }) => contract(root).split("\n").map((l, i) => [l, i + 1] as const)
-    .filter(([l]) => /\b(TBD|TODO|etc\.|and so on|as needed|if possible)\b/i.test(l)).slice(0, 5).map(([l, n]) => `CONTRACT.md:${n} is vague: "${l.trim().slice(0, 70)}"`) },
+    // A placeholder is written TBD or TODO in capitals (#38): "todo" is an ordinary word, and nothing inside a code span is prose.
+    .filter(([l]) => { const prose = l.replace(/`[^`]*`/g, ""); return /\b(TBD|TODO)\b/.test(prose) || /\b(etc\.|and so on|as needed|if possible)(?=\W|$)/i.test(prose); }).slice(0, 5).map(([l, n]) => `CONTRACT.md:${n} is vague: "${l.trim().slice(0, 70)}"`) },
   "requirements-examples": { about: "Every requirement has a concrete example (input → output)", run: ({ root }) =>
     (section(contract(root), "Requirements") || "").split("\n").filter((l) => /^\s*(?:[-*]\s*)?\**R\d+/.test(l))
       .filter((line) => !/[`"“]|→|->|=>|\be\.g\.|: \S|\b(results? in|returns?|becomes?|equals?|equal to|shows?|is \d)/i.test(line)).map((line) => `${line.match(/R\d+/)![0]} has no concrete example (input → output)`) },
@@ -232,6 +258,16 @@ export async function checkLight(root: string, exec: Exec): Promise<string[]> {
   }
   return p;
 }
+/** A path that may be linked into a worktree: relative, inside the project, and not the factory's own folders. */
+const linkable = (l: unknown): l is string => typeof l === "string" && !!l.trim() && !isAbsolute(l) && !l.split(/[\\/]/).includes("..") && !/^(factory|\.git|\.worktrees)(\/|$)/.test(l.replace(/^\.\//, ""));
+/** What is linked from the project folder into every worktree (#40): node_modules always, and what plan.worktreeLinks adds. */
+export const worktreeLinks = (plan: any): string[] =>
+  [...new Set(["node_modules", ...(Array.isArray(plan?.worktreeLinks) ? plan.worktreeLinks.filter(linkable).map((l: string) => l.replace(/^\.\//, "").replace(/\/+$/, "")) : [])])];
+export function worktreeLinkFaults(plan: any): string[] {
+  if (plan?.worktreeLinks === undefined) return [];
+  if (!Array.isArray(plan.worktreeLinks)) return ['"worktreeLinks" must be a list of folders to link into each worktree, e.g. [".cache", ".venv"]'];
+  return plan.worktreeLinks.filter((l: unknown) => !linkable(l)).map((l: unknown) => `"worktreeLinks": ${JSON.stringify(l)} must be a path inside the project, outside factory/, .git and .worktrees`);
+}
 export function validatePlan(root: string): string[] {
   const raw = read(root, "factory/plan.json");
   if (!raw) return ["factory/plan.json does not exist yet"];
@@ -253,6 +289,7 @@ export function validatePlan(root: string): string[] {
     if (!r.reason) p.push(`rule "${r.id}" needs a reason that says what to do instead`);
   }
   p.push(...capabilityFaults(plan, root));
+  p.push(...worktreeLinkFaults(plan));
   if (plan.tryout !== undefined) p.push(...tryoutFaults(plan.tryout));
   for (const c of ["lint", "gates"]) if (!plan.commands?.[c]) p.push(`plan.json "commands" lost the starter command "${c}"`);
   if (existsSync(join(root, "tools"))) for (const k of ["approved", "locked"]) if (!(plan[k] || []).includes("tools/**")) p.push(`"${k}" must include tools/** (the linter and command scripts are part of what you approve)`);

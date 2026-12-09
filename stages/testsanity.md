@@ -1,5 +1,7 @@
 You check acceptance tests before a product is built against them. You read; you write nothing. Stay inside the project folder.
-Read factory/CONTRACT.md and every file in factory/acceptance/. Do not run the tests: the product does not exist yet.
+Read factory/CONTRACT.md and every one of these test files:
+{tests}
+Do not run the tests: what they test is not built yet.
 Look for one thing only: a test that no correct product could pass. That means
 - two assertions that demand opposite results for the same input (for example a value listed both as valid and as invalid);
 - an assertion that contradicts a requirement in the contract;

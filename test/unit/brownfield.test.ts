@@ -5,7 +5,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { CONTRACT, fakeExec, project, read, write } from "../helpers.ts";
 import {
-  CHANGE, DISCOVERY, TESTS, baselineFaults, changeContractFaults, changePlanFaults, changeStarter, changeSummary, changeTestFiles, checkChangeTests, checkDiscovery,
+  CHANGE, DISCOVERY, TESTS, ignoredFolders, baselineFaults, changeContractFaults, changePlanFaults, changeStarter, changeSummary, changeTestFiles, checkChangeTests, checkDiscovery,
   discoveryBlock, discoveryCommands, escapeRe, inspectRepo, keepIds, matchesPattern, porcelainPaths, projectMode, readTests, repoSummary, runTest, section, strangers,
 } from "../../brownfield.ts";
 
@@ -190,8 +190,13 @@ describe("the plan of a change", () => {
       [TESTS]: '{"run": "node --test {file}", "acceptance": ["t/a.test.mjs"], "characterisation": ["t/k.test.mjs"]}' });
     const s = changeStarter(dir);
     assert.deepEqual(s.baseline, { run: "npm test" }); assert.equal(s.mode, "change");
-    assert.deepEqual(Object.keys(s.commands), ["install", "build", "test", "project-lint", "test-file"]);
+    assert.deepEqual(Object.keys(s.commands), ["install", "build", "test", "project-lint", "test-file", "gates", "failing"]);
     assert.equal(s.commands["test-file"].run, "node --test {args}");
+    // #34: gates and failing run the files of tests.json, never factory/acceptance/.
+    assert.equal(s.commands.gates.run, `for f in 't/a.test.mjs' 't/k.test.mjs'; do printf '%s: ' "$f"; node --test "$f" >/dev/null 2>&1 && echo pass || echo FAIL; done`);
+    assert.equal(s.commands.failing.run, "node --test {args} 2>&1 | grep -iE 'fail|error|not ok|✗' | head -15");
+    assert.match(s.commands.failing.description, /args "t\/a\.test\.mjs"/);
+    assert.equal(s.worktreeLinks, undefined, "not a git repository: nothing ignored to propose");
     assert.deepEqual(s.approved, [TESTS, DISCOVERY, "t/a.test.mjs", "t/k.test.mjs"]); assert.deepEqual(s.locked, ["t/a.test.mjs", "t/k.test.mjs"]);
     assert.deepEqual(s.rules, [{ id: "install-locked", match: "^npm ci\\s*$", decision: "allow", reason: "Installs what the lock file already names." }]);
     assert.ok(new RegExp(s.rules[0].match).test("npm ci") && !new RegExp(s.rules[0].match).test("npm ci left-pad"));
@@ -255,4 +260,13 @@ describe("holdsSelf (#7)", () => {
     // A file that does not exist is compared by its path.
     assert.equal(holdsSelf("/nowhere/x", "/nowhere/x/index.ts"), true);
   });
+});
+
+test("ignoredFolders: the top-level folders git ignores, which a worktree lacks (#40)", () => {
+  const dir = project({ ".gitignore": "node_modules/\n.cache/\ncoverage/\n*.log\nfactory/.sessions/\n", ".cache/t/x": "1", "coverage/l": "", "node_modules/a/i.js": "", "a.log": "", "src/x.js": "", "factory/.sessions/s": "" });
+  assert.deepEqual(ignoredFolders(dir), [], "not a git repository yet");
+  spawnSync("git", ["init", "-q"], { cwd: dir });
+  assert.deepEqual(ignoredFolders(dir), [".cache", "coverage"]);
+  const s = changeStarter(dir);
+  assert.deepEqual(s.worktreeLinks, [".cache", "coverage"]);
 });

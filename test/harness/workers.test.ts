@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import "./setup.ts";
 import { approveAndRun, makeProject, plan } from "./setup.ts";
@@ -77,4 +77,19 @@ test("the parallel limit, the step order and a step check decide who runs and wh
   assert.deepEqual(events(dir, "fanout")[0].waves, [["a"], ["b"]]);
   assert.deepEqual(events(dir, "rework").map((e) => e.steps), [["a"]]);
   assert.equal(events(dir, "delivered").length, 1);
+});
+
+test("a milestone the workers turned green is gated once, not twice: the workers' last gate is reused (#35)", async () => {
+  const dir = makeProject();
+  const counter = join(dir, "..", `${dir.split("/").pop()}-baseline.log`);
+  const p = JSON.parse(readFileSync(join(dir, "factory/plan.json"), "utf8")); p.baseline = { run: `pwd >> '${counter}'` };
+  writeFileSync(join(dir, "factory/plan.json"), JSON.stringify(p, null, 2));
+  useFakeWorker([{ match: "^Step M1/a:", write: { "a.js": "A\n" }, text: "DONE" }, { match: "^Step M1/b:", write: { "b.js": "B\n" }, text: "DONE" }], dir);
+  const f = await loadHarness();
+  await approveAndRun(f, dir);
+  assert.ok(events(dir, "delivered").length, "M1 delivered");
+  const scans = events(dir, "gate").filter((e) => e.milestone === "M1" && e.by === "harness-scan");
+  assert.deepEqual(scans.map((e) => e.pass), [false, true], "red before the workers, green once after them");
+  assert.equal(readFileSync(counter, "utf8").trim().split("\n").length, events(dir, "baseline").length);
+  assert.equal(events(dir, "baseline").length, 2, "the baseline ran before the build and once after the workers' green gate");
 });

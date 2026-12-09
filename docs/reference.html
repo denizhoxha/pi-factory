@@ -30,8 +30,8 @@
   <tr><td><code>/factory light &lt;idea&gt;</code></td><td>Starts a light plan: one milestone, at most four files.</td></tr>
   <tr><td><code>/factory new --flow &lt;id@version&gt; &lt;idea&gt;</code></td><td>Plans with another flow than the mode's own (<code>standard@1.0.0</code> for a new product, <code>standard-change@1.0.0</code> for a change). The flow is read from <code>tools/flow/&lt;id&gt;/</code> in the project, else from pi-factory's <code>flows/</code>. It is checked against the factory's rules before anything starts; a flow that would break one is refused, with the rule named (for example <em>R3: this flow has no "testcheck" stage, so no test would be tested</em>). Can be combined with <code>--change</code> or <code>--product</code> after it. A pack that is not in pi-factory or <code>tools/flow/</code> is fetched from the git tag named in <code>flowSources</code> (in <code>factory/flow.json</code> or the plan).</td></tr>
   <tr><td><code>/factory adapt &lt;pack id&gt; &lt;link or file&gt; […]</code><br><code>/factory adapt next</code><br><code>/factory adapt approve</code><br><code>/factory adapt status</code></td><td>AI adapt: a model reads a framework and your way of shipping, maps it onto the factory and writes a flow pack. Code checks the mapping and the pack (rules, self-test). You approve it, and it is pinned in <code>tools/flow/&lt;id&gt;/</code> as <code>&lt;id&gt;@1.0.0</code>. <code>next</code> continues after a refusal; <code>approve</code> needs interactive pi or the window. See <a href="writing-flows.html#adapt">Writing flows: Adapt</a>.</td></tr>
-  <tr><td><code>/factory next</code></td><td>Accepts the current planning stage, if its check is green.</td></tr>
-  <tr><td><code>/factory testcheck</code></td><td>Runs the test of the tests. In a change, the quick read-only check.</td></tr>
+  <tr><td><code>/factory next</code></td><td>Accepts the current planning stage, if its check is green. Entering a stage that sends no prompt (Test check, Approve) says which command continues it.</td></tr>
+  <tr><td><code>/factory testcheck</code></td><td>Runs the test of the tests. In a change, the quick read-only check, which reads the test files listed in <code>factory/tests.json</code>. Either way it ends by saying the result and the next command.</td></tr>
   <tr><td><code>/factory validate</code></td><td>Checks the plan file and lists its faults. No model call.</td></tr>
   <tr><td><code>/factory flow</code></td><td>Prints what a run will do: waves, workers, files, gates, limits.</td></tr>
   <tr><td><code>/factory approve</code></td><td>Reviews and locks the contract, the tests and the plan. Interactive only.</td></tr>
@@ -97,6 +97,7 @@
   <tr><td><code>humanGates</code></td><td>What only a person can judge. Shown on the Try it page.</td></tr>
   <tr><td><code>git</code></td><td><code>false</code>: never touch git. No branch, no worktrees, no commits.</td></tr>
   <tr><td><code>mode</code></td><td><code>"change"</code>: a change to an existing project. Written by the harness when planning started as a change.</td></tr>
+  <tr><td><code>worktreeLinks</code></td><td>Folders that git ignores but the suite needs, linked from the project folder into every worktree, for example <code>[".cache", ".venv"]</code>. <code>node_modules</code> is always linked. Without them a milestone built in its worktree is red there although the same tree is green in the project folder. In a change the starter proposes the top-level folders git ignores; remove what the suite does not read. Paths must stay inside the project and outside <code>factory/</code>, <code>.git</code> and <code>.worktrees</code>.</td></tr>
   <tr><td><code>baseline</code></td><td>A change only. <code>run</code>: the existing suite, or the part of it that covers the change, without the new acceptance tests and the known failures. It must be green before the build, and runs after every green milestone gate; red makes the milestone red. <code>full</code> (optional): the whole suite, run once before the run is reported done.</td></tr>
 </table>
 
@@ -136,10 +137,12 @@
   "locked":   [ …, "test/shout.test.mjs", "test/keep.test.mjs" ],
   "commands": { "install": { "run": "npm ci" }, "test": { "run": "npm test" }, "project-lint": { "run": "npm run lint" },
                 "test-file": { "run": "node {args}" }, … },
-  "rules": [ { "id": "install-locked", "match": "^npm ci\\s*$", "decision": "allow", "reason": "Installs what the lock file already names." }, … ]
+  "rules": [ { "id": "install-locked", "match": "^npm ci\\s*$", "decision": "allow", "reason": "Installs what the lock file already names." }, … ],
+  "worktreeLinks": [ ".cache" ]
 }</code></pre>
 <ul>
   <li><b>Gates</b> run the project's own test files listed in <code>factory/tests.json</code> (files under <code>factory/acceptance/</code> still work). Every listed file must be used by some gate.</li>
+  <li><b>The <code>gates</code> and <code>failing</code> commands</b> run the files of <code>factory/tests.json</code> with its runner; a change has no <code>factory/acceptance/</code>, so no starter command points there.</li>
   <li><b>Steps</b> may name existing files. A file that no step lists cannot be changed by a worker; a shell redirect to it is refused, and one that changes anyway (any other way) is recorded as off-plan and put back before the step is merged, so it never reaches the delivery. <code>scratch/</code> is always the worker's. A worker in a worktree is also refused any shell write, through <code>../</code> or an absolute path, into the project's main folder or another milestone's worktree.</li>
   <li><b>Commands the starter denies</b>: the plan may allow installing what the lock file names (<code>npm ci</code>, <code>pnpm install --frozen-lockfile</code>, <code>pip install -r requirements.txt</code>, <code>poetry install</code>, <code>uv sync</code>, <code>go mod download</code>, <code>cargo fetch</code> …) with an <code>allow</code> rule. An allow rule that would also admit a new package (<code>npm install &lt;pkg&gt;</code>, <code>pip install &lt;pkg&gt;</code>, <code>cargo add</code>, <code>go get</code> …) is a plan fault, unless the contract has a <code>## New dependencies</code> section.</li>
   <li><b>Linting</b>: the starter lint hook stays; the project's own linter from Discovery is the command <code>project-lint</code>.</li>
@@ -165,7 +168,7 @@
   <tr><th>Key</th><th>Meaning</th></tr>
   <tr><td><code>id</code>, <code>version</code>, <code>title</code></td><td>Required. Lower-case id with dashes; version <code>x.y.z</code>. The plan names both.</td></tr>
   <tr><td><code>description</code></td><td>One or two sentences, shown to the planner and in the window.</td></tr>
-  <tr><td><code>detect</code></td><td>Files that must all exist for the bundle to fit an existing project, for example <code>["package.json", "tsconfig.json"]</code>. The planner is told which bundles fit; it proposes, you approve.</td></tr>
+  <tr><td><code>detect</code></td><td>Files that must all exist for the bundle to fit an existing project, for example <code>["package.json", "tsconfig.json"]</code>. A bundle with <code>layers</code> fits only when each layer's folder exists too (<code>src/ui</code> for <code>"src/ui/**"</code>), so not every TypeScript project is a three-tier app. The planner is told which bundles fit; it proposes, you approve.</td></tr>
   <tr><td><code>layers</code></td><td>Layer name → file pattern, for example <code>{ "ui": "src/ui/**" }</code>.</td></tr>
   <tr><td><code>allow</code></td><td>The directions that are allowed, as <code>[from, to]</code> pairs. Every other direction between two layers is forbidden. Needs <code>architecture</code>.</td></tr>
   <tr><td><code>lint</code></td><td>Like the plan's <code>lint</code>: file pattern → command, run after every edit. Added after the plan's own entries.</td></tr>

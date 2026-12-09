@@ -16,7 +16,7 @@ import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { APPROVED_COPY, SNAPSHOTS, buildHtml, buildState, runAlive, snapshot, snapshotNames } from "./ui.ts";
-import { CHECKS, PLANNING, STAGES, type StageId, packPrompt, promptPath, checkLight, checkStage, deriveWaves, flowPreview, isSlow, listMutants, promptList, PROMPTS, TOOLS, sourceFiles, stagePrompt, testFiles, validatePlan } from "./planning.ts";
+import { CHECKS, PLANNING, STAGES, type StageId, packPrompt, promptPath, checkLight, checkStage, deriveWaves, flowPreview, isSlow, listMutants, promptList, PROMPTS, TOOLS, sourceFiles, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinks } from "./planning.ts";
 import { mkdtempSync, renameSync } from "node:fs";
 import { analyze, signalsText } from "./metrics.ts";
 import { families, fileHistory, forgetProject, snapshotDb, stats, syncDb, trend, whereSession } from "./db.ts";
@@ -858,6 +858,7 @@ export default async function (pi: any) {
       return refreshProblems();
     }
     if (st.kind === "ask" && st.prompt) say(stagePrompt(st.prompt, vars, root) + skillText(st), ctx);
+    const hint = stageHint(st, planning.mode || "new"); if (hint) ctx.ui.notify(hint, "info");
   }
   /**
    * AI adapt (#50): a model reads a framework and the person's way of working and writes a flow pack; code checks the
@@ -1025,7 +1026,9 @@ export default async function (pi: any) {
         // A change starts from what Discovery found: its commands, the existing suite as the baseline, and installing from the lock file allowed.
         const ch = changeStarter(root);
         Object.assign(skeleton, { mode: "change", baseline: ch.baseline, approved: [...skeleton.approved, ...ch.approved], locked: [...skeleton.locked, ...ch.locked],
-          commands: { ...skeleton.commands, ...ch.commands }, rules: [...ch.rules, ...skeleton.rules] });
+          commands: { ...skeleton.commands, ...ch.commands }, rules: [...ch.rules, ...skeleton.rules], ...(ch.worktreeLinks ? { worktreeLinks: ch.worktreeLinks } : {}) });
+        // #34: no command may point at factory/acceptance/, which a change does not have (gates and failing come from tests.json when it names a runner).
+        for (const [k, c] of Object.entries(skeleton.commands as Record<string, any>)) if (String(c?.run || "").includes("factory/acceptance/") && !ch.commands[k]) delete (skeleton.commands as any)[k];
       }
       writeFileSync(abs(PLAN), JSON.stringify({ ...skeleton, ...(own || {}) }, null, 2) + "\n");
     }
@@ -1040,7 +1043,7 @@ export default async function (pi: any) {
     if (planning.quick?.state === "done" && planning.quick.hash === hash) return planning.quick;
     planning.quick = { state: "running" }; savePlanning(); log("quickcheck", { phase: "start" });
     modelArg = ctx.model?.provider && ctx.model?.id ? `${ctx.model.provider}/${ctx.model.id}` : "";
-    const r = await runPi(stagePrompt("testsanity.md", {}, root), { PI_FACTORY_READONLY: "1" }, "quick test check", 8, root, { role: "testsanity", stage: "triage" });
+    const r = await runPi(stagePrompt("testsanity.md", { tests: testList(root) }, root), { PI_FACTORY_READONLY: "1" }, "quick test check", 8, root, { role: "testsanity", stage: "triage" });
     const lines = String(r.text || "").split("\n").map((l) => l.replace(/^[\s>*`-]+/, "").replace(/[*`]+/g, "").trim());
     const findings = lines.filter((l) => /^CANNOT-PASS:/i.test(l)).map((l) => l.replace(/^CANNOT-PASS:\s*/i, "").slice(0, 400));
     const clear = findings.length > 0 || lines.some((l) => /^NONE\.?$/i.test(l));
@@ -1053,7 +1056,8 @@ export default async function (pi: any) {
   /** Test the tests without trusting anyone: a fresh worker builds a reference in a temp folder, then mechanical mutants must make the tests fail. */
   async function runTestcheck(ctx: any) {
     if (!planning?.active || working) return ctx.ui.notify("factory: the test check needs an idle planning session", "warning");
-    if (planning.mode === "change") { await runQuick(ctx); return refreshProblems(); }
+    if (planning.mode === "change") { if (planning.quick?.state === "running") return ctx.ui.notify("factory: the quick test check is already running", "info");
+      const q = await runQuick(ctx); await refreshProblems(); const n = testcheckNote("change", q); return ctx.ui.notify(n.text, n.level); }
     const files = testFiles(root).filter((f) => !isSlow(root, f));
     const tmp = mkdtempSync(join(tmpdir(), "pi-factory-ref-"));
     cpSync(abs("factory"), join(tmp, "factory"), { recursive: true });
@@ -1087,6 +1091,7 @@ export default async function (pi: any) {
     res.ok = !res.failing.length && res.mutants > 0 && res.rate >= 80; res.at = Date.now();
     planning.testcheck = res; log("testcheck", { ok: res.ok, rate: res.rate, mutants: res.mutants, failing: res.failing.length, tokensOut: res.tokensOut });
     await refreshProblems();
+    const note = testcheckNote(planning?.mode || "new", null, res); ctx.ui.notify(note.text, note.level);
   }
 
   // ---------- parallel workers ----------
@@ -1225,6 +1230,23 @@ export default async function (pi: any) {
       gitOn = true; branch = want; const start = await commitAll("factory: start of run"); log("git", { on: true, branch, base: base === want ? readEvents(root).reverse().find((e) => e.event === "git" && e.base)?.base || "" : base, commit: start });
     } catch (e: any) { gitOn = false; log("git", { on: false, why: String(e?.message || e).slice(0, 200) }); }
   }
+  /**
+   * What git ignores but the suite needs (#40): node_modules, and whatever plan.worktreeLinks names (".cache", ".venv"), is linked
+   * from the project folder into a worktree. Git's exclude file names each link without a trailing slash: a pattern like
+   * ".cache/" matches only a folder, so `git add -A` in the worktree would otherwise commit the link itself.
+   */
+  function linkShared(dir: string) {
+    const links = worktreeLinks(plan).filter((l) => existsSync(abs(l)));
+    for (const l of links) {
+      try { mkdirSync(dirname(join(dir, l)), { recursive: true }); if (!existsSync(join(dir, l))) symlinkSync(abs(l), join(dir, l)); } catch { /* left out: the gate says what is missing */ }
+    }
+    if (!links.length) return;
+    try {
+      const ex = join(realpathSync(abs(".git")), "info", "exclude"); mkdirSync(dirname(ex), { recursive: true });
+      const have = existsSync(ex) ? readFileSync(ex, "utf8") : ""; const add = links.map((l) => `/${l}`).filter((l) => !have.split("\n").includes(l));
+      if (add.length) writeFileSync(ex, `${have}${have && !have.endsWith("\n") ? "\n" : ""}# pi-factory: links into worktrees\n${add.join("\n")}\n`);
+    } catch { /* not a plain .git folder */ }
+  }
   type Worktree = { dir: string; branch: string };
   /** A worker's worktree, branched from the HEAD of `from`: the project folder, or the worktree of the milestone it works for. */
   async function makeWorktree(name: string, from = root): Promise<Worktree | null> {
@@ -1233,7 +1255,7 @@ export default async function (pi: any) {
     await git(["worktree", "remove", "--force", dir]); await git(["branch", "-D", br]);   // left over from a stopped run
     const r = await git(["worktree", "add", "-q", "-b", br, dir, "HEAD"], from);
     if (!r.ok) { log("git-fault", { what: "worktree", name, out: r.out.slice(0, 300) }); return null; }
-    try { if (existsSync(abs("node_modules"))) symlinkSync(abs("node_modules"), join(dir, "node_modules")); } catch { /* no dependencies */ }
+    linkShared(dir);
     return { dir, branch: br };
   }
   /**
@@ -1609,14 +1631,15 @@ export default async function (pi: any) {
    * Workers build a red milestone in `pl`, then the bounded rework rounds. "done": the caller gates it again (green moves on,
    * red goes to the main session). "halt": the run stopped, or the milestone paused for the human through `pause`.
    */
-  async function buildWithWorkers(m: Milestone, pl: Place, pause: (why: string) => void): Promise<"done" | "halt"> {
+  /** "done" carries the gate of the tree as the workers left it (#35): the caller reuses it instead of running gate and baseline again. */
+  async function buildWithWorkers(m: Milestone, pl: Place, pause: (why: string) => void): Promise<{ state: "done" | "halt"; last?: GateResult }> {
     fanned.add(m.id);
     await commitAll(`${m.id}: before workers`, false, pl.dir);
     await fanOut(m, pl);
     // Rework rounds: only the steps that evidence points at run again.
-    const counts: number[] = []; let rounds = 0, green = false;
+    const counts: number[] = []; let rounds = 0, green = false; let last: GateResult | undefined;
     for (let round = 1; round <= 3 && running && !overCap(); round++) {
-      const g = await gate(m, pl.dir); counts.push(gatePassCount(g.output));
+      const g = await gate(m, pl.dir); counts.push(gatePassCount(g.output)); last = g;
       log("gate", { milestone: m.id, pass: g.pass, ms: g.ms, by: "harness-scan", out: tail(g.output, 30) });
       if (g.pass) { green = true; break; }
       if (round > 2 || (plan!.light && (round > 1 || lightTriggers(m).length))) break;   // a light task gets one rework, and none once it has left its limits
@@ -1626,34 +1649,36 @@ export default async function (pi: any) {
       if (!bad.size) { log("rework", { milestone: m.id, round, steps: [], note: "no step can be blamed from the evidence" }); break; }
       log("rework", { milestone: m.id, round, steps: [...bad.keys()] }); rounds = round;
       const order = deriveWaves(m).waves.map((wave) => wave.filter((st) => bad.has(st.id))).filter((wave) => wave.length);
+      last = undefined;   // the tree changes: the next round gates it again
       for (const wave of order) { if (!running || overCap()) break; await runWave(m, wave, bad, round, pl); }
     }
-    if (!running) return "halt";
-    if (overCap()) { log("cap", { tokensOut, cap: capNow() }); stop(lastCtx, `the run reached its cap of ${capNow()} output tokens, so it needs the human`, "warning"); return "halt"; }
+    if (!running) return { state: "halt" };
+    if (overCap()) { log("cap", { tokensOut, cap: capNow() }); stop(lastCtx, `the run reached its cap of ${capNow()} output tokens, so it needs the human`, "warning"); return { state: "halt" }; }
     if (!green && plan!.light) {
       // A light plan promised a small change. It did not hold: stop here and offer the full plan, instead of growing the task.
       const reasons = [...lightTriggers(m), { title: "The gate is still red", detail: `after the build${rounds ? " and one rework" : ""}: ${counts[counts.length - 1] ?? 0} test${counts[counts.length - 1] === 1 ? "" : "s"} passing` }];
-      log("escalate", { milestone: m.id, reasons }); stop(lastCtx, `${m.id}: this is bigger than a light task (${reasons.map((x) => x.title).join("; ")}), so it needs the human`, "warning"); return "halt";
+      log("escalate", { milestone: m.id, reasons }); stop(lastCtx, `${m.id}: this is bigger than a light task (${reasons.map((x) => x.title).join("; ")}), so it needs the human`, "warning"); return { state: "halt" };
     }
     if (!green) {
       // Still red: is it the work or the plan? Code counts the signs. Two or more: the human decides, before more tokens are spent.
       const signals = healthSignals(agents.filter((a) => a.run === runNo && a.milestone === m.id && a.role === "worker"), counts, rounds);
-      if (signals.length >= 2) { log("plan-health", { milestone: m.id, signals }); pause(`${m.id}: the plan may be wrong (${signals.map((x) => x.title).join("; ")}), so it needs the human`); return "halt"; }
+      if (signals.length >= 2) { log("plan-health", { milestone: m.id, signals }); pause(`${m.id}: the plan may be wrong (${signals.map((x) => x.title).join("; ")}), so it needs the human`); return { state: "halt" }; }
     }
-    return "done";
+    return { state: "done", last };
   }
   /** Like nextRed, but a red milestone with steps is first handed to parallel workers; the main session only gets what is still red. */
   async function advance(from: number): Promise<{ index: number; result?: GateResult }> {
     if (graphRun()) return runGraph();
-    let i = from;
+    let i = from; let known: GateResult | undefined;
     while (true) {
-      const next = await nextRed(i);
+      const next = await nextRed(i, known); known = undefined;
       if (next.index < 0) return next;
       const m = plan!.milestones[next.index];
       if (!workerMilestone(m)) return next;
       current = next.index; msStart = Date.now();
-      if ((await buildWithWorkers(m, home(), (why) => stop(lastCtx, why, "warning"))) === "halt") return next;
-      i = next.index;   // gate it again: green moves on, red goes to the main session
+      const w = await buildWithWorkers(m, home(), (why) => stop(lastCtx, why, "warning"));
+      if (w.state === "halt") return next;
+      i = next.index; known = w.last;   // the workers' last gate decides: green moves on, red goes to the main session
     }
   }
 
@@ -1673,7 +1698,7 @@ export default async function (pi: any) {
     const kept = (await git(["rev-parse", "--verify", "-q", `refs/heads/${br}`])).ok;
     const r = await serial(() => git(kept ? ["worktree", "add", "-q", dir, br] : ["worktree", "add", "-q", "-b", br, dir, "HEAD"]));
     if (!r.ok) { log("git-fault", { what: "worktree", name, out: r.out.slice(0, 300) }); return null; }
-    try { if (existsSync(abs("node_modules"))) symlinkSync(abs("node_modules"), join(dir, "node_modules")); } catch { /* no dependencies */ }
+    linkShared(dir);
     const base = (await git(["merge-base", "HEAD", br])).out.slice(0, 12);
     const pl = { dir, branch: br, base }; placeOf.set(m.id, pl); return pl;
   }
@@ -1706,8 +1731,9 @@ export default async function (pi: any) {
       if (!pl) return pause(`${m.id}: git could not make its worktree, so it needs the human`);
       let r = await gate(m, pl.dir); log("gate", { milestone: m.id, pass: r.pass, ms: r.ms, by: "harness-scan", out: tail(r.output, 30) });
       if (!r.pass) {
-        if ((await buildWithWorkers(m, pl, pause)) === "halt") return;
-        r = await gate(m, pl.dir);
+        const w = await buildWithWorkers(m, pl, pause);
+        if (w.state === "halt") return;
+        r = w.last ?? await gate(m, pl.dir);
         if (!r.pass) { await commitAll(`${m.id}: workers' work, gate still red`, false, pl.dir); handedBack.set(m.id, pl); return; }
       }
       if (await deliver(m, pl, pause)) built.set(m.id, pl);
@@ -1773,11 +1799,12 @@ export default async function (pi: any) {
   }
 
   /** Find the first milestone at or after `from` whose gate is red. Green gates cost no model call. */
-  async function nextRed(from: number): Promise<{ index: number; result?: GateResult }> {
+  /** `known`: the gate of milestone `from` on the tree as it is now, already run and logged (#35). */
+  async function nextRed(from: number, known?: GateResult): Promise<{ index: number; result?: GateResult }> {
     for (let i = from; i < plan!.milestones.length; i++) {
       const m = plan!.milestones[i];
-      const r = await gate(m);
-      log("gate", { milestone: m.id, pass: r.pass, ms: r.ms, by: "harness-scan", out: tail(r.output, 30) });
+      const r = i === from && known ? known : await gate(m);
+      if (r !== known) log("gate", { milestone: m.id, pass: r.pass, ms: r.ms, by: "harness-scan", out: tail(r.output, 30) });
       if (!r.pass) return { index: i, result: r };
       if (running && !snapshotNames(root).includes(m.id)) snapshot(root, m.id);
       // A green gate is not delivery: the milestone still passes the pipeline (review and whatever the plan adds), then it is committed.

@@ -87,7 +87,9 @@ page('05-flow', { ...done, approvals: { ok: false, problems: ['not approved yet'
     const cur = plan.milestones.findIndex((m) => m.id === mid); const busy = then.filter((r) => !r.ended);
     const st = { ...ui.buildState(rw, plan, { running: true, scanning: false, current: cur, approvals: { ok: true, problems: [] } }), ...common, hasPlan: true, running: true, currentId: mid, planning: { active: false, idea: done.planning.idea }, flow: pl.flowPreview(plan),
       build: B.buildView(rw, plan, { running: true, current: cur, working: false, agents: busy, branch, gateWatch: null, mainId: '', awaiting: '', cap: plan.cap?.runTokens || 0 }) };
-    page('05b-flow-running', st, `Date.now = () => ${T}; tab = 'flow';`);
+    // The running milestone is scrolled to the top of the flow, 8 px below its edge, after the first render (#22: the picture was
+    // scrolled by hand before, so no script could make it again).
+    page('05b-flow-running', st, `Date.now = () => ${T}; tab = 'flow'; setTimeout(() => { const c = document.querySelector('#flowCol'); const m = c && [...c.querySelectorAll('.fms')].find((e) => e.innerHTML.includes('▶ now')); if (m) c.scrollTop = Math.round(m.getBoundingClientRect().top - c.getBoundingClientRect().top - 8); }, 0);`);
   }
 }
 // 10. Pipeline: the chain every milestone passes, drawn above the list you edit.

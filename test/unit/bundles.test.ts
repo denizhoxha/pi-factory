@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import {
-  BASE, BUILTIN, INSTALLED, bundleDirs, bundleFaults, bundlePrompt, bundleView, catalog, catalogText, conflicts, detected, globToRegex,
+  BASE, BUILTIN, INSTALLED, bundleDirs, bundleFaults, bundlePrompt, bundleView, catalog, catalogText, conflicts, detected, globToRegex, layerDir,
   installBundles, installedBundles, manifestFaults, missingTools, parseRef, selfTest, starterKeys, toolsCommand, withBundles, type Installed,
 } from "../../bundles.ts";
 import { REPO, project, write } from "../helpers.ts";
@@ -228,4 +228,20 @@ test("ts-three-tier at the gate: a UI file importing the data layer fails, namin
   rmSync(join(root, "src/ui"), { recursive: true });
   write(root, { "src/data/x.ts": 'import { total } from "../api/total.ts";\nexport const y = total;\n' });
   r = run(); assert.match(r.stdout, /the data layer may not use the api layer\. Allowed directions: ui → api, api → data\. Move the code into a layer data may use, or ask the human to change the layer table\./);
+});
+
+test("detected: a layered bundle fits only a project that has its layer folders (#33)", () => {
+  assert.equal(layerDir("src/ui/**"), "src/ui");
+  assert.equal(layerDir("**/*.ts"), "");
+  assert.equal(layerDir("lib/core"), "lib/core");
+  const cat = catalog(bundleDirs({}));
+  const flat = project({ "package.json": "{}", "tsconfig.json": "{}", "index.ts": "" });
+  assert.deepEqual(detected(flat, cat), [], "a TypeScript project without src/ui, src/api and src/data is not a three-tier app");
+  const tiers = project({ "package.json": "{}", "tsconfig.json": "{}", "src/ui/a.ts": "", "src/api/b.ts": "", "src/data/c.ts": "" });
+  assert.deepEqual(detected(tiers, cat), ["ts-three-tier"]);
+  const ext = project({ "odd/bundle.json": JSON.stringify(good({ id: "odd", detect: ["go.mod"], layers: { all: "**", bad: 3 } })) });
+  const odd = catalog(bundleDirs({ PI_FACTORY_BUNDLES: ext })).find((b) => b.id === "odd")!;
+  assert.deepEqual(odd.layerDirs, [], "a pattern with no fixed folder, or no pattern at all, adds nothing to detect");
+  const str = project({ "s/bundle.json": JSON.stringify(good({ id: "s", detect: ["go.mod"], layers: "src/**" })) });
+  assert.deepEqual(catalog(bundleDirs({ PI_FACTORY_BUNDLES: str })).find((b) => b.id === "s")!.layerDirs, [], "layers that are not a map (a manifest fault) add nothing");
 });

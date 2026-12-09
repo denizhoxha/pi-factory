@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
 import { CONTRACT, REPO, fakeExec, project, read, validPlan, validProject, write } from "../helpers.ts";
-import { PROMPTS, STAGES, checkLight, promptFor, stagesFor, checkStage, deriveWaves, flowPreview, isSlow, listMutants, promptList, promptPath, requirementIds, sourceFiles, stagePrompt, testFiles, validatePlan } from "../../planning.ts";
+import { PROMPTS, STAGES, checkLight, promptFor, stagesFor, checkStage, deriveWaves, flowPreview, isSlow, listMutants, promptList, promptPath, requirementIds, sourceFiles, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinkFaults, worktreeLinks } from "../../planning.ts";
 
 const step = (id: string, files: string[], needs?: string[]) => ({ id, goal: `do ${id}`, files, ...(needs ? { needs } : {}) });
 const ids = (w: ReturnType<typeof deriveWaves>) => w.waves.map((wave) => wave.map((s) => s.id));
@@ -118,6 +118,10 @@ describe("checkStage", () => {
     assert.ok((await checkStage(project({ "factory/CONTRACT.md": few }), "contract", ex)).includes("Only 1 numbered requirements (R1., R2., …)"));
     const vague = "x\n".repeat(0) + ["TBD", "TODO", "etc.", "and so on", "if possible", "as needed"].map((w) => `line ${w}`).join("\n");
     assert.equal((await checkStage(project({ "factory/CONTRACT.md": vague }), "contract", ex)).filter((p) => p.includes("is vague")).length, 5);
+    // #38: "todo" is a word, a code span is not prose; #74: "etc." at the end of a line or before a space is vague too.
+    const words = (body: string) => checkStage(project({ "factory/CONTRACT.md": body }), "contract", ex).then((p) => p.filter((x) => x.includes("is vague")));
+    assert.deepEqual(await words("# Contract: three todo bugs\nThe seam is `test/unit/todo-bugs.test.ts` and `TODO` markers.\nnode:test's `{ todo: true }` tests"), []);
+    assert.deepEqual(await words("red, green etc.\nred etc. and more\nTBD later"), ['CONTRACT.md:1 is vague: "red, green etc."', 'CONTRACT.md:2 is vague: "red etc. and more"', 'CONTRACT.md:3 is vague: "TBD later"']);
     const noReq = "## Problem\n## Solution\n## Seams\n## Decisions\n## Out of scope\n";
     assert.deepEqual(await checkStage(project({ "factory/CONTRACT.md": noReq }), "contract", ex), ['CONTRACT.md has no "## Requirements" section', "Only 0 numbered requirements (R1., R2., …)"]);
   });
@@ -451,4 +455,46 @@ describe("validatePlan: each required field on its own (mutation survivors on ma
     assert.ok(faults({ ...base, milestones: [{ ...m, steps: [{ id: "s", goal: "", files: ["a.js"] }] }] }).includes(`${m.id}: a step lacks id, goal or files`));
     assert.ok(faults({ ...base, pipeline: [{ id: "x", kind: "command", run: "true" }] }).some((x: string) => x.startsWith("A pipeline stage lacks id, title or kind")));
   });
+});
+
+test("stageHint: a stage without a prompt names the command that continues it (#30)", () => {
+  const tc = { id: "testcheck", title: "Test the tests", kind: "agent", prompt: "" };
+  assert.match(stageHint(tc), /now in Test the tests\. Run \/factory testcheck \(a reference build and mutants\), or \/factory next skip/);
+  assert.match(stageHint(tc, "change"), /quick read-only look for tests that cannot pass, then \/factory next\./);
+  assert.match(stageHint({ id: "approve", title: "Approve", kind: "human", prompt: "" }), /now in Approve\. .*\/factory approve\./);
+  assert.match(stageHint({ id: "x", title: "Wait", kind: "human-other", prompt: "" }), /now in Wait\. Run \/factory next when it is done\./);
+  assert.equal(stageHint({ id: "contract", title: "Contract", kind: "ask", prompt: "2-contract.md" }), "", "a prompt speaks for itself");
+  assert.equal(stageHint({ id: "lint", title: "Lint", kind: "command", prompt: "", run: "npm run lint" }), "", "a command stage runs and reports");
+});
+
+test("testcheckNote: the result of a test check, said to the human (#32)", () => {
+  assert.deepEqual(testcheckNote("change", { state: "done", findings: [] }), { text: "factory: the quick test check found no test that cannot pass. Continue with /factory next.", level: "info" });
+  const bad = testcheckNote("change", { state: "done", findings: ["t.js:3 - 2 and 3"] });
+  assert.equal(bad.level, "warning"); assert.match(bad.text, /cannot pass:\n- t\.js:3 - 2 and 3\nFix the tests/);
+  assert.match(testcheckNote("change", { state: "failed", findings: ["x"] }).text, /no clear answer\. Run \/factory testcheck again/);
+  assert.match(testcheckNote("change", null).text, /no clear answer/);
+  assert.deepEqual(testcheckNote("new", null, { ok: true, rate: 90, mutants: 10 }), { text: "factory: the test check passed: the reference passes every test, and the tests caught 90% of 10 mutants. Continue with /factory next.", level: "info" });
+  const red = testcheckNote("new", null, { ok: false, rate: 50, mutants: 4, failing: ["a.test.mjs: boom"], survivors: ["src/a.js:3 x", "b", "c", "d", "e", "f"] });
+  assert.equal(red.level, "warning");
+  assert.match(red.text, /did not pass \(50% of 4 mutants caught; 80% needed\):\n- the reference fails a\.test\.mjs: boom\n- a mutant survived: src\/a\.js:3 x/);
+  assert.equal(red.text.match(/a mutant survived/g)!.length, 5, "at most five survivors");
+  assert.match(testcheckNote("new", null, { ok: false }).text, /\(0% of 0 mutants caught; 80% needed\)\nStrengthen/);
+});
+
+test("testList: the quick check names the test files, for a change too (#31)", () => {
+  assert.equal(testList(project()), "- (no test files yet)");
+  const ch = project({ "factory/tests.json": '{"run": "node {file}", "acceptance": ["test/a.test.mjs"], "characterisation": ["test/k.test.mjs"]}' });
+  assert.equal(testList(ch), "- test/a.test.mjs\n- test/k.test.mjs");
+  assert.match(stagePrompt("testsanity.md", { tests: testList(ch) }), /every one of these test files:\n- test\/a\.test\.mjs\n- test\/k\.test\.mjs\n/);
+  assert.doesNotMatch(stagePrompt("testsanity.md", { tests: "" }), /factory\/acceptance/);
+});
+
+test("worktreeLinks: node_modules always, plus what the plan names, inside the project only (#40)", () => {
+  assert.deepEqual(worktreeLinks(undefined), ["node_modules"]);
+  assert.deepEqual(worktreeLinks({ worktreeLinks: [".cache/", "./.venv", "node_modules", "../up", "/abs", "factory/x", ".git", 3] }), ["node_modules", ".cache", ".venv"]);
+  assert.deepEqual(worktreeLinkFaults({}), []);
+  assert.deepEqual(worktreeLinkFaults({ worktreeLinks: ".cache" }), ['"worktreeLinks" must be a list of folders to link into each worktree, e.g. [".cache", ".venv"]']);
+  assert.deepEqual(worktreeLinkFaults({ worktreeLinks: [".cache", "../x", ".worktrees/a"] }), [
+    '"worktreeLinks": "../x" must be a path inside the project, outside factory/, .git and .worktrees', '"worktreeLinks": ".worktrees/a" must be a path inside the project, outside factory/, .git and .worktrees']);
+  assert.ok(validatePlan(validProject({ ...validPlan(), worktreeLinks: ["/etc"] })).includes('"worktreeLinks": "/etc" must be a path inside the project, outside factory/, .git and .worktrees'));
 });
