@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FLOWS, KINDS, MODE_FLOWS, flowFaults, flowFor, readFlow, resolveFlow } from "../../flow.ts";
+import { CORE_STAGES, FLOWS, INSTALLED_FLOWS, KINDS, MODE_FLOWS, RESOLVED, flowFaults, flowFor, loaderFor, projectFlow, readFlow, resolveFlow, resolveFor, validateFlow, type Flow } from "../../flow.ts";
 import { CHECKS, checkStage, promptFor, stagesFor } from "../../planning.ts";
 import { REPO, fakeExec, project } from "../helpers.ts";
 
@@ -145,5 +145,58 @@ describe("halts and ifClean", () => {
       assert.deepEqual(await checkStage(change(), "plan", ex), []);
       assert.deepEqual(ran, ["plan-bundles", "plan-valid", "bundle-self-test", "plan-tryout", "plan-baseline"]);
     });
+  });
+});
+
+describe("a project's flow (#46)", () => {
+  const std = () => flowFor("new");
+  test("loaderFor reads the project's copy in tools/flow/ first, then the shipped flows", () => {
+    const mine = { id: "standard", version: "1.0.0", title: "Mine", stages: [{ id: "x" }] };
+    const dir = project({ [`${INSTALLED_FLOWS}/standard/flow.json`]: JSON.stringify(mine) });
+    assert.equal(loaderFor(dir)("standard@1.0.0").title, "Mine");
+    assert.equal(loaderFor(project())("standard@1.0.0").title, "New product");
+    assert.throws(() => loaderFor(project())("bad"), /is not a flow reference/);
+    const child = { id: "child", version: "1.0.0", title: "c", extends: "standard@1.0.0", stages: [{ id: "y", before: "x" }] };
+    assert.deepEqual(resolveFor(project({ [`${INSTALLED_FLOWS}/standard/flow.json`]: JSON.stringify(mine), [`${INSTALLED_FLOWS}/child/flow.json`]: JSON.stringify(child) }), "child@1.0.0").stages.map((s) => s.id), ["y", "x"]);
+  });
+  test("projectFlow: the resolved copy when planning has started, else the mode's flow; an unreadable copy falls back", () => {
+    assert.deepEqual(projectFlow(project(), "change"), flowFor("change"));
+    const own = { ...std(), title: "own" };
+    assert.equal(projectFlow(project({ [RESOLVED]: JSON.stringify(own) }), "new").title, "own");
+    assert.deepEqual(projectFlow(project({ [RESOLVED]: "{" }), "new"), std());
+  });
+});
+
+describe("validateFlow (#46)", () => {
+  const names = Object.keys(CHECKS); const exists = () => true;
+  const v = (f: Flow) => validateFlow(f, names, exists);
+  const without = (id: string) => ({ ...flowFor("new"), stages: flowFor("new").stages.filter((s) => s.id !== id) });
+  const edit = (id: string, change: any) => ({ ...flowFor("new"), stages: flowFor("new").stages.map((s) => (s.id === id ? { ...s, ...change } : s)) });
+  test("the shipped flows keep every rule", () => {
+    for (const ref of Object.values(MODE_FLOWS)) assert.deepEqual(v(resolveFlow(readFlow(ref))), [], ref);
+    assert.deepEqual([...CORE_STAGES], ["contract", "tests", "testcheck", "plan", "approve"]);
+  });
+  test("each core stage left out names its rule", () => {
+    assert.deepEqual(v(without("contract")), ['R2: this flow has no "contract" stage, so there are no numbered requirements to test']);
+    assert.deepEqual(v(without("tests")), ['R2: this flow has no "tests" stage, so no requirement gets a test']);
+    assert.deepEqual(v(without("testcheck")), ['R3: this flow has no "testcheck" stage, so no test would be tested']);
+    assert.deepEqual(v(without("plan")), ['R1: this flow has no "plan" stage, so nothing says which files are approved and locked']);
+    assert.deepEqual(v(without("approve")), ['R8: this flow has no "approve" stage, so nobody would approve before the build']);
+  });
+  test("core stages out of order, a stage after approve, or a machine that approves are refused (R8)", () => {
+    const f = flowFor("new"); const [i, c, t, tc, p, a] = f.stages;
+    assert.deepEqual(v({ ...f, stages: [i, t, c, tc, p, a] }), ["R8: the stages contract, tests, testcheck, plan, approve must come in that order"]);
+    assert.deepEqual(v({ ...f, stages: [t, c, tc, p, a] }), ["R8: the stages contract, tests, testcheck, plan, approve must come in that order"], "a core stage first in the flow counts too");
+    assert.deepEqual(v({ ...f, stages: [i, c, t, tc, p, a, { ...i, id: "after" }] }), ['R8: "approve" must be the last stage, so nothing runs after the human approved']);
+    assert.deepEqual(v(edit("approve", { kind: "agent" })), ['R8: "approve" must be a human stage, not agent: only a person approves']);
+  });
+  test("a core stage without the checks that hold its rule is refused", () => {
+    assert.deepEqual(v(edit("contract", { checks: ["contract-exists"] })), ['R2: the "contract" stage needs the check requirements-numbered; without it the requirements would not have to be numbered']);
+    assert.deepEqual(v(edit("tests", { checks: ["tests-exist", "tests-fail-first"] })), ['R2: the "tests" stage needs the check tests-cover-requirements or tests-change; without it a requirement could go without a test']);
+    assert.deepEqual(v(edit("tests", { checks: ["tests-cover-requirements"] })), ['R3: the "tests" stage needs the check tests-fail-first or tests-change; without it a test could pass before anything is built']);
+    assert.deepEqual(v(edit("plan", { checks: [] })), ['R1: the "plan" stage needs the check plan-valid; without it a plan could leave files out of what is approved and locked']);
+  });
+  test("shape faults come first, marked shape", () => {
+    assert.deepEqual(validateFlow(edit("interview", { checks: ["ghost"] }), names, exists), ['shape: stage "interview" names the check "ghost", which does not exist']);
   });
 });

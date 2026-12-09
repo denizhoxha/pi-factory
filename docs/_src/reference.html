@@ -14,6 +14,7 @@
   <tr><td><code>/factory new &lt;idea&gt;</code></td><td>Starts the full plan: interview, contract, tests, test check, plan. In an existing project (a git repository root with commits and files of its own) it plans a change and starts with Discovery; it refuses a dirty working tree.</td></tr>
   <tr><td><code>/factory new --change &lt;idea&gt;</code><br><code>/factory new --product &lt;idea&gt;</code></td><td>Chooses the mode instead of detecting it: a change to this project, or a new product in this folder.</td></tr>
   <tr><td><code>/factory light &lt;idea&gt;</code></td><td>Starts a light plan: one milestone, at most four files.</td></tr>
+  <tr><td><code>/factory new --flow &lt;id@version&gt; &lt;idea&gt;</code></td><td>Plans with another flow than the mode's own (<code>standard@1.0.0</code> for a new product, <code>standard-change@1.0.0</code> for a change). The flow is read from <code>tools/flow/&lt;id&gt;/</code> in the project, else from pi-factory's <code>flows/</code>. It is checked against the factory's rules before anything starts; a flow that would break one is refused, with the rule named (for example <em>R3: this flow has no "testcheck" stage, so no test would be tested</em>). Can be combined with <code>--change</code> or <code>--product</code> after it.</td></tr>
   <tr><td><code>/factory next</code></td><td>Accepts the current planning stage, if its check is green.</td></tr>
   <tr><td><code>/factory testcheck</code></td><td>Runs the test of the tests. In a change, the quick read-only check.</td></tr>
   <tr><td><code>/factory validate</code></td><td>Checks the plan file and lists its faults. No model call.</td></tr>
@@ -66,6 +67,7 @@
   <tr><td><code>cap.runTokens</code></td><td>The hard limit on output tokens for all work under this approval.</td></tr>
   <tr><td><code>checker</code></td><td>Run a read-only agent at the end that tries to refute the result.</td></tr>
   <tr><td><code>pipeline</code></td><td>Stages between a green gate and the commit. Default: review.</td></tr>
+  <tr><td><code>flow</code></td><td>Written by the factory: the flow the project was planned with, as <code>id@version</code>. The flow itself is in <code>factory/flow.resolved.json</code>.</td></tr>
   <tr><td><code>pipeline[].needs</code></td><td>The stages that must pass first, by id, each listed before this one. Without it on any stage they run in listed order. With it, stages whose needs have passed run at the same time, and a blocking stage still open after its fix cycles stops only the stages that need it. A stage cannot need an advisory stage.</td></tr>
   <tr><td><code>lint</code></td><td>Commands run after every edit of a matching file. A failure is shown to the model at once.</td></tr>
   <tr><td><code>commands</code></td><td>Named project commands, for the model and for you. <code>{args}</code> in <code>run</code> is filled with the arguments: a bare <code>{args}</code> becomes each word single-quoted (nothing when there are none), so quotes, <code>$</code>, <code>;</code> and backticks reach the command as text; <code>'{args}'</code> becomes the whole text as one argument. Do not put <code>{args}</code> in double quotes.</td></tr>
@@ -174,6 +176,8 @@
   <tr><td><code>factory/acceptance/</code></td><td>The acceptance tests.</td></tr>
   <tr><td><code>factory/plan.json</code></td><td>The plan.</td></tr>
   <tr><td><code>factory/approvals.json</code></td><td>The fingerprints of what you approved.</td></tr>
+  <tr><td><code>factory/flow.resolved.json</code></td><td>The flow planning uses, with its <code>extends</code> chain applied, written when planning starts. Only you can change it; it is checked against the rules again at approval, approved with the rest, and a change after approval stops the run.</td></tr>
+  <tr><td><code>tools/flow/&lt;id&gt;/flow.json</code></td><td>Optional: a flow of this project's own, for <code>--flow</code>. Approved and locked with the rest of <code>tools/</code>.</td></tr>
   <tr><td><code>factory/progress.jsonl</code></td><td>The log: one line per gate, block, stop, approval and decision.</td></tr>
   <tr><td><code>factory/agents.jsonl</code></td><td>One record per AI session: task, tokens, cost, result.</td></tr>
   <tr><td><code>factory/evidence/</code></td><td>What each pipeline stage reported, per milestone.</td></tr>

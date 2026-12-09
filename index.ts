@@ -16,7 +16,7 @@ import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { APPROVED_COPY, SNAPSHOTS, buildHtml, buildState, runAlive, snapshot, snapshotNames } from "./ui.ts";
-import { PLANNING, STAGES, type StageId, promptFor, stagesFor, checkLight, checkStage, deriveWaves, flowPreview, isSlow, listMutants, promptList, PROMPTS, TOOLS, sourceFiles, stagePrompt, testFiles, validatePlan } from "./planning.ts";
+import { CHECKS, PLANNING, STAGES, type StageId, promptPath, checkLight, checkStage, deriveWaves, flowPreview, isSlow, listMutants, promptList, PROMPTS, TOOLS, sourceFiles, stagePrompt, testFiles, validatePlan } from "./planning.ts";
 import { mkdtempSync, renameSync } from "node:fs";
 import { analyze, signalsText } from "./metrics.ts";
 import { families, fileHistory, forgetProject, snapshotDb, stats, syncDb, trend, whereSession } from "./db.ts";
@@ -31,6 +31,7 @@ import { agentBrief, tryExample, tryOrigin, tryStart, tryState, tryStop, tryoutO
 import { CHANGE, DISCOVERY, SELF_REFUSAL, holdsSelf, type Mode, type Repo, TESTS, changeStarter, changeSummary, discoveryBlock, inspectRepo, readTests, repoSummary, strangers } from "./brownfield.ts";
 import { BASE, BUILTIN, bundleView, catalogText, starterKeys, withBundles } from "./bundles.ts";
 import { type Rec, type StageDef, STAGE_TEMPLATES, buildView, gatePassCount, healthSignals, pipelineOf, readRecs, saveRec } from "./build.ts";
+import { type Flow, MODE_FLOWS, RESOLVED, projectFlow, resolveFor, validateFlow } from "./flow.ts";
 import { type StageState, blockedBy, limiter, milestoneGraph, nextInLine, readyToStart, stageGraph, stagesReady } from "./graph.ts";
 
 /** `needs`: steps of the same milestone that must finish first. `check`: a command that tells whether this step alone is done. */
@@ -43,6 +44,8 @@ type Milestone = { id: string; goal: string; gate: string; steps?: Step[]; appro
 type Plan = {
   name: string; contract: string; approved: string[]; locked: string[];
   maxAttempts: number; milestones: Milestone[]; humanGates?: string[];
+  /** The flow the project was planned with, as id@version (#46). */
+  flow?: string;
   /** How a person starts and tries the finished product: see tryout.ts. */
   tryout?: any;
   /** Per-milestone budget. When it runs out, the harness runs the gate mid-work and steers; after maxOverruns it stops for the human. */
@@ -131,7 +134,7 @@ export default async function (pi: any) {
   const mainRecs = new Map<string, Rec>();   // the main session's share of each milestone, in this run
   const startMilestone = (i: number) => { current = i; attempts = 0; overruns = 0; msTurns = 0; msTokens = 0; msStart = Date.now(); };
   // Planning state (factory/planning.json): which stage the human and the model are in before the first approval.
-  type Planning = { active: boolean; idea: string; mode?: Mode; stage: StageId | "light"; light?: boolean; problems: string[]; testcheck?: any; quick?: any; rework?: { milestone: string }; autostart?: boolean; autoFix?: { stage: string; n: number }; accepted?: Record<string, string> };
+  type Planning = { active: boolean; idea: string; mode?: Mode; flow?: string; stage: StageId | "light"; light?: boolean; problems: string[]; testcheck?: any; quick?: any; rework?: { milestone: string }; autostart?: boolean; autoFix?: { stage: string; n: number }; accepted?: Record<string, string> };
   let planning: Planning | null = null;
   let triage: any = null;   // the suggestion for the idea the human typed: light plan, full plan, or keep talking
   const chat: { role: string; text: string; at: string }[] = [];
@@ -148,7 +151,7 @@ export default async function (pi: any) {
     pattern.endsWith("/**") ? p === pattern.slice(0, -3) || p.startsWith(pattern.slice(0, -2)) : p === pattern;
   // Nothing is locked while the human and the model are still planning: locks protect what was approved.
   // The model may never edit the prompts it is given, in any phase.
-  const isLocked = (p: string) => rel(p).startsWith("factory/stages/") || rel(p) === "factory/settings.json" || (!!plan && !planning?.active && plan.locked.some((pat) => matches(rel(p), pat)));
+  const isLocked = (p: string) => rel(p).startsWith("factory/stages/") || rel(p) === "factory/settings.json" || rel(p) === RESOLVED || (!!plan && !planning?.active && plan.locked.some((pat) => matches(rel(p), pat)));
 
   function listFiles(pattern: string): string[] {
     if (!pattern.endsWith("/**")) return existsSync(abs(pattern)) ? [pattern] : [];
@@ -167,6 +170,8 @@ export default async function (pi: any) {
   const approvedHashes = () => {
     const files: Record<string, string> = {};
     for (const pat of plan!.approved) for (const f of listFiles(pat)) files[f] = hashFile(f);
+    // The flow the project planned with is part of what the human approves, whatever plan.json lists (#46).
+    if (existsSync(abs(RESOLVED))) files[RESOLVED] = hashFile(RESOLVED);
     return files;
   };
 
@@ -288,7 +293,7 @@ export default async function (pi: any) {
     build: plan ? buildView(root, plan, { running, current, working, agents, branch, gateWatch, mainId: session.id, awaiting, cap: capNow(), inFlight: [...inFlight] }) : null,
     pipelineEditable: !running, stageTemplates: Object.values(STAGE_TEMPLATES).map((t) => { const sc = t.kind === "command" ? (String(t.run || "").match(/\btools\/[\w./-]+/) || [])[0] : ""; return sc && !existsSync(abs(sc)) ? { ...t, missing: sc } : t; }), pipeline: plan ? pipelineOf(plan) : [],
     agents: agents.filter((a) => a.role !== "main").slice(-12).map((a) => ({ ...a, task: undefined, seconds: Math.round(((a.ended || Date.now()) - a.started) / 1000) })), changed: changedSinceAccepted(), tests: testFiles(root), product: productFiles(),
-    exists: Object.fromEntries(["factory/draft/DECISIONS.md", "factory/CONTRACT.md", "factory/plan.json", "factory/IMPROVEMENTS.md", DISCOVERY, TESTS, CHANGE].map((f) => [f, existsSync(abs(f))])), session, sessions: sessionList(), question: pending ? { id: pending.id, question: pending.question, options: pending.options, recommended: pending.recommended } : null, flow: plan ? flowPreview(plan) : null, bundles: plan ? bundleView(root, plan) : [], stages: stagesFor(modeNow()).map((st) => ({ id: st.id, title: st.title, prompt: promptFor(st.id, modeNow()) })), mode: modeNow(), repo: repoInfo ? { ...repoInfo, tracked: repoInfo.tracked.length } : null, chat: chat.slice(-200), working, awaiting,
+    exists: Object.fromEntries(["factory/draft/DECISIONS.md", "factory/CONTRACT.md", "factory/plan.json", "factory/IMPROVEMENTS.md", DISCOVERY, TESTS, CHANGE].map((f) => [f, existsSync(abs(f))])), session, sessions: sessionList(), question: pending ? { id: pending.id, question: pending.question, options: pending.options, recommended: pending.recommended } : null, flow: plan ? flowPreview(plan) : null, bundles: plan ? bundleView(root, plan) : [], stages: projectFlow(root, modeNow()).stages.map((st) => ({ id: st.id, title: st.title, prompt: st.prompt })), flowRef: planning?.flow || plan?.flow || MODE_FLOWS[modeNow()], mode: modeNow(), repo: repoInfo ? { ...repoInfo, tracked: repoInfo.tracked.length } : null, chat: chat.slice(-200), working, awaiting,
     approaches: approachState(), spent: { runTokens: tokensOut, cap: plan?.cap?.runTokens || 0, msTokens, msCap: plan?.budget?.tokens || 0 },
     commands: Object.entries(plan?.commands || {}).map(([name, c]) => ({ name, description: c.description, takesArgs: c.run.includes("{args}") })) });
   // Metrics are pushed, not polled: whatever changes the numbers (a finished model turn of pi or of a worker, a logged
@@ -424,6 +429,13 @@ export default async function (pi: any) {
     const approach = m.approach ? `\n\nThe human approved this approach (approach/${m.id}.md). Follow it. If it cannot work, stop and say why; do not switch methods on your own.\n${readFileSync(abs(`approach/${m.id}.md`), "utf8")}` : "";
     return brief(m, r) + approach;
   }
+  /** The flow is checked again at approval: what the human approves must keep every rule (#46). */
+  function approveRefusal(): string {
+    if (!existsSync(abs(RESOLVED))) return "";
+    const f = flowRefusal(projectFlow(root, modeNow()));
+    if (f.length) log("flow-refused", { at: "approve", faults: f });
+    return f.length ? `factory: cannot approve, the flow would break the factory's rules:\n- ${f.join("\n- ")}` : "";
+  }
   function doApprove(): number {
     const files = approvedHashes();
     writeFileSync(abs(APPROVALS), JSON.stringify({ by: "human", at: new Date().toISOString(), files, approaches: readApprovals().approaches || {} }, null, 1) + "\n");
@@ -493,7 +505,7 @@ export default async function (pi: any) {
     win.on("message", async (msg: any) => {
       try {
         if (!plan && ["approve", "run", "scan", "gate", "diff", "approval", "approve-approach", "command"].includes(msg.type)) { pushState({ done: true, approval: { files: [], text: "" } }); return; }
-        if (msg.type === "approve") { if (!running && !liveState().elsewhere) doApprove(); pushState({ approval: await approvalDiff() }); }
+        if (msg.type === "approve") { const no = approveRefusal(); if (no) { ctx.ui.notify(no, "error"); return; } if (!running && !liveState().elsewhere) doApprove(); pushState({ approval: await approvalDiff() }); }
         else if (msg.type === "run") await doRun(ctx);
         else if (msg.type === "stop") stop(ctx, "stopped by the human");
         else if (msg.type === "scan") { for (const m of plan!.milestones) { const r = await gate(m); log("gate", { milestone: m.id, pass: r.pass, ms: r.ms, by: "harness-scan", out: tail(r.output, 30) }); } pushState({ done: true }); }
@@ -539,7 +551,7 @@ export default async function (pi: any) {
           setTimeout(() => pi.sendUserMessage("/factory restart", { expandPromptTemplates: true }), 900);
         }
         else if (msg.type === "chat") { if (planning?.autoFix) { planning.autoFix = undefined; savePlanning(); } if (pending) { const p = pending; pending = null; addChat("user", String(msg.text || "")); p.resolve(String(msg.text || "")); } else say(String(msg.text || ""), ctx); }
-        else if (msg.type === "new") { triage = null; await startPlanning(String(msg.idea || ""), ctx, msg.mode === "change" || msg.mode === "new" ? msg.mode : undefined); }
+        else if (msg.type === "new") { triage = null; await startPlanning(String(msg.idea || ""), ctx, msg.mode === "change" || msg.mode === "new" ? msg.mode : undefined, msg.flow ? String(msg.flow) : undefined); }
         else if (msg.type === "triage") await runTriage(String(msg.idea || ""), ctx);
         else if (msg.type === "triage-clear") { triage = null; pushState(); }
         else if (msg.type === "start-light") startLight(String(msg.idea || ""), ctx);
@@ -750,17 +762,25 @@ export default async function (pi: any) {
    * Start planning. In an existing project (a git root with commits and files of its own) planning is a change and starts with Discovery,
    * unless the human chose a new product. A change never starts on a dirty tree: the human's uncommitted work is theirs.
    */
-  async function startPlanning(idea: string, ctx: any, chosen?: Mode) {
+  /** Why the project's flow may not run (#46): each fault names the rule it would break. */
+  const flowRefusal = (flow: Flow) => validateFlow(flow, Object.keys(CHECKS), (f) => existsSync(promptPath(f, root)));
+  async function startPlanning(idea: string, ctx: any, chosen?: Mode, flowRef?: string) {
     if (holdsSelf(root, SELF)) return ctx.ui.notify(SELF_REFUSAL, "error");
     if (!idea.trim()) return ctx.ui.notify("factory: describe what to build, e.g. /factory new a 3D Rubik's cube with shuffle and solve", "warning");
     if (running) return ctx.ui.notify("factory: a run is active", "warning");
     const repo = await refreshRepo(); const mode: Mode = chosen || (repo.existing ? "change" : "new");
     if (mode === "change" && !repo.existing) return ctx.ui.notify(`factory: this folder is not an existing project the factory can change (${repo.reason}). Use New product instead`, "warning");
     if (mode === "change" && repo.dirty.length) { log("dirty", { files: repo.dirty.slice(0, 50) }); return ctx.ui.notify(`factory: cannot start a change on a dirty working tree. Commit or stash these first, the factory never commits them: ${repo.dirty.slice(0, 12).join(", ")}${repo.dirty.length > 12 ? ` and ${repo.dirty.length - 12} more` : ""}`, "error"); }
-    const first = mode === "change" ? "discovery" : "interview";
-    planning = { active: true, idea: idea.trim(), mode, stage: first, problems: [`the ${first} has not finished yet`] };
-    mkdirSync(abs("factory/draft"), { recursive: true }); savePlanning(); noteSession(ctx, "planning"); log("planning", { stage: first, mode, session: session.id });
-    say(stagePrompt(promptFor(first, mode), { idea: planning.idea, summary: repoSummary(repo.tracked) }, root), ctx);
+    // The flow is resolved and checked against the rules before anything is written; a refused flow starts nothing (#46).
+    const ref = flowRef || MODE_FLOWS[mode]; let flow: Flow;
+    try { flow = resolveFor(root, ref); } catch (e: any) { return ctx.ui.notify(`factory: cannot use the flow ${ref}: ${e.message}`, "error"); }
+    const refused = flowRefusal(flow);
+    if (refused.length) { log("flow-refused", { flow: ref, faults: refused }); return ctx.ui.notify(`factory: the flow ${ref} is refused, it would break the factory's rules:\n- ${refused.join("\n- ")}`, "error"); }
+    mkdirSync(abs("factory/draft"), { recursive: true }); writeFileSync(abs(RESOLVED), JSON.stringify(flow, null, 1) + "\n");
+    const first = flow.stages[0];
+    planning = { active: true, idea: idea.trim(), mode, flow: ref, stage: first.id, problems: [`the ${first.id} has not finished yet`] };
+    savePlanning(); noteSession(ctx, "planning"); log("planning", { stage: first.id, mode, flow: ref, session: session.id });
+    if (first.prompt) say(stagePrompt(first.prompt, { idea: planning.idea, summary: repoSummary(repo.tracked) }, root), ctx);
   }
   /** What this folder is (an existing project, a new one, dirty or not): shown on the Start tab, refreshed when planning starts or the window opens. */
   let repoInfo: Repo | null = null;
@@ -780,7 +800,7 @@ export default async function (pi: any) {
   /** Files that are not what the human accepted any more. Stages accepted before this record existed get today's state as their baseline. */
   function changedSinceAccepted(): string[] {
     if (!planning?.active || planning.light) return [];
-    const order = stagesFor(planning.mode || "new"); const now = order.findIndex((x) => x.id === planning!.stage); let added = false;
+    const order = projectFlow(root, planning.mode || "new").stages; const now = order.findIndex((x) => x.id === planning!.stage); let added = false;
     for (const st of order.slice(0, now)) for (const f of stageFiles(st.id)) if (existsSync(abs(f)) && !(planning.accepted || {})[f]) { recordAccepted(st.id); added = true; break; }
     if (added) savePlanning();
     return Object.entries(planning.accepted || {}).filter(([f, h]) => !existsSync(abs(f)) || hashFile(f) !== h).map(([f]) => f);
@@ -807,10 +827,10 @@ export default async function (pi: any) {
     if (planning.problems.length && !(skip && planning.stage === "testcheck")) return ctx.ui.notify(`factory: this stage is not done:\n- ${planning.problems.join("\n- ")}`, "warning");
     recordAccepted(planning.stage);
     if (skip && planning.stage === "testcheck") { planning.testcheck = { ...(planning.testcheck || {}), skipped: true }; log("testcheck-skipped", { quick: planning.quick?.state === "done" ? "clean" : "none" }); }
-    const order = stagesFor(planning.mode || "new"); const i = order.findIndex((st) => st.id === planning!.stage); const next = order[Math.min(i + 1, order.length - 1)];
+    const order = projectFlow(root, planning.mode || "new").stages; const i = order.findIndex((st) => st.id === planning!.stage); const next = order[Math.min(i + 1, order.length - 1)];
     planning.stage = next.id; planning.autoFix = undefined; planning.problems = next.prompt ? ["pi has not finished this stage yet"] : []; savePlanning(); log("planning", { stage: next.id });
     if (next.id === "plan") installStarter();
-    if (next.prompt) say(stagePrompt(promptFor(next.id, planning.mode || "new"), { idea: planning.idea, bundles: catalogText(root) }, root), ctx);
+    if (next.prompt) say(stagePrompt(next.prompt, { idea: planning.idea, bundles: catalogText(root) }, root), ctx);
   }
   /**
    * Every project starts with deterministic checks in place: a linter that runs after each edit, command rules,
@@ -825,7 +845,7 @@ export default async function (pi: any) {
       const skeleton = { name: folderName(), contract: "factory/CONTRACT.md",
         approved: ["factory/CONTRACT.md", "factory/plan.json", "factory/acceptance/**", "tools/**"], locked: ["factory/**", "tools/**"],
         maxAttempts: 4, parallel: 3, checker: true, budget: { minutes: 20, turns: 40, tokens: 40000, maxOverruns: 2 }, cap: { runTokens: 300000 },
-        milestones: [], humanGates: [], ...starter };
+        milestones: [], humanGates: [], ...(planning?.flow ? { flow: planning.flow } : {}), ...starter };
       if (planning?.mode === "change") {
         // A change starts from what Discovery found: its commands, the existing suite as the baseline, and installing from the lock file allowed.
         const ch = changeStarter(root);
@@ -1666,7 +1686,7 @@ export default async function (pi: any) {
   const piAsksHuman = () => /\?\s*$/.test(lastAssistant.trim().slice(-400)) || /\b(should I|shall I|do you want|let me know|your call|which (one|option))\b/i.test(lastAssistant.slice(-400));
   function autoFix(ctx: any, resume = false) {
     if (!planning?.active || !planning.problems.length || pending || working) return;
-    const st = STAGES.find((x) => x.id === planning!.stage); if (planning.stage !== "light" && (!st?.prompt || planning.stage === "interview")) return;
+    const st = projectFlow(root, planning.mode || "new").stages.find((x) => x.id === planning!.stage); if (planning.stage !== "light" && (!st?.prompt || planning.stage === "interview")) return;
     if (!resume && piAsksHuman()) return;   // pi asked the human something: that is the human's turn
     const a = planning.autoFix?.stage === planning.stage ? planning.autoFix : { stage: planning.stage, n: 0 };
     if (a.n >= AUTO_FIX_MAX) return;
@@ -1691,6 +1711,9 @@ export default async function (pi: any) {
     if (WRITE_TOOLS.has(event.toolName) && early.path && rel(early.path) === "factory/settings.json") return { block: true, reason: "factory/settings.json is the human's. You cannot change it." };
     if (WRITE_TOOLS.has(event.toolName) && early.path && rel(early.path).startsWith("factory/stages/")) return { block: true, reason: "factory/stages/ holds the prompts the human controls. You cannot change them." };
     if (event.toolName === "bash" && typeof early.command === "string" && early.command.includes("factory/stages") && (BASH_WRITES.test(early.command) || />/.test(early.command.replace(/2>&1|2>\/dev\/null/g, "")))) return { block: true, reason: "factory/stages/ holds the prompts the human controls. You cannot change them." };
+    // The flow the project plans with is the human's, from the moment planning starts (#46).
+    if ((WRITE_TOOLS.has(event.toolName) && early.path && rel(early.path) === RESOLVED) || (event.toolName === "bash" && typeof early.command === "string" && early.command.includes("flow.resolved.json") && (BASH_WRITES.test(early.command) || />/.test(early.command.replace(/2>&1|2>\/dev\/null/g, "")))))
+      return { block: true, reason: `${RESOLVED} is the flow the human chose. You cannot change it.` };
     if (READ_ONLY && WRITE_TOOLS.has(event.toolName)) return { block: true, reason: "You read and report; you write nothing." };
     // A spawned agent has nobody to interrupt it, so no command of its may run without an end, and none may crawl the whole disk.
     if (SPAWNED && event.toolName === "bash" && typeof early.command === "string") {
@@ -1925,8 +1948,10 @@ export default async function (pi: any) {
       if (cmd === "new") {
         if (ctx.hasUI && !win) { try { await openWindow(ctx); } catch { /* no window: questions fall back to the terminal */ } }
         // --change / --product override what the folder looks like: a change to this project, or a new product.
-        const flag = /^--(change|product)\b\s*/.exec(rest);
-        return startPlanning(flag ? rest.slice(flag[0].length) : rest, ctx, flag ? (flag[1] === "change" ? "change" : "new") : undefined);
+        // --flow <id@version> plans with another flow than the mode's own (#46).
+        const fl = /^--flow\s+(\S+)\s*/.exec(rest); const after = fl ? rest.slice(fl[0].length) : rest;
+        const flag = /^--(change|product)\b\s*/.exec(after);
+        return startPlanning(flag ? after.slice(flag[0].length) : after, ctx, flag ? (flag[1] === "change" ? "change" : "new") : undefined, fl?.[1]);
       }
       if (cmd === "restart") {
         if (!planning?.idea) return ctx.ui.notify("factory: nothing to restart (use /factory new <idea>)", "warning");
@@ -1964,6 +1989,7 @@ export default async function (pi: any) {
       if (cmd === "approve-approach") { if (running) return ctx.ui.notify("factory: stop the run first", "warning"); approveApproach(rest); return doRun(ctx); }
 
       if (cmd === "approve") {
+        const no = approveRefusal(); if (no) return ctx.ui.notify(no, "error");
         const files = approvedHashes();
         if (!ctx.hasUI) return ctx.ui.notify("factory: approval needs a human at the keyboard (interactive pi)", "error");
         const ok = await ctx.ui.confirm("Approve the contract, plan and acceptance tests?", Object.keys(files).join("\n"));
