@@ -55,7 +55,7 @@ test("bareWait finds loops that only sleep", () => {
     ["for i in $(seq 1 10); do sleep 5; done", 50],
     ["for i in $(seq 20); do sleep 2; done", 40],
     ["while true; do sleep 3; done", Infinity],
-    ["until false; do sleep 1; done", 0],
+    ["until false; do sleep 1; done", Infinity],
     ["for i in 1 2 3; do sleep 1; curl x || break; done", 0],
     ["while curl x; do sleep 1; done", 0],
     ["for i in a b; do echo $i; done", 0],
@@ -236,7 +236,9 @@ test("outsideDelete returns the first path a delete reaches outside the project 
   assert.equal(outsideDelete("rm x", root, "/elsewhere", ""), "", "the cwd counts as a safe folder");
 });
 
-// Bug: `while :; do sleep 3; done` is the usual form of an endless loop, but `:` followed by `;` is read as a real condition.
-test("bareWait sees `while :;` as an endless loop", { todo: "bug #11" }, () => {
+test("bareWait: `while :;` and `until false` are endless, `until true` is a real condition (#11)", () => {
   assert.equal(bareWait("while :; do sleep 3; done"), Infinity);
+  assert.equal(bareWait("until false; do sleep 3; done"), Infinity);
+  assert.equal(bareWait("until true; do sleep 3; done"), 0);
+  assert.equal(bareWait("while :x; do sleep 3; done"), 0);
 });

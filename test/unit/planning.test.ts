@@ -380,9 +380,11 @@ describe("flowPreview", () => {
   });
 });
 
-// Bug: /factory flow runs flowPreview on an unvalidated plan; a step without "files" makes it throw instead of reporting a fault.
-test("flowPreview reports a step without files instead of throwing", { todo: "bug #12" }, () => {
-  assert.doesNotThrow(() => flowPreview({ milestones: [{ id: "M", goal: "g", gate: "x", steps: [{ id: "s", goal: "g" }] }] }));
+// /factory flow runs flowPreview on an unvalidated plan: a step without "files" is a fault, not a crash (#12).
+test("flowPreview reports a step without files instead of throwing", () => {
+  const f = flowPreview({ milestones: [{ id: "M", goal: "g", gate: "x", steps: [{ id: "s", goal: "g" }, { id: "t", goal: "g", files: [] }] }] });
+  assert.deepEqual(f.faults.filter((x: string) => /no files/.test(x)), ["M/s: no files", "M/t: no files"]);
+  assert.ok(f.lines.includes("    • s: g  [writes nothing]"), f.lines.join("\n"));
 });
 
 describe("a change to an existing project (#4)", () => {

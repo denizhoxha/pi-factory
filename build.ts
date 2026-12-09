@@ -65,8 +65,9 @@ export function readRecs(root: string): Rec[] {
 
 /** `inFlight`: milestones being built in their own worktree now (graph runs, issue #2); several may be in flight at once. */
 type Live = { running: boolean; current: number; working: boolean; agents: Rec[]; branch: string; gateWatch: { id: string; pass: boolean; at: number } | null; mainId: string; awaiting?: string; cap?: number; inFlight?: string[] };
-const passCount = (out: string) => (out.match(/^\s*(PASS|ok|✓)\b/gm) || []).length;
-const failCount = (out: string) => (out.match(/^\s*(FAIL|not ok|✗)\b/gm) || []).length;
+// A word marker needs a word boundary after it (PASS, not PASSED); ✓ and ✗ are not word characters, so `\b` after them never matches (#13).
+const passCount = (out: string) => (out.match(/^\s*(?:(?:PASS|ok)\b|✓)/gm) || []).length;
+const failCount = (out: string) => (out.match(/^\s*(?:(?:FAIL|not ok)\b|✗)/gm) || []).length;
 
 export function buildView(root: string, plan: any, live: Live) {
   const all = readEvents(root);
@@ -191,3 +192,4 @@ export function healthSignals(recs: Rec[], passCounts: number[], rounds: number)
   return out;
 }
 export const gatePassCount = passCount;
+export const gateFailCount = failCount;

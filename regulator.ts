@@ -28,9 +28,9 @@ export function unwrap(seg: string, depth = 0): string[] {
 export const judged = (cmd: string) => [...new Set([cmd.trim(), ...segments(cmd), ...segments(cmd).flatMap((x) => unwrap(x))])];
 /** A loop that only sleeps and cannot end early is a timer (also from Gojko's regulator). Returns the seconds it would hold, or 0. */
 export function bareWait(cmd: string): number {
-  if (!/\b(?:for|while|until)\b[\s\S]*?\bdo\b[\s\S]*?\bdone\b/.test(cmd) || /\bbreak\b/.test(cmd) || /\b(?:while|until)\s+(?!true\b|:\s)/.test(cmd)) return 0;
+  if (!/\b(?:for|while|until)\b[\s\S]*?\bdo\b[\s\S]*?\bdone\b/.test(cmd) || /\bbreak\b/.test(cmd) || /\bwhile\s+(?!true\b|:(?=[\s;]|$))|\buntil\s+(?!false\b)/.test(cmd)) return 0;
   const sleeps = [...cmd.matchAll(/\bsleep\s+(\d+(?:\.\d+)?)\b/g)].map((m) => Number(m[1])); if (!sleeps.length) return 0;
-  const n = /\bseq\s+(?:1\s+)?(\d+)\b/.exec(cmd); const times = n ? Number(n[1]) : /\bwhile\s+(?:true|:)/.test(cmd) ? Infinity : 0;
+  const n = /\bseq\s+(?:1\s+)?(\d+)\b/.exec(cmd); const times = n ? Number(n[1]) : /\bwhile\s+(?:true|:)|\buntil\s+false\b/.test(cmd) ? Infinity : 0;
   return times * Math.max(...sleeps);
 }
 

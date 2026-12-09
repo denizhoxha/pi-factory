@@ -2,7 +2,7 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { project, read, write } from "../helpers.ts";
-import { DEFAULT_PIPELINE, RECS, STAGE_TEMPLATES, buildView, gatePassCount, healthSignals, pipelineOf, readRecs, saveRec, type Rec } from "../../build.ts";
+import { DEFAULT_PIPELINE, RECS, STAGE_TEMPLATES, buildView, gatePassCount, gateFailCount, healthSignals, pipelineOf, readRecs, saveRec, type Rec } from "../../build.ts";
 
 const T0 = Date.parse("2026-01-01T00:00:00Z");
 const iso = (s: number) => new Date(T0 + s * 1000).toISOString();
@@ -204,9 +204,9 @@ describe("buildView", () => {
   });
 });
 
-// Bug: `\b` after ✓ or ✗ needs a word character next, so "✓ name" and "✗ name" lines are never counted.
-test("gatePassCount counts ✓ lines", { todo: "bug #13" }, () => {
-  assert.equal(gatePassCount("  ✓ adds\n  ✓ subtracts"), 2);
+test("gatePassCount and gateFailCount count ✓ and ✗ lines (#13)", () => {
+  assert.equal(gatePassCount("  ✓ adds\n  ✓ subtracts\nPASSED x"), 2);
+  assert.equal(gateFailCount("  ✗ subtracts\nFAILED y\nFAIL z"), 2);
 });
 
 describe("buildView with several milestones in flight (graph runs, issue #2)", () => {
