@@ -49,6 +49,14 @@
 </figure>
 
 <div style="max-width:820px">
+<h2>Built with itself</h2>
+<p>Parts of pi-factory are built by pi-factory: a pinned copy of the factory plans, tests, gates, reviews and commits a change in a separate clone of this repository. So far that is four bug fixes: <a href="https://github.com/denizhoxha/pi-factory/pull/37">quoting of command arguments</a> (#15) and <a href="https://github.com/denizhoxha/pi-factory/pull/41">three fixes built as parallel milestones</a> (#11, #12, #13). The rest was written by hand. Those runs were driven headless, without the window and without pi, and their model was Claude Opus 5.5 working through an agent relay instead of a model pi calls; the runs found ten problems in the factory, filed as issues. How to do it yourself is in <a href="https://github.com/denizhoxha/pi-factory/blob/main/CONTRIBUTING.md#building-pi-factory-with-pi-factory">CONTRIBUTING.md</a>.</p>
+</div>
+<figure>
+  <img src="img/15-self-hosted-run.png" alt="The Factory window's Build tab for the self-hosted run that fixed three bugs in pi-factory: three milestones delivered, the first one's review with one note, and the first worker of a stopped attempt marked with a cross." width="2880" height="1800">
+  <figcaption><b>A run on pi-factory itself.</b> Three bug fixes as three milestones, each built in its own worktree. The crosses are real: a first attempt stopped to fix the plan, and a gate that was red in the worktree for a reason outside the code (#40). Rendered from that run's own files.</figcaption>
+</figure>
+<div style="max-width:820px">
 <h2>What it is not</h2>
 <ul>
   <li><b>Not a sandbox.</b> The command checks stop honest mistakes, not a determined attacker. Run it in a container if you need isolation.</li>

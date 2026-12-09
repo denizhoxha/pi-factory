@@ -143,4 +143,11 @@ echo '/factory new --change <what>' >> ~/pf-queue/host.in
 - `scripts/self-host/host.mjs` loads the tool's `index.ts` into a stand-in for pi's extension API and reads the human's commands from `host.in` (`/factory …`, `settle`, `start`, `quit`). Every prompt the harness gives the main session, every notification, and the result of each `settle` goes to `host.log`. The outside agent plays the main session: it writes the files each planning stage asks for, then appends `/factory next`.
 - `scripts/self-host/relay-pi.mjs` is started by the factory in place of `pi` for every worker, reviewer and check. It writes the task to `~/pf-queue/tasks/<id>.md` (its folder, the files it may change, the prompt) and waits for `<id>.reply.md`, the worker's final answer. The outside agent does the work in that folder, then writes the reply.
 
+What the first runs taught (issue #7):
+
+- Milestones run at the same time only when the plan gives them `needs` (`"needs": []` for none). Without it they run one after another.
+- A graph run builds milestones in worktrees that get only `node_modules`. Until #40 is fixed, link other ignored folders the suite needs (here `.cache`) into `.worktrees/ms-*` while the run waits, or the baseline is red there.
+- `/factory next` into Test check or Approve, and the test check of a change, say nothing (#30, #32): read `factory/planning.json` (`stage`, `problems`) to see where planning is.
+- `node scripts/self-host/shot.mjs <work clone> <page.html>` renders the window's Build tab from a finished run's files, for the pull request or the docs.
+
 Everything the factory decides by code stays real: the planning checks, Discovery's commands, the test check and its mutants, the baseline, gates, reviews, worktrees and merges. What is not real is pi: no window, no per-worker tool lock (the relay tells the agent which files it may change, and the factory's checks of the diff still run), and no token count or cost from the model. Say so in the pull request.
