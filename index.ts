@@ -32,6 +32,7 @@ import { CHANGE, DISCOVERY, SELF_REFUSAL, holdsSelf, type Mode, type Repo, TESTS
 import { BASE, BUILTIN, bundleView, catalogText, starterKeys, withBundles } from "./bundles.ts";
 import { type Rec, type StageDef, STAGE_TEMPLATES, buildView, gatePassCount, healthSignals, pipelineOf, readRecs, saveRec } from "./build.ts";
 import { flowView, layersFor, refusalView } from "./flowview.ts";
+import { restoreOutside, snapshot as guardTree } from "./treeguard.ts";
 import { type Command, type Flow, type FlowStage, HOOK_EVENTS, MODE_FLOWS, PROJECT_FLOW, RESOLVED, cmd as asCommand, flowPipeline, projectFlow, startFlow, validateFlow } from "./flow.ts";
 import { type StageState, blockedBy, limiter, milestoneGraph, nextInLine, readyToStart, stageGraph, stagesReady } from "./graph.ts";
 
@@ -831,7 +832,12 @@ export default async function (pi: any) {
     if (st.kind === "agent" && st.id !== "testcheck") {
       planning.ran = { stage: st.id, state: "running" }; savePlanning(); log("flow-stage", { stage: st.id, kind: "agent", phase: "start" });
       modelArg = ctx.model?.provider && ctx.model?.id ? `${ctx.model.provider}/${ctx.model.id}` : modelArg;
+      // R6 (bug #59): no worktree here, so the project is copied aside and whatever the session changed outside its
+      // produces is put back afterwards, however it was written.
+      const snap = guardTree(root);
       const r = await runPi(stagePrompt(st.prompt, vars, root), st.produces ? { PI_FACTORY_WORKER_FILES: JSON.stringify([st.produces]) } : {}, `flow ${st.id}`, 20, root, { role: "worker", stage: st.id, skills: st.skills });
+      const back = restoreOutside(root, snap, st.produces ? [st.produces] : []);
+      if (back.length) log("off-plan-reverted", { stage: st.id, paths: back });
       if (!planning?.active || planning.stage !== st.id) return;
       const why = r.code === 0 ? "" : `its session ended with exit ${r.code}`;
       planning.ran = { stage: st.id, state: "done", why }; log("flow-stage", { stage: st.id, kind: "agent", ok: !why, why: why || undefined });

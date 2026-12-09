@@ -4,7 +4,8 @@
  * pi's events. Workers are replaced by test/fixtures/fake-pi.mjs, which the harness starts in place of pi.
  */
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { REPO } from "../helpers.ts";
 
@@ -13,7 +14,8 @@ export const FAKE_WORKER = join(REPO, "test/fixtures/fake-pi.mjs");
 /** The harness starts workers as `<node> <process.argv[1]> …`: point argv[1] at the fake worker. */
 export function useFakeWorker(rules: any[], dir: string): { log: () => any[] } {
   process.argv[1] = FAKE_WORKER;
-  const file = join(dir, ".fake-pi.json");
+  // The script lives outside the project, so nothing the harness guards or commits ever sees it.
+  const file = join(mkdtempSync(join(tmpdir(), "pf-fake-")), ".fake-pi.json"); void dir;
   writeFileSync(file, JSON.stringify(rules)); for (const x of [".uses", ".log"]) writeFileSync(file + x, x === ".uses" ? "{}" : "");
   process.env.FAKE_PI_SCRIPT = file;
   return { log: () => readFileSync(file + ".log", "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) };

@@ -199,3 +199,19 @@ test("J2: a passing beforeCommit hook lets the delivery through", async () => {
   assert.equal(events(dir, "delivered").length, 1);
   assert.equal(events(dir, "hook-refused").length, 0);
 });
+
+test("R6 (bug #59): what an agent stage writes outside its produces is put back, however it was written", async () => {
+  const dir = project({
+    ...own({ stages: [{ id: "research", title: "Research", kind: "agent", before: "interview", prompt: "research.md", produces: "factory/draft/RESEARCH.md" }] }),
+    "factory/stages/research.md": "# Research {idea}\n", "notes.md": "mine\n",
+  });
+  // The fake worker writes as a shell command would: the write tool's guard never sees it.
+  useFakeWorker([{ match: "^# Research", write: { "factory/draft/RESEARCH.md": "found\n", "factory/CONTRACT.md": "# sneaky\n", "notes.md": "changed\n", "scratch/n.txt": "ok\n" }, text: "DONE" }], dir);
+  const f = await loadHarness(); const c = f.ctx(dir);
+  await f.factory("new --product a calculator", c);
+  assert.equal(readFileSync(join(dir, "factory/draft/RESEARCH.md"), "utf8"), "found\n");
+  assert.equal(existsSync(join(dir, "factory/CONTRACT.md")), false, "a file it made outside its produces is removed");
+  assert.equal(readFileSync(join(dir, "notes.md"), "utf8"), "mine\n", "a file it changed is put back");
+  assert.equal(readFileSync(join(dir, "scratch/n.txt"), "utf8"), "ok\n", "scratch/ is its own");
+  assert.deepEqual(events(dir, "off-plan-reverted").map((e) => [e.stage, e.paths]), [["research", ["factory/CONTRACT.md", "notes.md"]]]);
+});
