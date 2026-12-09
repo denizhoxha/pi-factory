@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { tryoutFaults } from "./tryout.ts";
 import { pipelineOf } from "./build.ts";
 import { milestoneGraph, stageGraph } from "./graph.ts";
+import { bundleFaults, bundlePrompt, catalog, installBundles, installedBundles, selfTest } from "./bundles.ts";
 import { type Mode, baselineFaults, changeContractFaults, changePlanFaults, changeTestFiles, checkChangeTests, checkDiscovery, projectMode } from "./brownfield.ts";
 
 const TESTS_FILE = "factory/tests.json";
@@ -32,7 +33,8 @@ export const promptFor = (stage: string, mode: Mode): string => {
 /** A project can replace any built-in prompt with its own copy in factory/stages/<file>. */
 export const promptPath = (file: string, root = "") => {
   const own = root ? join(root, "factory/stages", file) : "";
-  return own && existsSync(own) ? own : join(here, "stages", file);
+  if (own && existsSync(own)) return own;
+  return (root && bundlePrompt(root, file)) || join(here, "stages", file);
 };
 export const stagePrompt = (file: string, vars: Record<string, string>, root = "") =>
   Object.entries(vars).reduce((s, [k, v]) => s.split(`{${k}}`).join(v), readFileSync(promptPath(file, root), "utf8"));
@@ -87,7 +89,7 @@ export const TOOLS = [
   { name: "check", what: "The model runs a named project command from plan.json instead of writing a script.", origin: "From lights-on: commands over scripts." },
 ];
 export function promptList(root: string) {
-  return PROMPTS.map((p) => { const path = promptPath(p.file, root); return { ...p, source: path.startsWith(join(root, "factory")) && root ? "project" : "built-in", text: readFileSync(path, "utf8") }; });
+  return PROMPTS.map((p) => { const path = promptPath(p.file, root); return { ...p, source: root && path.startsWith(join(root, "factory")) ? "project" : root && path.startsWith(join(root, "tools/bundle")) ? "bundle" : "built-in", text: readFileSync(path, "utf8") }; });
 }
 
 const read = (root: string, p: string) => (existsSync(join(root, p)) ? readFileSync(join(root, p), "utf8") : "");
@@ -149,7 +151,13 @@ export async function checkStage(root: string, stage: StageId, exec: Exec): Prom
       if (r.code === 0) p.push(`${f} passes although nothing is implemented, so it tests nothing`);
     }
   }
-  if (stage === "plan") { p.push(...validatePlan(root));
+  if (stage === "plan") {
+    // The plan's bundles are copied into tools/bundle/ now, so what the human approves is what the run will use.
+    let pj: any = null; try { pj = JSON.parse(read(root, "factory/plan.json")); } catch { /* reported by validatePlan */ }
+    p.push(...installBundles(root, pj, catalog()));
+    p.push(...validatePlan(root));
+    // A built-in bundle is tested in pi-factory's CI; a bundle from elsewhere proves its examples here, before approval.
+    if (!p.length) for (const b of installedBundles(root, pj).filter((x) => x.source === "external")) p.push(...await selfTest(root, b, exec));
     // New plans say how a person tries the result; older approved plans without it still run (the harness then goes by the files).
     try { if (JSON.parse(read(root, "factory/plan.json")).tryout === undefined) p.push('plan.json has no "tryout": say how a person starts and tries the finished product (kind web, api, cli or none)'); } catch { /* reported above */ } 
     if (mode === "change" && !p.length) p.push(...await baselineFaults(root, exec)); }
@@ -212,6 +220,7 @@ export function validatePlan(root: string): string[] {
     if (st.kind === "command") { if (!st.run) p.push(`Pipeline stage "${st.id}" needs a "run" command`); const f = String(st.run || "").match(/(tools\/[\w.\-/]+)/); if (f && !existsSync(join(root, f[1]))) p.push(`Pipeline stage "${st.id}" runs ${f[1]}, which does not exist. Write it, or remove the stage`); }
   }
   if (plan.mode === "change") p.push(...changePlanFaults(plan, root));
+  p.push(...bundleFaults(root, plan));
   const listed = changeTestFiles(root);
   const used = new Set<string>(); const ids = new Set<string>();
   for (const m of plan.milestones) {

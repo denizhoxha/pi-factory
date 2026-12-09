@@ -137,6 +137,23 @@ const metrics = { ...M.analyze(entries, events, 0), scope: 'project', sessions: 
       { role: 'tool', text: `harness ran test: \`${ran.test.cmd}\` → exit ${ran.test.code} in ${ran.test.ms} ms` }] },
     `docPath = 'factory/DISCOVERY.md'; cache['doc:' + docPath] = ${safe(readFileSync(join(dir, 'factory/DISCOVERY.md'), 'utf8'))}; tab = 'docs';`);
 }
+// 13 and 14. A plan that chose a bundle (#5), from scripts/sample-bundle: the bundle is installed by the harness's own code,
+// with the tools it was tested with linked in, so the window shows what a real project would. The sample is written by hand.
+{
+  const bu = await import(`${F}/bundles.ts`); const { cpSync, mkdtempSync, symlinkSync } = await import('node:fs'); const { tmpdir } = await import('node:os');
+  const dir = join(mkdtempSync(join(tmpdir(), 'pf-shots-')), 'notes'); cpSync(join(F, 'scripts/sample-bundle'), dir, { recursive: true, filter: (p) => !p.endsWith('README.md') });
+  const tools = join(F, '.cache/bundle-tools/ts-three-tier/node_modules');
+  if (!existsSync(tools)) throw new Error('run `npm run bundle-tools` first: the bundle pictures show the tools as installed');
+  symlinkSync(tools, join(dir, 'node_modules'), 'dir');
+  const raw = JSON.parse(readFileSync(join(dir, 'factory/plan.json'), 'utf8'));
+  const faults = bu.installBundles(dir, raw); if (faults.length) throw new Error(faults.join('; '));
+  const bplan = bu.withBundles(raw, dir);
+  const st = { ...ui.buildState(dir, bplan, { running: false, scanning: false, current: -1, approvals: { ok: false, problems: ['not approved yet'] } }), ...common, name: 'notes', root: '~/code/notes', hasPlan: true,
+    planning: { active: true, idea: 'A notes page in TypeScript: add a note, see the newest first.', stage: 'plan', problems: [] }, flow: pl.flowPreview(bplan), bundles: bu.bundleView(dir, bplan),
+    pipeline: B.pipelineOf(bplan), commands: Object.entries(bplan.commands || {}).map(([name, c]) => ({ name, description: c.description, takesArgs: c.run.includes('{args}') })), build: null };
+  page('13-bundle', st, "cache.flowSel = { t: 'bundle', s: 'ts-three-tier' }; tab = 'flow';");
+  page('14-bundle-gate', st, "cache.flowSel = { t: 'gate', m: 'M1' }; tab = 'flow';");
+}
 page('08-metrics', done, `cache.metrics = ${safe(metrics)}; cache.mScope = 'project'; tab = 'metrics';`);
 console.log('pages written to', out, '·', n, 'sessions in metrics');
 process.exit(0);

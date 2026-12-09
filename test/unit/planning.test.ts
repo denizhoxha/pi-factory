@@ -1,6 +1,7 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
+import { existsSync } from "node:fs";
 import { CONTRACT, REPO, fakeExec, project, read, validPlan, validProject, write } from "../helpers.ts";
 import { PROMPTS, STAGES, checkLight, promptFor, stagesFor, checkStage, deriveWaves, flowPreview, isSlow, listMutants, promptList, promptPath, requirementIds, sourceFiles, stagePrompt, testFiles, validatePlan } from "../../planning.ts";
 
@@ -65,6 +66,14 @@ describe("prompts", () => {
     assert.deepEqual(list.filter((p) => p.source === "project").map((p) => p.file), ["worker.md"]);
     assert.ok(list.find((p) => p.file === "review.md")!.text.length > 100);
     assert.ok(promptList("").every((p) => p.source === "built-in"));
+  });
+  test("a bundle's prompt comes after the project's own copy and before the built-in one", () => {
+    const dir = project({ "factory/plan.json": JSON.stringify({ bundles: ["b@1.0.0"] }), "tools/bundle/b/bundle.json": JSON.stringify({ id: "b", version: "1.0.0", title: "B", stages: { "review.md": "r.md", "worker.md": "w.md" } }),
+      "tools/bundle/b/r.md": "bundle review", "tools/bundle/b/w.md": "bundle worker", "factory/stages/worker.md": "own worker" });
+    assert.equal(stagePrompt("review.md", {}, dir), "bundle review");
+    assert.equal(stagePrompt("worker.md", {}, dir), "own worker");
+    const list = promptList(dir);
+    assert.deepEqual(["review.md", "worker.md", "fix.md"].map((f) => list.find((p) => p.file === f)!.source), ["bundle", "project", "built-in"]);
   });
   test("every prompt and stage file the harness names exists", () => {
     for (const p of PROMPTS) assert.ok(read(REPO, `stages/${p.file}`), p.file);
@@ -131,6 +140,16 @@ describe("checkStage", () => {
     const { tryout, ...old } = validPlan();
     assert.deepEqual(await checkStage(validProject(old), "plan", ex), ['plan.json has no "tryout": say how a person starts and tries the finished product (kind web, api, cli or none)']);
     assert.deepEqual(await checkStage(project({ "factory/plan.json": "{" }), "plan", ex), [`plan.json is not valid JSON: ${(() => { try { JSON.parse("{"); } catch (e: any) { return e.message; } })()}`]);
+  });
+  test("plan: the chosen bundles are installed, checked, and an external one runs its examples", async () => {
+    const dir = validProject(validPlan({ bundles: ["js-plain@1.0.0"] }));
+    assert.deepEqual(await checkStage(dir, "plan", ex), []);
+    assert.ok(existsSync(join(dir, "tools/bundle/js-plain/bundle.json")), "copied at the plan check");
+    assert.deepEqual(await checkStage(validProject(validPlan({ bundles: ["nope@1.0.0"] })), "plan", ex), ['bundle "nope" does not exist. Bundles: js-plain, ts-three-tier', "bundle nope is not installed in tools/bundle/nope (the plan check installs it)"]);
+    const ext = project({ "mine/bundle.json": JSON.stringify({ id: "mine", version: "1.0.0", title: "Mine", rules: [{ id: "r", match: "^rm", decision: "deny", reason: "no" }], examples: [{ check: "command", rule: "r", bad: "ls", good: "ls" }] }) });
+    const was = process.env.PI_FACTORY_BUNDLES; process.env.PI_FACTORY_BUNDLES = ext;
+    try { assert.deepEqual(await checkStage(validProject(validPlan({ bundles: ["mine@1.0.0"] })), "plan", ex), ['mine example "r": the rule does not match its bad example `ls`']); }
+    finally { if (was === undefined) delete process.env.PI_FACTORY_BUNDLES; else process.env.PI_FACTORY_BUNDLES = was; }
   });
   test("stages without checks have no problems", async () => {
     assert.deepEqual(await checkStage(project(), "testcheck", ex), []);

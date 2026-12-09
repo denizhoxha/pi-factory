@@ -1,0 +1,31 @@
+{
+  "id": "ts-three-tier",
+  "version": "1.0.0",
+  "title": "Three-tier web app in TypeScript",
+  "description": "TypeScript in three layers: ui (src/ui) uses api (src/api), api uses data (src/data), never the other way. ESLint after every edit, the layer check at every gate, a reviewer that also judges which layer code belongs in.",
+  "detect": ["package.json", "tsconfig.json"],
+  "layers": { "ui": "src/ui/**", "api": "src/api/**", "data": "src/data/**" },
+  "allow": [["ui", "api"], ["api", "data"]],
+  "lint": [
+    { "files": "**.ts", "run": "node tools/lint.mjs {file}" },
+    { "files": "src/**.ts", "run": "node_modules/.bin/eslint --no-warn-ignored -c tools/bundle/ts-three-tier/eslint.config.mjs {file}" }
+  ],
+  "lintRules": "lint-rules.mjs",
+  "architecture": { "run": "node tools/bundle/ts-three-tier/arch.mjs", "after": "milestone" },
+  "commands": {
+    "architecture": { "run": "node tools/bundle/ts-three-tier/arch.mjs", "description": "Check that every import goes in an allowed direction between the layers" },
+    "typecheck": { "run": "node_modules/.bin/tsc --noEmit -p . 2>&1 | head -30", "description": "Type-check the whole project (first 30 lines)" }
+  },
+  "stages": { "review.md": "prompts/review.md" },
+  "requires": { "devDependencies": { "typescript": "6.0.3", "eslint": "10.16.0", "typescript-eslint": "8.75.0", "dependency-cruiser": "18.9.1" } },
+  "tested": { "node": "22.18", "typescript": "6.0.3", "eslint": "10.16.0", "typescript-eslint": "8.75.0", "dependency-cruiser": "18.9.1" },
+  "examples": [
+    { "check": "architecture", "rule": "ui-to-data", "bad": "examples/ui-imports-data/bad", "good": "examples/ui-imports-data/good", "expect": "the ui layer may not use the data layer. Allowed directions: ui → api, api → data. Go through the api layer instead." },
+    { "check": "architecture", "rule": "data-to-ui", "bad": "examples/data-imports-ui/bad", "good": "examples/ui-imports-data/good", "expect": "the data layer may not use the ui layer" },
+    { "check": "lint", "rule": "ui-no-sql", "file": "src/ui/list.ts", "bad": "export const q = 'SELECT name FROM items';\n", "good": "export const title = 'Items';\n" },
+    { "check": "lint", "rule": "server-no-dom", "file": "src/api/items.ts", "bad": "export const w = (): number => window.innerWidth;\n", "good": "export const w = (): number => 1024;\n" },
+    { "check": "lint", "rule": "@typescript-eslint/no-explicit-any", "file": "src/api/parse.ts", "bad": "export const parse = (s: string): any => JSON.parse(s);\n", "good": "export const parse = (s: string): unknown => JSON.parse(s);\n" },
+    { "check": "lint", "rule": "@typescript-eslint/no-unused-vars", "file": "src/api/sum.ts", "bad": "export const sum = (a: number, b: number): number => { const c = 3; return a + b; };\n", "good": "export const sum = (a: number, b: number): number => a + b;\n" },
+    { "check": "lint", "rule": "eqeqeq", "file": "src/api/same.ts", "bad": "export const same = (a: unknown, b: unknown): boolean => a == b;\n", "good": "export const same = (a: unknown, b: unknown): boolean => a === b;\n" }
+  ]
+}

@@ -1,0 +1,59 @@
+<!-- title: Writing a bundle -->
+<!-- description: How to write a pi-factory bundle: the folder, the manifest, the layer table, examples for every rule, and the quality bar. -->
+<div class="kicker">Writing a bundle</div>
+<h1>Writing a bundle</h1>
+<p class="lead">A bundle is the set of checks a kind of project needs, written and tested once. This page shows how to write one, using the shipped <code>ts-three-tier</code> bundle as the example. The full list of keys is in the <a href="reference.html#manifest">reference</a>.</p>
+<div class="toc"><b>On this page</b><a href="#folder">The folder</a><a href="#layers">Layers</a><a href="#checks">Checks</a><a href="#examples">Examples</a><a href="#bar">The quality bar</a><a href="#use">Using it</a></div>
+
+<h2 id="folder">The folder</h2>
+<p>A bundle is a folder with a <code>bundle.json</code> and the files it names. The shipped ones are in <code>bundles/</code> of pi-factory; your own can live in any folder you list in <code>PI_FACTORY_BUNDLES</code>.</p>
+<pre><code>bundles/ts-three-tier/
+  bundle.json          the manifest
+  arch.mjs             the layer check, run at every gate
+  lint-rules.mjs       rules in the format of tools/lint-rules.mjs
+  eslint.config.mjs    the ESLint rules it turns on
+  prompts/review.md    a reviewer that also judges the layers
+  examples/            a bad and a good project for each layer rule</code></pre>
+<p>When a plan chooses the bundle, the whole folder is copied into the project's <code>tools/bundle/ts-three-tier/</code>. Commands therefore name their files from there: <code>node tools/bundle/ts-three-tier/arch.mjs</code>.</p>
+
+<h2 id="layers">Layers, stated once</h2>
+<p>The layer table is the part a person reads and approves, so it is plain data, not a tool's configuration:</p>
+<pre><code>"layers": { "ui": "src/ui/**", "api": "src/api/**", "data": "src/data/**" },
+"allow":  [["ui", "api"], ["api", "data"]],
+"architecture": { "run": "node tools/bundle/ts-three-tier/arch.mjs", "after": "milestone" }</code></pre>
+<p>Every direction between two layers that <code>allow</code> does not list is forbidden. <code>arch.mjs</code> reads the table and generates the dependency-cruiser rules from it when it runs, so there is no second copy that can drift. Its message names the file, the import, the allowed directions and what to do instead:</p>
+<pre><code>src/ui/page.ts imports src/data/db.ts [architecture] the ui layer may not use the data layer.
+Allowed directions: ui → api, api → data. Go through the api layer instead.</code></pre>
+
+<h2 id="checks">Checks after each edit</h2>
+<p><code>lint</code> works as in the plan: a file pattern and a command, with <code>{file}</code> for the file that was just written. Simple rules that a regular expression can decide go into <code>lintRules</code>, in the format of <code>tools/lint-rules.mjs</code>; the starter linter loads them next to the project's own rules. Every message says what to do instead:</p>
+<pre><code>{ name: 'ui-no-sql', files: /^src\/ui\/.*\.tsx?$/, check: (src) =&gt; …
+  message: 'SQL in the UI layer. Ask the api layer for the data; only the data layer talks to the database.' }</code></pre>
+<p>Run tools from <code>node_modules/.bin/</code>, not through <code>npx</code>: <code>npx</code> may download, and the starter rules deny it. List the tools in <code>requires.devDependencies</code> with the exact versions you tested, and the same versions in <code>tested</code>. The harness gives the project one command, <code>bundle-tools</code>, that installs exactly those.</p>
+
+<h2 id="examples">Examples: one bad, one good, for every rule</h2>
+<p>Each rule, lint and architecture check comes with an example that must be reported and one that must pass:</p>
+<pre><code>"examples": [
+  { "check": "architecture", "rule": "ui-to-data", "bad": "examples/ui-imports-data/bad", "good": "examples/ui-imports-data/good",
+    "expect": "the ui layer may not use the data layer. Allowed directions: ui → api, api → data." },
+  { "check": "lint", "rule": "eqeqeq", "file": "src/api/same.ts",
+    "bad": "export const same = (a: unknown, b: unknown): boolean =&gt; a == b;\n",
+    "good": "export const same = (a: unknown, b: unknown): boolean =&gt; a === b;\n" },
+  { "check": "command", "rule": "no-network", "bad": "npm install left-pad", "good": "npm test" }
+]</code></pre>
+<ul>
+  <li><b>lint</b>: the text is written to <code>file</code> in a scratch copy of the project's <code>tools/</code>, and every lint entry of the bundle that covers the file runs. The bad text must fail with the rule's name in the output; the good text must pass.</li>
+  <li><b>architecture</b>: the folder is a small project. The bad one must fail with <code>expect</code> in the output; the good one must pass.</li>
+  <li><b>command</b>: the rule's regular expression must match the bad command and not the good one.</li>
+</ul>
+
+<h2 id="bar">The quality bar</h2>
+<ul>
+  <li>Every rule has a bad and a good example. A rule, a lint or an architecture check without one is a fault in the manifest, so the bundle cannot be chosen.</li>
+  <li>Every message says what to do instead.</li>
+  <li>The bundle says which tool versions it was tested with, and installs only those.</li>
+  <li>Built-in bundles run all their examples in pi-factory's CI (<code>test/unit/bundles.test.ts</code>), with the real tools. A bundle from <code>PI_FACTORY_BUNDLES</code> runs them at the plan check, before you can approve.</li>
+</ul>
+
+<h2 id="use">Using it</h2>
+<p>The plan stage lists every bundle whose manifest is sound, and marks the ones whose <code>detect</code> files exist in the project. The planner proposes one in <code>plan.json</code>, <code>"bundles": ["ts-three-tier@1.0.0"]</code>; the plan check copies it into <code>tools/bundle/</code> and checks it; you see it in the <a href="window.html">Flow tab</a> and approve it with the plan. Bundles combine, as long as no two set the same command, rule, prompt, <code>tryout</code>, <code>pipeline</code> or <code>layers</code>.</p>

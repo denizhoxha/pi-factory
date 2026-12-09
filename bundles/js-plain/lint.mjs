@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Project linter, run by the harness after every edit:  node tools/lint.mjs <file>...
-// Generic checks live here. Project-specific rules live in tools/lint-rules.mjs (optional), as:
+// Generic checks live here. Project-specific rules live in tools/lint-rules.mjs (optional), and the rules of the plan's
+// bundles in tools/bundle/<id>/lint-rules.mjs, as:
 //   export default [{ name: 'logic-no-dom', files: /^src\/cube\.js$/, check(src, file) { return [{ line: 3, message: '…' }]; } }];
 // A rule should encode a decision from the contract or a mistake that was actually made, and say what to do instead.
-import { readFileSync, writeFileSync, mkdtempSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdtempSync, existsSync, readdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, basename, extname } from 'node:path';
@@ -35,10 +36,11 @@ const GENERIC = [
 ];
 
 let project = [];
-const rulesFile = join(process.cwd(), 'tools/lint-rules.mjs');
-if (existsSync(rulesFile)) {
-  try { project = (await import(pathToFileURL(rulesFile).href)).default || []; }
-  catch (e) { report('tools/lint-rules.mjs', 1, 'lint-rules', `cannot load: ${e.message}`); }
+const bundleDir = join(process.cwd(), 'tools/bundle');
+const ruleFiles = ['tools/lint-rules.mjs', ...(existsSync(bundleDir) ? readdirSync(bundleDir).sort().map((b) => `tools/bundle/${b}/lint-rules.mjs`) : [])];
+for (const f of ruleFiles.filter((x) => existsSync(join(process.cwd(), x)))) {
+  try { project.push(...((await import(pathToFileURL(join(process.cwd(), f)).href)).default || [])); }
+  catch (e) { report(f, 1, 'lint-rules', `cannot load: ${e.message}`); }
 }
 
 for (const file of process.argv.slice(2)) {

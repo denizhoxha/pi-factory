@@ -6,11 +6,13 @@
     "metrics.ts",
     "build.ts",
     "tryout.ts",
-    "starter/lint.mjs",
+    "bundles/js-plain/lint.mjs",
     "capabilities.ts",
     "allowlist.ts",
     "brownfield.ts",
-    "graph.ts"
+    "graph.ts",
+    "bundles.ts",
+    "bundles/ts-three-tier/lint-rules.mjs"
   ],
   "ratchet": {
     "index.ts": {
