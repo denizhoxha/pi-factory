@@ -52,6 +52,11 @@ export type Flow = {
   pipeline?: { add: any[] };
   /** Written by resolveFlow: this flow's reference, then its parent's, down to the flow it all extends. */
   chain?: string[];
+  /**
+   * Written by resolveFlow (#96): what this flow, or one it extends, says that the engine cannot read as it is written: a key
+   * it does not know, or a list that is not a list. flowFaults refuses each.
+   */
+  shape?: string[];
 };
 type Raw = Omit<Flow, "stages"> & { stages: StagePatch[] };
 /** Reads a flow by reference; `compatible` when the reference comes from an `extends` (versionFits). */
@@ -81,6 +86,71 @@ export function readFlow(ref: string, dir = FLOWS, compatible = false): Raw {
   return raw;
 }
 
+/**
+ * Every key the engine reads in a flow file (#96). A key that is not here does nothing, so a flow that has one is refused:
+ * what a flow says it does must be what runs.
+ */
+export const FLOW_KEYS = ["id", "version", "title", "description", "extends", "stages", "flowSources", "hooks", "pipeline"] as const;
+/** A planning stage, as a flow or a patch of one writes it. */
+export const STAGE_KEYS = ["id", "before", "title", "kind", "prompt", "run", "produces", "checks", "skills", "beforeAccept"] as const;
+/** A check or a hook written as an object. */
+export const COMMAND_KEYS = ["run", "about", "timeoutSec"] as const;
+export const HOOK_KEYS = ["beforeCommit", "on"] as const;
+/** A build stage of `pipeline.add` (StageDef in build.ts). */
+export const BUILD_STAGE_KEYS = ["id", "title", "kind", "prompt", "run", "skills", "blocking", "only", "needs", "rounds", "fixCycles"] as const;
+
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+/** The keys of a flow file, as it is written, that the engine does not know: each named with where it is and what is allowed there. */
+export function unknownKeys(raw: unknown): string[] {
+  const out: string[] = [];
+  const see = (v: unknown, allowed: readonly string[], what: string, are: string) => {
+    for (const k of isObject(v) ? Object.keys(v) : []) if (!allowed.includes(k)) out.push(`${what} has the key "${k}", which the engine does not know; ${are} ${allowed.join(", ")}`);
+  };
+  const commands = (v: unknown, what: string) => { for (const c of list(v)) see(c, COMMAND_KEYS, what, "written as an object it has"); };
+  const flow = isObject(raw) ? raw : {};
+  see(flow, FLOW_KEYS, "the flow", "a flow's keys are");
+  for (const st of list(flow.stages).filter(isObject)) {
+    const name = `stage "${st.id}"`;
+    see(st, STAGE_KEYS, name, "a stage's keys are");
+    commands(st.checks, `a check of ${name}`); commands(st.beforeAccept, `a beforeAccept hook of ${name}`);
+  }
+  see(flow.hooks, HOOK_KEYS, "hooks", "its keys are");
+  if (isObject(flow.hooks)) {
+    commands(flow.hooks.beforeCommit, "a beforeCommit hook");
+    for (const [e, hs] of Object.entries(isObject(flow.hooks.on) ? flow.hooks.on : {})) commands(hs, `a hook on "${e}"`);
+  }
+  see(flow.pipeline, ["add"], "pipeline", "its only key is");
+  for (const st of list(isObject(flow.pipeline) ? flow.pipeline.add : []).filter(isObject)) see(st, BUILD_STAGE_KEYS, `pipeline.add stage "${st.id}"`, "a build stage's keys are");
+  return out;
+}
+
+const COMMANDS = "commands, each a string or { run, about, timeoutSec }";
+/**
+ * A flow file with every value left out that should be a list (or an object) and is not, and a fault for each (#96): a
+ * draft with `"beforeCommit": { … }` is refused in plain words, instead of failing somewhere inside the engine.
+ */
+function readable(raw: Raw): { flow: Raw; faults: string[] } {
+  const faults: string[] = [];
+  const keep = (o: any, where: string, lists: Record<string, string>, objects: Record<string, string> = {}) => {
+    const out = { ...o };
+    for (const [k, of] of Object.entries(lists)) if (o[k] != null && !Array.isArray(o[k])) { faults.push(`${where}${k} must be a list of ${of}`); delete out[k]; }
+    for (const [k, of] of Object.entries(objects)) if (o[k] != null && !isObject(o[k])) { faults.push(`${where}${k} must be an object with ${of}`); delete out[k]; }
+    return out;
+  };
+  const flow = keep(raw, "", { stages: "stages" }, { hooks: "beforeCommit and on", pipeline: "add" });
+  flow.stages = list(flow.stages).filter((st, i) => isObject(st) || (faults.push(`stages[${i}] must be a stage: an object with an id`), false))
+    .map((st: any) => keep(st, `stage "${st.id}": `, { checks: `check names or ${COMMANDS}`, beforeAccept: COMMANDS, skills: "paths" }));
+  if (flow.hooks) {
+    flow.hooks = keep(flow.hooks, "hooks.", { beforeCommit: COMMANDS }, { on: "a list of commands for each event" });
+    if (flow.hooks.on) flow.hooks.on = keep(flow.hooks.on, "hooks.on.", Object.fromEntries(Object.keys(flow.hooks.on).map((e) => [e, COMMANDS])));
+  }
+  if (flow.pipeline) flow.pipeline = keep(flow.pipeline, "pipeline.", { add: "build stages" });
+  return { flow, faults };
+}
+/** Everything in a flow file, as it is written, that the engine cannot read: a list that is not a list, a key it does not know. */
+export const writtenFaults = (raw: unknown): string[] => (isObject(raw) ? [...readable(raw as Raw).faults, ...unknownKeys(raw)] : []);
+
 const full = (s: StagePatch): FlowStage => {
   const { before: _, ...rest } = s;
   return { ...rest, title: s.title ?? s.id, kind: s.kind ?? "ask", prompt: s.prompt ?? "", produces: s.produces ?? "", checks: [...(s.checks || [])] };
@@ -101,13 +171,18 @@ function addHooks(a: Hooks = {}, b: Hooks = {}): Hooks | undefined {
 }
 
 /** A flow with its `extends` chain applied. Throws on a cycle or a `before` that names no stage. */
-export function resolveFlow(raw: Raw, load: Loader = (ref, compatible) => readFlow(ref, FLOWS, compatible), seen: string[] = []): Flow {
+export function resolveFlow(written: Raw, load: Loader = (ref, compatible) => readFlow(ref, FLOWS, compatible), seen: string[] = []): Flow {
+  const raw = readable(written).flow;
   const me = `${raw.id}@${raw.version}`;
   if (seen.includes(me)) throw new Error(`flow ${[...seen, me].join(" → ")} extends itself`);
   const { stages: patches, ...head } = raw;
-  if (!raw.extends) return { ...head, chain: [me], stages: patches.map(full) };
+  // A flow further down the chain is named, so the fault says which file to change.
+  const mine = writtenFaults(written).map((f) => (seen.length ? `in ${me}: ${f}` : f));
+  if (!raw.extends) return { ...head, chain: [me], ...(mine.length ? { shape: mine } : {}), stages: patches.map(full) };
   const parent = resolveFlow(load(raw.extends, true), load, [...seen, me]);
   head.chain = [me, ...parent.chain!];
+  const shape = [...mine, ...(parent.shape || [])];
+  if (shape.length) head.shape = shape;
   const stages = parent.stages.map((s) => ({ ...s, checks: [...s.checks] }));
   const hooks = addHooks(parent.hooks, raw.hooks); const add = [...(parent.pipeline?.add || []), ...(raw.pipeline?.add || [])];
   Object.assign(head, { hooks, pipeline: add.length ? { add } : undefined });
@@ -142,10 +217,19 @@ export function packPaths<T>(raw: T, id: string): T {
   const walk = (v: any): any => typeof v === "string" ? v.split("{pack}").join(dir) : Array.isArray(v) ? v.map(walk) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)])) : v;
   return walk(raw);
 }
+/**
+ * A pack may write a prompt as `{pack}/stages/x.md` (#96): it means `x.md`, which is looked up in the pack's stages/ folder
+ * after the project's own factory/stages/, so the project can still replace it.
+ */
+export function barePrompts<T extends { stages?: any[]; pipeline?: { add?: any[] } }>(raw: T, id: string): T {
+  const at = `${INSTALLED_FLOWS}/${id}/stages/`;
+  const bare = (st: any) => (st && typeof st.prompt === "string" && st.prompt.startsWith(at) && !st.prompt.slice(at.length).includes("/") ? { ...st, prompt: st.prompt.slice(at.length) } : st);
+  return { ...raw, ...(Array.isArray(raw.stages) ? { stages: raw.stages.map(bare) } : {}), ...(Array.isArray(raw.pipeline?.add) ? { pipeline: { ...raw.pipeline, add: raw.pipeline!.add!.map(bare) } } : {}) };
+}
 /** Reads a flow for a project: its copy in tools/flow/<id>/ when there is one, else the shipped flow. */
 export const loaderFor = (root: string): Loader => (ref, compatible = false) => {
   const id = parseRef(ref)?.id;
-  return id && existsSync(join(root, INSTALLED_FLOWS, id, "flow.json")) ? packPaths(readFlow(ref, join(root, INSTALLED_FLOWS), compatible), id) : readFlow(ref, FLOWS, compatible);
+  return id && existsSync(join(root, INSTALLED_FLOWS, id, "flow.json")) ? barePrompts(packPaths(readFlow(ref, join(root, INSTALLED_FLOWS), compatible), id), id) : readFlow(ref, FLOWS, compatible);
 };
 /** A flow reference resolved the way a project sees it. Throws as readFlow and resolveFlow do. */
 export const resolveFor = (root: string, ref: string): Flow => { const load = loaderFor(root); return resolveFlow(load(ref), load); };
@@ -188,7 +272,9 @@ const BUILT_IN = ["testcheck", "approve"];
  * commands without a command, hooks on events the engine does not have, build stages it cannot run.
  */
 export function flowFaults(flow: Flow, checks: string[], promptExists: (file: string) => boolean, skillExists: (path: string) => boolean = () => true): string[] {
-  const out: string[] = []; const ids = new Set<string>();
+  const out: string[] = [...(flow.shape || [])]; const ids = new Set<string>();
+  // A prompt is a file name, looked up in the project, then the packs, then pi-factory: a path finds nothing (#96).
+  const asPath = (p: string) => (p.includes("/") ? `: write the prompt as the bare file name ${p.split("/").pop()}; it is looked up in factory/stages/, then in the stages/ folder of the flow's packs, then in pi-factory's own` : "");
   for (const s of flow.stages) {
     if (ids.has(s.id)) out.push(`stage "${s.id}" appears twice`);
     ids.add(s.id);
@@ -197,7 +283,7 @@ export function flowFaults(flow: Flow, checks: string[], promptExists: (file: st
       if (typeof c === "string") { if (!checks.includes(c)) out.push(`stage "${s.id}" names the check "${c}", which does not exist`); }
       else if (badCommand(c)) out.push(`stage "${s.id}" has a check without a command to run`);
     }
-    if (s.prompt && !promptExists(s.prompt)) out.push(`stage "${s.id}" sends the prompt ${s.prompt}, which does not exist`);
+    if (s.prompt && !promptExists(s.prompt)) out.push(`stage "${s.id}" sends the prompt ${s.prompt}, which does not exist${asPath(s.prompt)}`);
     if (!BUILT_IN.includes(s.id)) {
       if (s.kind === "command" && badCommand(s.run || "")) out.push(`stage "${s.id}" is a command stage without a command to run`);
       if (s.kind === "agent" && !s.prompt) out.push(`stage "${s.id}" is an agent stage without a prompt`);
@@ -216,7 +302,7 @@ export function flowFaults(flow: Flow, checks: string[], promptExists: (file: st
     if (!p?.id || pids.has(p.id)) out.push(`pipeline.add has a stage without an id, or the id "${p?.id}" twice`);
     pids.add(p?.id);
     if (p?.kind === "command" ? badCommand(p.run || "") : p?.kind === "agent" ? !p.prompt || !promptExists(p.prompt) : true)
-      out.push(`pipeline.add stage "${p?.id}" needs kind "command" with run, or kind "agent" with a prompt that exists`);
+      out.push(`pipeline.add stage "${p?.id}" needs kind "command" with run, or kind "agent" with a prompt that exists${p?.kind === "agent" && p.prompt ? asPath(String(p.prompt)) : ""}`);
     for (const k of p?.skills || []) if (!skillExists(k)) out.push(`pipeline.add stage "${p.id}" uses the skill ${k}, which does not exist`);
   }
   return out;

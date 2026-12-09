@@ -58,7 +58,9 @@
     },
     "flow.ts": {
       "tests": [
-        "test/unit/flows.test.ts"
+        "test/unit/flows.test.ts",
+        "test/unit/flow-keys.test.ts",
+        "test/unit/packs.test.ts"
       ],
       "score": 100
     }

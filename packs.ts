@@ -18,7 +18,7 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseRef } from "./bundles.ts";
-import { FLOWS, INSTALLED_FLOWS, versionFits } from "./flow.ts";
+import { FLOWS, INSTALLED_FLOWS, versionFits, writtenFaults } from "./flow.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 /** The manifest of a pack, next to its flow.json. */
@@ -90,6 +90,8 @@ export function packFaults(dir: string): string[] {
   if (!m.title) p.push(`${at("title")} is missing`);
   if (!f) p.push(`${at("flow.json")} is missing or not valid JSON`);
   else for (const k of ["id", "version", "extends"] as const) if (f[k] !== m[k]) p.push(`${at(k)} is ${JSON.stringify(m[k])} in ${PACK} but ${JSON.stringify(f[k])} in flow.json`);
+  // A key the engine does not read does nothing: a pack that has one would promise a step it does not run (#96).
+  p.push(...writtenFaults(f).map((x) => `${at("flow.json")}: ${x}`));
   if (m.extends !== undefined && !parseRef(m.extends)) p.push(`${at("extends")} must be a flow reference like standard@1.0.0`);
   const inside = (x: unknown) => typeof x === "string" && x !== "" && !isAbsolute(x) && !relative(dir, resolve(dir, x)).startsWith("..");
   for (const s of m.sources === undefined ? [] : Array.isArray(m.sources) ? m.sources : [null]) {

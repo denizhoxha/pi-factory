@@ -133,6 +133,17 @@ test("#88: a light plan starts in a folder that was never planned in, and can be
   assert.match(lastNote(f), /^factory: approved \d+ files/);
 });
 
+test("#96: a project flow with a key the engine does not know, or a hook that is not a list, starts no planning", async () => {
+  const dir = project({ [PROJECT_FLOW]: JSON.stringify({ extends: "standard@1.0.0", stages: [{ id: "contract", extraAsk: [{ title: "Intake brief" }] }], hooks: { beforeCommit: { run: "true" } } }) });
+  const f = await loadHarness();
+  await f.factory("new --product a calculator", f.ctx(dir));
+  assert.equal(lastNote(f), "factory: the flow factory/flow.json is refused, it would break the factory's rules:\n"
+    + "- shape: hooks.beforeCommit must be a list of commands, each a string or { run, about, timeoutSec }\n"
+    + '- shape: stage "contract" has the key "extraAsk", which the engine does not know; a stage\'s keys are id, before, title, kind, prompt, run, produces, checks, skills, beforeAccept');
+  assert.equal(existsSync(join(dir, "factory/planning.json")), false);
+  assert.equal(events(dir, "flow-refused")[0].faults.length, 2);
+});
+
 test("#95: a light plan in a project planned with a flow keeps the flow, and numbers its requirements after the contract's", async () => {
   const STANDARD = json(join(import.meta.dirname, "../.."), "flows/standard/flow.json");
   const flow = { ...STANDARD, id: "acme", chain: ["acme@1.0.0", "standard@1.0.0"], pipeline: { add: [{ id: "licence", title: "Licence header", kind: "command", run: "true" }] } };
