@@ -67,6 +67,26 @@ export function resolveFlow(raw: Raw, load: (ref: string) => Raw = (ref) => read
 /** The resolved flow of a planning mode. */
 export const flowFor = (mode: Mode): Flow => resolveFlow(readFlow(MODE_FLOWS[mode]));
 
+/** Where a project's own copies of flows live (packs are copied here, #51): approved and locked with the rest of tools/. */
+export const INSTALLED_FLOWS = "tools/flow";
+/** The flow a project plans with, resolved when planning starts: locked from then on, and hashed at approval (#46). */
+export const RESOLVED = "factory/flow.resolved.json";
+
+/** Reads a flow for a project: its copy in tools/flow/<id>/ when there is one, else the shipped flow. */
+export const loaderFor = (root: string) => (ref: string): Raw => {
+  const id = parseRef(ref)?.id;
+  return id && existsSync(join(root, INSTALLED_FLOWS, id, "flow.json")) ? readFlow(ref, join(root, INSTALLED_FLOWS)) : readFlow(ref);
+};
+/** A flow reference resolved the way a project sees it. Throws as readFlow and resolveFlow do. */
+export const resolveFor = (root: string, ref: string): Flow => { const load = loaderFor(root); return resolveFlow(load(ref), load); };
+
+/** The flow a project plans with: the copy resolved when its planning started, or, before that, its mode's shipped flow. */
+export function projectFlow(root: string, mode: Mode): Flow {
+  const f = join(root, RESOLVED);
+  if (existsSync(f)) { try { return JSON.parse(readFileSync(f, "utf8")); } catch { /* unreadable: the mode's shipped flow, which keeps every check */ } }
+  return flowFor(mode);
+}
+
 /** Shape faults of a resolved flow: duplicate ids, unknown kinds and checks, prompt files that do not exist. */
 export function flowFaults(flow: Flow, checks: string[], promptExists: (file: string) => boolean): string[] {
   const out: string[] = []; const ids = new Set<string>();
@@ -76,6 +96,46 @@ export function flowFaults(flow: Flow, checks: string[], promptExists: (file: st
     if (!(KINDS as readonly string[]).includes(s.kind)) out.push(`stage "${s.id}" has kind "${s.kind}"; a stage is ${KINDS.join(", ")}`);
     for (const c of s.checks) if (!checks.includes(c)) out.push(`stage "${s.id}" names the check "${c}", which does not exist`);
     if (s.prompt && !promptExists(s.prompt)) out.push(`stage "${s.id}" sends the prompt ${s.prompt}, which does not exist`);
+  }
+  return out;
+}
+
+/**
+ * What the engine needs of every flow (#46): each entry is a rule of #43 and the stages and checks that hold it. A flow may
+ * add stages and checks around these; it cannot leave one out. `any` lists alternatives: one of them must be complete.
+ */
+export const CORE_STAGES = ["contract", "tests", "testcheck", "plan", "approve"] as const;
+const STAGE_RULE: Record<(typeof CORE_STAGES)[number], { rule: string; why: string }> = {
+  contract: { rule: "R2", why: "so there are no numbered requirements to test" },
+  tests: { rule: "R2", why: "so no requirement gets a test" },
+  testcheck: { rule: "R3", why: "so no test would be tested" },
+  plan: { rule: "R1", why: "so nothing says which files are approved and locked" },
+  approve: { rule: "R8", why: "so nobody would approve before the build" },
+};
+const NEEDED: { stage: string; rule: string; any: string[][]; why: string }[] = [
+  { stage: "contract", rule: "R2", any: [["requirements-numbered"]], why: "the requirements would not have to be numbered" },
+  { stage: "tests", rule: "R2", any: [["tests-cover-requirements"], ["tests-change"]], why: "a requirement could go without a test" },
+  { stage: "tests", rule: "R3", any: [["tests-fail-first"], ["tests-change"]], why: "a test could pass before anything is built" },
+  { stage: "plan", rule: "R1", any: [["plan-valid"]], why: "a plan could leave files out of what is approved and locked" },
+];
+
+/**
+ * Why a resolved flow may not run, each fault starting with the rule it would break (R1 … R8), or "shape" for a flow
+ * the engine cannot read. Empty: the flow keeps every rule. The checks and prompts it names are checked by flowFaults.
+ */
+export function validateFlow(flow: Flow, checks: string[], promptExists: (file: string) => boolean): string[] {
+  const out = flowFaults(flow, checks, promptExists).map((f) => `shape: ${f}`);
+  const ids = flow.stages.map((s) => s.id);
+  for (const c of CORE_STAGES) if (!ids.includes(c)) out.push(`${STAGE_RULE[c].rule}: this flow has no "${c}" stage, ${STAGE_RULE[c].why}`);
+  const at = CORE_STAGES.map((c) => ids.indexOf(c)).filter((i) => i >= 0);
+  if (at.some((i, n) => n > 0 && i < at[n - 1])) out.push(`R8: the stages ${CORE_STAGES.join(", ")} must come in that order`);
+  const last = flow.stages.at(-1);
+  if (ids.includes("approve") && last?.id !== "approve") out.push(`R8: "approve" must be the last stage, so nothing runs after the human approved`);
+  const approve = flow.stages.find((s) => s.id === "approve");
+  if (approve && approve.kind !== "human") out.push(`R8: "approve" must be a human stage, not ${approve.kind}: only a person approves`);
+  for (const n of NEEDED) {
+    const st = flow.stages.find((s) => s.id === n.stage); if (!st) continue;
+    if (!n.any.some((set) => set.every((c) => st.checks.includes(c)))) out.push(`${n.rule}: the "${n.stage}" stage needs the check ${n.any.map((x) => x.join(" + ")).join(" or ")}; without it ${n.why}`);
   }
   return out;
 }

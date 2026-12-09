@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { tryoutFaults } from "./tryout.ts";
 import { pipelineOf } from "./build.ts";
 import { milestoneGraph, stageGraph } from "./graph.ts";
-import { flowFor } from "./flow.ts";
+import { flowFor, projectFlow } from "./flow.ts";
 import { bundleFaults, bundlePrompt, catalog, installBundles, installedBundles, selfTest } from "./bundles.ts";
 import { type Mode, baselineFaults, changeContractFaults, changePlanFaults, changeTestFiles, checkChangeTests, checkDiscovery, projectMode } from "./brownfield.ts";
 
@@ -177,9 +177,9 @@ export const CHECKS: Record<string, Check> = {
   "plan-baseline": { about: "The existing suite (the baseline) is green before the change", ifClean: true, run: ({ root, exec }) => baselineFaults(root, exec) },
 };
 
-/** Problems that block leaving a stage: its flow's checks, in order. An empty list means the output is acceptable to code; the human still decides. */
+/** Problems that block leaving a stage: the checks of the project's flow (flow.ts projectFlow), in order. An empty list means the output is acceptable to code; the human still decides. */
 export async function checkStage(root: string, stage: StageId, exec: Exec): Promise<string[]> {
-  const st = flowFor(projectMode(root)).stages.find((s) => s.id === stage);
+  const st = projectFlow(root, projectMode(root)).stages.find((s) => s.id === stage);
   const p: string[] = [];
   for (const name of st?.checks || []) {
     const c = CHECKS[name];

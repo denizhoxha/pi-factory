@@ -50,9 +50,10 @@ test("planning: stage by stage, checked by code; approval locks the files", asyn
   await f.factory("next", c);
   assert.equal(JSON.parse(readFileSync(join(dir, "factory/planning.json"), "utf8")).stage, "approve");
   await f.factory("approve", f.ctx(dir, { hasUI: true }));
-  assert.match(lastNote(f), /factory: approved 4 files/);
+  // The flow the project planned with is approved and locked with the rest (#46).
+  assert.match(lastNote(f), /factory: approved 5 files/);
   assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(dir, "factory/approvals.json"), "utf8")).files).sort(),
-    ["factory/CONTRACT.md", "factory/acceptance/m1.test.mjs", "factory/plan.json", "tools/lint.mjs"]);
+    ["factory/CONTRACT.md", "factory/acceptance/m1.test.mjs", "factory/flow.resolved.json", "factory/plan.json", "tools/lint.mjs"]);
 
   // Approved: the locked files are refused to the model, by tool and by shell.
   assert.match((await call("write", { path: "factory/CONTRACT.md" })).reason, /factory\/CONTRACT\.md is locked/);
