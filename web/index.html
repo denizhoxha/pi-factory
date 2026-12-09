@@ -31,9 +31,21 @@
   button:disabled { opacity: .45; cursor: default; }
   button.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
   html, body { height: 100%; } body { display: flex; flex-direction: column; }
-  main { flex: 1; min-height: 0; display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 14px; padding: 14px 16px; align-items: stretch; }
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 14px; padding: 10px 16px 14px; align-items: stretch; }
   main > section { min-height: 0; overflow: auto; }
   main > section.panel { display: flex; flex-direction: column; overflow: hidden; }
+  /* The left column (#91): the planning panel scrolls on its own and keeps the current stage's buttons at its bottom edge;
+     the panels under it share what is left and scroll together. */
+  main > section#left { display: flex; flex-direction: column; gap: 14px; overflow: hidden; }
+  #attnPanel { flex: none; }
+  #planPanel { flex: 0 1 auto; min-height: 150px; display: flex; flex-direction: column; overflow: hidden; }
+  #planPanel > h2 { flex: none; }
+  #planning { flex: 1 1 auto; min-height: 0; overflow: auto; --shade: rgba(0, 0, 0, .28);
+    background: linear-gradient(var(--panel) 40%, transparent) top / 100% 28px no-repeat local, linear-gradient(transparent, var(--panel) 60%) bottom / 100% 28px no-repeat local,
+      linear-gradient(var(--shade), transparent) top / 100% 9px no-repeat scroll, linear-gradient(transparent, var(--shade)) bottom / 100% 9px no-repeat scroll; }
+  #planAct { flex: none; border-top: 1px solid var(--line); margin-top: 8px; padding-top: 8px; } #planAct:empty { display: none; } #planAct .row:last-child { margin-bottom: 0; }
+  #leftRest { flex: 1 1 96px; min-height: 96px; overflow: auto; display: flex; flex-direction: column; gap: 14px; } #leftRest > .panel { flex: none; }
+  .stage.fold { cursor: pointer; } .stage.fold:hover { color: var(--blue); }
   #view { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
   .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
   .ms { display: grid; grid-template-columns: 86px minmax(0, 1fr); gap: 1px 10px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 7px; margin-bottom: 7px; cursor: pointer; }
@@ -42,7 +54,8 @@
   .ms .meta { grid-column: 2; display: flex; gap: 10px; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
   .bar { height: 5px; border-radius: 3px; background: var(--blue); min-width: 2px; }
   .barrow { grid-column: 1 / -1; display: grid; grid-template-columns: 62px 1fr 56px; margin-top: 3px; gap: 6px; align-items: center; font-size: 11px; color: var(--muted); }
-  .tabs { display: flex; gap: 4px; margin-bottom: 10px; flex-wrap: nowrap; overflow-x: auto; flex: none; } .tabs button { white-space: nowrap; }
+  /* The tab bar spans the window, above both columns: a tab is at the same place whether the left column shows or not (#98), and a row that is too long wraps (#91). */
+  .tabs { display: flex; gap: 4px; padding: 10px 16px 0; flex-wrap: wrap; flex: none; } .tabs button { white-space: nowrap; }
   .tabs button.on { background: var(--blue-bg); color: var(--blue); border-color: var(--blue); font-weight: 600; }
   pre { margin: 0; padding: 10px; background: var(--code); border-radius: 6px; overflow: auto; flex: 1; min-height: 120px; font: 12px/1.45 ui-monospace, Menlo, monospace; white-space: pre; }
   .diff span { display: block; padding: 0 4px; } .diff .a { background: var(--add); } .diff .d { background: var(--del); } .diff .h { color: var(--blue); font-weight: 600; margin-top: 6px; }
@@ -95,7 +108,16 @@
   .msg.user { align-self: flex-end; background: var(--blue-bg); } .msg.assistant { align-self: flex-start; background: var(--code); }
   .msg.tool { align-self: flex-start; color: var(--muted); font: 11px/1.4 ui-monospace, Menlo, monospace; padding: 0 14px; max-width: 100%; opacity: .85; }
   .chatbar { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; margin-top: 8px; }
-  .docs { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 14px; flex: 1; min-height: 0; }
+  .docs { display: grid; grid-template-columns: 272px minmax(0, 1fr); gap: 14px; flex: 1; min-height: 0; }
+  /* Documents, by stage of the flow (#89): the stage's number and title, its documents, then its checks. */
+  .dstage { display: flex; align-items: center; gap: 6px; margin: 12px 0 3px; font-size: 12px; } .dstage:first-child { margin-top: 0; }
+  .dstage .num { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--line); display: grid; place-items: center; font-size: 10px; color: var(--muted); }
+  .dstage.done .num { border-color: var(--green); background: var(--green-bg); color: var(--green); } .dstage.now .num { border-color: var(--blue); background: var(--blue); color: #fff; }
+  .dstage b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; } .dstage.todo b { color: var(--muted); }
+  .dstage .kind { font-size: 11px; color: var(--muted); white-space: nowrap; } .dstage .icon { margin-left: auto; }
+  details.dchk { margin: 1px 0 2px 8px; font-size: 11.5px; } details.dchk summary { cursor: pointer; color: var(--muted); padding: 2px 0; }
+  details.dchk summary.ok { color: var(--green); } details.dchk summary.bad { color: var(--red); font-weight: 600; }
+  details.dchk .chk { font-size: 11.5px; margin: 2px 0 3px 2px; padding-left: 20px; text-indent: -20px; } details.dchk .chk .gl { text-indent: 0; }
   .docs nav { overflow: auto; border-right: 1px solid var(--line); padding-right: 10px; } .docs nav h2 { margin: 12px 0 4px; } .docs nav h2:first-child { margin-top: 0; }
   .fitem { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 6px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   button.icon { margin-left: auto; border: 0; background: transparent; padding: 2px 5px; font-size: 13px; line-height: 1; border-radius: 6px; } button.icon:hover:not(:disabled) { background: var(--code); }
@@ -157,7 +179,7 @@
   .glegend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 11.5px; color: var(--muted); margin: 0 0 8px; } .glegend span { display: inline-flex; align-items: center; gap: 4px; } .glegend svg { overflow: visible; }
   .gadv { border: 1px dashed var(--amber); border-radius: 4px; padding: 0 4px; }
   .fms.graphms { max-width: none; align-items: stretch; }
-  main.wide { grid-template-columns: minmax(0, 1fr); } main.wide > section:first-child { display: none; }
+  main.wide { grid-template-columns: minmax(0, 1fr); } main.wide > section#left { display: none; }
   .bnow { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 10px; }
   .bnow.run { border-color: var(--blue); background: var(--blue-bg); } .bnow.pause { border-color: var(--amber); background: var(--amber-bg); } .bnow.done { border-color: var(--green); background: var(--green-bg); }
   .bnow .ic { font-size: 18px; width: 22px; text-align: center; } .bnow .tt { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .bnow .st { font-size: 12px; color: var(--muted); }
@@ -198,27 +220,30 @@
   <span id="spent" class="meter"></span>
   <span class="spacer"></span>
   <button id="bApprove">Approve…</button>
+  <button id="bTry" class="primary" style="display:none" title="Every milestone is delivered. Start the product and try it yourself.">Try it</button>
   <button id="bRun" class="primary">Run</button>
   <button id="bStop">Stop</button>
   <button id="bScan" title="Run every gate now. No model call.">Check all gates</button>
 </header>
+<div class="tabs" id="tabs"></div>
 <main>
-  <section>
-    <div class="panel attn" id="attnPanel" style="margin-bottom:14px;display:none"><h2>Needs you</h2><div id="attn"></div></div>
-    <div class="panel" id="planPanel" style="margin-bottom:14px"><h2>Planning</h2><div id="planning"></div></div>
-    <div class="panel">
-      <h2>Milestones</h2>
-      <div id="milestones"></div>
-      <p class="note" id="totals"></p>
-    </div>
-    <div class="panel" style="margin-top:14px"><h2>Session</h2><div id="session"></div></div>
-    <div class="panel" style="margin-top:14px">
-      <h2>Harness</h2>
-      <div id="harness"></div>
+  <section id="left">
+    <div class="panel attn" id="attnPanel" style="display:none"><h2>Needs you</h2><div id="attn"></div></div>
+    <div class="panel" id="planPanel"><h2>Planning</h2><div id="planning"></div><div id="planAct"></div></div>
+    <div id="leftRest">
+      <div class="panel">
+        <h2>Milestones</h2>
+        <div id="milestones"></div>
+        <p class="note" id="totals"></p>
+      </div>
+      <div class="panel"><h2>Session</h2><div id="session"></div></div>
+      <div class="panel">
+        <h2>Harness</h2>
+        <div id="harness"></div>
+      </div>
     </div>
   </section>
   <section class="panel">
-    <div class="tabs" id="tabs"></div>
     <div id="view"></div>
   </section>
 </main>
@@ -284,7 +309,7 @@ function planBlocks(text) {
     `per milestone ${b.minutes} min / ${b.turns} turns / ${b.tokens} tokens, ${b.maxOverruns} overruns; whole run ${P.cap && P.cap.runTokens} tokens`);
   out.push({ kind: 'html', html: '<a class="open" data-planctl="limits">Change the limits →</a>', text: '' });
   push('Pipeline', `<div style="margin:0 0 6px">${pipelineLine()}</div><table class="mt">${row('1 · Build', 'Workers build the steps, each in its own git worktree; a milestone without steps is built by the main session.')}${row('2 · Gate', 'The milestone’s acceptance tests, run by code.')}
-      ${(S.pipeline || []).map((x, i) => row(`${i + 3} · ${esc(x.title)} <span class="note" style="margin:0">${x.blocking === false ? 'advisory' : 'blocking'}</span>`, esc(stageWhat(x)))).join('')}${row(`${(S.pipeline || []).length + 3} · Commit`, 'One commit per delivered milestone on the build’s own branch, with the evidence of every stage.')}</table>
+      ${(S.pipeline || []).map((x, i) => row(`${i + 3} · ${esc(x.blocking === false ? bareTitle(x.title) : x.title)} <span class="note" style="margin:0">${x.blocking === false ? 'advisory' : 'blocking'}</span>`, esc(stageWhat(x)))).join('')}${row(`${(S.pipeline || []).length + 3} · Commit`, 'One commit per delivered milestone on the build’s own branch, with the evidence of every stage.')}</table>
       <a class="open" data-planctl="pipeline">Change the pipeline →</a>`,
     ['Build', 'Gate', ...(S.pipeline || []).map((x) => x.title), 'Commit'].join(' → '));
   out.push({ kind: 'h2', text: `Milestones (${(P.milestones || []).length})` });
@@ -367,6 +392,10 @@ function keepFocus(draw) {
   if (el.value !== keep.value) el.value = keep.value;
   el.focus({ preventScroll: true }); try { el.setSelectionRange(keep.s, keep.e); } catch (e) { /* not a text field */ } el.scrollTop = keep.top;
 }
+// The build view says when every milestone is delivered and nothing waits for the person (build.ts, `now`).
+const buildDone = () => !!(S.build && S.build.now.state === 'done');
+// What the window adds to an advisory stage's name; a title that already ends in it is shown without (#90).
+const bareTitle = (t) => String(t || '').replace(/\s*\(advisory\)\s*$/i, '');
 function render() { keepFocus(renderNow); }
 function renderNow() {
   $('name').textContent = `pi-factory · ${S.name}`;
@@ -389,6 +418,8 @@ function renderNow() {
   rs.className = 'pill ' + R[0]; rs.textContent = R[1]; rs.title = R[2];
   // Build controls only make sense once there is a plan.
   for (const id of ['bApprove', 'bRun', 'bStop', 'bScan']) $(id).style.display = S.hasPlan ? '' : 'none';
+  // Once every milestone is delivered the next step is to try the product, not to run again (#93).
+  $('bTry').style.display = S.hasPlan && buildDone() && S.tryout ? '' : 'none'; $('bRun').className = buildDone() ? '' : 'primary';
   $('bApprove').disabled = !S.hasPlan || S.approvals.ok || S.running || S.elsewhere; $('bRun').disabled = !S.approvals.ok || S.running || S.scanning || S.elsewhere; $('bStop').disabled = !S.running;
   $('bScan').disabled = !!busy || !S.hasPlan;
   if (!sel || !S.milestones.find((m) => m.id === sel)) sel = S.currentId || (S.milestones.find((m) => m.status !== 'green') || S.milestones[0] || {}).id || null;
@@ -446,7 +477,7 @@ function renderNow() {
     ['metrics', 'Metrics'], ['pipeline', 'Pipeline'], ['prompts', 'Prompts'], ['log', 'Log']];
   if (!tabs.some(([k]) => k === tab)) tab = lightNow ? 'light' : 'chat';
   $('tabs').innerHTML = tabs.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('');
-  document.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { const was = tab; tab = b.dataset.tab; if (was === 'metrics' && tab !== 'metrics') send({ type: 'metrics-watch', on: false }); render(); if (tab === 'diff' || tab === 'approval') ask(tab); if (tab === 'docs') openDoc(docPath || defaultDoc()); if (tab === 'prompts') send({ type: 'prompts' }); if (tab === 'metrics') send({ type: 'metrics', scope: cache.mScope || 'project' }); }));
+  document.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { const was = tab; tab = b.dataset.tab; if (was === 'metrics' && tab !== 'metrics') send({ type: 'metrics-watch', on: false }); render(); if (tab === 'diff' || tab === 'approval') ask(tab); if (tab === 'docs') openDoc(docPath || DOCS().open); if (tab === 'prompts') send({ type: 'prompts' }); if (tab === 'metrics') send({ type: 'metrics', scope: cache.mScope || 'project' }); }));
   document.querySelector('main').classList.toggle('wide', tab === 'build' || tab === 'start' || tab === 'light' || tab === 'flow');
   if (tab === 'chat' && $('chatlog')) { updateChat(); return; }
   // A state update redraws the view: keep every scroll position where the human left it.
@@ -479,11 +510,11 @@ function codeDiffHtml(text) {
         <span class="note" style="margin:0"><span style="color:var(--green)">+${f.add}</span> <span style="color:var(--red)">−${f.del}</span></span><a class="open" data-open="${esc(f.name)}" style="margin-left:auto">open file →</a></summary>
       <pre class="diff code">${f.lines.map((x) => x.t === 'h' ? `<span class="h">… ${esc(x.s)}</span>` : `<span class="${x.t}">${x.t === 'a' ? '+ ' : x.t === 'd' ? '− ' : '  '}${f.kind === 'new' || x.t !== 'd' ? hl(x.s) : esc(x.s)}</span>`).join('')}</pre></details>`).join('');
 }
-const DOCS_NEW = [['factory/draft/DECISIONS.md', 'Decisions'], ['factory/CONTRACT.md', 'Contract'], ['factory/plan.json', 'Plan'], ['factory/IMPROVEMENTS.md', 'Improvements']];
-// A change adds what Discovery found, the list of its tests, and the summary written at the end of the run.
-const DOCS_CHANGE = [['factory/DISCOVERY.md', 'Discovery'], ...DOCS_NEW.slice(0, 2), ['factory/tests.json', 'Tests list'], DOCS_NEW[2], ['factory/CHANGE.md', 'Change summary'], DOCS_NEW[3]];
-const docsNow = () => (S.mode === 'change' ? DOCS_CHANGE : DOCS_NEW);
-const defaultDoc = () => { const DOCS = docsNow(); const want = { discovery: 'factory/DISCOVERY.md', interview: DOCS_NEW[0][0], contract: DOCS_NEW[1][0], tests: 'factory/tests.json', plan: DOCS_NEW[2][0] }[S.planning && S.planning.stage] || DOCS_NEW[1][0]; const ok = (p) => !(S.exists && S.exists[p] === false); return ok(want) ? want : DOCS.map((d) => d[0]).filter(ok).pop() || want; };
+// The Documents tab's data (#89; ui.ts docsFor, flowview.ts docsView): one group per stage of the flow with its documents and
+// checks, the document to open first, the product code, and the pinned packs and bundles.
+const DOCS = () => S.docs || { stages: [], open: '', changed: [], code: [], pinned: [] };
+// Written after planning: the summary of a change at the end of its run, and the improvements asked for in Metrics.
+const DOCS_AFTER = () => [...(S.mode === 'change' ? [['factory/CHANGE.md', 'Change summary', 'written by the harness when the last milestone is delivered']] : []), ['factory/IMPROVEMENTS.md', 'Improvements', 'written when you ask for improvements in Metrics']];
 function openDoc(path) { docPath = path; send({ type: 'doc', path }); if (path && !path.startsWith('factory/') && !path.startsWith('approach/')) send({ type: 'file-history', path }); renderView(); }
 /** The flow on the approval screen: its chain, and the hooks that will run during the build. */
 function flowLine() {
@@ -523,23 +554,31 @@ function adaptBox() {
   const list = (t, xs) => xs.length ? `<div style="margin-top:6px"><b>${t}</b><ul style="margin:2px 0">${xs.map((x) => `<li>${x}</li>`).join('')}</ul></div>` : '';
   const busy = S.adapting && !A.faults.length;
   const head = `<b>Adapt: ${esc(A.ref)}</b> <span class="note">${esc(STEP[A.step] || A.step)}${A.round > 1 && A.step !== 'pinned' && A.step !== 'approve' ? ` (round ${A.round} of 3)` : ''}${busy ? ' …' : ''}</span>`;
-  const faults = A.faults.length ? list('The engine refused', A.faults.map(esc)) + `<p class="note" style="margin:6px 0 0">Fix ${A.step === 'mapping' ? '<code>factory/adapt/MAPPING.md</code>' : `<code>factory/adapt/pack/${esc(A.id)}/</code>`} by hand, or let the model try three more rounds.</p><div class="row" style="margin-top:6px"><button id="bAdaptNext" ${S.adapting ? 'disabled' : ''}>Continue</button></div>` : '';
+  const faults = A.faults.length ? list('The engine refused', A.faults.map(esc)) + `<p class="note" style="margin:6px 0 0">Fix ${A.step === 'mapping' ? '<code>factory/adapt/MAPPING.md</code>' : `<code>factory/adapt/pack/${esc(A.id)}/</code>`} by hand, or let the model try three more rounds.</p><div class="row" style="margin-top:6px"><button data-adapt="next" ${S.adapting ? 'disabled' : ''}>Continue</button></div>` : '';
   const mapping = A.step === 'approve' || A.step === 'pinned' ? list('Covered', A.covered.map(esc)) + list('Not covered', A.notCovered.map(esc))
     + list('Refused, with what the pack does instead', A.refused.map((r) => `<b>${esc(r.rule)}</b> ${esc(r.title)}: ${esc(r.step)}. <i>Instead:</i> ${esc(r.instead)}`))
     + list(`Changes from standard (${(A.chain || []).map(esc).join(' → ')})`, (A.changes || []).map(esc)) : '';
-  const tail = A.step === 'approve' ? `<p class="note" style="margin:6px 0 0">✓ The flow keeps every rule and the pack's self-test passed. Approving copies it to <code>tools/flow/${esc(A.id)}/</code>; planning with it then calls no model to decide the flow.</p><div class="row" style="margin-top:6px"><button class="primary" id="bAdaptApprove">Approve and pin ${esc(A.ref)}</button></div>`
-    : A.step === 'pinned' ? `<p class="note" style="margin:6px 0 0">Plan with it: <code>/factory new --flow ${esc(A.ref)} &lt;idea&gt;</code>, or <code>"extends": "${esc(A.ref)}"</code> in <code>factory/flow.json</code>.</p>` : '';
-  return `<div class="now-box ${A.step === 'approve' || A.faults.length ? 'you' : ''}" id="adaptBox">${head}${faults}${mapping}${tail}</div>`;
+  // The decision comes first, the reasons under it: the button is in view however long the mapping is (#91).
+  const ask = A.step === 'approve' ? `<div class="row" style="margin:6px 0 2px"><button class="primary" data-adapt="approve">Approve and pin ${esc(A.ref)}</button><span class="note" style="margin:0;flex:1;min-width:200px">✓ The flow keeps every rule and the pack's self-test passed. Approving copies it to <code>tools/flow/${esc(A.id)}/</code>; planning with it then calls no model to decide the flow. What it covers and changes is below.</span></div>` : '';
+  const tail = A.step === 'pinned' ? `<p class="note" style="margin:6px 0 0">Plan with it: <code>/factory new --flow ${esc(A.ref)} &lt;idea&gt;</code>, or <code>"extends": "${esc(A.ref)}"</code> in <code>factory/flow.json</code>.</p>` : '';
+  return `<div class="now-box ${A.step === 'approve' || A.faults.length ? 'you' : ''}" id="adaptBox">${head}${ask}${faults}${mapping}${tail}</div>`;
 }
 function wireAdapt() {
-  if ($('bAdaptNext')) $('bAdaptNext').onclick = () => send({ type: 'adapt-next' });
-  if ($('bAdaptApprove')) $('bAdaptApprove').onclick = () => send({ type: 'adapt-approve' });
+  // The box is drawn twice, in the left panel and on the Start tab: every copy of a button is wired, not the first in the page (#91).
+  document.querySelectorAll('[data-adapt]').forEach((b) => (b.onclick = () => send({ type: 'adapt-' + b.dataset.adapt })));
 }
 function renderPlanning() {
   const P = S.planning; const el = $('planning');
+  // The buttons of the current stage go into #planAct, under the part that scrolls, so they are in view however long the flow is (#91).
+  $('planAct').innerHTML = '';
+  const done = buildDone(), nMs = (S.build ? S.build.milestones : []).length;
+  // Every milestone is delivered (#93): say so, and make trying the product the next step.
+  const doneBox = `<div class="now-box ok"><b>Built: ${nMs} of ${nMs} milestone${nMs === 1 ? '' : 's'} delivered.</b>Every gate is green and nothing is merged yet. Next: try the product yourself${S.tryout ? '' : ' (the Build tab shows what was delivered)'}.</div>`;
+  const doneAct = `<div class="row">${S.tryout ? '<button class="primary" id="bPlanTry">Try it</button>' : ''}<button id="bReplan" ${S.running ? 'disabled' : ''}>Reopen planning</button></div>`;
   if (P && P.light && P.active) { el.innerHTML = `<p class="note" style="margin:0">A light plan is being written. Open <a class="open" id="goLight">Light plan</a> to read and approve it.</p>`; $('goLight').onclick = () => { tab = 'light'; render(); }; return; }
   if (!P) {
-    el.innerHTML = S.hasPlan ? `<p class="note" style="margin:0">This project has a plan. To change the contract, tests or plan, reopen planning; the model can then edit them, and you approve again.</p>
+    if (S.hasPlan && done) $('planAct').innerHTML = doneAct;
+    el.innerHTML = S.hasPlan && done ? doneBox : S.hasPlan ? `<p class="note" style="margin:0">This project has a plan. To change the contract, tests or plan, reopen planning; the model can then edit them, and you approve again.</p>
       <div class="row" style="margin-top:8px"><button id="bReplan" ${S.running ? 'disabled' : ''}>Reopen planning</button></div>`
       : `<p class="note" style="margin:0 0 6px">What do you want to build? pi interviews you, then writes the contract, the tests and the plan. You approve each step.</p>
       <textarea id="idea" rows="5" placeholder="e.g. A 3D Rubik's cube in the browser with shuffle and auto solve">${esc(cache.idea ?? S.ideaDraft ?? '')}</textarea>
@@ -548,19 +587,29 @@ function renderPlanning() {
     if ($('idea')) $('idea').oninput = () => (cache.idea = $('idea').value);
     if ($('bNew')) $('bNew').onclick = () => { const idea = $('idea').value.trim(); if (idea) { tab = 'chat'; send({ type: 'new', idea }); } };
     if ($('bReplan')) $('bReplan').onclick = () => send({ type: 'replan', stage: 'contract' });
+    if ($('bPlanTry')) $('bPlanTry').onclick = () => { tab = 'try'; render(); };
     return;
   }
   const i = S.stages.findIndex((s) => s.id === P.stage); const tc = P.testcheck;
   const FV = S.flowView || { stages: [], changes: [], chain: [] };
   const KIND = { ask: 'pi asks you', agent: 'an agent works', command: 'a command runs', human: 'you decide' };
   const sv = (id) => FV.stages.find((x) => x.id === id);
-  const stages = flowHead() + S.stages.map((s, k) => { const v = sv(s.id); return `<div class="stage ${k < i || !P.active ? 'done' : k === i ? 'now' : ''}" title="${v ? esc(stageTip(v)) : ''}"><span>${k < i || !P.active ? '✓' : k + 1}</span><span>${esc(s.title)}${v ? `<span class="kind">${KIND[v.kind] || v.kind}${v.from ? ' · added by ' + esc(v.from) : ''}</span>` : ''}</span></div>`; }).join('') + (P.active && sv(P.stage) ? stageCard(sv(P.stage)) : '');
-  let body = '';
+  const stageRow = (s, k) => { const v = sv(s.id); return `<div class="stage ${k < i || !P.active ? 'done' : k === i ? 'now' : ''}" title="${v ? esc(stageTip(v)) : ''}"><span>${k < i || !P.active ? '✓' : k + 1}</span><span>${esc(s.title)}${v ? `<span class="kind">${KIND[v.kind] || v.kind}${v.from ? ' · added by ' + esc(v.from) : ''}</span>` : ''}</span></div>`; };
+  // The stages already accepted fold into one line, so the current stage and what it needs stay near the top (#91). A click unfolds them.
+  // The steps to come fold the same way when there are more than two.
+  const nDone = P.active ? Math.max(0, i) : S.stages.length, nNext = P.active ? S.stages.length - i - 1 : 0;
+  const canFold = nDone > 1 || nNext > 2, short = canFold && !cache.stagesOpen, foldDone = short && nDone > 1, foldNext = short && nNext > 2;
+  const names = (from, to) => esc(S.stages.slice(from, to).map((s) => s.title).join(' · '));
+  const fold = foldDone ? `<div class="stage done fold" data-fold title="${names(0, nDone)}"><span>✓</span><span>Steps 1 to ${nDone} accepted<span class="kind">show</span></span></div>`
+    : canFold && !short ? '<div class="stage fold" data-fold><span>–</span><span>Show only the current step</span></div>' : '';
+  const more = foldNext ? `<div class="stage fold" data-fold title="${names(i + 1)}"><span>+${nNext}</span><span>${nNext} more steps<span class="kind">show</span></span></div>` : '';
+  const stages = flowHead() + fold + S.stages.map((s, k) => ((foldDone && k < nDone) || (foldNext && k > i) ? '' : stageRow(s, k))).join('') + more + (P.active && sv(P.stage) ? stageCard(sv(P.stage)) : '');
+  let body = '', act = '';
   if (P.active && P.stage === 'testcheck') {
     { const V = tcVerdict();
-      body = `<div class="now-box ${V.cls}" style="margin-top:6px"><b>${V.title}</b><div class="note" style="margin:2px 0 0">${V.short}</div>
-        <div class="row" style="margin-top:8px">${V.act ? `<button class="primary" data-tc="${V.act}" ${V.busy ? 'disabled' : ''}>${V.label}</button>` : ''}<button data-tc="open">${V.kind === 'running' ? 'Show progress' : 'Show the result'}</button></div></div>
-        <div class="row" style="margin-top:8px"><button data-tc="skip" ${(P.quick && P.quick.state === 'running') || V.kind === 'running' ? 'disabled' : ''}>Skip this check</button></div>`; }
+      body = `<div class="now-box ${V.cls}" style="margin-top:6px"><b>${V.title}</b><div class="note" style="margin:2px 0 0">${V.short}</div></div>`;
+      act = `<div class="row">${V.act ? `<button class="primary" data-tc="${V.act}" ${V.busy ? 'disabled' : ''}>${V.label}</button>` : ''}<button data-tc="open">${V.kind === 'running' ? 'Show progress' : 'Show the result'}</button>
+        <button data-tc="skip" ${(P.quick && P.quick.state === 'running') || V.kind === 'running' ? 'disabled' : ''}>Skip this check</button></div>`; }
     const q = P.quick;
     if (q && q.state === 'running') body = `<p class="note">⟳ Quick check: reading the tests for any that cannot pass…</p>` + body;
     else if (q && q.findings && q.findings.length) body = `<div class="now-box you"><b>Skip refused: ${q.state === 'failed' ? 'the quick check gave no answer' : q.findings.length + (q.findings.length === 1 ? ' test cannot pass' : ' tests cannot pass')}</b>
@@ -568,6 +617,7 @@ function renderPlanning() {
         <p class="note" style="margin:6px 0 0">The build would fail on these whatever the code does. Fix the tests, then skip or run the check again.</p>
         <div class="row" style="margin-top:8px">${q.state === 'failed' ? '' : `<button class="primary" id="bQuickFix" ${S.working ? 'disabled' : ''}>Ask pi to fix the tests</button>`}</div></div>` + body;
     else if (q && q.state === 'done') body = `<p class="note">✓ Quick check: no test that cannot pass (${q.seconds}s, ${fmtTok(q.tokensOut)} tokens).</p>` + body;
+    if (cache.skipAsk) act = `<div class="row"><button class="primary" id="bSkipRun" ${S.working ? 'disabled' : ''}>Run the check instead</button><button id="bSkipYes" ${S.working ? 'disabled' : ''}>Skip with the quick check</button><button id="bSkipNo">Cancel</button></div>`;
     if (cache.skipAsk) body = `<div class="now-box you"><b>Skip the test check?</b>
         This step is the only place where the tests themselves get tested, before the product is built against them.
         <p style="margin:8px 0 2px"><b>What you give up</b></p>
@@ -582,17 +632,16 @@ function renderPlanning() {
           <li>the tests are mostly properties that verify themselves, such as “scramble plus solution gives solved”;</li>
           <li>the budget matters more to you than the extra safety.</li></ul>
         <p style="margin:8px 0 0">The check does not cover browser tests (files marked slow), and the skip is recorded in the log.</p>
-        <p style="margin:8px 0 0"><b>A skip still runs one quick check.</b> A fresh agent reads the tests and the contract for tests that no product could pass. It takes one to two minutes on the local model, and the skip is refused if it finds one.</p></div>
-      <div class="row" style="margin-top:10px"><button class="primary" id="bSkipRun" ${S.working ? 'disabled' : ''}>Run the check instead</button><button id="bSkipYes" ${S.working ? 'disabled' : ''}>Skip with the quick check</button><button id="bSkipNo">Cancel</button></div>`;
+        <p style="margin:8px 0 0"><b>A skip still runs one quick check.</b> A fresh agent reads the tests and the contract for tests that no product could pass. It takes one to two minutes on the local model, and the skip is refused if it finds one.</p></div>`;
   } else if (P.active && P.stage === 'approve') {
     const sr = sinceRev(), srk = Object.keys(sr);
     body = S.revision ? `<div class="now-box you"><b>Revision ${S.revision + 1} · not approved yet</b>
-        ${srk.length ? `Changed since revision ${S.revision}, which you approved:<ul>${srk.map((f) => `<li><span style="font:12px ui-monospace,Menlo,monospace">${esc(f.replace('factory/acceptance/', '').replace('factory/', ''))}</span> · ${sr[f]}</li>`).join('')}</ul>Everything else is as you approved it. The next screen shows the exact lines.` : `Nothing differs from revision ${S.revision}.`}</div>
-        <div class="row" style="margin-top:8px"><button class="primary" id="bPlanApprove">See the changes and approve…</button></div>`
-      : '<p class="note">Planning is done. Review the Documents tab, then approve. After that the model cannot change the contract, tests or plan.</p><div class="row" style="margin-top:8px"><button class="primary" id="bPlanApprove">Review and approve…</button></div>';
+        ${srk.length ? `Changed since revision ${S.revision}, which you approved:<ul>${srk.map((f) => `<li><span style="font:12px ui-monospace,Menlo,monospace">${esc(f.replace('factory/acceptance/', '').replace('factory/', ''))}</span> · ${sr[f]}</li>`).join('')}</ul>Everything else is as you approved it. The next screen shows the exact lines.` : `Nothing differs from revision ${S.revision}.`}</div>`
+      : '<p class="note">Planning is done. Review the Documents tab, then approve. After that the model cannot change the contract, tests or plan.</p>';
+    act = `<div class="row"><button class="primary" id="bPlanApprove">${S.revision ? 'See the changes and approve…' : 'Review and approve…'}</button></div>`;
   } else if (P.active && P.stage === 'interview' && (P.problems.length || S.question || S.working)) {
-    body = `<p class="note">${S.question ? '▶ pi asked you a question. Answer it in Chat.' : S.working ? '⟳ pi is thinking…' : 'pi is interviewing you in Chat. When it has no more questions it writes the decisions down, and you can go on.'}</p>
-      <div class="row" style="margin-top:8px"><button id="bRedo" ${S.question ? 'disabled' : ''} title="Tells pi your last answer was a mistake and to ask that question again">Redo my last answer</button><button id="bWrap" ${S.working ? 'disabled' : ''} title="Stop the interview: pi uses its recommendations for everything not asked yet">Enough questions, write it down</button></div>`;
+    body = `<p class="note">${S.question ? '▶ pi asked you a question. Answer it in Chat.' : S.working ? '⟳ pi is thinking…' : 'pi is interviewing you in Chat. When it has no more questions it writes the decisions down, and you can go on.'}</p>`;
+    act = `<div class="row"><button id="bRedo" ${S.question ? 'disabled' : ''} title="Tells pi your last answer was a mistake and to ask that question again">Redo my last answer</button><button id="bWrap" ${S.working ? 'disabled' : ''} title="Stop the interview: pi uses its recommendations for everything not asked yet">Enough questions, write it down</button></div>`;
   } else if (P.active) {
     // Who has to act now? Decided from state, said once.
     const lastPi = [...(S.chat || [])].reverse().find((m) => m.role === 'assistant' || m.role === 'user');
@@ -616,17 +665,22 @@ function renderPlanning() {
           plan: '<ul><li><a class="open" data-go="factory/plan.json">Plan</a>: milestones in a sensible order, limits you are happy with, which milestones need your approval of the approach.</li><li><a class="open" data-go="flow">Flow</a>: a picture of what a run will do. Click a box to see details or ask pi about it.</li><li><a class="open" data-go="tools">Checks and tools</a>: the lint rules and commands pi added (💬 explains them).</li></ul>',
         }[P.stage] || '<ul><li>What pi wrote for this stage: read it in <a class="open" data-go="chat">Chat</a> and in the files it names. Is it what you want?</li></ul>') + 'Comment on anything you want changed, then go on. Nothing is locked until you approve in the last step.'];
     body = `<div class="now-box ${box[0]}"><b>${box[1]}</b>${box[2]}${P.problems.length && !S.working && !S.question && !piAsks ? `<ul>${P.problems.slice(0, 8).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</div>
-      <div class="row" style="margin-top:10px">${piAsks || S.question ? '<button class="primary" id="bToChat">Go to Chat</button>' : ''}
+      ${cache.checkedAt && !cache.checking ? `<p class="note">Checked again at ${cache.checkedAt}: ${P.problems.length ? `${P.problems.length} problem${P.problems.length > 1 ? 's' : ''} found.` : 'no problems found.'}</p>` : ''}`;
+    act = `<div class="row">${piAsks || S.question ? '<button class="primary" id="bToChat">Go to Chat</button>' : ''}
         ${P.problems.length && !S.working && P.autoFix && P.autoFix.stage === P.stage && P.autoFix.n >= 3 ? `<button class="primary" id="bFix" title="Sends the list above to pi again, with three more automatic tries">Try again</button>` : ''}
         <button class="${box[0] === 'ok' ? 'primary' : ''}" id="bNext" ${P.problems.length || S.working || S.question || (q && q.state === 'running') ? 'disabled' : ''} ${piAsks ? 'title="pi is waiting for your reply. Going on now leaves its point open."' : ''}>${P.rework ? 'Check and go to approval' : 'Accept and go on'}</button>
-        <button id="bCheck" ${S.working || cache.checking ? 'disabled' : ''}>${cache.checking ? 'Checking…' : 'Check again'}</button></div>
-      ${cache.checkedAt && !cache.checking ? `<p class="note">Checked again at ${cache.checkedAt}: ${P.problems.length ? `${P.problems.length} problem${P.problems.length > 1 ? 's' : ''} found.` : 'no problems found.'}</p>` : ''}`;
-  } else body = '<div class="now-box ok"><b>Approved. Ready to build.</b>Click <b>Run</b> at the top right. The harness then builds milestone by milestone and stops for you only when it needs a decision.</div><div class="row" style="margin-top:8px"><button id="bReplan" ' + (S.running ? 'disabled' : '') + '>Reopen planning</button></div>';
+        <button id="bCheck" ${S.working || cache.checking ? 'disabled' : ''}>${cache.checking ? 'Checking…' : 'Check again'}</button></div>`;
+  } else if (done) { body = doneBox; act = doneAct; }
+  else { body = S.running ? '<div class="now-box wait"><b>Approved. The build is running.</b>The Build tab shows what each session is doing. It stops for you only when it needs a decision.</div>'
+      : S.approvals.ok ? '<div class="now-box ok"><b>Approved. Ready to build.</b>Click <b>Run</b> at the top right. The harness then builds milestone by milestone and stops for you only when it needs a decision.</div>'
+      : '<div class="now-box you"><b>Not approved as it stands.</b>The contract, tests or plan changed since your approval. Open <b>Approve…</b> at the top right to see what changed.</div>';
+    act = `<div class="row"><button id="bReplan" ${S.running ? 'disabled' : ''}>Reopen planning</button></div>`; }
   if (P.active && !S.approvals.ok) body += `<div class="row" style="margin-top:10px;border-top:1px solid var(--line);padding-top:8px">${cache.restart
       ? '<span class="note" style="margin:0">Start over with a fresh pi session? Drafts are archived, not deleted.</span><button id="bRestartYes">Yes, start over</button><button id="bRestartNo">Cancel</button>'
       : '<button id="bRestart" title="A new pi session with an empty context, and the interview from question 1. Current drafts move to factory/.archive/">Start over from scratch</button>'}</div>`;
-  el.innerHTML = `<p style="margin:0 0 6px"><b>${esc(P.idea)}</b></p>${stages}${body}`;
+  el.innerHTML = `<p style="margin:0 0 6px"><b>${esc(P.idea)}</b></p>${stages}${body}`; $('planAct').innerHTML = act;
   const on = (id, fn) => { if ($(id)) $(id).onclick = fn; };
+  el.querySelectorAll('[data-fold]').forEach((x) => (x.onclick = () => { cache.stagesOpen = !cache.stagesOpen; render(); })); on('bPlanTry', () => { tab = 'try'; render(); });
   on('aFlowDiff', () => { cache.flowDiff = !cache.flowDiff; render(); });
   if ($('dStage')) $('dStage').ontoggle = () => { cache.stageCard = $('dStage').open; };
   on('bRedo', () => { tab = 'chat'; send({ type: 'chat', text: 'My last answer was a mistake. Discard it, ask me that same question again with ask_human, and wait for my answer before you go on.' }); render(); });
@@ -675,7 +729,7 @@ function updateChat() {
   const log = $('chatlog'); const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
   log.innerHTML = (S.chat || []).map((m) => stepDivider(m) || `<div class="msg ${m.role}">${m.role === 'tool' ? '⚙ ' + esc(m.text).replace(DOC_RE, (pth) => `${pth} <a class="open" data-open="${docPathOf(pth)}">open ${docLabel(pth)} →</a>`) : md(m.text)}</div>`).join('') +
     '<div id="liveBox"></div>' +
-    (S.working && !LIVE.text && !LIVE.thinking ? '<div class="msg tool">pi is working…</div>' : '') || '<p class="note">Nothing yet. Describe what to build in the Planning panel, or just write to pi here.</p>';
+    (S.working && !S.question && !LIVE.text && !LIVE.thinking ? '<div class="msg tool">pi is working…</div>' : '') || '<p class="note">Nothing yet. Describe what to build in the Planning panel, or just write to pi here.</p>';
   linkDocs(log); updateLive();
   log.querySelectorAll('[data-prompt]').forEach((a) => (a.onclick = () => { cache.pfile = a.dataset.prompt; tab = 'prompts'; render(); send({ type: 'prompts' }); }));
   if (atEnd) log.scrollTop = log.scrollHeight;
@@ -1008,7 +1062,7 @@ function renderViewNow() {
     const node = (cls, t, m, st, html, tip) => `<div class="fn ${cls} ${on(t, m, st)}" data-ft="${t}" data-fm="${m || ''}" data-fs="${st || ''}" title="${esc(tip || 'Click for details')}">${html}</div>`;
     const live = !!(S.build && ((S.build.sessions || []).length || S.build.runs));
     const endNode = (cls, t, html, tip, st) => `<div class="arrow"></div>${node(`${cls} ${st ? 'ls-' + st : ''}`, t, '', '', html, tip)}`;
-    const B = S.build, checker = B && (B.sessions || []).filter((r) => r.role === 'checker').pop(), allDone = B && B.milestones.length && B.milestones.every((x) => x.delivered);
+    const B = S.build, checker = B && (B.sessions || []).filter((r) => r.role === 'checker' && !r.rev).pop(), allDone = B && B.milestones.length && B.milestones.every((x) => x.delivered);
     const stw = (st) => (st && st !== 'none' ? `<span class="gl-${st}">${GSTATE[st][0]}</span> ` : '');
     const ckSt = checker ? (!checker.ended ? 'run' : recState(checker)) : 'none', trySt = allDone ? (S.tryout && (S.tryout.checks || []).length && S.tryout.checks.every((c) => c.ok) ? 'pass' : 'wait') : 'none';
     const flow = `<div class="flow">
@@ -1106,8 +1160,10 @@ function renderViewNow() {
     return;
   }
   if (tab === 'docs') {
-    const DOCS = docsNow(); const list = DOCS.concat((S.approaches || []).filter((a) => a.exists).map((a) => [`approach/${a.id}.md`, `Approach ${a.id}`]));
-    const tests = (S.tests || []).map((f) => [f, f.split('/').pop().replace('.test.mjs', '')]);
+    const D = DOCS(); const apps = (S.approaches || []).filter((a) => a.exists).map((a) => [`approach/${a.id}.md`, `Approach ${a.id}`]);
+    // Nothing chosen yet, or what was chosen is not written yet: open the document the current stage is about.
+    { const it = D.stages.flatMap((g) => g.docs).find((x) => x.path === docPath);
+      if ((!docPath || (it && it.state === 'missing')) && D.open && D.open !== docPath) { docPath = D.open; if (cache['doc:' + docPath] === undefined) send({ type: 'doc', path: docPath }); } }
     const d = cache['doc:' + docPath];
     const bl = d === undefined ? [] : blocks(d, docPath); const key = 'cm:' + docPath; const cms = (cache[key] = cache[key] || {}); const n = Object.keys(cms).length;
     const body = d === undefined ? '<p class="note">Loading…</p>' : !bl.length ? `<p class="note">${esc(d)}</p>` : bl.map((b, i) => {
@@ -1119,37 +1175,43 @@ function renderViewNow() {
           : c ? `<div class="cmt"><span class="note" style="margin:0">Your comment</span><div class="said">${esc(c)}</div></div>` : '');
     }).join('');
     const cnt = (pth) => { const k = Object.keys(cache['cm:' + pth] || {}).length; return k ? `<span class="pill amber" style="margin-left:auto">${k}</span>` : ''; };
-    const stepOf = (id) => (S.stages || []).findIndex((x) => x.id === id) + 1;
-    const WHEN = { 'factory/DISCOVERY.md': `written in step ${stepOf('discovery')}`, 'factory/draft/DECISIONS.md': `written in step ${stepOf('interview')}`, 'factory/CONTRACT.md': `written in step ${stepOf('contract')}`, 'factory/tests.json': `written in step ${stepOf('tests')}`, 'factory/plan.json': `written in step ${stepOf('plan')}`, 'factory/CHANGE.md': 'written by the harness when the last milestone is delivered', 'factory/IMPROVEMENTS.md': 'written when you ask for improvements in Metrics' };
-    const there = (pth) => !(S.exists && S.exists[pth] === false);
-    // Where each document stands: accepted in an earlier step, under review now, or locked by your approval.
-    const stageIdx = S.planning && S.planning.active && !S.planning.light ? S.stages.findIndex((x) => x.id === S.planning.stage) : 99;
-    const docStage = (pth) => { const id = pth.includes('DISCOVERY') ? 'discovery' : pth.includes('DECISIONS') ? 'interview' : pth.includes('CONTRACT') ? 'contract' : pth.startsWith('factory/acceptance/') || pth === 'factory/tests.json' || (S.tests || []).includes(pth) ? 'tests' : pth.includes('plan.json') || pth.startsWith('tools/') ? 'plan' : '';
-      return id ? (S.stages || []).findIndex((x) => x.id === id) : -1; };
-    const sr = sinceRev();
     const apOf = (pth) => { const m = /^approach\/(.+)\.md$/.exec(pth); return m ? (S.approaches || []).find((a) => a.id === m[1]) : null; };
-    const mark = (pth) => { const ds = docStage(pth);
-      const ap = apOf(pth); if (ap) return ap.approved ? '<span class="st lock" title="You approved this approach. The build follows it.">🔒 approved</span>' : '<span class="st chg" title="pi wrote this and waits for you. No worker starts on this milestone before you approve it.">⏸ waits for you</span>';
-      if (ds < 0) return '';
-      if (sr[pth]) return `<span class="st chg" title="${sr[pth] === 'new' ? 'New' : 'Changed'} since revision ${S.revision}, which you approved. The Approval tab shows the exact lines.">✎ ${sr[pth]}</span>`;
-      if (S.approvals.ok && !(S.planning && S.planning.active)) return '<span class="st lock" title="Approved by you and locked: the model cannot change it">🔒</span>';
-      if ((S.changed || []).includes(pth)) return `<span class="st chg" title="Changed after you accepted it in step ${ds + 1}. Open it to see what changed.">✎ changed</span>`;
-      if (stageIdx > ds) return `<span class="st ok" title="You accepted this in step ${ds + 1}. It is not locked yet: that happens when you approve at the end.">✓</span>`;
-      if (stageIdx === ds) return '<span class="st now" title="Part of the step you are reviewing now">●</span>';
-      return ''; };
-    const item = ([pth, label], mono) => there(pth)
-      ? `<div class="fitem ${pth === docPath ? 'on' : ''}" data-doc="${pth}" ${mono ? 'style="font:12px ui-monospace,Menlo,monospace"' : ''}><span style="overflow:hidden;text-overflow:ellipsis">${esc(label)}</span>${cnt(pth) || mark(pth)}</div>`
-      : `<div class="fitem off" title="Not written yet: ${WHEN[pth] || ''}">${esc(label)}<span style="margin-left:auto;font-size:11px">not yet</span></div>`;
-    if (!there(docPath)) { docPath = DOCS.map((d) => d[0]).filter(there).pop() || docPath; if (cache['doc:' + docPath] === undefined) send({ type: 'doc', path: docPath }); }
-    const prod = (S.product || []).filter((f) => !f.startsWith('tools/')).map((f) => [f, f]);
-    const tools = (S.product || []).filter((f) => f.startsWith('tools/')).map((f) => [f, f.replace('tools/', '')]);
-    const apps = list.slice(DOCS.length); const isTest = /\.test\.mjs$/.test(docPath); const isCode = /\.(m?js|ts|html|css)$/.test(docPath); const isTool = docPath.startsWith('tools/');
+    // Where each document stands (flowview.ts docsView): not written yet, written, accepted with its stage, changed since, or locked by your approval.
+    const mark = (x, g) => x.since ? `<span class="st chg" title="${x.since === 'new' ? 'New' : x.since === 'deleted' ? 'Deleted' : 'Changed'} since revision ${S.revision}, which you approved. The Approval tab shows the exact lines.">✎ ${x.since}</span>`
+      : x.locked ? '<span class="st lock" title="Approved by you and locked: the model cannot change it">🔒</span>'
+      : x.state === 'changed' ? `<span class="st chg" title="Changed after you accepted it in step ${g.n}. Open it to see what changed.">✎ changed</span>`
+      : x.state === 'accepted' ? `<span class="st ok" title="You accepted this with step ${g.n}.${S.approvals.ok ? '' : ' It is not locked yet: that happens when you approve at the end.'}">✓</span>`
+      : g.status === 'now' ? '<span class="st now" title="Part of the step you are reviewing now">●</span>' : '';
+    const apMark = (pth) => (apOf(pth).approved ? '<span class="st lock" title="You approved this approach. The build follows it.">🔒 approved</span>' : '<span class="st chg" title="pi wrote this and waits for you. No worker starts on this milestone before you approve it.">⏸ waits for you</span>');
+    const row = (pth, label, tail, mono) => `<div class="fitem ${pth === docPath ? 'on' : ''}" data-doc="${esc(pth)}" title="${esc(pth)}" ${mono ? 'style="font:12px ui-monospace,Menlo,monospace"' : ''}><span style="overflow:hidden;text-overflow:ellipsis">${esc(label)}</span>${cnt(pth) || tail}</div>`;
+    const off = (label, why) => `<div class="fitem off" title="Not written yet${why ? ': ' + esc(why) : ''}">${esc(label)}<span style="margin-left:auto;font-size:11px">not yet</span></div>`;
+    const KIND = { ask: 'pi asks you', agent: 'an agent works', command: 'a command runs', human: 'you decide' };
+    const EXPL = { tests: ['bExplainAll', 'Explain all tests: pi gives an overview in Chat of what every test checks, which requirement is covered where, and the gaps. It changes nothing.'],
+      plan: ['bExplainTools', 'Explain all checks and tools: pi says in Chat what each script does, when the harness runs it, what it catches and what it misses. It changes nothing.'] };
+    // One group per stage of the flow: its number and title, the documents it wrote, the evidence it left, and its checks.
+    const group = (g) => {
+      const fails = g.checks.filter((c) => c.pass === false).length, all = g.checks.length && g.checks.every((c) => c.pass === true), nc = g.checks.length + g.beforeAccept.length;
+      const open = cache['dchk:' + g.id] ?? (g.status === 'now' || fails > 0);
+      const n = g.checks.length, hooks = g.beforeAccept.length, cs = `check${n === 1 ? '' : 's'}`;
+      // The last check of the current stage found something, and its problems do not say which check: say that much.
+      const found = g.status === 'now' && !fails && !all && !S.working && S.planning && (S.planning.problems || []).length;
+      const sum = [!n ? '' : fails ? `✗ ${fails} of ${n} ${cs} failed` : all ? `✓ ${n} ${cs} passed` : found ? `✗ ${n} ${cs}: the last check found a problem` : `${n} ${cs}${g.status === 'todo' ? ', not run yet' : ''}`, hooks ? `${hooks} command${hooks === 1 ? '' : 's'} before accepting` : ''].filter(Boolean).join(' · ');
+      const checks = !nc ? '' : `<details class="dchk" data-chk="${esc(g.id)}" ${open ? 'open' : ''}><summary class="${fails || found ? 'bad' : all ? 'ok' : ''}">${sum}</summary>
+          ${g.checks.map((c) => `<span class="chk" title="${c.pass === true ? 'Passed at the last check' : c.pass === false ? 'Failed at the last check' : 'Not known yet'}"><span class="gl ${c.pass === true ? 'pass' : c.pass === false ? 'fail' : 'none'}">${c.pass === true ? '✓' : c.pass === false ? '✗' : '·'}</span>${c.engine ? '🔒' : '＋'} ${esc(c.label)} <span class="src">${c.engine ? 'engine check' : srcOf(c.from) || 'flow check'}</span></span>`).join('')}
+          ${g.beforeAccept.map((h) => `<span class="chk"><span class="gl none">⇥</span>before accepting: <code>${esc(h.run)}</code> <span class="src">${srcOf(h.from)}</span></span>`).join('')}</details>`;
+      const ex = EXPL[g.id] && g.docs.some((x) => x.state !== 'missing') ? `<button id="${EXPL[g.id][0]}" class="icon" ${S.working ? 'disabled' : ''} title="${EXPL[g.id][1]}">💬</button>` : '';
+      return `<div class="dstage ${g.status}" title="${esc([KIND[g.kind] || g.kind, g.from ? 'added by ' + g.from : ''].filter(Boolean).join(' · '))}"><span class="num">${g.status === 'done' ? '✓' : g.n}</span><b>${esc(g.title)}</b><span class="kind">${KIND[g.kind] || esc(g.kind)}</span>${ex}</div>
+        ${g.docs.map((x) => (x.state === 'missing' ? off(x.name, `written in step ${g.n}`) : row(x.path, x.name, mark(x, g), !/^[A-Z][a-z]+( [a-z]+)?$/.test(x.name)))).join('')}
+        ${g.evidence.map((f) => row(f, f.includes('.beforeAccept.') ? 'evidence: before accepting' : 'evidence: what the command printed', '', false)).join('')}${checks}`;
+    };
+    const after = DOCS_AFTER().map(([pth, label, when]) => (S.exists && S.exists[pth] === false ? off(label, when) : row(pth, label, '', false)));
+    const isTest = /\.test\.mjs$/.test(docPath); const isCode = /\.(m?js|ts|html|css)$/.test(docPath); const isTool = docPath.startsWith('tools/');
     v.innerHTML = `<div class="docs"><nav>
-        <h2>Planning</h2>${DOCS.map((d) => item(d)).join('')}
-        ${tests.length ? `<h2 style="display:flex;align-items:center">Acceptance tests<button id="bExplainAll" class="icon" ${S.working ? 'disabled' : ''} title="Explain all tests: pi gives an overview in Chat of what every test checks, which requirement is covered where, and the gaps. It changes nothing.">💬</button></h2>${tests.map((d) => item(d, true)).join('')}` : ''}
-        ${apps.length ? `<h2>Approach notes</h2>${apps.map((d) => item(d)).join('')}` : ''}
-        ${tools.length ? `<h2 style="display:flex;align-items:center">Checks and tools<button id="bExplainTools" class="icon" ${S.working ? 'disabled' : ''} title="Explain all checks and tools: pi says in Chat what each script does, when the harness runs it, what it catches and what it misses. It changes nothing.">💬</button></h2>${tools.map((d) => item(d, true)).join('')}` : ''}
-        ${prod.length ? `<h2>Product code</h2>${prod.map((d) => item(d, true)).join('')}` : ''}
+        ${D.stages.map(group).join('')}
+        ${apps.length ? `<h2>Approach notes</h2>${apps.map(([pth, label]) => row(pth, label, apMark(pth), false)).join('')}` : ''}
+        <h2>After the build</h2>${after.join('')}
+        ${D.pinned.length ? `<h2 title="What a pack or bundle brought into the project. It is locked and hashed with your approval; you do not have to read it.">Pinned scaffolding</h2>${D.pinned.map((p) => row(`${p.dir}/${p.kind === 'flow' ? 'pack.json' : 'bundle.json'}`, `${p.ref} · ${p.files} files`, '', true)).join('')}` : ''}
+        ${D.code.length ? `<h2 title="What the plan's steps write">Product code</h2>${D.code.map((f) => row(f, f, '', true)).join('')}` : ''}
       </nav><div class="docmain">
       <div class="row" style="margin-bottom:6px"><code>${esc(docPath)}</code><span class="note" style="margin:0">Click a part to comment on it or ask about it.</span><span class="spacer"></span>
         ${/plan\.json$/.test(docPath) ? `<div class="seg"><button id="pvRead" class="${cache.planView === 'json' ? '' : 'on'}">Readable</button><button id="pvJson" class="${cache.planView === 'json' ? 'on' : ''}">JSON</button></div>` : ''}
@@ -1163,13 +1225,14 @@ function renderViewNow() {
           ${(apOf(docPath).departs || []).length ? `<div style="margin-top:6px;color:var(--amber)"><b>It departs from the contract:</b><ul style="margin:2px 0 0">${apOf(docPath).departs.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
           <div class="row" style="margin:8px 0 0"><button class="primary" id="bDocApOk" ${S.running ? 'disabled' : ''}>Approve and build</button><button id="bDocApBack">Send back… (on the Build tab)</button></div></div>`
         : apOf(docPath) ? `<div class="now-box ok" style="margin:0 0 8px"><b>🔒 You approved this approach</b>The build follows it. To change it, use “Withdraw approval and send back…” on the Build tab.</div>` : ''}
-      ${(S.changed || []).includes(docPath) ? `<div class="now-box you" style="margin:0 0 8px"><b>Changed since you accepted it</b>This file is not what you accepted in an earlier step.
+      ${D.changed.includes(docPath) ? `<div class="now-box you" style="margin:0 0 8px"><b>Changed since you accepted it</b>This file is not what you accepted in an earlier step.
           <div class="row" style="margin:8px 0 0"><button id="bAccDiff">${cache.accDiff && cache.accDiff.path === docPath ? 'Hide what changed' : 'Show what changed'}</button><button id="bAccOk" title="Take the current text as the accepted one">Accept the current version</button></div>
           ${cache.accDiff && cache.accDiff.path === docPath ? diffHtml(cache.accDiff.text) : ''}</div>` : ''}
       <div class="doc ${isCode ? 'code' : ''}" id="docBody">${body}</div>
       <div class="reviewbar"><button class="primary" id="cmSend" ${n && !S.working ? '' : 'disabled'}>Send ${n || ''} comment${n === 1 ? '' : 's'} to pi</button>
         ${n ? '<button id="cmClear">Discard comments</button>' : ''}<span class="note" style="margin:0">${n ? (S.working ? 'pi is busy; send when it is idle.' : 'pi rewrites the file; check it again afterwards.') : 'No comments yet.'}</span></div></div></div>`;
     document.querySelectorAll('[data-doc]').forEach((b) => (b.onclick = () => openDoc(b.dataset.doc))); $('bDocR').onclick = () => openDoc(docPath);
+    document.querySelectorAll('[data-chk]').forEach((el) => (el.ontoggle = () => { cache['dchk:' + el.dataset.chk] = el.open; }));
     if ($('pvRead')) { $('pvRead').onclick = () => { cache.planView = 'read'; cache['cm:' + docPath] = {}; renderView(); }; $('pvJson').onclick = () => { cache.planView = 'json'; cache['cm:' + docPath] = {}; renderView(); }; }
     if (cache.scrollToMs && d !== undefined) {
       const t = document.querySelector(`[data-msid="${cache.scrollToMs}"]`); if (t) cache.scrollToMs = '';
@@ -1222,30 +1285,36 @@ function renderViewNow() {
     v.innerHTML = '<p class="note">Nothing to approve yet. Approval comes after the plan is written.</p>';
   } else if (tab === 'approval') {
     const d = cache.approval; const first = !S.approvals.ok && S.approvals.problems.some((x) => /not approved yet/.test(x));
-    const files = d ? d.files : []; const P = S.planning || {};
-    const grp = (title, list, note) => list.length ? `<tr><td style="white-space:nowrap;vertical-align:top"><b>${title}</b><div class="note" style="margin:0">${note}</div></td><td>${list.map((f) => `<a class="open" data-open="${f}" style="display:inline-block;margin:0 10px 2px 0;font:12px ui-monospace,Menlo,monospace">${esc(f.replace('factory/acceptance/', '').replace('factory/', ''))}</a>`).join('')}</td></tr>` : '';
-    const table = `<table class="mt" style="display:table;width:100%">
-        ${grp('Contract', files.filter((f) => /CONTRACT/.test(f)), 'what the product must do')}
-        ${grp('Acceptance tests', files.filter((f) => f.startsWith('factory/acceptance/')), 'how “done” is checked')}
-        ${grp('Plan', files.filter((f) => /plan\.json/.test(f)), 'milestones, limits, rules')}
-        ${grp('Checks and tools', files.filter((f) => f.startsWith('tools/')), 'linter and commands')}
-        ${grp('Flow', files.filter((f) => /^factory\/flow(\.resolved)?\.json$/.test(f)), S.flowView && S.flowView.chain.length ? esc(S.flowView.chain.join(' → ')) : 'the stages and hooks')}
-        ${grp('Other', files.filter((f) => !/CONTRACT|plan\.json/.test(f) && !/^factory\/flow(\.resolved)?\.json$/.test(f) && !f.startsWith('factory/acceptance/') && !f.startsWith('tools/')), '')}</table>`;
+    // What the approval covers (ui.ts approvalView, #97): the documents a person judges, by stage, and the pinned packs and bundles, one line each.
+    const V = (d && d.view) || { groups: [], pinned: [], documents: 0 }; const P = S.planning || {}; const sr = sinceRev(), chg = DOCS().changed;
+    const nDocs = d ? `${V.documents} document${V.documents === 1 ? '' : 's'}` : 'the documents';
+    const nPinned = V.pinned.reduce((n, p) => n + p.files.length, 0);
+    const link = (f, name) => `<a class="open" data-open="${esc(f)}" title="${esc(f)}" style="display:inline-block;margin:0 10px 2px 0;font:12px ui-monospace,Menlo,monospace">${esc(name || f.split('/').pop())}</a>`;
+    const doc = (f) => link(f) + (sr[f] ? `<span class="warn" style="margin:0 10px 0 -6px;font-size:11px">✎ ${sr[f]} since revision ${S.revision}</span>` : chg.includes(f) ? '<span class="warn" style="margin:0 10px 0 -6px;font-size:11px">✎ changed since you accepted it</span>' : '');
+    const grp = (g) => `<tr><td style="white-space:nowrap;vertical-align:top"><b>${esc(g.title)}</b></td><td>${g.files.map(doc).join('')}${g.open.length ? `<div class="note" style="margin:2px 0 0" title="The plan's approved list does not cover these files, so this approval does not lock them.">To read, not locked by this approval: ${g.open.map((f) => link(f)).join('')}</div>` : ''}</td></tr>`;
+    const pin = (p) => `<details class="dfile" style="margin:0 0 6px"><summary><code>${esc(p.ref)}</code><span class="note" style="margin:0">${p.kind === 'flow' ? 'flow pack' : 'bundle'} · ${p.files.length} file${p.files.length === 1 ? '' : 's'} · sha256 ${esc(p.hash.slice(0, 12))} · <span class="${/passed|built-in|ran at/.test(p.tested) ? '' : 'warn'}" style="${/passed|built-in|ran at/.test(p.tested) ? 'color:var(--green)' : ''}">${esc(p.tested)}</span></span><span class="note" style="margin:0 0 0 auto"><code>${esc(p.dir)}/</code></span></summary>
+        <div style="padding:8px 10px;max-height:220px;overflow:auto">${p.files.map((f) => link(f, f.slice(p.dir.length + 1))).join('')}</div></details>`;
+    const table = `<h2 style="margin-top:12px">${S.approvals.ok ? 'Approved documents' : 'Documents you approve'} · ${V.documents}</h2>
+      <table class="mt" style="display:table;width:100%">${V.groups.map(grp).join('')}</table>
+      ${V.pinned.length ? `<h2 style="margin-top:14px">Pinned scaffolding · ${V.pinned.length} ${V.pinned.length === 1 ? 'pack' : 'packs'}, ${nPinned} files</h2>
+        <p class="note" style="margin:0 0 6px">What the flow's pack or a bundle brought into the project. You do not have to read it: it is hashed and locked with your approval like every document, and a run stops if one of its files changes. Open a line to see its files.</p>${V.pinned.map(pin).join('')}` : ''}`;
     const warn = [P.testcheck && P.testcheck.skipped ? 'You skipped “Test the tests”, so nobody has checked whether these tests would catch a wrong product.' : '',
       (S.changed || []).length ? `Changed since you accepted them: ${(S.changed || []).map(esc).join(', ')}. Open them in Documents to see what changed.` : ''].filter(Boolean);
-    const head = S.approvals.ok ? `<div class="now-box ok"><b>🔒 Revision ${S.revision || 1} approved and locked</b>Every file below matches what you approved. The model cannot change them. To change one, reopen planning; you then approve again.</div>`
-      : first ? `<div class="now-box you"><b>Last step: approve and lock ${files.length} files</b>
+    const head = S.approvals.ok ? `<div class="now-box ok"><b>🔒 Revision ${S.revision || 1} approved and locked</b>Every document below matches what you approved, and so does the pinned scaffolding. The model cannot change them. To change one, reopen planning; you then approve again.</div>`
+      : first ? `<div class="now-box you"><b>Last step: approve and lock ${nDocs}</b>
           Until now pi could change everything. When you confirm:
-          <ul><li>These files become the definition of done. The model can no longer change them; if one changes anyway, a run stops and comes back to you.</li>
+          <ul><li>These documents become the definition of done. The model can no longer change them; if one changes anyway, a run stops and comes back to you.</li>
+            ${V.pinned.length ? `<li>The scaffolding the flow brought (${V.pinned.map((p) => `<code>${esc(p.ref)}</code>`).join(', ')}, ${nPinned} files) is pinned with them: hashed and locked the same way, without asking you to read it.</li>` : ''}
             <li>The <b>Run</b> button becomes available. Nothing is built until you click it.</li>
             <li>You can undo this later with “Reopen planning”, which unlocks them again.</li></ul>
           ${warn.length ? `<p style="margin:8px 0 2px"><b>Before you confirm</b></p><ul>${warn.map((w) => `<li>${w}</li>`).join('')}</ul>` : ''}
-          Click a file name to read it first.</div>`
+          Click a document's name to read it first.</div>`
       : `<div class="now-box you"><b>Revision ${(S.revision || 1) + 1}: changed since revision ${S.revision || 1}, which you approved</b>A run cannot start until you approve this revision. The exact lines are below.<ul>${S.approvals.problems.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>`;
     const how = `<div class="bcard" style="margin-top:10px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px"><span class="note" style="margin:0">Pipeline</span><span>${pipelineLine()}</span>
       <span class="note" style="margin:0">Limits</span><span>${limitsLine()}</span>${flowLine()}<span></span><span><a class="open" data-planctl="pipeline">Pipeline tab →</a> · <a class="open" data-planctl="limits">Limits in the plan →</a></span></div>`;
-    v.innerHTML = head + `<h2 style="margin-top:12px">How it will be built</h2><p class="note">Two parts of the plan that are easy to overlook: what each milestone must pass, and what the build may spend.</p>` + how + (S.approvals.ok ? '' : `<div class="row" style="margin:10px 0"><button class="primary" id="bConfirm">${first ? `Approve and lock ${files.length} files` : `Approve revision ${(S.revision || 1) + 1}`}</button>${confirming ? '<button id="bCancel">Not now</button>' : ''}</div>`) +
-      (d ? `<div style="margin-top:6px">${table}${!first && d.text.trim() ? `<p class="note"><b>What changed since your approval</b></p>${diffHtml(d.text)}` : ''}</div>` : '<p class="note">Loading…</p>');
+    v.innerHTML = head + (S.approvals.ok ? '' : `<div class="row" style="margin:10px 0"><button class="primary" id="bConfirm" ${d ? '' : 'disabled'}>${first ? `Approve and lock ${nDocs}` : `Approve revision ${(S.revision || 1) + 1}`}</button>${confirming ? '<button id="bCancel">Not now</button>' : ''}</div>`) +
+      (d ? `<div style="margin-top:6px">${table}${!first && d.text.trim() ? `<p class="note"><b>What changed since your approval</b></p>${diffHtml(d.text)}` : ''}</div>` : '<p class="note">Loading…</p>') +
+      `<h2 style="margin-top:14px">How it will be built</h2><p class="note">Two parts of the plan that are easy to overlook: what each milestone must pass, and what the build may spend.</p>` + how;
     linkDocs(v);
     if ($('bConfirm')) { $('bConfirm').onclick = () => { confirming = false; send({ type: 'approve' }); }; if ($('bCancel')) $('bCancel').onclick = () => { confirming = false; tab = 'docs'; render(); }; }
   } else if (tab === 'diff' && !S.hasPlan) {
@@ -1371,7 +1440,7 @@ const stageWhat = (x) => {
   const after = x.blocking === false ? ' It only reports; the milestone is delivered either way.' : ` Every finding goes to a fixer in its own worktree; the fix is merged only if the gate stays green. Up to ${cyc} fix cycle${cyc === 1 ? '' : 's'}, then you are asked.`;
   return base + how + after;
 };
-const pipelineLine = () => ['Build', 'Gate', ...(S.pipeline || []).map((x) => `${esc(x.title)}${x.blocking === false ? ' <span class="note" style="margin:0">(advisory)</span>' : ''}`), 'Commit'].map((t) => `<b>${t}</b>`).join(' <span style="opacity:.5">→</span> ');
+const pipelineLine = () => ['Build', 'Gate', ...(S.pipeline || []).map((x) => (x.blocking === false ? `${esc(bareTitle(x.title))} <span class="note" style="margin:0">(advisory)</span>` : esc(x.title))), 'Commit'].map((t) => `<b>${t}</b>`).join(' <span style="opacity:.5">→</span> ');
 const limitsLine = () => { const b = S.budget || {}, cap = S.build ? S.build.totals.planCap : (S.spent || {}).cap;
   return `${cap ? fmtTok(cap) + ' tokens for the whole build' : '<span class="warn">no cap on the whole build</span>'} · ${b.tokens ? fmtTok(b.tokens) + ' per milestone' : 'no milestone budget'} · ${b.minutes || '?'} min per worker`; };
 // ---------- Flow graph: hand-written SVG of what a run does, drawn from flowPreview() and, during a run, from the Build data ----------
@@ -1685,7 +1754,8 @@ function renderBuild(v) {
   const cur = S.currentId || (B.health && B.health.milestone) || (B.blocked && B.blocked.milestone) || (B.milestones.find((m) => !m.delivered) || B.milestones[B.milestones.length - 1] || {}).id;
   if (!cache.bmUser || !B.milestones.find((m) => m.id === cache.bm)) cache.bm = cur;
   const M = B.milestones.find((m) => m.id === cache.bm); if (!M) { v.innerHTML = '<p class="note">The plan has no milestones yet.</p>'; return; }
-  const recs = B.sessions.filter((r) => r.milestone === M.id);
+  // This revision's sessions are the milestone's. What an earlier revision did under the same id (#94) is folded under one line.
+  const recs = B.sessions.filter((r) => r.milestone === M.id && !r.rev), early = B.sessions.filter((r) => r.milestone === M.id && r.rev);
   const known = B.stages.map((x) => x.id); const extra = [...new Set(recs.map((r) => r.stage).filter((x) => x && !known.includes(x)))];
   const rows = [];
   for (const st of [...B.stages, ...extra.map((id) => ({ id, title: id === 'checker' ? 'Checker · once at the end' : id, extra: true }))]) {
@@ -1694,8 +1764,9 @@ function renderBuild(v) {
     rows.push({ key: 'g:' + st.id, st, info, mine });
     for (const r of mine) rows.push({ key: 's:' + r.id, rec: r });
     // Steps of the plan that no session has started yet, so "2 steps" is something you can see.
-    if (st.id === 'build' && !M.delivered) for (const id of M.steps || []) if (!mine.some((r) => r.step === id && !r.rev)) rows.push({ key: 'p:' + id, pending: id });
+    if (st.id === 'build' && !M.delivered) for (const id of M.steps || []) if (!mine.some((r) => r.step === id)) rows.push({ key: 'p:' + id, pending: id });
   }
+  if (M.earlier) { rows.push({ key: 'e:', earlier: M.earlier }); if (cache.bEarlier === M.id) for (const r of early) rows.push({ key: 's:' + r.id, rec: r }); }
   // What is selected: the human's click, else the session working now, else the first stage that needs a look.
   if (!rows.find((x) => x.key === cache.bs) || (!cache.bsUser && B.now.state === 'run')) {
     const busy = rows.filter((x) => x.rec && !x.rec.ended).pop();
@@ -1748,24 +1819,26 @@ ${r.guard ? `<div>Stopped because</div><div style="color:var(--amber,#e0a030)">$
     else { const k = `ev:${M.id}/${r.stage}`; if (cache[k] === undefined) { out = 'Loading…'; send({ type: 'evidence', milestone: M.id, stage: r.stage }); } else out = esc(cache[k]); }
   } else {
     const st = R.st, info = R.info; const def = (S.pipeline || []).find((x) => x.id === st.id);
-    head = `<b style="font-size:14px">${esc(st.title)}</b> <span class="pill ${STLABEL[info.status][0]}">${STLABEL[info.status][1]}</span>${st.advisory ? ' <span class="pill amber">advisory</span>' : ''}`;
+    head = `<b style="font-size:14px">${esc(st.advisory ? bareTitle(st.title) : st.title)}</b> <span class="pill ${STLABEL[info.status][0]}">${STLABEL[info.status][1]}</span>${st.advisory ? ' <span class="pill amber">advisory</span>' : ''}`;
     const what = { build: 'Workers, one per step of the plan, each in its own git worktree. A milestone without steps is built by the main session.', gate: 'The milestone\'s acceptance tests, run by the harness. No model call.', commit: 'The harness commits the milestone on the run\'s branch when every blocking stage has passed.', beforeCommit: `Your flow's beforeCommit hook${(st.runs || []).length > 1 ? 's' : ''}, run by the harness after every other stage: ${(st.runs || []).join(' · ')}. A non-zero exit or a timeout stops the delivery; no fixer is sent, and it cannot be accepted away. Fix the cause, then click Run.` }[st.id]
       || (def ? (def.kind === 'agent' ? `A read-only agent with the prompt ${def.prompt}.` : `The command ${def.run}`) + (def.blocking === false ? ' Advisory: it reports, it does not stop delivery.' : ' Blocking: it looks until a round finds nothing new, the build fixes every finding and the fix is checked again. You are asked only if findings stay open after the last fix cycle.') : 'Runs once, after the last milestone.');
     kv = `<div>Stage</div><div>${esc(what)}</div>
       <div>Sessions</div><div>${R.mine.length || 'none'}${R.mine.length ? ` · ${fmtTok(R.mine.reduce((a, r) => a + r.tokensOut, 0))} tokens · ${fmtCost(R.mine.reduce((a, r) => a + r.cost, 0))}` : ''}</div>
       ${info.note ? `<div>Result</div><div>${esc(info.note)}</div>` : ''}`;
     const k = `ev:${M.id}/${st.id}`;
-    if (bt === 'evidence' || bt === 'live') { if (cache[k] === undefined) { out = 'Loading…'; send({ type: 'evidence', milestone: M.id, stage: st.id }); } else out = esc(cache[k]); }
+    // A stage this revision has not reached has no evidence of its own: what is on disk under the same milestone id is an earlier task's (#94).
+    if ((bt === 'evidence' || bt === 'live') && M.earlier && info.status === 'none' && st.id !== 'gate') out = 'This stage has not run for this milestone in this revision yet.';
+    else if (bt === 'evidence' || bt === 'live') { if (cache[k] === undefined) { out = 'Loading…'; send({ type: 'evidence', milestone: M.id, stage: st.id }); } else out = esc(cache[k]); }
     else if (bt === 'task') out = esc(what);
     else out = 'A stage changes no files itself. Select one of its sessions to see what that session changed.';
   }
   const outHtml = out === null ? `<div id="bOut" class="bout" style="white-space:normal">${codeDiffHtml(cache['ch:' + R.rec.id])}</div>` : `<pre id="bOut" class="bout">${out}</pre>`;
 
   const tree = `<div class="brow head"><span>Sessions in ${esc(M.id)}, by stage</span><span class="n">tokens</span><span class="n">cost</span></div>
-    <div class="brow total" style="cursor:default" title="Every session of this project since the plan was first approved: all milestones, all runs, all revisions of the plan"><span class="nm"><span class="gl none">Σ</span>Whole run · ${B.sessions.length} session${B.sessions.length === 1 ? '' : 's'}</span><span class="n">${fmtTok(B.totals.tokensOut)}</span><span class="n">${fmtCost(B.totals.cost)}</span></div>
-    ${rows.map((x) => x.pending ? `<div class="brow" style="cursor:default;opacity:.6"><span class="nm" style="padding-left:22px"><span class="gl none">·</span>${esc(x.pending)} <span class="note" style="margin:0">${M.waitsApproach || (M.approach && !(S.approaches || []).some((a) => a.id === M.id && a.approved)) ? 'starts after you approve the approach' : 'not started'}</span></span><span class="n"></span><span class="n"></span></div>` : x.rec
+    <div class="brow total" style="cursor:default" title="Every session since you approved this revision of the plan: all its milestones, all runs.${B.totals.earlier ? ` Earlier revisions: ${B.totals.earlier.sessions} sessions, ${fmtTok(B.totals.earlier.tokensOut)} tokens, ${fmtCost(B.totals.earlier.cost)}.` : ''}"><span class="nm"><span class="gl none">Σ</span>${B.totals.earlier ? `Revision ${B.revision}` : 'Whole run'} · ${B.totals.sessions} session${B.totals.sessions === 1 ? '' : 's'}</span><span class="n">${fmtTok(B.totals.tokensOut)}</span><span class="n">${fmtCost(B.totals.cost)}</span></div>
+    ${rows.map((x) => x.earlier ? `<div class="brow bstage" data-early="${esc(M.id)}" title="Sessions that worked under the id ${esc(M.id)} in an earlier revision of the plan: another task, or this one before it was planned again. They are not counted in this milestone's tokens and cost."><span class="nm"><span class="gl none">${cache.bEarlier === M.id ? '▾' : '▸'}</span>Earlier work · ${x.earlier.sessions} session${x.earlier.sessions === 1 ? '' : 's'} before revision ${B.revision}</span><span class="n">${fmtTok(x.earlier.tokensOut)}</span><span class="n">${fmtCost(x.earlier.cost)}</span></div>` : x.pending ? `<div class="brow" style="cursor:default;opacity:.6"><span class="nm" style="padding-left:22px"><span class="gl none">·</span>${esc(x.pending)} <span class="note" style="margin:0">${M.waitsApproach || (M.approach && !(S.approaches || []).some((a) => a.id === M.id && a.approved)) ? 'starts after you approve the approach' : 'not started'}</span></span><span class="n"></span><span class="n"></span></div>` : x.rec
       ? `<div class="brow ${x.key === cache.bs ? 'sel' : ''}" data-row="${x.key}"><span class="nm" style="padding-left:${x.rec.rework || (x.rec.role === 'reviewer' && /^check/.test(x.rec.step || '')) ? 40 : 22}px"><span class="gl ${recState(x.rec)}">${GLYPH[recState(x.rec)]}</span>${esc(recName(x.rec, B.runs))}${x.rec.role !== 'main' ? ` <span style="font:11px ui-monospace,Menlo,monospace;opacity:.5" title="Session ${x.rec.id}">${x.rec.id.slice(0, 8)}</span>` : ''}${!x.rec.ended && (x.rec.stream || x.rec.now) ? ` <span class="note" style="margin:0">${esc(x.rec.stream ? (x.rec.stream.kind === 'thinking' ? 'thinking' : x.rec.stream.kind === 'tool' ? 'writing ' + (x.rec.stream.detail || 'a tool call') : 'writing') + ' · ~' + fmtTok(Math.round(x.rec.stream.chars / 4)) + ' tok' : x.rec.now.slice(0, 60))}</span>` : ''}</span><span class="n">${fmtTok(x.rec.tokensOut)}</span><span class="n">${fmtCost(x.rec.cost)}</span></div>`
-      : `<div class="brow bstage ${x.key === cache.bs ? 'sel' : ''}" data-row="${x.key}"><span class="nm"><span class="gl ${x.info.status}">${GLYPH[x.info.status]}</span>${esc(x.st.title)}${x.st.advisory ? ' · advisory' : ''}${x.info.note ? ` · ${esc(x.info.note)}` : ''}</span><span class="n"></span><span class="n">${x.mine.length ? '' : (x.info.status === 'none' || x.info.status === 'skip' ? '' : '$0.00')}</span></div>`).join('')}`;
+      : `<div class="brow bstage ${x.key === cache.bs ? 'sel' : ''}" data-row="${x.key}"><span class="nm"><span class="gl ${x.info.status}">${GLYPH[x.info.status]}</span>${esc(x.st.advisory ? bareTitle(x.st.title) : x.st.title)}${x.st.advisory ? ' · advisory' : ''}${x.info.note ? ` · ${esc(x.info.note)}` : ''}</span><span class="n"></span><span class="n">${x.mine.length ? '' : (x.info.status === 'none' || x.info.status === 'skip' ? '' : '$0.00')}</span></div>`).join('')}`;
 
 
   v.innerHTML = `<div class="bnow ${B.now.state}"><span class="ic">${icon}</span><div style="min-width:0;flex:1"><div class="tt" title="${esc(B.now.title)}">${esc(B.now.title)}</div><div class="st">${esc(B.now.sub)}</div></div>
@@ -1827,6 +1900,7 @@ ${r.guard ? `<div>Stopped because</div><div style="color:var(--amber,#e0a030)">$
 
   const on = (q, fn) => v.querySelectorAll(q).forEach((el) => (el.onclick = () => fn(el)));
   on('[data-bm]', (el) => { cache.bm = el.dataset.bm; cache.bmUser = true; cache.bs = null; cache.bsUser = false; render(); });
+  on('[data-early]', (el) => { cache.bEarlier = cache.bEarlier === el.dataset.early ? '' : el.dataset.early; render(); });
   on('[data-row]', (el) => { cache.bs = el.dataset.row; cache.bsUser = true; if (el.dataset.row.startsWith('g:') && (cache.bt === 'changes')) cache.bt = 'live'; render(); });
   on('[data-bt]', (el) => { cache.bt = el.dataset.bt; render(); });
   linkDocs(v);
@@ -1854,13 +1928,18 @@ ${r.guard ? `<div>Stopped because</div><div style="color:var(--amber,#e0a030)">$
 function ask(type) { busy = type + ':' + sel; if (type === 'gate') renderView(); send({ type, id: sel }); }
 $('bApprove').onclick = () => { tab = 'approval'; confirming = true; render(); ask('approval'); };
 $('bRun').onclick = () => { tab = 'build'; send({ type: 'run' }); render(); };
+$('bTry').onclick = () => { tab = 'try'; render(); };
+// A question card that appears while the window still shows Start or New task (planning started from the terminal, #98):
+// go to Chat, where the card is. Any other tab is left alone, and so is a person who is typing an idea.
+const toQuestion = (before) => { const q = S.question, a = document.activeElement;
+  if (q && (!before || before.id !== q.id) && tab === 'start' && !(a && /^(idea|ideaBox)$/.test(a.id))) tab = 'chat'; };
 $('bStop').onclick = () => send({ type: 'stop' });
 $('bScan').onclick = () => { busy = 'scan'; render(); send({ type: 'scan' }); };
 // Messages from the extension.
 window.__factory = (msg) => {
   if (cache.dragging && msg.state && Object.keys(msg).length === 1) { S = msg.state; return; }
   if (msg.live) { LIVE = msg.live; if (tab === 'chat' && $('chatlog')) updateLive(); return; }
-  if (msg.state) S = msg.state;
+  if (msg.state) { const before = S.question; S = msg.state; toQuestion(before); }
   if (msg.gate) { cache['gate:' + msg.gate.id] = msg.gate.out; busy = ''; }
   if (msg.diff) { cache['diff:' + msg.diff.id] = msg.diff; busy = ''; }
   if (msg.doc) cache['doc:' + msg.doc.path] = msg.doc.text;
@@ -1885,6 +1964,7 @@ window.__factory = (msg) => {
   if (document.activeElement && ['idea', 'ideaBox', 'pText', 'qOther', 'cmText', 'pIn', 'pOut', 'flowQ'].includes(document.activeElement.id) && Object.keys(msg).length === 1) return;
   render();
 };
+toQuestion(null);
 render();
 </script>
 </body>
