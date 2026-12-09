@@ -16,8 +16,9 @@
     "commands.ts",
     "rules.ts",
     "flow.ts",
-    "packs.ts",
-    "flowview.ts"
+    "flowview.ts",
+    "treeguard.ts",
+    "packs.ts"
   ],
   "ratchet": {
     "index.ts": {
