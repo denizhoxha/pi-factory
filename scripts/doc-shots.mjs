@@ -23,6 +23,35 @@ const blank = { ...ui.buildState(join(out, 'nothing-here'), none, { running: fal
 const home = process.env.HOME || '/nowhere'; const user = home.split('/').filter(Boolean).pop() || 'nobody';
 const page = (name, st, extra = '') => writeFileSync(join(out, `${name}.html`), ui.buildHtml(st).replace('render();\n</script>', `${extra} render();\n</script>`).split(home).join('~').split(user).join('you'));
 
+// Graph plans (issue #2): the pictures of milestones built at the same time come from scripts/sample-graph-project.
+const G = await import(`${F}/graph.ts`);
+if (G.milestoneGraph(plan).graph) {
+  const idea = 'A small notes tool: add, list, search, save, and a command line.';
+  const base = { ...done, product: ['src/notes.js', 'src/store.js', 'src/search.js', 'src/cli.js'], planning: { active: false, idea } };
+  // 11. Flow before the run: the milestone graph, and the stage graph inside each milestone.
+  page('11-flow-graph', { ...base, approvals: { ok: false, problems: ['not approved yet'] }, build: null }, "tab = 'flow';");
+  // 12 and 13. The run rewound to a moment when two milestones were being built at once: the latest moment at which the
+  // largest number of milestones had a worker running. Events and sessions after it are left out; nothing is invented.
+  const recs = B.readRecs(root); const workers = recs.filter((r) => r.role === 'worker' && r.ended);
+  const at = (t) => new Set(workers.filter((r) => r.started <= t && r.ended > t).map((r) => r.milestone));
+  const T = workers.map((r) => r.started + 500).sort((a, b) => at(b).size - at(a).size || b - a)[0];
+  const flying = [...at(T)].sort();
+  const rw = join(out, '.rewind-graph'); mkdirSync(join(rw, 'factory'), { recursive: true });
+  writeFileSync(join(rw, 'factory/plan.json'), JSON.stringify(plan));
+  writeFileSync(join(rw, 'factory/progress.jsonl'), events.filter((e) => Date.parse(e.at) <= T).map((e) => JSON.stringify(e)).join('\n') + '\n');
+  const then = recs.filter((r) => r.started <= T).map((r) => (r.ended && r.ended > T ? { ...r, ended: undefined, verdict: undefined, commit: undefined, changed: undefined, lines: r.lines.slice(0, 1), now: 'writing ' + (r.files || []).join(', ') } : r));
+  writeFileSync(join(rw, 'factory/agents.jsonl'), then.map((r) => JSON.stringify(r)).join('\n') + '\n');
+  const busy = then.filter((r) => !r.ended);
+  const running = { ...ui.buildState(rw, plan, { running: true, scanning: false, current: -1, approvals: { ok: true, problems: [] } }), ...common, ...base, running: true, currentId: '', flow: pl.flowPreview(plan),
+    agents: busy, build: B.buildView(rw, plan, { running: true, current: -1, working: false, agents: busy, branch, gateWatch: null, mainId: '', awaiting: '', cap: plan.cap?.runTokens || 0, inFlight: flying }) };
+  page('12-build-parallel', running, `Date.now = () => ${T}; cache.bm = ${safe(flying[0])}; cache.bmUser = true; tab = 'build';`);
+  page('13-flow-graph-running', running, `Date.now = () => ${T}; tab = 'flow';`);
+  // 14. Pipeline: stages with needs, drawn as a graph.
+  page('14-pipeline-graph', base, "tab = 'pipeline';");
+  console.log('graph pages written to', out, '· in flight at the rewound moment:', flying.join(', '));
+  process.exit(0);
+}
+
 // 1. The first screen: say what you want.
 page('01-start', blank, "tab = 'start';");
 // 2. The interview: one question at a time, with a recommended answer.

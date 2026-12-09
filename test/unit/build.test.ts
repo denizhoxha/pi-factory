@@ -208,3 +208,33 @@ describe("buildView", () => {
 test("gatePassCount counts ✓ lines", { todo: "bug #13" }, () => {
   assert.equal(gatePassCount("  ✓ adds\n  ✓ subtracts"), 2);
 });
+
+describe("buildView with several milestones in flight (graph runs, issue #2)", () => {
+  test("each milestone in flight runs; a built one waits for its turn to merge; the headline names them", () => {
+    const dir = project();
+    events(dir, [{ at: iso(0), event: "approved" }, { at: iso(1), event: "run" },
+      { at: iso(2), event: "gate", milestone: "M1", pass: false, out: "FAIL a" }, { at: iso(2), event: "gate", milestone: "M3", pass: false, out: "FAIL c" },
+      { at: iso(5), event: "gate", milestone: "M3", pass: true, out: "PASS c" }, { at: iso(6), event: "built", milestone: "M3", commit: "abc", branch: "factory/ms-m3" }]);
+    const p = plan({ milestones: [...plan().milestones.map((m: any) => ({ ...m, needs: [] }))] });
+    const v = buildView(dir, p, live({ running: true, inFlight: ["M1", "M3"] }));
+    const M1 = v.milestones[0], M3 = v.milestones[2];
+    assert.equal(M1.stages.build.status, "run"); assert.equal(M1.stages.gate.status, "none"); assert.equal(M1.stages.gate.note, "not built yet · 0 of 1 pass");
+    assert.equal(M1.inFlight, true); assert.deepEqual(M1.needs, []); assert.deepEqual(v.milestones[1].needs, []);
+    assert.equal(M3.waitsToMerge, true); assert.equal(M3.stages.commit.note, "built · waits for its turn to merge");
+    assert.deepEqual(v.now, { state: "run", title: "M1, M3 · the harness is checking", sub: "Built milestones merge in plan order" });
+    const w = buildView(dir, p, live({ running: true, inFlight: ["M1", "M3"], agents: [rec({ id: "w", milestone: "M1", step: "a", ended: undefined, now: "writing" })] }));
+    assert.match(w.now.sub, /^2 milestones in flight: M1, M3/);
+    assert.equal(buildView(dir, plan(), live({ running: false, inFlight: ["M1"] })).milestones[0].stages.gate.status, "fail", "nothing is in flight once the run stopped");
+  });
+  test("a stage that blocked one milestone stays shown while another milestone goes on", () => {
+    const dir = project();
+    events(dir, [{ at: iso(0), event: "approved" }, { at: iso(1), event: "run" },
+      { at: iso(2), event: "stage-blocked", milestone: "M1", stage: "review", title: "Review", text: "MUST-FIX: x" },
+      { at: iso(3), event: "stage", milestone: "M3", stage: "review", pass: true }, { at: iso(4), event: "delivered", milestone: "M3", commit: "c3" }]);
+    assert.deepEqual(buildView(dir, plan(), live()).blocked, { milestone: "M1", stage: "review", title: "Review", text: "MUST-FIX: x" });
+    events(dir, [{ at: iso(0), event: "approved" }, { at: iso(2), event: "stage-blocked", milestone: "M1", stage: "review", title: "Review" }, { at: iso(3), event: "stage", milestone: "M1", stage: "review", status: "waived" }]);
+    assert.equal(buildView(dir, plan(), live()).blocked, null);
+    events(dir, [{ at: iso(0), event: "approved" }, { at: iso(2), event: "stage-blocked", milestone: "M1", stage: "review", title: "Review" }]);
+    assert.equal(buildView(dir, plan(), live()).blocked!.text, "");
+  });
+});

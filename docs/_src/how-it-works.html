@@ -58,7 +58,7 @@
 <p>In the example project this stage took five rounds. It found three wrong tests, and a group of tests that would have let a product with a broken "is it solved?" check pass. One round was lost to a fault in the harness itself, since fixed.</p>
 
 <h2 id="build">The build: one pipeline for every milestone</h2>
-<p>A run walks through the milestones in order. Each one passes the same stages, and code moves it from one to the next.</p>
+<p>A run walks through the milestones in order, unless the plan says which milestones need which (see <a href="#graph">Milestones that do not wait for each other</a>). Each milestone passes the same stages, and code moves it from one to the next.</p>
 <table class="wrapfirst">
   <tr><th>Stage</th><th>What happens</th><th>Who</th></tr>
   <tr><td>Build</td><td>One fresh worker per step. Steps that do not depend on each other run in parallel, each in its own git worktree, so they cannot overwrite each other.</td><td>Model</td></tr>
@@ -70,6 +70,18 @@
 <figure><img src="img/05b-flow-running.png" alt="The Flow graph of one milestone during a run: two steps, the gate, Review and End to end with their fixer loops, and Commit." width="2880" height="1800"><figcaption><b>One milestone in the Flow tab, during a run.</b> Notice the order of the steps, the dotted loops with their limits, and which node is running now.</figcaption></figure>
 <p>After the last milestone a <b>checker</b> can run: a read-only agent whose only job is to refute that the work meets the contract.</p>
 <p>The pipeline is yours to change. The <b>Pipeline</b> tab adds stages between gate and commit, for example a security review or an end-to-end test command, and says for each whether it blocks the commit or only advises.</p>
+<h3 id="graph">Milestones that do not wait for each other</h3>
+<p>By default milestones run one after another, in the order the plan lists them, and the stages of one milestone run one after another. A plan can say more: a milestone with <code>"needs": ["M1"]</code> waits only for M1, and a stage with <code>"needs": ["review"]</code> waits only for Review. As soon as one milestone has <code>needs</code>, the milestones are a graph. Code then decides, as it does for steps:</p>
+<ul>
+  <li><b>What runs at the same time.</b> Every milestone whose needs are delivered starts at once, each in its own git worktree, branched from the build branch as it is at that moment. The plan's <code>parallel</code> limit counts workers, fixers and reviewers of every milestone together.</li>
+  <li><b>What never does.</b> Two milestones whose steps write the same file, or whose gates run the same test file, never run together: code adds the edge, and the Flow tab draws it dashed with the file's name. A milestone without steps is built by the main session, which does one thing at a time: it waits until nothing else is building, and nothing new starts while it works. The same holds for a milestone whose approach you have not approved yet.</li>
+  <li><b>In which order the work lands.</b> A finished milestone is merged into the build branch only when it is the earliest one in the list whose needs are merged. One that finished first waits for it, shown as <b>built, waits to merge</b>. So the branch is the same whoever finishes first.</li>
+  <li><b>That nothing broke.</b> After every merge the gates of all merged milestones run again on the branch. A red one stops the whole run for you.</li>
+</ul>
+<p>Stages of one milestone work the same way: those whose needs have passed run at the same time, and a blocking stage that still has open findings after its fix cycles stops only the stages that need it. The others finish first, so you see every finding at once.</p>
+<p><b>When one branch needs you.</b> A pause that concerns one milestone (a stage with open findings, the plan-health signs, a merge that conflicts) stops that milestone and everything that needs it. The other milestones go on to the end; then the run stops and lists every milestone that waits for you, and what waits on it. The cap, a broken branch after a merge, a changed approved file and your Stop still stop everything at once.</p>
+<figure><img src="img/13-flow-graph-running.png" alt="The Flow tab during a run of a plan with needs: M1 is merged; M2 and M3 are both marked running, building in their worktrees; M4 waits for both. Below, M1's stages: Lint, Review and Security side by side, End to end under Lint and Review." width="2880" height="1800"><figcaption><b>Two milestones in flight.</b> Notice M2 and M3 in one column, both <b>▶ building in its worktree</b>, and the two arrows into M4: it starts only when both are merged. Below, Lint, Review and Security run side by side; End to end waits for Lint and Review.</figcaption></figure>
+<p><b>What is still fixed.</b> The two bounded loops (rework after a red gate, fix and check after a finding) are unchanged. Edges carry no conditions. A <code>needs</code> may only name a milestone or stage listed before it. Without git there is one folder, so a graph plan runs one milestone at a time, in listed order, and its stages one at a time. A light plan has one milestone.</p>
 <p>The run also watches itself. Two or more signs that the <i>plan</i> is wrong, rather than the work, pause it before another worker starts: workers that report blockers, rework rounds without a single new passing test, files changed that no step lists.</p>
 
 <h2 id="regulator">What workers may do</h2>

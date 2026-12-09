@@ -1,0 +1,55 @@
+{"at":"2026-12-08T21:50:46.713Z","event":"approved","files":8,"revision":1}
+{"at":"2026-12-08T21:50:46.714Z","event":"run"}
+{"at":"2026-12-08T21:50:46.817Z","event":"git","on":true,"branch":"factory/notes","commit":"e68bea3"}
+{"at":"2026-12-08T21:50:46.818Z","event":"graph","waves":[["M1"],["M2","M3"],["M4"]],"edges":[{"from":"M1","to":"M2","kind":"needs"},{"from":"M1","to":"M3","kind":"needs"},{"from":"M2","to":"M4","kind":"needs"},{"from":"M3","to":"M4","kind":"needs"}]}
+{"at":"2026-12-08T21:50:46.872Z","event":"gate","milestone":"M1","pass":false,"ms":27,"by":"harness-scan","out":"FAIL src/notes.js"}
+{"at":"2026-12-08T21:50:46.884Z","event":"fanout","milestone":"M1","steps":1,"waves":[["notes"]],"derived":[]}
+{"at":"2026-12-08T21:50:48.548Z","event":"worker","milestone":"M1","step":"notes","verdict":"done","rework":false,"code":0,"turns":2,"tokensOut":1805,"ms":1537,"session":"602a51c7-fe2a-4c8e-9b36-ce0b86816f68","summary":"DONE"}
+{"at":"2026-12-08T21:50:48.578Z","event":"gate","milestone":"M1","pass":true,"ms":30,"by":"harness-scan","out":"✓ src/notes.js"}
+{"at":"2026-12-08T21:50:48.641Z","event":"stage","milestone":"M1","stage":"lint","title":"Lint","pass":true,"attempt":1,"blocking":true}
+{"at":"2026-12-08T21:50:51.081Z","event":"stage","milestone":"M1","stage":"review","title":"Review","pass":true,"mustFix":0,"found":0,"notes":0,"attempt":1,"blocking":true}
+{"at":"2026-12-08T21:50:51.691Z","event":"stage","milestone":"M1","stage":"security","title":"Security","pass":true,"mustFix":0,"found":0,"notes":1,"attempt":1,"blocking":false}
+{"at":"2026-12-08T21:50:51.781Z","event":"stage","milestone":"M1","stage":"e2e","title":"End to end","pass":true,"attempt":1,"blocking":true}
+{"at":"2026-12-08T21:50:51.838Z","event":"built","milestone":"M1","commit":"5ade9d0","branch":"factory/ms-m1"}
+{"at":"2026-12-08T21:50:51.913Z","event":"delivered","milestone":"M1","commit":"63994b1","branch":"factory/notes"}
+{"at":"2026-12-08T21:50:51.953Z","event":"gate","milestone":"M1","pass":true,"ms":31,"by":"harness-regression","out":"✓ src/notes.js"}
+{"at":"2026-12-08T21:50:52.006Z","event":"gate","milestone":"M2","pass":false,"ms":27,"by":"harness-scan","out":"FAIL src/store.js"}
+{"at":"2026-12-08T21:50:52.015Z","event":"gate","milestone":"M3","pass":false,"ms":26,"by":"harness-scan","out":"FAIL src/search.js"}
+{"at":"2026-12-08T21:50:52.018Z","event":"fanout","milestone":"M2","steps":1,"waves":[["store"]],"derived":[]}
+{"at":"2026-12-08T21:50:52.029Z","event":"fanout","milestone":"M3","steps":1,"waves":[["search"]],"derived":[]}
+{"at":"2026-12-08T21:50:58.194Z","event":"worker","milestone":"M2","step":"store","verdict":"done","rework":false,"code":0,"turns":2,"tokensOut":2205,"ms":6040,"session":"05480c1f-7f6a-4342-8883-3cac31cbd1fa","summary":"DONE"}
+{"at":"2026-12-08T21:50:58.225Z","event":"gate","milestone":"M2","pass":true,"ms":30,"by":"harness-scan","out":"✓ src/store.js"}
+{"at":"2026-12-08T21:50:58.293Z","event":"stage","milestone":"M2","stage":"lint","title":"Lint","pass":true,"attempt":1,"blocking":true}
+{"at":"2026-12-08T21:50:58.305Z","event":"worker","milestone":"M3","step":"search","verdict":"done","rework":false,"code":0,"turns":2,"tokensOut":2605,"ms":6046,"session":"2cca1073-bdb8-4acc-a82a-8772e7f78b67","summary":"DONE"}
+{"at":"2026-12-08T21:50:58.327Z","event":"gate","milestone":"M3","pass":true,"ms":21,"by":"harness-scan","out":"✓ src/search.js"}
+{"at":"2026-12-08T21:50:58.384Z","event":"stage","milestone":"M3","stage":"lint","title":"Lint","pass":true,"attempt":1,"blocking":true}
+{"at":"2026-12-08T21:51:00.833Z","event":"stage","milestone":"M2","stage":"review","title":"Review","pass":true,"mustFix":0,"found":0,"notes":0,"attempt":1,"blocking":true}
+{"at":"2026-12-08T21:51:01.031Z","event":"stage","milestone":"M3","stage":"review","title":"Review","pass":true,"mustFix":0,"found":0,"notes":0,"attempt":1,"blocking":true}
+{"at":"2026-12-08T21:51:02.367Z","event":"stage","milestone":"M2","stage":"security","title":"Security","pass":true,"mustFix":0,"found":0,"notes":1,"attempt":1,"blocking":false}
+{"at":"2026-12-08T21:51:02.457Z","event":"stage","milestone":"M2","stage":"e2e","title":"End to end","pass":true,"attempt":1,"blocking":true}
+{"at":"2026-12-08T21:51:02.523Z","event":"built","milestone":"M2","commit":"1df07be","branch":"factory/ms-m2"}
+{"at":"2026-12-08T21:51:02.553Z","event":"stage","milestone":"M3","stage":"security","title":"Security","pass":true,"mustFix":0,"found":0,"notes":1,"attempt":1,"blocking":false}
+{"at":"2026-12-08T21:51:02.587Z","event":"delivered","milestone":"M2","commit":"f57b214","branch":"factory/notes"}
+{"at":"2026-12-08T21:51:02.616Z","event":"gate","milestone":"M1","pass":true,"ms":28,"by":"harness-regression","out":"✓ src/notes.js"}
+{"at":"2026-12-08T21:51:02.633Z","event":"stage","milestone":"M3","stage":"e2e","title":"End to end","pass":true,"attempt":1,"blocking":true}
+{"at":"2026-12-08T21:51:02.643Z","event":"gate","milestone":"M2","pass":true,"ms":26,"by":"harness-regression","out":"✓ src/store.js"}
+{"at":"2026-12-08T21:51:02.685Z","event":"built","milestone":"M3","commit":"c57abf7","branch":"factory/ms-m3"}
+{"at":"2026-12-08T21:51:02.756Z","event":"delivered","milestone":"M3","commit":"d268aa1","branch":"factory/notes"}
+{"at":"2026-12-08T21:51:02.786Z","event":"gate","milestone":"M1","pass":true,"ms":29,"by":"harness-regression","out":"✓ src/notes.js"}
+{"at":"2026-12-08T21:51:02.811Z","event":"gate","milestone":"M2","pass":true,"ms":25,"by":"harness-regression","out":"✓ src/store.js"}
+{"at":"2026-12-08T21:51:02.834Z","event":"gate","milestone":"M3","pass":true,"ms":23,"by":"harness-regression","out":"✓ src/search.js"}
+{"at":"2026-12-08T21:51:02.877Z","event":"gate","milestone":"M4","pass":false,"ms":26,"by":"harness-scan","out":"FAIL src/cli.js"}
+{"at":"2026-12-08T21:51:02.886Z","event":"fanout","milestone":"M4","steps":1,"waves":[["cli"]],"derived":[]}
+{"at":"2026-12-08T21:51:04.544Z","event":"worker","milestone":"M4","step":"cli","verdict":"done","rework":false,"code":0,"turns":2,"tokensOut":3005,"ms":1528,"session":"55574917-a66a-44c4-adb2-c8b4e4578fa2","summary":"DONE"}
+{"at":"2026-12-08T21:51:04.575Z","event":"gate","milestone":"M4","pass":true,"ms":31,"by":"harness-scan","out":"✓ src/cli.js"}
+{"at":"2026-12-08T21:51:04.632Z","event":"stage","milestone":"M4","stage":"lint","title":"Lint","pass":true,"attempt":1,"blocking":true}
+{"at":"2026-12-08T21:51:07.071Z","event":"stage","milestone":"M4","stage":"review","title":"Review","pass":true,"mustFix":0,"found":0,"notes":0,"attempt":1,"blocking":true}
+{"at":"2026-12-08T21:51:07.667Z","event":"stage","milestone":"M4","stage":"security","title":"Security","pass":true,"mustFix":0,"found":0,"notes":1,"attempt":1,"blocking":false}
+{"at":"2026-12-08T21:51:07.801Z","event":"stage","milestone":"M4","stage":"e2e","title":"End to end","pass":true,"attempt":1,"blocking":true}
+{"at":"2026-12-08T21:51:07.854Z","event":"built","milestone":"M4","commit":"1322da4","branch":"factory/ms-m4"}
+{"at":"2026-12-08T21:51:07.936Z","event":"delivered","milestone":"M4","commit":"5e8327d","branch":"factory/notes"}
+{"at":"2026-12-08T21:51:07.962Z","event":"gate","milestone":"M1","pass":true,"ms":25,"by":"harness-regression","out":"✓ src/notes.js"}
+{"at":"2026-12-08T21:51:07.989Z","event":"gate","milestone":"M2","pass":true,"ms":27,"by":"harness-regression","out":"✓ src/store.js"}
+{"at":"2026-12-08T21:51:08.012Z","event":"gate","milestone":"M3","pass":true,"ms":23,"by":"harness-regression","out":"✓ src/search.js"}
+{"at":"2026-12-08T21:51:08.039Z","event":"gate","milestone":"M4","pass":true,"ms":27,"by":"harness-regression","out":"✓ src/cli.js"}
+{"at":"2026-12-08T21:51:08.039Z","event":"stop","reason":"all 4 gates are green","turns":0,"tokensIn":0,"tokensOut":18420}

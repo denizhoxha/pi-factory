@@ -9,13 +9,14 @@
     "starter/lint.mjs",
     "capabilities.ts",
     "allowlist.ts",
-    "brownfield.ts"
+    "brownfield.ts",
+    "graph.ts"
   ],
   "ratchet": {
     "index.ts": {
-      "lines": 76,
-      "branches": 74,
-      "functions": 79
+      "lines": 79,
+      "branches": 76,
+      "functions": 81
     },
     "ui.ts": {
       "lines": 100,
