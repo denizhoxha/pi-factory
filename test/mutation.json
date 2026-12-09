@@ -15,9 +15,10 @@
     },
     "planning.ts": {
       "tests": [
-        "test/unit/planning.test.ts"
+        "test/unit/planning.test.ts",
+        "test/unit/flows.test.ts"
       ],
-      "score": 90
+      "score": 91
     },
     "metrics.ts": {
       "tests": [
@@ -52,6 +53,12 @@
     "rules.ts": {
       "tests": [
         "test/unit/rules.test.ts"
+      ],
+      "score": 100
+    },
+    "flow.ts": {
+      "tests": [
+        "test/unit/flows.test.ts"
       ],
       "score": 100
     }

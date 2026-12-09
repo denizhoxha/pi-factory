@@ -27,6 +27,7 @@
 
 <h2 id="planning">Planning: five stages, each closed by a check and by you</h2>
 <p>Planning happens in a conversation with pi, but it is not free-form. There are five stages (six for a change to an existing project, see <a href="#change">below</a>). In each one pi writes a document, code checks the document, and you accept it. Nothing is locked while you plan, so you can change your mind as often as you like.</p>
+<p>The stages are data, not code. Each kind of work is a <b>flow</b> in <code>flows/</code> of pi-factory: <code>flows/standard/flow.json</code> for a new product and <code>flows/standard-change/flow.json</code> for a change. A flow lists the stages in order, and for each one its kind (pi asks you, a fresh agent works, a command runs, or you decide), the prompt it sends, the file it produces and the named checks that must pass before you can go on. The checks themselves are code (<code>CHECKS</code> in <code>planning.ts</code>). Choosing or patching a flow per project comes next (issue #43).</p>
 <table class="wrapfirst">
   <tr><th>Stage</th><th>pi writes</th><th>Code checks before you can go on</th></tr>
   <tr><td>1. Interview</td><td>Your decisions, from one question at a time</td><td>All sections are there and no question is left open</td></tr>

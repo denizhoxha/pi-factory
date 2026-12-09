@@ -1,0 +1,17 @@
+{
+  "id": "standard",
+  "version": "1.0.0",
+  "title": "New product",
+  "description": "From an idea in an empty folder: interview, contract, acceptance tests, a check of the tests, the plan, and your approval.",
+  "stages": [
+    { "id": "interview", "title": "Interview", "kind": "ask", "prompt": "1-interview.md", "produces": "factory/draft/DECISIONS.md", "checks": ["decisions"] },
+    { "id": "contract", "title": "Contract", "kind": "ask", "prompt": "2-contract.md", "produces": "factory/CONTRACT.md",
+      "checks": ["contract-exists", "contract-sections", "requirements-numbered", "contract-not-vague", "requirements-examples"] },
+    { "id": "tests", "title": "Acceptance tests", "kind": "ask", "prompt": "3-tests.md", "produces": "factory/acceptance/",
+      "checks": ["tests-exist", "tests-cover-requirements", "tests-fail-first"] },
+    { "id": "testcheck", "title": "Test the tests", "kind": "agent", "prompt": "", "produces": "", "checks": [] },
+    { "id": "plan", "title": "Plan", "kind": "ask", "prompt": "5-plan.md", "produces": "factory/plan.json",
+      "checks": ["plan-bundles", "plan-valid", "bundle-self-test", "plan-tryout"] },
+    { "id": "approve", "title": "Approve", "kind": "human", "prompt": "", "produces": "", "checks": [] }
+  ]
+}
