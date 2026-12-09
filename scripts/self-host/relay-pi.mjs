@@ -36,6 +36,9 @@ out({ type: "agent_start" });
 const started = Date.now();
 const reply = join(tasks, `${id}.reply.md`);
 const beat = setInterval(() => out({ type: "relay_wait", minutes: Math.round((Date.now() - started) / 60000) }), 60_000);
+// Stopped by the factory (time limit, hang guard, /factory stop): the task is withdrawn, so no agent works on it for nobody (#39).
+const cancel = (sig) => { try { renameSync(join(tasks, `${id}.md`), join(queue, "done", `${id}.cancelled.md`)); } catch { /* already answered */ } process.exit(sig === "SIGINT" ? 130 : 143); };
+for (const sig of ["SIGTERM", "SIGINT"]) process.on(sig, () => cancel(sig));
 const poll = setInterval(() => {
   if (!existsSync(reply)) return;
   clearInterval(poll); clearInterval(beat);
