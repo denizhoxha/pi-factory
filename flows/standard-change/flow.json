@@ -1,0 +1,17 @@
+{
+  "id": "standard-change",
+  "version": "1.0.0",
+  "title": "Change to an existing project",
+  "description": "A feature, fix or refactor in a repository with code and tests of its own: Discovery first, then the change versions of the interview, contract, tests and plan, with the existing suite as the baseline.",
+  "stages": [
+    { "id": "discovery", "title": "Discovery", "kind": "ask", "prompt": "0-discovery.md", "produces": "factory/DISCOVERY.md", "checks": ["discovery"] },
+    { "id": "interview", "title": "Interview", "kind": "ask", "prompt": "1-interview-change.md", "produces": "factory/draft/DECISIONS.md", "checks": ["decisions"] },
+    { "id": "contract", "title": "Contract", "kind": "ask", "prompt": "2-contract-change.md", "produces": "factory/CONTRACT.md",
+      "checks": ["contract-exists", "contract-sections-change", "contract-change", "requirements-numbered", "contract-not-vague", "requirements-examples"] },
+    { "id": "tests", "title": "Acceptance tests", "kind": "ask", "prompt": "3-tests-change.md", "produces": "factory/acceptance/", "checks": ["tests-change"] },
+    { "id": "testcheck", "title": "Test the tests", "kind": "agent", "prompt": "", "produces": "", "checks": [] },
+    { "id": "plan", "title": "Plan", "kind": "ask", "prompt": "5-plan-change.md", "produces": "factory/plan.json",
+      "checks": ["plan-bundles", "plan-valid", "bundle-self-test", "plan-tryout", "plan-baseline"] },
+    { "id": "approve", "title": "Approve", "kind": "human", "prompt": "", "produces": "", "checks": [] }
+  ]
+}

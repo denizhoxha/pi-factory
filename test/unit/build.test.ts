@@ -238,3 +238,7 @@ describe("buildView with several milestones in flight (graph runs, issue #2)", (
     assert.equal(buildView(dir, plan(), live()).blocked!.text, "");
   });
 });
+
+test("the stage templates: review and end to end block the commit, security only reports (#54)", () => {
+  assert.deepEqual(Object.values(STAGE_TEMPLATES).map((s) => [s.id, s.blocking]), [["review", true], ["e2e", true], ["security", false]]);
+});
