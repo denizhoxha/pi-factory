@@ -516,6 +516,25 @@ function refusedBox() {
     <ul>${R.faults.map((f) => `<li>${f.rule ? `<b>${esc(f.rule)}</b> ${esc(f.title)}: ` : ''}${esc(f.text)}</li>`).join('')}</ul>
     <p class="note" style="margin:6px 0 0">Change the flow file and start again. A flow can add stages, checks and hooks; it cannot leave out what holds these rules.</p></div>`;
 }
+/** AI adapt (#50): where the run stands; at approval the mapping, what the pack changes, what was refused, and its self-test. */
+function adaptBox() {
+  const A = S.adapt; if (!A) return '';
+  const STEP = { read: 'Reading the sources and writing the mapping', mapping: 'The mapping was refused', generate: 'Writing the pack', validate: 'Checking the pack', approve: 'Ready for your approval', pinned: 'Pinned' };
+  const list = (t, xs) => xs.length ? `<div style="margin-top:6px"><b>${t}</b><ul style="margin:2px 0">${xs.map((x) => `<li>${x}</li>`).join('')}</ul></div>` : '';
+  const busy = S.adapting && !A.faults.length;
+  const head = `<b>Adapt: ${esc(A.ref)}</b> <span class="note">${esc(STEP[A.step] || A.step)}${A.round > 1 && A.step !== 'pinned' && A.step !== 'approve' ? ` (round ${A.round} of 3)` : ''}${busy ? ' …' : ''}</span>`;
+  const faults = A.faults.length ? list('The engine refused', A.faults.map(esc)) + `<p class="note" style="margin:6px 0 0">Fix ${A.step === 'mapping' ? '<code>factory/adapt/MAPPING.md</code>' : `<code>factory/adapt/pack/${esc(A.id)}/</code>`} by hand, or let the model try three more rounds.</p><div class="row" style="margin-top:6px"><button id="bAdaptNext" ${S.adapting ? 'disabled' : ''}>Continue</button></div>` : '';
+  const mapping = A.step === 'approve' || A.step === 'pinned' ? list('Covered', A.covered.map(esc)) + list('Not covered', A.notCovered.map(esc))
+    + list('Refused, with what the pack does instead', A.refused.map((r) => `<b>${esc(r.rule)}</b> ${esc(r.title)}: ${esc(r.step)}. <i>Instead:</i> ${esc(r.instead)}`))
+    + list(`Changes from standard (${(A.chain || []).map(esc).join(' → ')})`, (A.changes || []).map(esc)) : '';
+  const tail = A.step === 'approve' ? `<p class="note" style="margin:6px 0 0">✓ The flow keeps every rule and the pack's self-test passed. Approving copies it to <code>tools/flow/${esc(A.id)}/</code>; planning with it then calls no model to decide the flow.</p><div class="row" style="margin-top:6px"><button class="primary" id="bAdaptApprove">Approve and pin ${esc(A.ref)}</button></div>`
+    : A.step === 'pinned' ? `<p class="note" style="margin:6px 0 0">Plan with it: <code>/factory new --flow ${esc(A.ref)} &lt;idea&gt;</code>, or <code>"extends": "${esc(A.ref)}"</code> in <code>factory/flow.json</code>.</p>` : '';
+  return `<div class="now-box ${A.step === 'approve' || A.faults.length ? 'you' : ''}" id="adaptBox">${head}${faults}${mapping}${tail}</div>`;
+}
+function wireAdapt() {
+  if ($('bAdaptNext')) $('bAdaptNext').onclick = () => send({ type: 'adapt-next' });
+  if ($('bAdaptApprove')) $('bAdaptApprove').onclick = () => send({ type: 'adapt-approve' });
+}
 function renderPlanning() {
   const P = S.planning; const el = $('planning');
   if (P && P.light && P.active) { el.innerHTML = `<p class="note" style="margin:0">A light plan is being written. Open <a class="open" id="goLight">Light plan</a> to read and approve it.</p>`; $('goLight').onclick = () => { tab = 'light'; render(); }; return; }
@@ -524,7 +543,8 @@ function renderPlanning() {
       <div class="row" style="margin-top:8px"><button id="bReplan" ${S.running ? 'disabled' : ''}>Reopen planning</button></div>`
       : `<p class="note" style="margin:0 0 6px">What do you want to build? pi interviews you, then writes the contract, the tests and the plan. You approve each step.</p>
       <textarea id="idea" rows="5" placeholder="e.g. A 3D Rubik's cube in the browser with shuffle and auto solve">${esc(cache.idea ?? S.ideaDraft ?? '')}</textarea>
-      <div class="row" style="margin-top:8px"><button class="primary" id="bNew">Start planning</button></div>${refusedBox()}`;
+      <div class="row" style="margin-top:8px"><button class="primary" id="bNew">Start planning</button></div>${refusedBox()}${adaptBox()}`;
+    wireAdapt();
     if ($('idea')) $('idea').oninput = () => (cache.idea = $('idea').value);
     if ($('bNew')) $('bNew').onclick = () => { const idea = $('idea').value.trim(); if (idea) { tab = 'chat'; send({ type: 'new', idea }); } };
     if ($('bReplan')) $('bReplan').onclick = () => send({ type: 'replan', stage: 'contract' });
@@ -1271,7 +1291,7 @@ function renderStart(v) {
         <span class="spacer"></span><span class="note" style="margin:0">${esc((T.model || '').split('/').pop() || 'the model')} · ${fmtTok(T.tokensOut || 0)} tokens · ${fmtCost(T.cost || 0)}</span></div></div>`;
   }
   v.innerHTML = `<div style="max-width:860px;margin:0 auto">
-    ${refusedBox()}${repoCard()}
+    ${refusedBox()}${adaptBox()}${repoCard()}
     <div class="bcard"><b style="font-size:15px">${S.hasPlan || cache.mode === 'change' ? 'What do you want to change or add?' : 'What do you want built?'}</b>
       <p class="note" style="margin:2px 0 8px">Describe it in your own words. The harness suggests how much planning it needs; you accept the suggestion or choose yourself. Nothing is built before a plan is approved and locked.</p>
       <textarea id="ideaBox" rows="5" placeholder="A 3D Rubik's cube in the browser with shuffle and auto solve">${esc(idea)}</textarea>
@@ -1285,6 +1305,7 @@ function renderStart(v) {
       <tr><td style="white-space:nowrap"><b>Both</b></td><td>End in a locked plan with a gate, and go through the same build pipeline: build, gate, review, commit.</td></tr></table></div></div>`;
   const box = $('ideaBox'); box.oninput = () => { cache.idea = box.value; $('ideaErr').style.display = 'none'; };
   const need = () => { if (box.value.trim()) return true; $('ideaErr').style.display = ''; box.focus(); return false; };
+  wireAdapt();
   $('tSuggest').onclick = () => { if (need()) send({ type: 'triage', idea: box.value.trim() }); };
   v.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => { if (!need()) return; const path = b.dataset.go; cache.idea = '';
     if (path === 'light') { send({ type: 'start-light', idea: box.value.trim() }); tab = 'light'; } else { send({ type: 'new', idea: box.value.trim(), mode: cache.mode }); tab = 'chat'; } render(); }));

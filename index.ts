@@ -32,7 +32,8 @@ import { CHANGE, DISCOVERY, SELF_REFUSAL, holdsSelf, type Mode, type Repo, TESTS
 import { BASE, BUILTIN, bundleView, catalogText, parseRef, starterKeys, withBundles } from "./bundles.ts";
 import { type Rec, type StageDef, STAGE_TEMPLATES, buildView, gatePassCount, healthSignals, pipelineOf, readRecs, saveRec } from "./build.ts";
 import { flowView, layersFor, refusalView } from "./flowview.ts";
-import { restoreOutside, snapshot as guardTree } from "./treeguard.ts";
+import { mayWrite, restoreOutside, snapshot as guardTree } from "./treeguard.ts";
+import { adaptView, continueAdapt, fetchBlock, parseAdapt, pinAdapted, readAdapt, runAdapt, type AdaptDeps, type AdaptState } from "./adapt.ts";
 import { type Command, type Flow, type FlowStage, HOOK_EVENTS, INSTALLED_FLOWS, MODE_FLOWS, PROJECT_FLOW, RESOLVED, cmd as asCommand, flowPipeline, projectFlow, projectRaw, startFlow, validateFlow } from "./flow.ts";
 import { installPacks, testPacks } from "./packs.ts";
 import { type StageState, blockedBy, limiter, milestoneGraph, nextInLine, readyToStart, stageGraph, stagesReady } from "./graph.ts";
@@ -100,6 +101,8 @@ const WORKER_FILES: string[] | null = process.env.PI_FACTORY_WORKER_FILES ? JSON
 const PROJECT_ROOT = process.env.PI_FACTORY_PROJECT || "";
 const within = (base: string, p: string) => { const r = relative(base, p); return r === "" || (!r.startsWith("..") && !isAbsolute(r)); };
 const READ_ONLY = process.env.PI_FACTORY_READONLY === "1";
+/** An adapt session (#50): the hosts it may read from with curl, and nothing else on the network. */
+const FETCH_HOSTS: string[] | null = process.env.PI_FACTORY_FETCH_HOSTS ? JSON.parse(process.env.PI_FACTORY_FETCH_HOSTS) : null;
 /** An explorer may send requests to the running product and nowhere else, and may not save what comes back. */
 const TRY_ORIGIN = process.env.PI_FACTORY_TRY_ORIGIN || "";
 const tryCurl = (seg: string) => {
@@ -327,7 +330,7 @@ export default async function (pi: any) {
     ...buildState(root, plan || EMPTY_PLAN, { running, scanning, current, approvals: plan ? checkApprovals() : { ok: false, problems: ["no plan yet"] } }),
     hasPlan: !!plan, planning, tcStamp: tcStamp(), tcRuns: planning?.active && planning.stage === "testcheck" ? readEvents(root).filter((e) => e.event === "testcheck" && e.ok !== undefined).slice(-12).map((e) => ({ at: e.at, ok: !!e.ok, rate: e.rate || 0, mutants: e.mutants || 0, failing: e.failing || 0 })) : [], revision: readEvents(root).filter((e) => e.event === "approved").length, ideaDraft, gateWatch, triage, light: lightView(),
     build: plan ? buildView(root, plan, { running, current, working, agents, branch, gateWatch, mainId: session.id, awaiting, cap: capNow(), inFlight: [...inFlight], flow: existsSync(abs(RESOLVED)) ? projectFlow(root, modeNow()) : null }) : null,
-    flowView: windowFlow(), flowRefused,
+    flowView: windowFlow(), flowRefused, adapt: adaptView(root), adapting,
     pipelineEditable: !running, stageTemplates: Object.values(STAGE_TEMPLATES).map((t) => { const sc = t.kind === "command" ? (String(t.run || "").match(/\btools\/[\w./-]+/) || [])[0] : ""; return sc && !existsSync(abs(sc)) ? { ...t, missing: sc } : t; }), pipeline: plan ? pipelineNow() : [],
     agents: agents.filter((a) => a.role !== "main").slice(-12).map((a) => ({ ...a, task: undefined, seconds: Math.round(((a.ended || Date.now()) - a.started) / 1000) })), changed: changedSinceAccepted(), tests: testFiles(root), product: productFiles(),
     exists: Object.fromEntries(["factory/draft/DECISIONS.md", "factory/CONTRACT.md", "factory/plan.json", "factory/IMPROVEMENTS.md", DISCOVERY, TESTS, CHANGE].map((f) => [f, existsSync(abs(f))])), session, sessions: sessionList(), question: pending ? { id: pending.id, question: pending.question, options: pending.options, recommended: pending.recommended } : null, flow: plan ? flowPreview(plan) : null, bundles: plan ? bundleView(root, plan) : [], stages: projectFlow(root, modeNow()).stages.map((st) => ({ id: st.id, title: st.title, prompt: st.prompt })), flowRef: planning?.flow || plan?.flow || MODE_FLOWS[modeNow()], mode: modeNow(), repo: repoInfo ? { ...repoInfo, tracked: repoInfo.tracked.length } : null, chat: chat.slice(-200), working, awaiting,
@@ -679,6 +682,8 @@ export default async function (pi: any) {
           pushState({ done: true, planFault: fault });
         }
         else if (msg.type === "approval") pushState({ approval: await approvalDiff() });
+        else if (msg.type === "adapt-approve") { const no = pinCheck(); if (no) ctx.ui.notify(`factory: ${no}`, "error"); else approveAdapt(ctx); }
+        else if (msg.type === "adapt-next") await adaptCommand("next", ctx);
       } catch (e: any) { ctx.ui.notify(`factory window: ${e?.message || e}`, "error"); pushState({ done: true }); }
     });
     ctx.ui.notify("factory: window opened", "info");
@@ -853,6 +858,58 @@ export default async function (pi: any) {
       return refreshProblems();
     }
     if (st.kind === "ask" && st.prompt) say(stagePrompt(st.prompt, vars, root) + skillText(st), ctx);
+  }
+  /**
+   * AI adapt (#50): a model reads a framework and the person's way of working and writes a flow pack; code checks the
+   * mapping and the pack, a person approves, and the pack is pinned in tools/flow/<id>/. See adapt.ts.
+   */
+  let adapting = false;
+  const adaptDeps = (ctx: any): AdaptDeps => ({
+    agent: async (prompt, o) => {
+      modelArg = ctx.model?.provider && ctx.model?.id ? `${ctx.model.provider}/${ctx.model.id}` : modelArg;
+      // Whatever a session writes outside what it may is put back, however it was written (R6, as for agent stages).
+      const snap = guardTree(root);
+      const r = await runPi(prompt, { PI_FACTORY_FETCH_HOSTS: JSON.stringify(o.hosts), ...(o.files ? { PI_FACTORY_WORKER_FILES: JSON.stringify(o.files) } : { PI_FACTORY_READONLY: "1" }) },
+        o.label, 20, root, { role: o.files ? "worker" : "explorer", stage: o.label });
+      const back = restoreOutside(root, snap, o.files || []);
+      if (back.length) log("off-plan-reverted", { stage: o.label, paths: back });
+      return r;
+    },
+    prompt: (file, vars) => stagePrompt(file, vars, root),
+    fetchText: async (url) => { const r = await fetch(url, { signal: AbortSignal.timeout(30_000) }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.text(); },
+    exec: shell, log: (e, d) => log(e, d), saved: () => pushState(),
+  });
+  const adaptSummary = (s: AdaptState) => s.step === "pinned" ? `factory: ${s.id}@1.0.0 is pinned in ${INSTALLED_FLOWS}/${s.id}/. Plan with it: /factory new --flow ${s.id}@1.0.0 <idea>, or "extends": "${s.id}@1.0.0" in ${PROJECT_FLOW}`
+    : s.step === "approve" ? `factory: the pack ${s.id}@1.0.0 passed the engine's checks and its self-test. It changes from standard:\n- ${(s.changes || []).join("\n- ") || "nothing"}\nSee factory/adapt/MAPPING.md, then approve it with /factory adapt approve`
+    : `factory: adapt stopped at ${s.step}${s.round ? ` (round ${s.round})` : ""}:\n- ${s.faults.join("\n- ")}\nFix it (${s.step === "mapping" ? "factory/adapt/MAPPING.md" : `factory/adapt/pack/${s.id}/`}) and run /factory adapt next, or start again`;
+  async function adaptCommand(rest: string, ctx: any) {
+    if (holdsSelf(root, SELF)) return ctx.ui.notify(SELF_REFUSAL, "error");
+    const s0 = readAdapt(root);
+    if (!rest || rest === "status") return ctx.ui.notify(s0 ? adaptSummary(s0) : "factory: no adapt yet. /factory adapt <pack id> <link or file> [more…]", "info");
+    if (rest === "approve") {
+      const no = pinCheck(); if (no) return ctx.ui.notify(`factory: ${no}`, "error");
+      if (!ctx.hasUI) return ctx.ui.notify("factory: a pack is approved by a person at the keyboard (interactive pi, or the window)", "error");
+      const v = adaptView(root)!;
+      const ok = await ctx.ui.confirm(`Pin ${v.ref} in ${INSTALLED_FLOWS}/${v.id}/?`, [`Changes from standard:`, ...(v.changes || []).map((c) => `- ${c}`), `Refused:`, ...v.refused.map((r) => `- ${r.step} (${r.rule}) instead: ${r.instead}`)].join("\n"));
+      if (!ok) return ctx.ui.notify("factory: not approved", "warning");
+      return approveAdapt(ctx);
+    }
+    if (running || adapting || planning?.active) return ctx.ui.notify(`factory: ${adapting ? "adapt is already running" : "finish or stop the current run or planning first"}`, "warning");
+    adapting = true;
+    try {
+      let s: AdaptState | { error: string };
+      if (rest === "next") s = await continueAdapt(root, adaptDeps(ctx));
+      else { const a = parseAdapt(rest); s = "error" in a ? a : await runAdapt(root, a.id, a.links, adaptDeps(ctx)); }
+      if ("error" in s) return ctx.ui.notify(`factory: ${s.error}`, "warning");
+      ctx.ui.notify(adaptSummary(s), s.step === "approve" ? "info" : "warning");
+    } finally { adapting = false; pushState(); }
+  }
+  const pinCheck = () => { const s = readAdapt(root); return !s || s.step !== "approve" ? "there is no adapted pack waiting for approval" : adapting ? "adapt is still running" : ""; };
+  function approveAdapt(ctx: any) {
+    const no = pinAdapted(root);
+    if (no) return ctx.ui.notify(`factory: ${no}`, "error");
+    const s = readAdapt(root)!; log("adapt-pinned", { pack: `${s.id}@1.0.0`, sha256: s.sha256 }); pushState();
+    return ctx.ui.notify(adaptSummary(s), "info");
   }
   let installedNow: string[] = [];
   async function startPlanning(idea: string, ctx: any, chosen?: Mode, flowRef?: string) {
@@ -1868,6 +1925,11 @@ export default async function (pi: any) {
     if ((WRITE_TOOLS.has(event.toolName) && early.path && rel(early.path) === PROJECT_FLOW) || (event.toolName === "bash" && typeof early.command === "string" && /factory\/flow\.json/.test(early.command) && (BASH_WRITES.test(early.command) || />/.test(early.command.replace(/2>&1|2>\/dev\/null/g, "")))))
       return { block: true, reason: `${PROJECT_FLOW} is the flow the human wrote for this project. You cannot change it.` };
     if (READ_ONLY && WRITE_TOOLS.has(event.toolName)) return { block: true, reason: "You read and report; you write nothing." };
+    // An adapt session reads only from the hosts the person named, and saves nothing it fetched (#50).
+    if (FETCH_HOSTS && event.toolName === "bash" && typeof early.command === "string") {
+      const no = fetchBlock(early.command, FETCH_HOSTS);
+      if (no) { log("regulated", { rule: "fetch-hosts", command: early.command.slice(0, 160) }); return { block: true, reason: no }; }
+    }
     // A spawned agent has nobody to interrupt it, so no command of its may run without an end, and none may crawl the whole disk.
     if (SPAWNED && event.toolName === "bash" && typeof early.command === "string") {
       const wait = bareWait(early.command);
@@ -1891,7 +1953,7 @@ export default async function (pi: any) {
     }
     const input = event.input || {};
     // A session with a file list (a step's worker, a flow's agent stage while planning) writes only those files.
-    if (WORKER_FILES && WRITE_TOOLS.has(event.toolName) && input.path && !WORKER_FILES.includes(rel(input.path)) && !rel(input.path).startsWith("scratch/")) {
+    if (WORKER_FILES && WRITE_TOOLS.has(event.toolName) && input.path && !mayWrite(rel(input.path), WORKER_FILES) && !rel(input.path).startsWith("scratch/")) {
       log("off-list", { path: rel(input.path) });
       return { block: true, reason: `Your step may write only: ${WORKER_FILES.join(", ")} (and scratch/). ${rel(input.path)} is not on that list.` };
     }
@@ -1934,7 +1996,7 @@ export default async function (pi: any) {
         return { block: true, reason: `This command may modify locked files (${hit}). Locked files are approved by the human.` };
       }
       // A worker's shell redirect to a project file outside its step is refused like a write tool would be (R6, bug #52).
-      const offList = WORKER_FILES ? [...cmd.matchAll(REDIRECT_TARGETS)].map((m) => m[1].replace(/^["']|["']$/g, "")).filter((t) => !/[$`]/.test(t)).map(rel).find((t) => !t.startsWith("..") && !isAbsolute(t) && !t.startsWith("scratch/") && !WORKER_FILES.includes(t)) : undefined;
+      const offList = WORKER_FILES ? [...cmd.matchAll(REDIRECT_TARGETS)].map((m) => m[1].replace(/^["']|["']$/g, "")).filter((t) => !/[$`]/.test(t)).map(rel).find((t) => !t.startsWith("..") && !isAbsolute(t) && !t.startsWith("scratch/") && !mayWrite(t, WORKER_FILES)) : undefined;
       if (offList) { log("off-list", { path: offList, tool: "bash" }); return { block: true, reason: `Your step may write only: ${WORKER_FILES!.join(", ")} (and scratch/). ${offList} is not on that list.` }; }
     }
   });
@@ -2106,7 +2168,7 @@ export default async function (pi: any) {
 
   // ---------- commands (human only: the model cannot call these) ----------
   pi.registerCommand("factory", {
-    description: "factory triage <idea> | light <idea> | new <idea> | next | testcheck | validate | approve | run | stop | status | ui | db [rebuild] | where <session id>",
+    description: "factory triage <idea> | light <idea> | new <idea> | adapt <pack id> <links…> | next | testcheck | validate | approve | run | stop | status | ui | db [rebuild] | where <session id>",
     handler: async (args: string, ctx: any) => {
       loadPlan(ctx.cwd);
       const [cmd, ...restArgs] = (args || "status").trim().split(/\s+/); const rest = restArgs.join(" ");
@@ -2136,6 +2198,7 @@ export default async function (pi: any) {
       if (cmd === "triage") { await runTriage(rest, ctx); return ctx.ui.notify(triage?.state === "done" ? `factory: suggested path: ${triage.path} (${triage.confidence}% sure${triage.forced ? `; ${triage.forced}` : ""})\n${(triage.reasons || []).map((x: any) => `- ${x.label}: ${x.text}`).join("\n")}\nStart it with /factory ${triage.path === "light" ? "light" : "new"} <idea>` : "factory: no suggestion", "info"); }
       if (cmd === "light") { if (ctx.hasUI && !win) { try { await openWindow(ctx); } catch { /* no window */ } } return startLight(rest, ctx); }
       if (cmd === "next") return nextStage(ctx, rest === "skip");
+      if (cmd === "adapt") return adaptCommand(rest, ctx);
       if (cmd === "testcheck") return runTestcheck(ctx);
       if (cmd === "flow") { loadPlanOnly(); if (!plan) return ctx.ui.notify("factory: no plan yet", "warning"); const f = flowPreview(plan); return ctx.ui.notify([...f.lines, ...f.faults.map((x) => `FAULT: ${x}`)].join("\n"), f.faults.length ? "warning" : "info"); }
       if (cmd === "db") {

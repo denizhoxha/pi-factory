@@ -84,6 +84,10 @@ export const PROMPTS = [
     origin: "Written for pi-factory, modelled on the lights-on workflow-check role (tries to refute, writes nothing)." },
   { file: "tryout.md", kind: "agent", title: "Explorer", agent: "one fresh read-only process", when: "Try it: when you ask an agent to try the running product before you do",
     origin: "Written for pi-factory. It may send requests to the running product only, and answers per human check." },
+  { file: "adapt-read.md", kind: "agent", title: "Adapt: read and map", agent: "one fresh read-only process, network only to the hosts you named", when: "/factory adapt: reads a framework and your way of working, answers with the mapping",
+    origin: "Written for pi-factory (issue #50). Code saves its answer as factory/adapt/MAPPING.md and checks it: every refused step names a rule and an alternative." },
+  { file: "adapt-generate.md", kind: "agent", title: "Adapt: write the pack", agent: "one fresh worker process, no network, writes only factory/adapt/pack/<id>/", when: "/factory adapt: after the mapping passed; up to 3 rounds of fixes",
+    origin: "Written for pi-factory (issue #50). Code validates the pack against the rules and runs its self-test." },
   { file: "improve.md", kind: "instruction", title: "Improve the factory", agent: "main pi session", when: "Metrics tab: Ask pi to propose improvements",
     origin: "Own design, after Gojko Adzic's practice in lights-on: when the agent keeps doing something mechanical, turn it into a command, a lint rule or a regulator rule." },
 ] as const;

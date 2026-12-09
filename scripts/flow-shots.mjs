@@ -1,7 +1,7 @@
 // The pictures of a company flow for the docs (#48): the real Factory window, filled with the state of the real runs in
 // scripts/sample-flow (made by scripts/sample-flow.mjs). Nothing is invented: the flow view, the problems, the refusal and the
 // build rows come from the harness's own code reading those folders.
-// Usage: node --experimental-strip-types scripts/flow-shots.mjs <output folder> [--png]
+// Usage: node --experimental-strip-types scripts/flow-shots.mjs <output folder> [--png [number…]]
 //   --png also captures each page with Playwright (1440×900, @2x, dark) into docs/img/.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -58,11 +58,20 @@ const pages = [];
   const ev = read(dir, 'factory/evidence/M2/beforeCommit.txt');
   pages.push(page('18-flow-build', st, `cache['ev:M2/beforeCommit'] = ${safe(ev)}; cache.bm = 'M2'; cache.bmUser = true; cache.bs = 'g:beforeCommit'; cache.bsUser = true; tab = 'build';`));
 }
+// 19. AI adapt (#50): the pack waits for approval, with its mapping, the refused step, the changes and the self-test.
+{
+  const dir = join(S, 'adapt'); const AD = await import(`${F}/adapt.ts`);
+  const none = { name: 'shop', milestones: [], approved: [], locked: [], maxAttempts: 0 };
+  const st = { ...ui.buildState(dir, none, { running: false, scanning: false, current: -1, approvals: { ok: false, problems: [] } }), ...common(dir, FL.flowFor('new')), name: 'shop', root: '~/code/shop',
+    hasPlan: false, planning: null, flowView: null, adapt: AD.adaptView(dir), adapting: false, spent: { runTokens: 0, cap: 0, msTokens: 0, msCap: 0 }, commands: [], pipeline: [], flow: null, build: null, exists: {} };
+  pages.push(page('19-adapt-approve', st, "tab = 'start';"));
+}
 console.log('pages written to', out);
 if (png) {
   const { chromium } = (await import('node:module')).createRequire(import.meta.url)('playwright');   // installed globally, outside the project's dependencies
   const browser = await chromium.launch(); const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: 'dark' });
-  for (const p of pages) {
+  const only = process.argv.filter((a) => /^\d+$/.test(a));   // e.g. `--png 19` captures only picture 19
+  for (const p of pages.filter((x) => !only.length || only.some((n) => x.split('/').pop().startsWith(n + '-')))) {
     const pg = await ctx.newPage(); await pg.goto('file://' + p); await pg.waitForTimeout(400);
     const name = p.split('/').pop().replace('.html', '.png'); await pg.screenshot({ path: join(F, 'docs/img', name) }); console.log('captured', name);
   }
