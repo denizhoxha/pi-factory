@@ -16,7 +16,7 @@ import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { APPROVED_COPY, SNAPSHOTS, buildHtml, buildState, runAlive, snapshot, snapshotNames } from "./ui.ts";
-import { CHECKS, PLANNING, STAGES, type StageId, packPrompt, promptPath, checkLight, checkStage, deriveWaves, flowPreview, isSlow, listMutants, promptList, PROMPTS, TOOLS, sourceFiles, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinks } from "./planning.ts";
+import { CHECKS, PLANNING, STAGES, type StageId, packPrompt, promptPath, checkLight, checkStage, deriveWaves, nextRequirement, flowPreview, isSlow, listMutants, promptList, PROMPTS, TOOLS, sourceFiles, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinks } from "./planning.ts";
 import { mkdtempSync, renameSync } from "node:fs";
 import { analyze, signalsText } from "./metrics.ts";
 import { families, fileHistory, forgetProject, snapshotDb, stats, syncDb, trend, whereSession } from "./db.ts";
@@ -1017,7 +1017,7 @@ export default async function (pi: any) {
    */
   function installStarter() {
     // The starter is the base bundle (bundles/js-plain): its linter becomes tools/lint.mjs, its keys go into plan.json.
-    mkdirSync(abs("tools"), { recursive: true });
+    mkdirSync(abs("tools"), { recursive: true }); mkdirSync(abs("factory"), { recursive: true });   // a light plan may start in a folder that was never planned in (#88)
     if (!existsSync(abs("tools/lint.mjs"))) cpSync(join(BUILTIN, BASE, "lint.mjs"), abs("tools/lint.mjs"));
     // A converter stage (#43 slot 9, e.g. the bmad pack's import) may have written plan.json already, with its milestones:
     // the starter then fills in only the keys that plan lacks, and never replaces what the converter wrote.
@@ -1513,16 +1513,22 @@ export default async function (pi: any) {
     if (running) return ctx.ui.notify("factory: a run is active", "warning");
     // An earlier plan and its approval are put away (nothing is deleted). The product, its contract and its tests stay.
     const hadPlan = existsSync(abs(PLAN)); const dest = `factory/.archive/${new Date().toISOString().replace(/[:.]/g, "-")}`;
+    // The flow the project was planned with still runs its build stages and hooks (factory/flow.resolved.json stays), so the
+    // light plan keeps naming it (#95): the person approves a plan that says which flow it runs under.
+    const flow: string | undefined = existsSync(abs(RESOLVED)) ? plan?.flow || planning?.flow : undefined;
     for (const f of [PLAN, APPROVALS, "factory/evidence"]) if (existsSync(abs(f))) { mkdirSync(abs(dest), { recursive: true }); renameSync(abs(f), abs(join(dest, f.split("/").pop()!))); }
     const oldTests = testFiles(root);
-    planning = { active: true, idea: idea.trim(), stage: "light", light: true, problems: ["pi has not written the light plan yet"] };
+    const contract = existsSync(abs("factory/CONTRACT.md")) ? readFileSync(abs("factory/CONTRACT.md"), "utf8") : ""; const first = nextRequirement(contract);
+    planning = { active: true, idea: idea.trim(), ...(flow ? { flow } : {}), stage: "light", light: true, problems: ["pi has not written the light plan yet"] };
     installStarter();
     const pj = JSON.parse(readFileSync(abs(PLAN), "utf8"));
     Object.assign(pj, { light: true, maxAttempts: 2, checker: false, budget: { minutes: 10, turns: 15, tokens: 12000, maxOverruns: 1 }, cap: { runTokens: 40000 } });
     writeFileSync(abs(PLAN), JSON.stringify(pj, null, 2) + "\n"); loadPlanOnly();
     triage = null; savePlanning(); noteSession(ctx, "light"); log("planning", { stage: "light", session: session.id, archived: hadPlan ? dest : undefined });
     say(stagePrompt("light.md", { idea: planning.idea,
-      existing: existsSync(abs("factory/CONTRACT.md")) ? "It exists: keep it, and append a section `## Change: <short title>` with the subsections `### Task`, `### Not doing` and `### Requirements`." : "Write it with the sections `## Task`, `## Not doing` and `## Requirements`, at most 25 lines.",
+      existing: contract ? "It exists: keep it, and append a section `## Change: <short title>` with the subsections `### Task`, `### Not doing` and `### Requirements`." : "Write it with the sections `## Task`, `## Not doing` and `## Requirements`, at most 25 lines.",
+      // The numbering goes on where the contract stopped, so `[R1]` in a test never means two requirements (#95).
+      numbering: first > 1 ? `R${first}, R${first + 1}, … (the contract already uses R1 to R${first - 1}: the first free number is R${first}, and no number is used twice)` : "R1, R2, …",
       regress: oldTests.length ? `, and after it the acceptance tests that already exist (${oldTests.join(", ")}), joined with &&, so the change cannot break what was delivered` : "" }, root), ctx);
   }
   /** The one-screen light plan, in the human's words: what, what not, which files, which test, which limits. */

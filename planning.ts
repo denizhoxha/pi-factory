@@ -142,6 +142,28 @@ export function testcheckNote(mode: string, quick: { findings?: string[]; state?
 export const isSlow = (root: string, file: string) => read(root, file).startsWith("// @slow");
 export const requirementIds = (contract: string) => [...new Set([...(section(contract, "Requirements") || "").matchAll(/^\s*(?:[-*]\s*)?\**(R\d+)\b/gm)].map((m) => m[1]))];
 
+/**
+ * Every requirement id a contract defines, in order, with repeats: the lines of each `## Requirements` or `### Requirements`
+ * section (a light plan appends `## Change: …` with its own `### Requirements`, #95).
+ */
+export function requirementDefs(contract: string): string[] {
+  const out: string[] = []; let inside = false;
+  for (const l of contract.split("\n")) {
+    if (/^#{1,3}\s/.test(l)) { inside = /^#{2,3}\s+Requirements\s*$/i.test(l); continue; }
+    const m = inside ? /^\s*(?:[-*]\s*)?\**(R\d+)\b/.exec(l) : null;
+    if (m) out.push(m[1]);
+  }
+  return out;
+}
+const num = (id: string) => Number(id.slice(1));
+/** The first requirement number a contract has not used yet: 1 for a new contract, 13 after R1 to R12. */
+export const nextRequirement = (contract: string): number => Math.max(0, ...requirementDefs(contract).map(num)) + 1;
+/** A requirement id names one requirement in the whole contract (#95): a test's `[R1]` must not mean two things. */
+export function duplicateRequirements(contract: string): string[] {
+  const ids = requirementDefs(contract); const twice = [...new Set(ids.filter((id, i) => ids.indexOf(id) !== i))];
+  return twice.map((id) => `Requirement ${id} is numbered twice in CONTRACT.md: every requirement has its own number, so number the new ones from R${nextRequirement(contract)}`);
+}
+
 type Exec = (cmd: string, cwd: string, timeoutMs: number) => Promise<{ code: number; out: string }>;
 
 type Ctx = { root: string; exec: Exec };
@@ -172,11 +194,11 @@ export const CHECKS: Record<string, Check> = {
   "contract-sections-change": { about: "CONTRACT.md has Problem, Requirements, Seams, Decisions and Out of scope",
     run: ({ root }) => sectionFaults(contract(root), ["Problem", "Requirements", "Seams", "Decisions", "Out of scope"]) },
   "contract-change": { about: "CONTRACT.md says what changes and what must not change", run: ({ root }) => changeContractFaults(contract(root)) },
-  "requirements-numbered": { about: "At least 3 requirements, numbered R1, R2, … without gaps", run: ({ root }) => {
+  "requirements-numbered": { about: "At least 3 requirements, numbered R1, R2, … without gaps, and no number used twice", run: ({ root }) => {
     const ids = requirementIds(contract(root)); const p: string[] = [];
     if (ids.length < 3) p.push(`Only ${ids.length} numbered requirements (R1., R2., …)`);
     ids.forEach((id, i) => { if (id !== `R${i + 1}`) p.push(`Requirement numbering jumps at ${id} (expected R${i + 1})`); });
-    return p;
+    return [...p, ...duplicateRequirements(contract(root))];
   } },
   "contract-not-vague": { about: "No TBD, TODO, etc. or as needed in CONTRACT.md", run: ({ root }) => contract(root).split("\n").map((l, i) => [l, i + 1] as const)
     // A placeholder is written TBD or TODO in capitals (#38): "todo" is an ordinary word, and nothing inside a code span is prose.
@@ -244,6 +266,7 @@ export async function checkLight(root: string, exec: Exec): Promise<string[]> {
   const c = read(root, "factory/CONTRACT.md");
   if (!c) p.push("factory/CONTRACT.md does not exist yet");
   else for (const h of ["Task", "Not doing", "Requirements"]) if (!new RegExp(`^#{2,3}\\s+${h}\\b`, "m").test(c)) p.push(`CONTRACT.md has no "${h}" section`);
+  p.push(...duplicateRequirements(c));
   const ms = plan.milestones || [];
   if (ms.length !== 1) p.push(`A light plan has exactly one milestone (found ${ms.length})`);
   const m = ms[0]; if (!m) return p;
