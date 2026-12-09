@@ -16,3 +16,7 @@ export function fillCommand(run: string, args: string): string {
   const escaped = args.replace(/'/g, "'\\''");
   return run.replace(/'\{args\}'|\{args\}/g, (m) => (m === "{args}" ? words : `'${escaped}'`));
 }
+
+/** Every /factory subcommand, as pi lists it and as an unknown subcommand is answered (#81). Kept in step with the reference page. */
+export const FACTORY_HELP = "factory new [--flow <id@version>] [--change | --product] <idea> | light <idea> | triage <idea> | next [skip] | testcheck | restart | " +
+  "adapt <pack id> <links…> | adapt next | adapt approve | adapt status | validate | flow | approve | approve-approach <id> | run | stop | status | ui | db [rebuild] | where <session id>";

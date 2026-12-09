@@ -25,7 +25,7 @@ import { tmpdir } from "node:os";
 import { parseDecision } from "./decide.ts";
 import { inventory, origin } from "./capabilities.ts";
 import { MCP_FILE, allowedFor, allowedPaths, mcpServers, piArgs, serverOf, toolVerdict, type Grant } from "./allowlist.ts";
-import { fillCommand } from "./commands.ts";
+import { FACTORY_HELP, fillCommand } from "./commands.ts";
 import { DISK_SCAN, bareWait, judged, notAllowed, outsideDelete, segments } from "./regulator.ts";
 import { agentBrief, tryExample, tryOrigin, tryStart, tryState, tryStop, tryoutOf } from "./tryout.ts";
 import { CHANGE, DISCOVERY, SELF_REFUSAL, holdsSelf, type Mode, type Repo, TESTS, changeStarter, changeSummary, discoveryBlock, inspectRepo, readTests, repoSummary, strangers } from "./brownfield.ts";
@@ -2195,7 +2195,7 @@ export default async function (pi: any) {
 
   // ---------- commands (human only: the model cannot call these) ----------
   pi.registerCommand("factory", {
-    description: "factory triage <idea> | light <idea> | new <idea> | adapt <pack id> <links…> | next | testcheck | validate | approve | run | stop | status | ui | db [rebuild] | where <session id>",
+    description: FACTORY_HELP,
     handler: async (args: string, ctx: any) => {
       loadPlan(ctx.cwd);
       const [cmd, ...restArgs] = (args || "status").trim().split(/\s+/); const rest = restArgs.join(" ");
@@ -2264,7 +2264,7 @@ export default async function (pi: any) {
         for (const m of plan.milestones) lines.push(`${(await gate(m)).pass ? "✅" : "❌"} ${m.id} ${m.goal}`);
         return ctx.ui.notify(lines.join("\n"), "info");
       }
-      ctx.ui.notify("factory: use new <idea> | next | testcheck | validate | approve | approve-approach <id> | run | stop | status | ui", "warning");
+      ctx.ui.notify(`factory: unknown command "${cmd}". Use ${FACTORY_HELP.replace(/^factory /, "")}`, "warning");
     },
   });
 }
