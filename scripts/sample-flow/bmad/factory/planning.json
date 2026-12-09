@@ -1,0 +1,11 @@
+{
+ "active": true,
+ "idea": "A tiny shop: list products, add them to a cart, check out.",
+ "mode": "new",
+ "flow": "bmad@7.2.1",
+ "stage": "stories",
+ "problems": [],
+ "accepted": {
+  "factory/draft/DECISIONS.md": "ee33451107faf09e3254349e098dcbc0bc968cf4fc55dae5bc425549bead67d7"
+ }
+}

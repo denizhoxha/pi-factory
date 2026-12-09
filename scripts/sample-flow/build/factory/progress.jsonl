@@ -1,22 +1,22 @@
-{"at":"2026-12-09T19:15:55.480Z","event":"approved","files":10,"bundles":[],"revision":1}
-{"at":"2026-12-09T19:15:55.488Z","event":"run"}
-{"at":"2026-12-09T19:15:55.591Z","event":"git","on":true,"branch":"factory/expenses","base":"master","commit":"1edec12"}
-{"at":"2026-12-09T19:15:55.629Z","event":"gate","milestone":"M1","pass":false,"ms":37,"by":"harness-scan","out":"FAIL src/expenses.js"}
-{"at":"2026-12-09T19:15:55.644Z","event":"fanout","milestone":"M1","steps":1,"waves":[["expenses"]],"derived":[]}
-{"at":"2026-12-09T19:15:56.626Z","event":"worker","milestone":"M1","step":"expenses","verdict":"done","rework":false,"code":0,"turns":2,"tokensOut":1905,"ms":832,"session":"a545c70a-f166-4778-8acd-d98e01fb3210","summary":"DONE"}
-{"at":"2026-12-09T19:15:56.654Z","event":"gate","milestone":"M1","pass":true,"ms":27,"by":"harness-scan","out":"✓ src/expenses.js"}
-{"at":"2026-12-09T19:15:56.681Z","event":"gate","milestone":"M1","pass":true,"ms":27,"by":"harness-scan","out":"✓ src/expenses.js"}
-{"at":"2026-12-09T19:15:56.767Z","event":"stage","milestone":"M1","stage":"lint","title":"Lint","pass":true,"attempt":1,"blocking":true}
-{"at":"2026-12-09T19:15:56.830Z","event":"stage","milestone":"M1","stage":"secrets","title":"Secret scan","pass":true,"attempt":1,"blocking":true}
-{"at":"2026-12-09T19:15:56.912Z","event":"delivered","milestone":"M1","commit":"155419c","branch":"factory/expenses"}
-{"at":"2026-12-09T19:15:56.923Z","event":"hook-ran","on":"delivered","why":"1 command passed"}
-{"at":"2026-12-09T19:15:56.948Z","event":"gate","milestone":"M2","pass":false,"ms":28,"by":"harness-scan","out":"FAIL src/total.js"}
-{"at":"2026-12-09T19:15:57.012Z","event":"fanout","milestone":"M2","steps":1,"waves":[["total"]],"derived":[]}
-{"at":"2026-12-09T19:15:58.020Z","event":"worker","milestone":"M2","step":"total","verdict":"done","rework":false,"code":0,"turns":2,"tokensOut":1505,"ms":831,"session":"22bb576e-6821-436b-9727-b43e052e36cc","summary":"DONE"}
-{"at":"2026-12-09T19:15:58.061Z","event":"gate","milestone":"M2","pass":true,"ms":41,"by":"harness-scan","out":"✓ src/total.js"}
-{"at":"2026-12-09T19:15:58.092Z","event":"gate","milestone":"M2","pass":true,"ms":31,"by":"harness-scan","out":"✓ src/total.js"}
-{"at":"2026-12-09T19:15:58.185Z","event":"stage","milestone":"M2","stage":"lint","title":"Lint","pass":true,"attempt":1,"blocking":true}
-{"at":"2026-12-09T19:15:58.261Z","event":"stage","milestone":"M2","stage":"secrets","title":"Secret scan","pass":true,"attempt":1,"blocking":true}
-{"at":"2026-12-09T19:15:58.289Z","event":"hook-refused","hook":"beforeCommit","milestone":"M2","why":"every source file carries the ACME licence header exited 1"}
-{"at":"2026-12-09T19:15:58.289Z","event":"stage-blocked","milestone":"M2","stage":"beforeCommit","title":"beforeCommit hook","text":"every source file carries the ACME licence header exited 1"}
-{"at":"2026-12-09T19:15:58.290Z","event":"stop","reason":"M2: the beforeCommit hook refused the delivery (every source file carries the ACME licence header exited 1), so it needs the human","turns":0,"tokensIn":0,"tokensOut":3410}
+{"at":"2026-12-09T19:56:34.029Z","event":"approved","files":10,"bundles":[],"revision":1}
+{"at":"2026-12-09T19:56:34.036Z","event":"run"}
+{"at":"2026-12-09T19:56:34.077Z","event":"git","on":true,"branch":"factory/expenses","base":"master","commit":"7b060a8"}
+{"at":"2026-12-09T19:56:34.109Z","event":"gate","milestone":"M1","pass":false,"ms":31,"by":"harness-scan","out":"FAIL src/expenses.js"}
+{"at":"2026-12-09T19:56:34.124Z","event":"fanout","milestone":"M1","steps":1,"waves":[["expenses"]],"derived":[]}
+{"at":"2026-12-09T19:56:35.022Z","event":"worker","milestone":"M1","step":"expenses","verdict":"done","rework":false,"code":0,"turns":2,"tokensOut":1905,"ms":832,"session":"ad3a33c9-aee9-49db-9f06-d4e3cb851c50","summary":"DONE"}
+{"at":"2026-12-09T19:56:35.061Z","event":"gate","milestone":"M1","pass":true,"ms":39,"by":"harness-scan","out":"✓ src/expenses.js"}
+{"at":"2026-12-09T19:56:35.102Z","event":"gate","milestone":"M1","pass":true,"ms":40,"by":"harness-scan","out":"✓ src/expenses.js"}
+{"at":"2026-12-09T19:56:35.143Z","event":"stage","milestone":"M1","stage":"lint","title":"Lint","pass":true,"attempt":1,"blocking":true}
+{"at":"2026-12-09T19:56:35.169Z","event":"stage","milestone":"M1","stage":"secrets","title":"Secret scan","pass":true,"attempt":1,"blocking":true}
+{"at":"2026-12-09T19:56:35.221Z","event":"delivered","milestone":"M1","commit":"59f13dc","branch":"factory/expenses"}
+{"at":"2026-12-09T19:56:35.232Z","event":"hook-ran","on":"delivered","why":"1 command passed"}
+{"at":"2026-12-09T19:56:35.258Z","event":"gate","milestone":"M2","pass":false,"ms":28,"by":"harness-scan","out":"FAIL src/total.js"}
+{"at":"2026-12-09T19:56:35.278Z","event":"fanout","milestone":"M2","steps":1,"waves":[["total"]],"derived":[]}
+{"at":"2026-12-09T19:56:36.163Z","event":"worker","milestone":"M2","step":"total","verdict":"done","rework":false,"code":0,"turns":2,"tokensOut":1505,"ms":830,"session":"0da5cc6c-8f61-4ddd-a036-52c048702da6","summary":"DONE"}
+{"at":"2026-12-09T19:56:36.194Z","event":"gate","milestone":"M2","pass":true,"ms":31,"by":"harness-scan","out":"✓ src/total.js"}
+{"at":"2026-12-09T19:56:36.224Z","event":"gate","milestone":"M2","pass":true,"ms":30,"by":"harness-scan","out":"✓ src/total.js"}
+{"at":"2026-12-09T19:56:36.264Z","event":"stage","milestone":"M2","stage":"lint","title":"Lint","pass":true,"attempt":1,"blocking":true}
+{"at":"2026-12-09T19:56:36.288Z","event":"stage","milestone":"M2","stage":"secrets","title":"Secret scan","pass":true,"attempt":1,"blocking":true}
+{"at":"2026-12-09T19:56:36.320Z","event":"hook-refused","hook":"beforeCommit","milestone":"M2","why":"every source file carries the ACME licence header exited 1"}
+{"at":"2026-12-09T19:56:36.320Z","event":"stage-blocked","milestone":"M2","stage":"beforeCommit","title":"beforeCommit hook","text":"every source file carries the ACME licence header exited 1"}
+{"at":"2026-12-09T19:56:36.321Z","event":"stop","reason":"M2: the beforeCommit hook refused the delivery (every source file carries the ACME licence header exited 1), so it needs the human","turns":0,"tokensIn":0,"tokensOut":3410}

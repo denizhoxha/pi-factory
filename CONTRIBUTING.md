@@ -28,6 +28,10 @@ Node 22.18 or newer runs the `.ts` files directly; Node's built-in test runner a
 | `test/coverage.json` | The coverage policy: which files must stay at 100%, and the stored floors of the others. |
 | `test/mutation.json` | The mutation policy: the test files of each pure module, and the stored scores. |
 | `bundles/` | The shipped bundles. `test/unit/bundles.test.ts` runs every example of each one (bad must be reported, good must pass) with the real tools. |
+| `flows/` | The shipped flows (`standard`, `standard-change`) and the `bmad` pack, with its vendored BMad skills, its import script and its self-test. |
+| `stages/` | The prompts the stages and agents send, one file each. A project or pack can replace any of them. |
+| `web/index.html` | The whole window: one page, filled with the state `ui.ts` builds. |
+| `scripts/` | The documentation build, the picture scripts and their sample projects (below), coverage, mutation, and `self-host/`. |
 
 ## The fake pi
 
@@ -101,6 +105,21 @@ A test may show a bug in the harness. Do not change behaviour in the same pull r
 ```ts
 test("bareWait sees `while :;` as an endless loop", { todo: "bug #11" }, () => { … });
 ```
+
+## Documentation pictures
+
+Every picture in `docs/img/` is the real window page (`web/index.html`), filled with state the harness's own code builds from a project's files. None is drawn by hand. They come from three kinds of source:
+
+| Pictures | Source | Made by |
+|---|---|---|
+| 01–04, 06, 07, 08, 09 | A real run on a Mac: the Rubik's cube project, built with a local Qwen model. | `scripts/doc-shots.mjs` on that project, which only exists on that Mac. Retaking them is issue #10. |
+| 05, 06c, 10, 11-change-start, 12-discovery, 13-bundle, 14-bundle-gate | Sample projects in `scripts/`: `sample-project` (hand-written plan and logs), `sample-change` and `sample-bundle` (copied and inspected by the harness's own code; run `npm run bundle-tools` first). | `scripts/doc-shots.mjs scripts/sample-project <out>` |
+| 05b | The sample project too, but the committed picture differs from what the script makes today (#22). | `scripts/doc-shots.mjs scripts/sample-project <out>` |
+| 11-flow-graph, 12-build-parallel, 13-flow-graph-running, 14-pipeline-graph | `scripts/sample-graph-project`: a real run of the harness with git, gates and stages, whose workers are the scripted fake pi. | `scripts/sample-graph.mjs`, then `scripts/doc-shots.mjs scripts/sample-graph-project <out>` |
+| 15 | The self-hosted run that fixed #11–#13 (project files of that run). | `scripts/self-host/shot.mjs` |
+| 16–21 | `scripts/sample-flow/`: real harness runs with company flows, the BMad pack, a pack fetched from a local git tag, and `/factory adapt`, with the scripted fake pi as the model. | `scripts/sample-flow.mjs`, then `scripts/flow-shots.mjs <out> --png [numbers]` |
+
+`doc-shots.mjs` also writes stand-ins for the real-run pictures (01, 02, …) from the sample project: never copy those over the real ones. `flow-shots.mjs --png` captures straight into `docs/img/`; for the others, open each page in Playwright at 1440×900, device scale 2, dark colour scheme, and screenshot it. Run the scripts with a `HOME` whose last folder name is not a common word: the pages replace the user name with "you", and a name like `user` also matches text in the page.
 
 ## Building pi-factory with pi-factory
 

@@ -1,0 +1,21 @@
+[[entry]]
+id = 1
+type = "story"
+title = "Shoppers add items to the cart"
+description = "A shopper adds an item with a price and a quantity and sees the new total."
+verify = "Add two items and the total is their sum."
+covers = ["E01-REQ-01", "E01-REQ-02"]
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 2
+type = "story"
+title = "Shoppers remove an item"
+description = "A shopper removes an item by name and the total drops."
+verify = "Remove one of two items and the total is the other one's price."
+covers = ["E01-REQ-03"]
+after = [1]   # prerequisites only
+hitl = false
+risk = "low"

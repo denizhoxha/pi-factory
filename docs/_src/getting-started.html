@@ -12,8 +12,9 @@ A working product in its own git branch, a contract and tests you approved, a lo
 <h2>Before you begin</h2>
 <table class="wrapfirst">
   <tr><th>You need</th><th>Check it with</th></tr>
-  <tr><td>macOS. The window is built and tested there; other systems are untried.</td><td></td></tr>
-  <tr><td>Node.js 22 or newer</td><td><code>node --version</code></td></tr>
+  <tr><td>macOS. The window is built and used there. On Linux it opens through Chromium, so far only tried (<a href="window.html#where">where the window runs</a>); without a window everything works from the terminal.</td><td><code>sw_vers</code></td></tr>
+  <tr><td>The Xcode Command Line Tools, which build the window when pi-factory is installed</td><td><code>xcode-select -p</code>; install with <code>xcode-select --install</code></td></tr>
+  <tr><td>Node.js 22.18 or newer</td><td><code>node --version</code></td></tr>
   <tr><td>git</td><td><code>git --version</code></td></tr>
   <tr><td>The <a href="https://pi.dev/">pi coding agent</a>, 1.8 or newer</td><td><code>pi --version</code></td></tr>
   <tr><td>A model connected to pi that can call tools. Start <code>pi</code> and ask it something to be sure.</td><td><code>pi</code></td></tr>
@@ -188,6 +189,17 @@ pi "/factory ui"</code></pre>
 <div class="see"><b>You should see</b>a last commit <code>factory: CHANGE.md</code> on the factory branch, and your own branch as you left it.</div>
 </section>
 
+<h2 id="flow">Plan with BMad, or your company's flow</h2>
+<p>Everything above used pi-factory's standard flow. Two other ways to start:</p>
+<ul>
+  <li><b>The BMad Method.</b> <code>/factory new --flow bmad@7.2.1 &lt;idea&gt;</code> plans the BMad way: BMad's analyst and product manager clarify the idea, its architect writes the architecture, its product owner writes the stories, and a script imports them into the contract and the plan. From the contract on, the factory's own checks, tests, test check and approval apply. <a href="writing-flows.html#bmad">More on the BMad pack</a></li>
+  <li><b>Your company's flow.</b> A project with a <code>factory/flow.json</code> plans with it: your checks, stages, hooks and build stages on top of a shipped flow or a pack fetched from a git tag. The planning panel shows the chain and every change it makes. <a href="writing-flows.html">Writing a flow</a></li>
+</ul>
+<figure>
+  <img src="img/20-bmad-planning.png" alt="The planning panel under bmad@7.2.1 at the Stories stage: nine stages, the stage card with the product owner's skill and the import check, and a green box." width="2880" height="1800">
+  <figcaption><b>You should see</b>, with <code>--flow bmad@7.2.1</code>, nine stages on the left and the chain <code>bmad@7.2.1 → standard@1.0.0</code> under the idea.</figcaption>
+</figure>
+
 <h2>What just happened</h2>
 <ul>
   <li>You defined "correct" in a contract and in tests, and the tests were themselves tested. <a href="how-it-works.html#planning">More on planning</a></li>
@@ -199,7 +211,7 @@ pi "/factory ui"</code></pre>
 <h2>If something goes wrong</h2>
 <table class="wrapfirst">
   <tr><th>You see</th><th>Do this</th></tr>
-  <tr><td>No window opens</td><td>Type <code>/factory ui</code> in pi. If it reports a problem with the window library, run <code>npm install</code> in the pi-factory folder.</td></tr>
+  <tr><td>No window opens</td><td>Type <code>/factory ui</code> in pi. If it reports a problem with the window library, the window program was probably not built because the Xcode Command Line Tools were missing at install time: install them (<code>xcode-select --install</code>), then run <code>npm rebuild glimpseui</code> in the pi-factory folder (<code>~/.pi/agent/git/github.com/denizhoxha/pi-factory</code> after <code>pi install</code>). <code>/factory ui</code> also says "the window needs interactive pi" when pi runs with <code>-p</code>.</td></tr>
   <tr><td><code>factory: cannot run. approvals: …</code></td><td>An approved file changed, or the plan was never approved. Open the <b>Approval</b> tab to see the difference, then approve again.</td></tr>
   <tr><td><code>factory: cannot start a change on a dirty working tree</code> or <code>cannot run. … uncommitted changes</code></td><td>Commit or stash the files it lists. The factory never commits your uncommitted work.</td></tr>
   <tr><td><code>The existing suite (baseline …) is red before any change</code></td><td>Leave the known failures and the new acceptance tests out of <code>baseline.run</code> in the plan, or fix them, then approve again.</td></tr>
@@ -212,4 +224,5 @@ pi "/factory ui"</code></pre>
   <li><a href="how-it-works.html">How it works</a>: the ideas behind each stage, and the eight words worth knowing.</li>
   <li><a href="window.html">The window</a>: every tab and what it is for.</li>
   <li><a href="reference.html">Reference</a>: commands, the plan file, and the files the factory writes.</li>
+  <li><a href="writing-flows.html">Writing a flow</a>: your company's checks, stages and hooks, packs, BMad, and adapt.</li>
 </ul>

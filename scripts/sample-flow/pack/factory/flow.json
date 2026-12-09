@@ -1,0 +1,6 @@
+{
+  "extends": "acme-bmad@1.0.0",
+  "flowSources": {
+    "acme-bmad": "git:../acme-factory-packs#v1.0.0"
+  }
+}
