@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { tryoutFaults } from "./tryout.ts";
 import { pipelineOf } from "./build.ts";
 import { milestoneGraph, stageGraph } from "./graph.ts";
-import { INSTALLED_FLOWS, RESOLVED, flowFor, projectFlow } from "./flow.ts";
+import { type Flow, INSTALLED_FLOWS, RESOLVED, cmd, flowFor, flowPipeline, projectFlow } from "./flow.ts";
 import { bundleFaults, bundlePrompt, catalog, installBundles, installedBundles, selfTest } from "./bundles.ts";
 import { type Mode, baselineFaults, changeContractFaults, changePlanFaults, changeTestFiles, checkChangeTests, checkDiscovery, projectMode } from "./brownfield.ts";
 
@@ -427,7 +427,13 @@ export function deriveWaves(m: { id: string; steps?: PlanStep[] }): Waves {
 /** A red gate after the workers: only the blamed steps run again, at most this many rounds; then the main session takes over (index.ts). */
 export const REWORK_ROUNDS = 2;
 /** What a run will do, in order, before anything runs: the equivalent of reading a generated workflow script. */
-export function flowPreview(plan: any): { lines: string[]; faults: string[]; data: any } {
+/** How many looks an agent stage of the pipeline gets at most: a blocking stage 3, an advisory one 1 (#92), unless it says `rounds`. */
+export const reviewRounds = (s: { rounds?: number; blocking?: boolean }) => Math.max(1, s.rounds ?? (s.blocking === false ? 1 : 3));
+/**
+ * What a run will do, as text (`/factory flow`) and as data for the window. `flow`: the project's resolved flow, whose build
+ * stages and beforeCommit hooks every milestone passes too (#98): the text then lists them between the gate and the commit.
+ */
+export function flowPreview(plan: any, flow?: Pick<Flow, "pipeline" | "hooks"> | null): { lines: string[]; faults: string[]; data: any } {
   const lines: string[] = []; const faults: string[] = []; const par = Math.max(1, plan.parallel ?? 3); const b = plan.budget || {};
   const limits = [b.minutes && `${b.minutes} min`, b.turns && `${b.turns} turns`, b.tokens && `${b.tokens} tokens`].filter(Boolean).join(" / ");
   lines.push(`RUN  cap: ${plan.cap?.runTokens ? plan.cap.runTokens + " output tokens" : "none"} · per milestone: ${limits || "no budget"} · ${plan.maxAttempts} attempts · up to ${par} workers at once`);
@@ -439,6 +445,15 @@ export function flowPreview(plan: any): { lines: string[]; faults: string[]; dat
     for (const e of mg.edges.filter((x) => x.kind !== "needs")) lines.push(`     order derived by code: ${e.to} after ${e.from}: ${e.kind === "file" ? "both write" : "both gates run"} ${e.file}`);
   }
   if (sg.graph) lines.push(`     stages run as a graph: ${sg.waves.map((w) => w.join(" + ")).join(" → ")}`);
+  // Between a green gate and the commit: the plan's pipeline, the build stages the flow adds, then the flow's hooks.
+  const build = flowPipeline(pipelineOf(plan), flow || null); const hooks = (flow?.hooks?.beforeCommit || []).map(cmd);
+  lines.push(build.length || hooks.length ? "     after a green gate every milestone passes these, then it is committed:" : "     after a green gate a milestone is committed: the plan has no build stage");
+  build.forEach((st, i) => {
+    const what = st.kind === "command" ? `command \`${st.run}\`` : `agent, ${reviewRounds(st)} look${reviewRounds(st) > 1 ? "s" : ""} at most`;
+    const how = st.blocking === false ? "advisory: it only reports" : `blocking: up to ${st.fixCycles ?? 3} fix cycles, then it stops for you`;
+    lines.push(`       ${i + 1}. ${st.title}: ${what}; ${how}${Array.isArray(st.only) ? `; only ${st.only.join(", ")}` : ""}${(flow?.pipeline?.add || []).includes(st) ? "  (added by the flow)" : ""}`);
+  });
+  for (const h of hooks) lines.push(`       before the commit: \`${h.run}\`${h.about ? ` (${h.about})` : ""}  (the flow's hook: it can only refuse)`);
   for (const m of plan.milestones || []) {
     lines.push(""); lines.push(`${m.id}  ${m.goal}${mg.graph && mg.needs[m.id]?.length ? `  (after ${mg.needs[m.id].join(", ")})` : ""}`);
     if (m.approach) lines.push(`  1. main session writes approach/${m.id}.md  →  ⏸ waits for your approval`);
@@ -463,7 +478,7 @@ export function flowPreview(plan: any): { lines: string[]; faults: string[]; dat
   for (const g of plan.humanGates || []) lines.push(`     human gate: ${g}`);
   const stepOf = (st: PlanStep) => ({ id: st.id, goal: st.goal, files: st.files || [], needs: st.needs || [], check: st.check || "" });
   const pipeline = pipelineOf(plan).map((s) => ({ id: s.id, title: s.title, kind: s.kind, blocking: s.blocking !== false, only: Array.isArray(s.only) ? s.only : null,
-    rounds: s.kind === "agent" ? Math.max(1, s.rounds ?? 3) : 0, fixCycles: s.fixCycles ?? 3, ...(sg.graph ? { needs: sg.needs[s.id] || [] } : {}) }));
+    rounds: s.kind === "agent" ? reviewRounds(s) : 0, fixCycles: s.fixCycles ?? 3, ...(sg.graph ? { needs: sg.needs[s.id] || [] } : {}) }));
   const data = {
     run: { cap: plan.cap?.runTokens || 0, budget: b, maxAttempts: plan.maxAttempts, parallel: par, checker: !!plan.checker, humanGates: plan.humanGates || [],
       tryout: plan.tryout ? String(plan.tryout.kind || "none") : "", reworkRounds: REWORK_ROUNDS },

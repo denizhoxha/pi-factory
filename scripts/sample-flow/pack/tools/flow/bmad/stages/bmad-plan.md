@@ -8,6 +8,7 @@ Complete the plan around the milestones, as for any factory plan:
 - Mark a milestone `"approach": true` when the architecture leaves a real choice of method.
 - Set `budget` and `cap` from the size of the work; small is better.
 - Keep the starter keys the harness wrote (`lint`, `rules`, `commands`) and add to them: project lint rules in `tools/lint-rules.mjs` taken from the contract's Decisions (each architecture decision code can check), project commands, and `tryout` (how a person starts and tries the result: kind web, api, cli or none).
+- List in `humanGates` what only a person can judge when the build is done, at least one entry. In BMad a person marks a story done; here that person tries the result and ticks these lines. Write one line per story that has something to see or to feel, each a thing a person can check in a minute (`"M2: removing an item that is not in the cart reads as a clear message, not an error dump"`), not a test the gate already runs.
 - Pick a bundle only when one fits the architecture. Available:
 {bundles}
 

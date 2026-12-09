@@ -16,7 +16,7 @@ import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { APPROVED_COPY, SNAPSHOTS, buildHtml, buildState, runAlive, snapshot, snapshotNames } from "./ui.ts";
-import { CHECKS, PLANNING, STAGES, type StageId, packPrompt, promptPath, checkLight, checkStage, deriveWaves, nextRequirement, flowPreview, isSlow, listMutants, promptList, PROMPTS, TOOLS, sourceFiles, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinks } from "./planning.ts";
+import { CHECKS, PLANNING, STAGES, type StageId, packPrompt, promptPath, checkLight, checkStage, deriveWaves, nextRequirement, flowPreview, isSlow, listMutants, promptList, PROMPTS, reviewRounds, TOOLS, sourceFiles, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinks } from "./planning.ts";
 import { mkdtempSync, renameSync } from "node:fs";
 import { analyze, signalsText } from "./metrics.ts";
 import { families, fileHistory, forgetProject, snapshotDb, stats, syncDb, trend, whereSession } from "./db.ts";
@@ -1087,7 +1087,8 @@ export default async function (pi: any) {
   }
   /** Test the tests without trusting anyone: a fresh worker builds a reference in a temp folder, then mechanical mutants must make the tests fail. */
   async function runTestcheck(ctx: any) {
-    if (!planning?.active || working) return ctx.ui.notify("factory: the test check needs an idle planning session", "warning");
+    if (!planning?.active) return ctx.ui.notify("factory: no planning in progress: the test check is a stage of planning (start with /factory new <idea>)", "warning");
+    if (working) return ctx.ui.notify("factory: the test check needs an idle planning session: wait until pi has finished its turn", "warning");
     if (planning.mode === "change") { if (planning.quick?.state === "running") return ctx.ui.notify("factory: the quick test check is already running", "info");
       const q = await runQuick(ctx); await refreshProblems(); const n = testcheckNote("change", q); return ctx.ui.notify(n.text, n.level); }
     const files = testFiles(root).filter((f) => !isSlow(root, f));
@@ -1396,7 +1397,7 @@ export default async function (pi: any) {
       log("stage", { milestone: m.id, stage: st.id, title: st.title, pass: r.pass, attempt: 1, blocking: st.blocking !== false });
     } else {
       // An advisory stage only reports: one look by default (#92). A blocking stage looks until a round finds nothing new.
-      const rounds = Math.max(1, st.rounds ?? (st.blocking === false ? 1 : 3));
+      const rounds = reviewRounds(st);
       for (let round = 1; round <= rounds && running && !overCap() && (round === 1 || budgetLeft(m)); round++) {
         const r = await look(m, st, `round ${round}`, pl, round === 1 ? "" :
           `\n\nThis is review round ${round}. Earlier rounds already found:\n\`\`\`\n${[...open, ...notes].join("\n") || "(nothing)"}\n\`\`\`\nLook for what they missed: other files, other requirements, edge cases. Report ONLY findings that are not in the list above. If you find nothing new, answer with the single line: NONE`);
@@ -2269,7 +2270,7 @@ export default async function (pi: any) {
       if (cmd === "next") return nextStage(ctx, rest === "skip");
       if (cmd === "adapt") return adaptCommand(rest, ctx);
       if (cmd === "testcheck") return runTestcheck(ctx);
-      if (cmd === "flow") { loadPlanOnly(); if (!plan) return ctx.ui.notify("factory: no plan yet", "warning"); const f = flowPreview(plan); return ctx.ui.notify([...f.lines, ...f.faults.map((x) => `FAULT: ${x}`)].join("\n"), f.faults.length ? "warning" : "info"); }
+      if (cmd === "flow") { loadPlanOnly(); if (!plan) return ctx.ui.notify("factory: no plan yet", "warning"); const f = flowPreview(plan, existsSync(abs(RESOLVED)) ? projectFlow(root, modeNow()) : null); return ctx.ui.notify([...f.lines, ...f.faults.map((x) => `FAULT: ${x}`)].join("\n"), f.faults.length ? "warning" : "info"); }
       if (cmd === "db") {
         if (rest === "rebuild") { forgetProject(root); await fillChanged(); recordMetrics(ctx); }
         else recordMetrics(ctx);
@@ -2285,6 +2286,8 @@ export default async function (pi: any) {
           `  open:   cd '${r.root}' && pi ${r.role === "main" ? `--session ${r.pi_session}` : `--session-dir factory/.sessions --${r.worktree ? "fork" : "session"} ${r.id}`}`].filter(Boolean).join("\n")).join("\n\n"), "info");
       }
       if (cmd === "validate") { const f = validatePlan(root); return ctx.ui.notify(f.length ? `factory: plan faults:\n- ${f.join("\n- ")}` : "factory: plan.json: no fault", f.length ? "warning" : "info"); }
+      // A subcommand that does not exist is answered with the list of those that do, with or without a plan (#98).
+      if (!["approve-approach", "approve", "stop", "run", "status"].includes(cmd)) return ctx.ui.notify(`factory: unknown command "${cmd}". Use ${FACTORY_HELP.replace(/^factory /, "")}`, "warning");
       if (!plan) return ctx.ui.notify(`factory: no ${PLAN} here yet. Start with /factory new <idea>, or /factory ui`, "warning");
       if (cmd === "approve-approach") { if (running) return ctx.ui.notify("factory: stop the run first", "warning"); approveApproach(rest); return doRun(ctx); }
 
@@ -2306,7 +2309,6 @@ export default async function (pi: any) {
         for (const m of plan.milestones) lines.push(`${(await gate(m)).pass ? "✅" : "❌"} ${m.id} ${m.goal}`);
         return ctx.ui.notify(lines.join("\n"), "info");
       }
-      ctx.ui.notify(`factory: unknown command "${cmd}". Use ${FACTORY_HELP.replace(/^factory /, "")}`, "warning");
     },
   });
 }

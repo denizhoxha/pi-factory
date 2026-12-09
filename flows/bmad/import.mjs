@@ -100,6 +100,8 @@ export function section(md, ...headings) {
 const bullets = (text) => text.split("\n").map((l) => /^\s*[-*]\s+(.*\S)/.exec(l)?.[1]).filter(Boolean);
 /** One line, inner whitespace collapsed. */
 const flat = (s) => String(s).replace(/\s+/g, " ").trim();
+/** A table cell as one Markdown code span. A cell that has code spans of its own (`tip is \`$14.83\``) loses their backticks: a span cannot hold another. */
+const code = (s) => `\`${String(s).replace(/`/g, "")}\``;
 
 /** A story's EARS lines: `- **E01-REQ-01 — Handle:** WHEN …, the system shall …`. */
 export function earsLines(md) {
@@ -203,7 +205,7 @@ export function convert(root, out = OUT) {
     s.reqs = s.ears.map((r) => {
       const rows = s.rows.filter((x) => x.id === r.id);
       if (!rows.length && !s.check && s.rows.length) problems.push(`${out}/${s.leaf.path}: ${r.id || r.text.slice(0, 40)} has no row in "## Verification" and the story has no "Verify:" line, so nothing says how to test it`);
-      const ex = rows.length ? rows.map((x) => `\`${x.input}\` → \`${x.expected}\`${x.method ? ` (${x.method})` : ""}`).join("; ") : `story check: ${s.check}`;
+      const ex = rows.length ? rows.map((x) => `${code(x.input)} → ${code(x.expected)}${x.method ? ` (${x.method})` : ""}`).join("; ") : `story check: ${s.check}`;
       return { r: `R${++n}`, line: `- **R${n}** [${s.id}${r.id ? ` · ${r.id}` : ""}] ${r.text} Example: ${ex}` };
     });
   });

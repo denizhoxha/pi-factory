@@ -133,6 +133,40 @@ test("#88: a light plan starts in a folder that was never planned in, and can be
   assert.match(lastNote(f), /^factory: approved \d+ files/);
 });
 
+test("#98: an unknown subcommand and a test check without planning are answered in plain words, with or without a plan", async () => {
+  const dir = project();
+  const f = await loadHarness(); const c = f.ctx(dir);
+  await f.factory("bogus", c);
+  assert.match(lastNote(f), /^factory: unknown command "bogus"\. Use new \[--flow <id@version>\] .*\| where <session id>$/);
+  // A subcommand that exists and needs a plan still says there is none.
+  for (const cmd of ["run", "status", "approve", "stop", "approve-approach M1"]) { await f.factory(cmd, c); assert.match(lastNote(f), /^factory: no factory\/plan\.json here yet/, cmd); }
+  await f.factory("testcheck", c);
+  assert.equal(lastNote(f), "factory: no planning in progress: the test check is a stage of planning (start with /factory new <idea>)");
+  await f.factory("new --product a clock", c);
+  await f.emit("agent_start", {}, c);
+  await f.factory("testcheck", c);
+  assert.equal(lastNote(f), "factory: the test check needs an idle planning session: wait until pi has finished its turn");
+  const planned = makeProject();
+  await f.factory("bogus", f.ctx(planned));
+  assert.match(lastNote(f), /^factory: unknown command "bogus"\. Use new /);
+});
+
+test("#98: /factory flow lists what runs between the gate and the commit, the flow's stages and hooks included", async () => {
+  const STANDARD = json(join(import.meta.dirname, "../.."), "flows/standard/flow.json");
+  const flow = { ...STANDARD, pipeline: { add: [{ id: "bmad-review", title: "BMad code review (advisory)", kind: "agent", prompt: "review.md", blocking: false }] }, hooks: { beforeCommit: [{ run: "node tools/licences.mjs", about: "licence headers" }] } };
+  const dir = makeProject(plan({ pipeline: [review] }), { [RESOLVED]: JSON.stringify(flow) });
+  const f = await loadHarness();
+  await f.factory("flow", f.ctx(dir));
+  assert.match(lastNote(f), new RegExp(["     after a green gate every milestone passes these, then it is committed:",
+    "       1\\. Review: agent, 3 looks at most; blocking: up to 3 fix cycles, then it stops for you",
+    "       2\\. BMad code review \\(advisory\\): agent, 1 look at most; advisory: it only reports  \\(added by the flow\\)",
+    "       before the commit: `node tools/licences\\.mjs` \\(licence headers\\)  \\(the flow's hook: it can only refuse\\)", "", "M1  write a and b"].join("\n")));
+  // Without a resolved flow: the plan's own stages.
+  const plain = makeProject(plan({ pipeline: [] }));
+  await f.factory("flow", f.ctx(plain));
+  assert.match(lastNote(f), /\n {5}after a green gate a milestone is committed: the plan has no build stage\n/);
+});
+
 test("#96: a project flow with a key the engine does not know, or a hook that is not a list, starts no planning", async () => {
   const dir = project({ [PROJECT_FLOW]: JSON.stringify({ extends: "standard@1.0.0", stages: [{ id: "contract", extraAsk: [{ title: "Intake brief" }] }], hooks: { beforeCommit: { run: "true" } } }) });
   const f = await loadHarness();
