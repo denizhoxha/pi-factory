@@ -85,8 +85,8 @@ export function buildView(root: string, plan: any, live: Live) {
     ...custom.map((s) => ({ id: s.id, title: s.title, kind: s.kind, advisory: s.blocking === false, only: s.only })),
     ...(hooks.length ? [{ id: "beforeCommit", title: "Before commit", kind: "hook", runs: hooks.map((h) => h.run) }] : []), { id: "commit", title: "Commit", kind: "harness" }];
   const byId = new Map<string, Rec>();
-  // Stage results come from the current revision only. Sessions and cost do not: work done under an earlier revision
-  // of the plan was still paid for and still explains the code, so it stays in the tree, marked with its revision.
+  // Stage results, a milestone's sessions and its cost come from the current revision only. Work done under an earlier
+  // revision was still paid for and still explains the code, so its sessions stay in the list, marked with their revision.
   const approvedAt = all.filter((e) => e.event === "approved").map((e) => Date.parse(e.at));
   const revision = approvedAt.length; const firstApproved = approvedAt[0] ?? since;
   for (const r of readRecs(root)) if (r.started >= firstApproved) byId.set(r.id, r);
@@ -105,17 +105,19 @@ export function buildView(root: string, plan: any, live: Live) {
   const busyMs = (id: string) => id === curId || flying.includes(id);
 
   const milestones = (plan.milestones || []).map((m: any) => {
-    const mine = recs.filter((r) => r.milestone === m.id);
+    // Only this revision's sessions are this milestone's (#94): a new task's M1 is not the M1 of the task before it.
+    // What earlier revisions did under the same id is kept apart, as earlier work.
+    const mine = recs.filter((r: any) => r.milestone === m.id && !r.rev); const old = recs.filter((r: any) => r.milestone === m.id && r.rev);
     const g = lastOf((e) => e.event === "gate" && e.milestone === m.id);
     const done = lastOf((e) => e.event === "delivered" && e.milestone === m.id);
     const st: Record<string, any> = {};
     const waitsApproach = live.awaiting === m.id;
     // A gate that is red because nothing was built yet is not a failure: it is the starting point.
-    const built = !!g && mine.some((r: any) => r.stage === "build" && !r.rev && r.ended && r.ended > Date.parse(g.at) - 1000 && !(r.role === "main" && (waitsApproach || !!m.steps?.length)));
+    const built = !!g && mine.some((r) => r.stage === "build" && r.ended && r.ended > Date.parse(g.at) - 1000 && !(r.role === "main" && (waitsApproach || !!m.steps?.length)));
     const counts = g ? `${passCount(g.out || "")} of ${passCount(g.out || "") + failCount(g.out || "")} pass` : "";
     st.gate = { status: g ? (g.pass ? "pass" : built || !busyMs(m.id) ? "fail" : "none") : "none", note: g ? (g.pass ? "" : built || !busyMs(m.id) ? counts : `not built yet · ${counts}`) : "", at: g?.at };
     const nSteps = m.steps?.length ? `${m.steps.length} step${m.steps.length > 1 ? "s" : ""}` : "main session";
-    st.build = { status: g?.pass ? "pass" : busyMs(m.id) ? "run" : mine.some((r) => r.stage === "build" && !(r as any).rev) ? "fail" : "none",
+    st.build = { status: g?.pass ? "pass" : busyMs(m.id) ? "run" : mine.some((r) => r.stage === "build") ? "fail" : "none",
       note: waitsApproach ? `approach note first, then ${nSteps}` : nSteps };
     for (const s of custom) {
       const e = lastOf((x) => x.event === "stage" && x.milestone === m.id && x.stage === s.id);
@@ -131,10 +133,11 @@ export function buildView(root: string, plan: any, live: Live) {
     // Graph runs: built and committed in its worktree, it waits for its turn to merge (plan order), so the branch never depends on timing.
     const waitsToMerge = !done && !!lastOf((e) => e.event === "built" && e.milestone === m.id);
     st.commit = { status: done ? "pass" : "none", note: done?.commit || (waitsToMerge ? "built · waits for its turn to merge" : "") };
-    const sum = (k: "tokensOut" | "cost" | "tokensIn") => mine.reduce((a, r) => a + (r[k] || 0), 0);
+    const sum = (k: "tokensOut" | "cost" | "tokensIn", of = mine) => of.reduce((a, r) => a + (r[k] || 0), 0);
     const ms = mine.reduce((a, r) => a + ((r.ended || Date.now()) - r.started), 0);
     return { id: m.id, goal: m.goal, gate: m.gate, approach: !!m.approach, steps: (m.steps || []).map((x: any) => x.id), waitsApproach, stages: st, inFlight: flying.includes(m.id), waitsToMerge, needs: Array.isArray(m.needs) ? m.needs : [], delivered: !!done, commit: done?.commit || "",
-      tokensOut: sum("tokensOut"), tokensIn: sum("tokensIn"), cost: sum("cost"), ms, budget: plan.budget?.tokens || 0, gateOut: g?.out || "" };
+      tokensOut: sum("tokensOut"), tokensIn: sum("tokensIn"), cost: sum("cost"), ms, budget: plan.budget?.tokens || 0, gateOut: g?.out || "",
+      earlier: old.length ? { sessions: old.length, tokensOut: sum("tokensOut", old), cost: sum("cost", old) } : null };
   });
 
   const health = (() => {
@@ -175,11 +178,14 @@ export function buildView(root: string, plan: any, live: Live) {
   else if (lastStop && lastRun && Date.parse(lastStop.at) >= Date.parse(lastRun.at)) now = { state: "pause", title: `Stopped · ${String(lastStop.reason || "").split("\n")[0].slice(0, 140)}`, sub: "Run continues from the first milestone that is not delivered" };
   else now = { state: "idle", title: "The plan is locked. Nothing is running", sub: "Run starts the build. Delivered milestones are skipped" };
 
-  const tot = (k: "tokensOut" | "cost") => recs.reduce((a, r) => a + (r[k] || 0), 0);
+  // The totals are this revision's; what earlier revisions spent is counted apart.
+  const mineNow = recs.filter((r: any) => !r.rev); const before = recs.filter((r: any) => r.rev);
+  const tot = (k: "tokensOut" | "cost", of = mineNow) => of.reduce((a, r) => a + (r[k] || 0), 0);
   return {
     stages, milestones, now, health, blocked, escalate, runs, revision, stopped, light: !!plan.light,
     sessions: recs.map((r) => ({ ...r, task: undefined, lines: r.ended ? r.lines.slice(-3) : r.lines })),
-    totals: { tokensOut: tot("tokensOut"), cost: tot("cost"), cap: live.cap ?? (plan.cap?.runTokens || 0), planCap: plan.cap?.runTokens || 0, capUsed: recs.filter((r: any) => !r.rev).reduce((n, r) => n + (r.tokensOut || 0), 0), ms: recs.filter((r) => r.role !== "main").reduce((a, r) => a + ((r.ended || Date.now()) - r.started), 0) },
+    totals: { tokensOut: tot("tokensOut"), cost: tot("cost"), cap: live.cap ?? (plan.cap?.runTokens || 0), planCap: plan.cap?.runTokens || 0, capUsed: tot("tokensOut"), ms: mineNow.filter((r) => r.role !== "main").reduce((a, r) => a + ((r.ended || Date.now()) - r.started), 0),
+      sessions: mineNow.length, earlier: before.length ? { sessions: before.length, tokensOut: tot("tokensOut", before), cost: tot("cost", before) } : null },
     git: { branch: live.branch || lastOf((e) => e.event === "git")?.branch || "", base: lastOf((e) => e.event === "git" && e.base)?.base || "", commits: milestones.filter((m: any) => m.commit).map((m: any) => ({ id: m.id, hash: m.commit })) },
     mainId: live.mainId,
   };
