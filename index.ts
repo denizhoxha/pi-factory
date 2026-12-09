@@ -25,6 +25,7 @@ import { tmpdir } from "node:os";
 import { parseDecision } from "./decide.ts";
 import { inventory, origin } from "./capabilities.ts";
 import { MCP_FILE, allowedFor, allowedPaths, mcpServers, piArgs, serverOf, toolVerdict, type Grant } from "./allowlist.ts";
+import { fillCommand } from "./commands.ts";
 import { DISK_SCAN, bareWait, judged, notAllowed, outsideDelete, segments } from "./regulator.ts";
 import { agentBrief, tryExample, tryOrigin, tryStart, tryState, tryStop, tryoutOf } from "./tryout.ts";
 import { CHANGE, DISCOVERY, SELF_REFUSAL, holdsSelf, type Mode, type Repo, TESTS, changeStarter, changeSummary, discoveryBlock, inspectRepo, readTests, repoSummary, strangers } from "./brownfield.ts";
@@ -227,8 +228,7 @@ export default async function (pi: any) {
     const list = Object.entries(cmds).map(([n, c]) => `${n}: ${c.description}`).join("\n") || "(no commands)";
     const c = cmds[name];
     if (!c) return { code: 1, text: name === "list" ? list : `Unknown command "${name}". Available:\n${list}` };
-    const args = String(rawArgs || "").replace(/'/g, "'\\''");
-    const r = await pi.exec("bash", ["-c", c.run.includes("{args}") ? c.run.split("{args}").join(args) : c.run], { cwd: root, timeout: 600_000 });
+    const r = await pi.exec("bash", ["-c", fillCommand(c.run, String(rawArgs || ""))], { cwd: root, timeout: 600_000 });
     log("check", { name, code: r.code, by });
     return { code: r.code, text: `exit ${r.code}\n${tail(`${r.stdout || ""}${r.stderr || ""}`.trim(), 60)}` };
   }
