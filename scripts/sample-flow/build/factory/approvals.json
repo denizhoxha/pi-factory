@@ -1,0 +1,17 @@
+{
+ "by": "human",
+ "at": "2026-12-09T19:15:55.479Z",
+ "files": {
+  "factory/CONTRACT.md": "dead76c7b4f226ba6dd63fa0f9307e5ffd4ddb643ab8e7c7c7232efb8fb1d166",
+  "factory/plan.json": "4c21cd3a975ac629626033e7ae9ea4c8c45b51551fffa674b0dc7ea676dc368b",
+  "factory/acceptance/m1.test.mjs": "7d0799dffbea400844a960f6c45471ddbdb6174c6528c369459a7f3656b73a5d",
+  "factory/acceptance/m2.test.mjs": "40b0dcb27937e37f41b9f893a82227813465d0e2d4b8cebf6bdad01d82d0fe59",
+  "tools/acme/budget.mjs": "dd5f89e0d67eba7b80421c1e0651f87eb4d8dbf7732b5c2245831e0def6155e6",
+  "tools/acme/licences.mjs": "12916518be38c8235849cd7952c1804213337afee2958b7791463b7d74b5c09c",
+  "tools/lint.mjs": "8bd84068849db1cf74863fdff2bc74704c33efb8fafe33347274fc758a63b302",
+  "tools/skills/acme-privacy/SKILL.md": "6ab7fb910cfe430ab7468bb304659fd58a6a2750f3d78b0962cf0c28b53c5f5c",
+  "factory/flow.resolved.json": "6d7a9fb5b4521adaa9585276f84cc2d130ec1b4b03ee911c8ff4d29a7f4181d6",
+  "factory/flow.json": "ca31d9f0d35de2a6f68c0f673d843d1ed784f9926c97a098e556d5834484c61d"
+ },
+ "approaches": {}
+}

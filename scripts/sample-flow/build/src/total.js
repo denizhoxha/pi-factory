@@ -1,0 +1,1 @@
+export const total = (list) => list.reduce((a, e) => a + e.cents, 0);

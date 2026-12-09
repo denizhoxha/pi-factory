@@ -1,0 +1,75 @@
+<!-- title: Writing a flow -->
+<!-- description: How to adapt pi-factory's planning flow and build for a company: factory/flow.json, own checks, converters, hooks and build stages, and what the factory refuses. -->
+<div class="kicker">Writing a flow</div>
+<h1>Writing a flow</h1>
+<p class="lead">A flow is how a kind of work is planned: the stages in order, what each one asks, writes and checks, and what runs around the build. pi-factory ships one opinionated flow, <code>standard@1.0.0</code>. A company adapts it in one file, <code>factory/flow.json</code>, without copying it. Everything a flow adds can only make the factory stricter. This page uses ACME, a made-up company, as the example. Its files are in <code>scripts/sample-flow/</code> of pi-factory, and the pictures come from real runs of it.</p>
+<div class="toc"><b>On this page</b><a href="#file">The file</a><a href="#stages">Stages</a><a href="#checks">Checks</a><a href="#converter">Converters</a><a href="#hooks">Hooks</a><a href="#build">Build stages</a><a href="#refused">What is refused</a><a href="#window">In the window</a></div>
+
+<h2 id="file">The file</h2>
+<p><code>factory/flow.json</code> names the flow it <code>extends</code> and lists only what it changes. ACME's file is shown in full:</p>
+<pre><code>{
+  "extends": "standard@1.0.0", "title": "ACME delivery",
+  "stages": [
+    { "id": "interview", "prompt": "acme-interview.md", "skills": ["tools/skills/acme-privacy"] },
+    { "id": "contract", "checks": [{ "run": "grep -q '^## Data owner' factory/CONTRACT.md", "about": "CONTRACT.md names a data owner" }] },
+    { "id": "plan", "beforeAccept": [{ "run": "node tools/acme/budget.mjs", "about": "the plan stays within ACME's token budget" }] }
+  ],
+  "hooks": {
+    "beforeCommit": [{ "run": "node tools/acme/licences.mjs", "about": "every source file carries the ACME licence header" }],
+    "on": { "delivered": ["echo \"would post to #acme-builds: $FACTORY_EVENT\""] }
+  },
+  "pipeline": { "add": [{ "id": "secrets", "title": "Secret scan", "kind": "command", "run": "! grep -rnE 'API_KEY|password=' src", "blocking": true, "fixCycles": 0 }] }
+}</code></pre>
+<p>Planning uses this file whenever it exists, unless <code>/factory new --flow &lt;id@version&gt;</code> names another flow. Only you write it: the model's write tools, shell writes and redirects to it are refused. When planning starts, the flow is resolved and checked against the rules, then written to <code>factory/flow.resolved.json</code>. Both files are approved with the contract, tests and plan.</p>
+
+<h2 id="stages">Stages: how the factory asks</h2>
+<p>A stage that is already in the parent flow keeps its place and its checks. You can change how it asks:</p>
+<ul>
+  <li><b>prompt</b>: a file in <code>factory/stages/</code>. ACME's interview asks about data owners first.</li>
+  <li><b>title</b>: the name shown in the window.</li>
+  <li><b>skills</b>: a folder with a <code>SKILL.md</code>, or the <code>.md</code> file itself. An ask stage adds each skill to its prompt. An agent stage's session is granted the skill with <code>--skill</code> and nothing else of what is installed.</li>
+</ul>
+<p>A new stage goes in front of an existing one with <code>"before": "interview"</code>, and can be any of the four kinds:</p>
+<table><tr><th>Kind</th><th>What happens</th><th>Needs</th></tr>
+  <tr><td><code>ask</code></td><td>pi asks you in this session, with the stage's prompt.</td><td><code>prompt</code></td></tr>
+  <tr><td><code>agent</code></td><td>A fresh session works alone. It may write only the stage's <code>produces</code>.</td><td><code>prompt</code></td></tr>
+  <tr><td><code>command</code></td><td>The command runs when the stage starts, and must exit 0.</td><td><code>run</code></td></tr>
+  <tr><td><code>human</code></td><td>You decide, with the button.</td><td></td></tr></table>
+<p>The test check and the approval are the engine's own stages; a flow cannot change their kind. Approval is always last.</p>
+
+<h2 id="checks">Checks</h2>
+<p>A stage can be left only when its checks pass. The engine's named checks (<code>CHECKS</code> in <code>planning.ts</code>) stay; a flow appends its own as commands: <code>{"run": "…", "about": "…", "timeoutSec": 120}</code>. A command check runs in the project folder after the engine's checks. Exit 0 passes. Anything else keeps the stage open, and the problem list shows the <code>about</code> text and the last lines the command printed:</p>
+<pre><code>factory: this stage is not done:
+- CONTRACT.md names a data owner failed (exit 1)</code></pre>
+
+<h2 id="converter">Converters</h2>
+<p>A converter brings another tool's output into the factory, for example a PRD or an epic from your planning tool. It is a command stage that writes core files, such as <code>factory/CONTRACT.md</code>:</p>
+<pre><code>{ "id": "import", "title": "Import the PRD", "kind": "command", "before": "interview",
+  "run": "node tools/acme/prd-to-contract.mjs docs/prd.md", "produces": "factory/CONTRACT.md" }</code></pre>
+<p>What it wrote is not trusted because a tool wrote it. The contract stage that follows checks the converted contract exactly as it checks one written in the interview: the sections, numbered requirements, examples, nothing vague. What the command printed is saved in <code>factory/evidence/planning/&lt;stage&gt;.txt</code>.</p>
+
+<h2 id="hooks">Hooks</h2>
+<table><tr><th>Hook</th><th>When</th><th>If it fails</th></tr>
+  <tr><td><code>beforeAccept</code> on a stage</td><td>When you accept the stage, after its checks.</td><td>The stage stays open.</td></tr>
+  <tr><td><code>hooks.beforeCommit</code></td><td>Before each milestone's delivery commit, after the gate and every build stage.</td><td>Nothing is committed. The run pauses for you, and the Build tab shows the hook's output.</td></tr>
+  <tr><td><code>hooks.on</code></td><td><code>approved</code>, <code>delivered</code>, <code>stage-blocked</code>, <code>done</code>.</td><td>Logged as <code>hook-failed</code>; the run goes on. These hooks only observe.</td></tr></table>
+<p>Hooks run in order, in the project folder (a milestone's worktree for <code>beforeCommit</code>). The first one that exits non-zero, or runs past its <code>timeoutSec</code> (120 by default), refuses, and the rest do not run. They get <code>FACTORY_STAGE</code>, <code>FACTORY_MILESTONE</code>, or <code>FACTORY_EVENT</code> and <code>FACTORY_DATA</code> (the event as JSON). What they print is saved under <code>factory/evidence/</code>. A refusal from <code>beforeCommit</code> cannot be accepted away like a review finding: have the cause fixed, then run again. Approval has no <code>beforeAccept</code>; put such a hook on the plan stage, or observe <code>on.approved</code>.</p>
+
+<h2 id="build">Build stages</h2>
+<p><code>pipeline.add</code> takes build stages in the same format as <code>pipeline</code> in the plan (<a href="reference.html">reference</a>). They run for every milestone after the plan's own stages. A plan stage with the same id gives way to the flow's, so a plan cannot drop or weaken a stage the company requires.</p>
+
+<h2 id="refused">What is refused</h2>
+<p>A flow may add anything above. It may not take away what holds the factory's rules. Before planning starts, and again at approval, the flow is checked:</p>
+<ul>
+  <li>The contract, tests, test check, plan and approval stages are there, in that order. Approval is last and is a human stage.</li>
+  <li>The contract keeps <code>requirements-numbered</code> (R2), the tests keep coverage of every requirement (R2) and fail first (R3), and the plan keeps <code>plan-valid</code> (R1).</li>
+  <li>Every named check, prompt and skill exists, every command stage has a command, and hooks name only the events above.</li>
+</ul>
+<p>A flow without <code>extends</code> must list every stage itself, and the same checks apply. A refused flow starts nothing, and the window names each broken rule:</p>
+<figure><img src="img/17-flow-refused.png" alt="The Start tab with a box: the flow factory/flow.json was refused. R3, tests fail first and are tested: this flow has no testcheck stage, so no test would be tested." width="2880" height="1800"><figcaption><b>A flow without the test check.</b> Notice the rule's number and name, and that planning did not start.</figcaption></figure>
+
+<h2 id="window">In the window</h2>
+<p>The planning panel shows the flow's chain, for example <code>factory/flow.json → standard@1.0.0</code>, and how many changes it makes. Click the count to list them. Each stage says who works in it. <b>This stage in the flow</b> shows what the stage writes, where its prompt and skills come from, and its checks. The engine's checks have a lock 🔒; added checks have a ＋ and name the flow that added them.</p>
+<figure><img src="img/16-flow-planning.png" alt="The planning panel under ACME's flow at the contract stage: the chain, seven changes from standard, the stage list, and the stage card with five locked engine checks and one added check." width="2880" height="1800"><figcaption><b>Planning under ACME's flow.</b> Notice the five locked engine checks of the contract stage and ACME's added check below them. It is the one that keeps this stage open.</figcaption></figure>
+<p>On the Build tab, a <code>beforeCommit</code> hook gets its own row before Commit, with its output as evidence. The flow's build stages appear with the plan's. The approval screen lists the flow files with the contract, tests and plan, and names the flow's hooks and build stages.</p>
+<figure><img src="img/18-flow-build.png" alt="The Build tab: M1 delivered; M2 stopped at Before commit, with the licence check's output: src/total.js has no ACME licence header." width="2880" height="1800"><figcaption><b>A build under ACME's flow.</b> Notice M2's red Before commit row. The worker forgot the licence header, so ACME's hook refused the delivery commit.</figcaption></figure>

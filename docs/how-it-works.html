@@ -11,7 +11,7 @@
 <body>
 <header class="top"><div class="in">
   <a class="brand" href="index.html"><img src="img/icon.png" alt="">pi-factory</a>
-  <nav aria-label="Pages"><a href="getting-started.html">Getting started</a><a href="how-it-works.html" aria-current="page">How it works</a><a href="window.html">The window</a><a href="reference.html">Reference</a><a href="writing-bundles.html">Writing a bundle</a><a href="acknowledgements.html">Acknowledgements</a><a href="https://github.com/denizhoxha/pi-factory">GitHub</a></nav>
+  <nav aria-label="Pages"><a href="getting-started.html">Getting started</a><a href="how-it-works.html" aria-current="page">How it works</a><a href="window.html">The window</a><a href="reference.html">Reference</a><a href="writing-bundles.html">Writing a bundle</a><a href="writing-flows.html">Writing a flow</a><a href="acknowledgements.html">Acknowledgements</a><a href="https://github.com/denizhoxha/pi-factory">GitHub</a></nav>
 </div></header>
 <main>
 <div class="kicker">How it works</div>
@@ -50,7 +50,7 @@
   <li><b>Add hooks.</b> <code>beforeAccept</code> on a stage runs when you leave it. <code>hooks.beforeCommit</code> runs before each milestone's delivery commit. Both run after the engine's checks, in order, and the first command that exits non-zero or outlives its <code>timeoutSec</code> (120 by default) refuses. What they print is saved under <code>factory/evidence/</code>. <code>hooks.on</code> tells commands about <code>approved</code>, <code>delivered</code>, <code>stage-blocked</code> and <code>done</code>, for example to post to a chat. These hooks only observe: a failure is logged as <code>hook-failed</code> and the run goes on.</li>
   <li><b>Add build stages.</b> Stages under <code>"pipeline": {"add": […]}</code> run for every milestone after the plan's own stages, and the plan cannot drop them.</li>
 </ul>
-<p>Everything a project flow adds can only make the factory stricter. A flow without <code>extends</code> must list every stage itself, and the rules still apply: a flow that leaves out the test check is refused, just like a <code>--flow</code> that does.</p>
+<p>How to write one, with a full example: <a href="writing-flows.html">Writing a flow</a>. Everything a project flow adds can only make the factory stricter. A flow without <code>extends</code> must list every stage itself, and the rules still apply: a flow that leaves out the test check is refused, just like a <code>--flow</code> that does.</p>
 <table class="wrapfirst">
   <tr><th>Stage</th><th>pi writes</th><th>Code checks before you can go on</th></tr>
   <tr><td>1. Interview</td><td>Your decisions, from one question at a time</td><td>All sections are there and no question is left open</td></tr>

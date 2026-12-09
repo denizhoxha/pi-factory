@@ -9,6 +9,7 @@ import { readEvents, readJsonl } from "./ui.ts";
 import { stopKind } from "./db.ts";
 import type { Allowed } from "./allowlist.ts";
 import type { Loaded } from "./capabilities.ts";
+import { cmd, type Flow, flowPipeline } from "./flow.ts";
 
 /** One stage between a green gate and the commit. `agent` stages are read-only reviewers; `command` stages are scripts. */
 export type StageDef = {
@@ -64,7 +65,9 @@ export function readRecs(root: string): Rec[] {
 }
 
 /** `inFlight`: milestones being built in their own worktree now (graph runs, issue #2); several may be in flight at once. */
-type Live = { running: boolean; current: number; working: boolean; agents: Rec[]; branch: string; gateWatch: { id: string; pass: boolean; at: number } | null; mainId: string; awaiting?: string; cap?: number; inFlight?: string[] };
+type Live = { running: boolean; current: number; working: boolean; agents: Rec[]; branch: string; gateWatch: { id: string; pass: boolean; at: number } | null; mainId: string; awaiting?: string; cap?: number; inFlight?: string[];
+  /** The project's resolved flow (#47, #48): its build stages run after the plan's, and its beforeCommit hooks get a row before Commit. */
+  flow?: Flow | null };
 // A word marker needs a word boundary after it (PASS, not PASSED); ✓ and ✗ are not word characters, so `\b` after them never matches (#13).
 const passCount = (out: string) => (out.match(/^\s*(?:(?:PASS|ok)\b|✓)/gm) || []).length;
 const failCount = (out: string) => (out.match(/^\s*(?:(?:FAIL|not ok)\b|✗)/gm) || []).length;
@@ -74,9 +77,11 @@ export function buildView(root: string, plan: any, live: Live) {
   // Only what happened under the plan as it is approved now. Earlier attempts under the same approval stay visible.
   const from = Math.max(0, all.map((e) => e.event).lastIndexOf("approved"));
   const events = all.slice(from); const since = all[from]?.event === "approved" ? Date.parse(all[from].at) : 0;
-  const custom = pipelineOf(plan);
+  const custom = flowPipeline(pipelineOf(plan), live.flow || null);
+  const hooks = (live.flow?.hooks?.beforeCommit || []).map(cmd);
   const stages = [{ id: "build", title: "Build", kind: "workers" }, { id: "gate", title: "Gate", kind: "command" },
-    ...custom.map((s) => ({ id: s.id, title: s.title, kind: s.kind, advisory: s.blocking === false, only: s.only })), { id: "commit", title: "Commit", kind: "harness" }];
+    ...custom.map((s) => ({ id: s.id, title: s.title, kind: s.kind, advisory: s.blocking === false, only: s.only })),
+    ...(hooks.length ? [{ id: "beforeCommit", title: "Before commit", kind: "hook", runs: hooks.map((h) => h.run) }] : []), { id: "commit", title: "Commit", kind: "harness" }];
   const byId = new Map<string, Rec>();
   // Stage results come from the current revision only. Sessions and cost do not: work done under an earlier revision
   // of the plan was still paid for and still explains the code, so it stays in the tree, marked with its revision.
@@ -116,6 +121,10 @@ export function buildView(root: string, plan: any, live: Live) {
       const skipped = s.only && !s.only.includes(m.id);
       st[s.id] = { status: busy ? "run" : skipped ? "skip" : !e ? "none" : e.status === "waived" ? "waived" : e.pass ? "pass" : s.blocking === false ? "advisory" : "fail",
         note: e ? [e.mustFix ? `${e.mustFix} must-fix` : "", e.notes ? `${e.notes} note${e.notes > 1 ? "s" : ""}` : "", e.status === "waived" ? "accepted by you" : ""].filter(Boolean).join(", ") : "" };
+    }
+    if (hooks.length) {
+      const no = lastOf((e) => e.event === "hook-refused" && e.hook === "beforeCommit" && e.milestone === m.id);
+      st.beforeCommit = done ? { status: "pass", note: `${hooks.length} hook${hooks.length > 1 ? "s" : ""} passed` } : no ? { status: "fail", note: no.why || "refused" } : { status: "none", note: "" };
     }
     // Graph runs: built and committed in its worktree, it waits for its turn to merge (plan order), so the branch never depends on timing.
     const waitsToMerge = !done && !!lastOf((e) => e.event === "built" && e.milestone === m.id);
@@ -159,7 +168,7 @@ export function buildView(root: string, plan: any, live: Live) {
       : { state: "run", title: curId ? `${curId} · ${live.working ? "the main session is building" : "the harness is checking"}` : "The harness is checking the gates", sub: live.working ? "See Chat for what it writes" : "No model call" };
   } else if (escalate) now = { state: "pause", title: "Paused for you · this is bigger than a light task", sub: "Switch to the full plan, or try once more as it is" };
   else if (health) now = { state: "pause", title: `Paused for you · ${health.milestone}: the plan may be wrong`, sub: "No worker starts until you decide" };
-  else if (blocked) now = { state: "pause", title: `Paused for you · ${blocked.milestone}: ${blocked.title} did not pass`, sub: "Send it back, or accept the findings and continue" };
+  else if (blocked) now = { state: "pause", title: `Paused for you · ${blocked.milestone}: ${blocked.title} did not pass`, sub: blocked.stage === "beforeCommit" ? "Your flow's hook can only be passed: have the cause fixed, then Run" : "Send it back, or accept the findings and continue" };
   else if (allDone) now = { state: "done", title: "Every milestone is delivered", sub: "Next: try the product yourself. Nothing is merged yet" };
   else if (lastStop && lastRun && Date.parse(lastStop.at) >= Date.parse(lastRun.at)) now = { state: "pause", title: `Stopped · ${String(lastStop.reason || "").split("\n")[0].slice(0, 140)}`, sub: "Run continues from the first milestone that is not delivered" };
   else now = { state: "idle", title: "The plan is locked. Nothing is running", sub: "Run starts the build. Delivered milestones are skipped" };

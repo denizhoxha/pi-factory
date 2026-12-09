@@ -80,6 +80,7 @@ test("buildState: milestones, attempts, the active milestone and the refused com
     { at: at(7), event: "note3", rule: "rr" },
     { at: at(7), event: "note4", file: "f" },
     { at: at(7), event: "note5" },
+    { at: at(7), event: "hook-failed", on: "approved", why: "exit 3" }, { at: at(7), event: "hook-refused", why: "licences exited 1" },
   ];
   write(dir, { "factory/progress.jsonl": ev.map((e) => JSON.stringify(e)).join("\n") + "\n" });
   const plan = { name: "demo", maxAttempts: 4, milestones: [{ id: "M1", goal: "g1", gate: "x" }, { id: "M2", goal: "g2", gate: "y" }],
@@ -96,6 +97,7 @@ test("buildState: milestones, attempts, the active milestone and the refused com
   const text = Object.fromEntries(s.events.map((e: any) => [e.event, e.text]));
   assert.equal(text.regulated, "not-allowed"); assert.equal(text.blocked, "factory/plan.json"); assert.equal(text.lint, "a.js");
   assert.equal(text.check.length, 140); assert.equal(text.plan, "p1"); assert.equal(text.note, "s"); assert.equal(text.note2, "r"); assert.equal(text.note3, "rr"); assert.equal(text.note4, "f"); assert.equal(text.note5, "");
+  assert.equal(text["hook-failed"], "approved: exit 3"); assert.equal(text["hook-refused"], "licences exited 1");
   assert.equal(s.events[4].text, "not-allowed: curl x");
   assert.deepEqual([s.humanGates, s.maxAttempts, s.budget], [["h"], 4, { tokens: 1 }]);
 });

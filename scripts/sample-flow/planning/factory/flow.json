@@ -1,0 +1,56 @@
+{
+  "extends": "standard@1.0.0",
+  "title": "ACME delivery",
+  "stages": [
+    {
+      "id": "interview",
+      "prompt": "acme-interview.md",
+      "skills": [
+        "tools/skills/acme-privacy"
+      ]
+    },
+    {
+      "id": "contract",
+      "checks": [
+        {
+          "run": "grep -q '^## Data owner' factory/CONTRACT.md",
+          "about": "CONTRACT.md names a data owner"
+        }
+      ]
+    },
+    {
+      "id": "plan",
+      "beforeAccept": [
+        {
+          "run": "node tools/acme/budget.mjs",
+          "about": "the plan stays within ACME's token budget"
+        }
+      ]
+    }
+  ],
+  "hooks": {
+    "beforeCommit": [
+      {
+        "run": "node tools/acme/licences.mjs",
+        "about": "every source file carries the ACME licence header"
+      }
+    ],
+    "on": {
+      "delivered": [
+        "echo \"would post to #acme-builds: $FACTORY_EVENT\""
+      ]
+    }
+  },
+  "pipeline": {
+    "add": [
+      {
+        "id": "secrets",
+        "title": "Secret scan",
+        "kind": "command",
+        "run": "! grep -rnE 'API_KEY|password=' src",
+        "blocking": true,
+        "fixCycles": 0
+      }
+    ]
+  }
+}

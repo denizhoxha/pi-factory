@@ -1,0 +1,13 @@
+{
+ "active": true,
+ "idea": "A small expense tracker: add an expense, list them, and total a month.",
+ "mode": "new",
+ "flow": "factory/flow.json",
+ "stage": "contract",
+ "problems": [
+  "CONTRACT.md names a data owner failed (exit 1): "
+ ],
+ "accepted": {
+  "factory/draft/DECISIONS.md": "59935b92ea719ef1816aeaef49cb5c898d8c93cfde8ec1eaedd5863732ef8a5b"
+ }
+}

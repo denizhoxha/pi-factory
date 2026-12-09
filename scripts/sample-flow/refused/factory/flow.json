@@ -1,0 +1,62 @@
+{
+  "title": "Lean",
+  "stages": [
+    {
+      "id": "interview",
+      "title": "Interview",
+      "kind": "ask",
+      "prompt": "1-interview.md",
+      "produces": "factory/draft/DECISIONS.md",
+      "checks": [
+        "decisions"
+      ]
+    },
+    {
+      "id": "contract",
+      "title": "Contract",
+      "kind": "ask",
+      "prompt": "2-contract.md",
+      "produces": "factory/CONTRACT.md",
+      "checks": [
+        "contract-exists",
+        "contract-sections",
+        "requirements-numbered",
+        "contract-not-vague",
+        "requirements-examples"
+      ]
+    },
+    {
+      "id": "tests",
+      "title": "Acceptance tests",
+      "kind": "ask",
+      "prompt": "3-tests.md",
+      "produces": "factory/acceptance/",
+      "checks": [
+        "tests-exist",
+        "tests-cover-requirements",
+        "tests-fail-first"
+      ]
+    },
+    {
+      "id": "plan",
+      "title": "Plan",
+      "kind": "ask",
+      "prompt": "5-plan.md",
+      "produces": "factory/plan.json",
+      "checks": [
+        "plan-bundles",
+        "plan-valid",
+        "bundle-self-test",
+        "plan-tryout"
+      ]
+    },
+    {
+      "id": "approve",
+      "title": "Approve",
+      "kind": "human",
+      "prompt": "",
+      "produces": "",
+      "checks": []
+    }
+  ]
+}
