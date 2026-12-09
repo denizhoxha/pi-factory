@@ -1166,7 +1166,7 @@ function renderViewNow() {
       if ((!docPath || (it && it.state === 'missing')) && D.open && D.open !== docPath) { docPath = D.open; if (cache['doc:' + docPath] === undefined) send({ type: 'doc', path: docPath }); } }
     const d = cache['doc:' + docPath];
     const bl = d === undefined ? [] : blocks(d, docPath); const key = 'cm:' + docPath; const cms = (cache[key] = cache[key] || {}); const n = Object.keys(cms).length;
-    const body = d === undefined ? '<p class="note">Loading…</p>' : !bl.length ? `<p class="note">${esc(d)}</p>` : bl.map((b, i) => {
+    const body = !docPath ? '<p class="note">Nothing is written yet. The documents of each stage appear in the list as pi writes them.</p>' : d === undefined ? '<p class="note">Loading…</p>' : !bl.length ? `<p class="note">${esc(d)}</p>` : bl.map((b, i) => {
       const inner = b.kind === 'html' ? b.html : b.kind === 'li' ? `<span>${esc(b.mark)}</span><span>${mdRaw(b.text)}</span>` : b.kind === 'code' ? hl(b.text) : mdRaw(b.text);
       const c = cms[i]; const editing = cache.editing === docPath + ':' + i;
       return `<div class="blk ${b.kind} ${c ? 'has' : ''}" data-blk="${i}">${inner}</div>` +
