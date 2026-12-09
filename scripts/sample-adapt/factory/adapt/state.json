@@ -1,0 +1,42 @@
+{
+ "id": "acme-bmad",
+ "links": [
+  "docs/how-we-ship.md"
+ ],
+ "hosts": [],
+ "step": "pinned",
+ "round": 1,
+ "faults": [],
+ "sources": [
+  {
+   "link": "docs/how-we-ship.md",
+   "file": "factory/adapt/sources/01-how-we-ship.md"
+  }
+ ],
+ "at": "2026-12-09T21:59:39.611Z",
+ "changes": [
+  "Interview: title Interview → Clarify (analyst, PM)",
+  "Interview: prompt 1-interview.md → bmad-clarify.md",
+  "Interview: adds the skill tools/flow/bmad/skills/bmad-agent-analyst",
+  "Interview: adds the skill tools/flow/bmad/skills/bmad-agent-pm",
+  "adds the ask stage \"Architecture (architect)\", which writes _bmad-output/",
+  "adds the ask stage \"Stories (product owner)\", which writes _bmad-output/",
+  "adds the command stage \"Import the stories\", which writes factory/CONTRACT.md",
+  "Contract: prompt 2-contract.md → bmad-contract.md",
+  "Contract: adds the check \"The contract's requirements are the ones imported from the stories\"",
+  "Acceptance tests: prompt 3-tests.md → bmad-tests.md",
+  "Plan: prompt 5-plan.md → bmad-plan.md",
+  "Plan: adds the check \"The plan's milestones (id, gate, needs, requirements) are the ones imported from the stories\"",
+  "adds the ask stage \"Security sign-off by the security engineer\"",
+  "before each delivery commit, runs node tools/flow/acme-bmad/scripts/check-review.mjs",
+  "on delivered, runs node tools/flow/acme-bmad/scripts/release-notes.mjs",
+  "adds the build stage \"BMad code review (advisory)\" to every milestone",
+  "adds the build stage \"ACME licence header on every touched source file\" to every milestone"
+ ],
+ "chain": [
+  "acme-bmad@1.0.0",
+  "bmad@7.2.1",
+  "standard@1.0.0"
+ ],
+ "sha256": "2e5c045e5b01e8a0ca766872f8d3237d0381a8813af88ce319d0d621496beed8"
+}

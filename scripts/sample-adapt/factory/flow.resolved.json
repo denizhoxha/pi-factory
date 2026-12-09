@@ -1,0 +1,187 @@
+{
+ "id": "acme-bmad",
+ "version": "1.0.0",
+ "extends": "bmad@7.2.1",
+ "skills": [
+  "tools/flow/acme-bmad/skills/brief-to-requirements"
+ ],
+ "beforeAccept": {
+  "title": "QA sign-off by a tester",
+  "prompt": "tools/flow/acme-bmad/stages/qa-signoff.md"
+ },
+ "hooks": {
+  "beforeCommit": [
+   {
+    "run": "node tools/flow/acme-bmad/scripts/check-review.mjs",
+    "about": "The delivery commit is blocked until a second-person review record exists (REVIEW.md)."
+   }
+  ],
+  "on": {
+   "delivered": [
+    {
+     "run": "node tools/flow/acme-bmad/scripts/release-notes.mjs",
+     "about": "Append one release-notes line for each delivered story."
+    }
+   ]
+  }
+ },
+ "pipeline": {
+  "add": [
+   {
+    "id": "bmad-review",
+    "title": "BMad code review (advisory)",
+    "kind": "agent",
+    "prompt": "bmad-review.md",
+    "blocking": false,
+    "skills": [
+     "tools/flow/bmad/skills/bmad-code-review"
+    ]
+   },
+   {
+    "id": "licence-header",
+    "title": "ACME licence header on every touched source file",
+    "kind": "command",
+    "run": "node tools/flow/acme-bmad/scripts/check-licence.mjs",
+    "checks": [
+     {
+      "run": "node tools/flow/acme-bmad/scripts/check-licence.mjs",
+      "about": "Exits non-zero if a touched source file lacks the ACME licence header."
+     }
+    ]
+   }
+  ]
+ },
+ "chain": [
+  "acme-bmad@1.0.0",
+  "bmad@7.2.1",
+  "standard@1.0.0"
+ ],
+ "stages": [
+  {
+   "id": "interview",
+   "title": "Clarify (analyst, PM)",
+   "kind": "ask",
+   "prompt": "bmad-clarify.md",
+   "produces": "factory/draft/DECISIONS.md",
+   "checks": [
+    "decisions"
+   ],
+   "skills": [
+    "tools/flow/bmad/skills/bmad-agent-analyst",
+    "tools/flow/bmad/skills/bmad-agent-pm"
+   ]
+  },
+  {
+   "id": "architecture",
+   "title": "Architecture (architect)",
+   "kind": "ask",
+   "prompt": "bmad-architecture.md",
+   "produces": "_bmad-output/",
+   "skills": [
+    "tools/flow/bmad/skills/bmad-agent-architect"
+   ],
+   "checks": [
+    {
+     "run": "node tools/flow/bmad/import.mjs --check architecture",
+     "about": "An architecture document (arch….md) is in _bmad-output/"
+    }
+   ]
+  },
+  {
+   "id": "stories",
+   "title": "Stories (product owner)",
+   "kind": "ask",
+   "prompt": "bmad-stories.md",
+   "produces": "_bmad-output/",
+   "skills": [
+    "tools/flow/bmad/skills/bmad-agent-po"
+   ],
+   "checks": [
+    {
+     "run": "node tools/flow/bmad/import.mjs --check stories",
+     "about": "Every story can be imported: EARS lines, verification, prerequisites without a cycle"
+    }
+   ]
+  },
+  {
+   "id": "import",
+   "title": "Import the stories",
+   "kind": "command",
+   "run": "node tools/flow/bmad/import.mjs",
+   "produces": "factory/CONTRACT.md",
+   "prompt": "",
+   "checks": []
+  },
+  {
+   "id": "contract",
+   "title": "Contract",
+   "kind": "ask",
+   "prompt": "bmad-contract.md",
+   "produces": "factory/CONTRACT.md",
+   "checks": [
+    "contract-exists",
+    "contract-sections",
+    "requirements-numbered",
+    "contract-not-vague",
+    "requirements-examples",
+    {
+     "run": "node tools/flow/bmad/import.mjs --check contract",
+     "about": "The contract's requirements are the ones imported from the stories"
+    }
+   ]
+  },
+  {
+   "id": "tests",
+   "title": "Acceptance tests",
+   "kind": "ask",
+   "prompt": "bmad-tests.md",
+   "produces": "factory/acceptance/",
+   "checks": [
+    "tests-exist",
+    "tests-cover-requirements",
+    "tests-fail-first"
+   ]
+  },
+  {
+   "id": "testcheck",
+   "title": "Test the tests",
+   "kind": "agent",
+   "prompt": "",
+   "produces": "",
+   "checks": []
+  },
+  {
+   "id": "plan",
+   "title": "Plan",
+   "kind": "ask",
+   "prompt": "bmad-plan.md",
+   "produces": "factory/plan.json",
+   "checks": [
+    "plan-bundles",
+    "plan-valid",
+    "bundle-self-test",
+    "plan-tryout",
+    {
+     "run": "node tools/flow/bmad/import.mjs --check plan",
+     "about": "The plan's milestones (id, gate, needs, requirements) are the ones imported from the stories"
+    }
+   ]
+  },
+  {
+   "id": "security-signoff",
+   "title": "Security sign-off by the security engineer",
+   "kind": "ask",
+   "prompt": "security-signoff.md",
+   "produces": "",
+   "checks": []
+  },
+  {
+   "id": "approve",
+   "title": "Approve",
+   "kind": "human",
+   "prompt": "",
+   "produces": "",
+   "checks": []
+  }
+ ]
+}

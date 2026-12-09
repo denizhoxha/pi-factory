@@ -11,7 +11,7 @@
 <body>
 <header class="top"><div class="in">
   <a class="brand" href="index.html"><img src="img/icon.png" alt="">pi-factory</a>
-  <nav aria-label="Pages"><a href="getting-started.html">Getting started</a><a href="how-it-works.html" aria-current="page">How it works</a><a href="window.html">The window</a><a href="reference.html">Reference</a><a href="writing-bundles.html">Writing a bundle</a><a href="writing-flows.html">Writing a flow</a><a href="acknowledgements.html">Acknowledgements</a><a href="https://github.com/denizhoxha/pi-factory">GitHub</a></nav>
+  <nav aria-label="Pages"><a href="getting-started.html">Getting started</a><a href="how-it-works.html" aria-current="page">How it works</a><a href="window.html">The window</a><a href="reference.html">Reference</a><a href="writing-bundles.html">Writing a bundle</a><a href="writing-flows.html">Writing a flow</a><a href="adapt.html">Adapt</a><a href="acknowledgements.html">Acknowledgements</a><a href="https://github.com/denizhoxha/pi-factory">GitHub</a></nav>
 </div></header>
 <main>
 <div class="kicker">How it works</div>
@@ -77,7 +77,7 @@
   <li><b>Build stages</b>: for every milestone, which a plan cannot drop.</li>
 </ul>
 <p>Everything a flow adds can only make the factory stricter. Before planning starts, and again at approval, the flow is checked against <a href="#rules">the eight rules</a>: the contract, tests, test check, plan and approval stages must be there, in that order, with the checks that hold them, and approval must be a person. A flow that breaks one is refused with the rule's number. The flow planning used is written to <code>factory/flow.resolved.json</code> and approved and locked with the rest.</p>
-<p>A flow that many projects share is a <b>pack</b>: an overlay on another flow, kept in a git repository and pinned by tag, so pi-factory's updates still reach it. pi-factory ships one, <code>bmad@7.2.1</code>, for teams that plan with the BMad Method, and <code>/factory adapt</code> lets a model draft a pack from a framework's documentation and your way of shipping, which code checks and you approve. All of it is in <a href="writing-flows.html">Writing a flow</a>.</p>
+<p>A flow that many projects share is a <b>pack</b>: an overlay on another flow, kept in a git repository and pinned by tag, so pi-factory's updates still reach it. pi-factory ships one, <code>bmad@7.2.1</code>, for teams that plan with the BMad Method, and <code>/factory adapt</code> lets a model draft a pack from a framework's documentation and your way of shipping, which code checks and you approve. All of it is in <a href="writing-flows.html">Writing a flow</a>, and <a href="adapt.html">Adapt</a> follows one such run step by step.</p>
 
 <h2 id="change">Changing an existing project</h2>
 <p>In a folder that is the root of a git repository with commits and files of its own, planning is a <b>change</b> by default (the Start tab lets you choose a new product instead). Three things are added, and planning has six stages instead of five.</p>
