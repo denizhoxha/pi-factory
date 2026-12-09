@@ -16,7 +16,10 @@
     "commands.ts",
     "rules.ts",
     "flow.ts",
-    "flowview.ts"
+    "flowview.ts",
+    "flows/bmad/import.mjs",
+    "flows/bmad/pack-check.mjs",
+    "flows/bmad/hash.mjs"
   ],
   "ratchet": {
     "index.ts": {

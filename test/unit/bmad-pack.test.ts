@@ -101,7 +101,7 @@ describe("convert: stories → milestones and requirements", () => {
     assert.equal(read(dir, CONTRACT), readFileSync(join(SAMPLE, "expected/CONTRACT.md"), "utf8"));
     assert.equal(read(dir, PLAN), readFileSync(join(SAMPLE, "expected/plan.json"), "utf8"));
     for (const n of ["contract-exists", "contract-sections", "requirements-numbered", "contract-not-vague", "requirements-examples"])
-      assert.deepEqual(await CHECKS[n].run({ root: dir, exec: fakeExec() }), [], n);
+      assert.deepEqual(await CHECKS[n].run({ root: dir, exec: fakeExec({}) }), [], n);
     // Byte-identical on a second run, and every check passes on what it wrote.
     assert.equal(main([], dir, () => {}), 0);
     assert.equal(read(dir, CONTRACT), readFileSync(join(SAMPLE, "expected/CONTRACT.md"), "utf8"));

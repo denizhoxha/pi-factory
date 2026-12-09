@@ -199,3 +199,22 @@ test("J2: a passing beforeCommit hook lets the delivery through", async () => {
   assert.equal(events(dir, "delivered").length, 1);
   assert.equal(events(dir, "hook-refused").length, 0);
 });
+
+test("#62: a review stage the flow adds loads the skill the flow grants it, and only that stage does", async () => {
+  const dir = makeProject(plan({ pipeline: [] }), {
+    ...resolved({ pipeline: { add: [{ id: "lens", title: "Lens review", kind: "agent", prompt: "review.md", blocking: false, skills: ["tools/skills/lens"] }] } }),
+    "tools/skills/lens/SKILL.md": "Look through the lens.\n",
+  });
+  const w = useFakeWorker([
+    { match: "^Step M1/a:", write: { "a.js": "A\n" }, text: "DONE" },
+    { match: "^Step M1/b:", write: { "b.js": "B\n" }, text: "DONE" },
+    { match: "reviewer", text: "NOTE: a.js:1 — fine\nOK" },
+  ], dir);
+  const f = await loadHarness();
+  await approveAndRun(f, dir);
+  const ran = w.log(); const skill = `--skill ${join(dir, "tools/skills/lens")}`;
+  const lens = ran.filter((r: any) => r.load.includes(skill));
+  assert.ok(lens.length >= 1, JSON.stringify(ran.map((r: any) => [r.first, r.load])));
+  assert.ok(ran.filter((r: any) => r.step).every((r: any) => !r.load.includes(skill)), "the build workers do not get it");
+  assert.equal(events(dir, "delivered").length, 1, "an advisory stage never blocks");
+});
