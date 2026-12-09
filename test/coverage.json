@@ -13,7 +13,8 @@
     "graph.ts",
     "bundles.ts",
     "bundles/ts-three-tier/lint-rules.mjs",
-    "commands.ts"
+    "commands.ts",
+    "rules.ts"
   ],
   "ratchet": {
     "index.ts": {

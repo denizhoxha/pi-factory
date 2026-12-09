@@ -48,6 +48,12 @@
         "test/unit/bundles.test.ts"
       ],
       "score": 100
+    },
+    "rules.ts": {
+      "tests": [
+        "test/unit/rules.test.ts"
+      ],
+      "score": 100
     }
   }
 }
