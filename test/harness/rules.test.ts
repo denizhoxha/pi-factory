@@ -2,7 +2,8 @@
 // factory refuses. A test's name starts with the id of the rule it attacks.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import "./setup.ts";
 import { approveAndRun, makeProject, plan } from "./setup.ts";
@@ -170,4 +171,25 @@ test("R8: /factory run without approval is refused, and approval needs a person"
   assert.match(lastNote(f), /cannot run\. approvals: not approved yet/);
   assert.equal(events(dir, "run").length, 0, "nothing ran");
   assert.equal(events(dir, "gate").length, 0, "no gate was even scanned");
+});
+
+test("R6 (bug #57): a worker in a worktree writes nothing in the main folder or another worktree, whatever path it uses", async () => {
+  const dir = makeProject(mainPlan());
+  useFakeWorker([], dir);
+  const f = await loadHarness();
+  await f.factory("approve", f.ctx(dir, { hasUI: true }));
+  const copy = mkdtempSync(join(tmpdir(), "pf-wt-")); cpSync(dir, copy, { recursive: true });
+  const wt = join(dir, ".worktrees/m1"); cpSync(copy, wt, { recursive: true });
+  const saved = { ...process.env };
+  Object.assign(process.env, { PI_FACTORY_WORKER_FILES: JSON.stringify(["a.js"]), PI_FACTORY_LOG: join(dir, "factory/progress.jsonl"), PI_FACTORY_PROJECT: dir });
+  let r: Awaited<ReturnType<typeof run>>;
+  try { r = await run(process.execPath, [join(REPO, "test/fixtures/worker-guard.ts"), wt], { cwd: wt }); }
+  finally { for (const k of ["PI_FACTORY_WORKER_FILES", "PI_FACTORY_LOG", "PI_FACTORY_PROJECT"]) if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; }
+  assert.equal(r.code, 0, r.stderr);
+  const out = JSON.parse(r.stdout);
+  assert.match(out.away[0].reason, /^Your step works only in its own folder\. \.\.\/\.\.\/a\.js is elsewhere in the project/, "the main folder, through ../");
+  assert.match(out.away[1].reason, /\.worktrees\/m2\/a\.js is elsewhere in the project/, "another worktree, through an absolute path");
+  assert.equal(out.away[2], null, "reading the main folder and writing outside the project are not this rule's business");
+  assert.equal(out.own, null);
+  assert.deepEqual(events(dir, "off-list").filter((e) => e.outside).length, 2);
 });

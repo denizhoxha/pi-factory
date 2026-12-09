@@ -105,3 +105,11 @@ test("hook lists that are empty or missing show nothing", () => {
   assert.deepEqual(flowChanges(standard, top, where), []);
   assert.deepEqual(flowChanges(standard, { ...top, hooks: { beforeCommit: [] } }, where), []);
 });
+
+test("a prompt a pack ships under the same file name is shown as the pack's, and counted as a change (#51)", () => {
+  const w: Where = { ...where, packPrompt: (f) => (f === "2-contract.md" || f === "acme-interview.md" ? `tools/flow/acme/stages/${f}` : "") };
+  const v = flowView(layers(), w);
+  assert.deepEqual(["interview", "contract", "tests"].map((id) => v.stages.find((s) => s.id === id)!.promptFrom), ["project", "pack", "built-in"]);
+  assert.ok(v.changes.includes("Contract: prompt from tools/flow/acme/stages/2-contract.md"));
+  assert.ok(!v.changes.some((c) => c.includes("acme-interview.md") && c.includes("prompt from")), "the project's own copy wins over a pack's");
+});

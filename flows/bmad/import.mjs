@@ -261,7 +261,7 @@ export function planText(c, existing) {
 const req = (md) => section(md, "Requirements").split("\n").filter((l) => /^- \*\*R\d+\*\*/.test(l));
 /** Problems for `--check <what>`; empty when it passes. */
 export function check(root, what) {
-  if (what === "architecture") return walk(join(root, OUT)).some(isArch) ? [] : [`No architecture document in ${OUT}/ (a file named arch….md): write it with the architect (bmad-agent-architect)`];
+  if (what === "architecture") return existsSync(join(root, OUT)) && walk(join(root, OUT)).some(isArch) ? [] : [`No architecture document in ${OUT}/ (a file named arch….md): write it with the architect (bmad-agent-architect)`];
   const c = convert(root);
   if (what === "stories" || c.problems.length) return c.problems;
   if (what === "contract") {

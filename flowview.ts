@@ -14,10 +14,12 @@ export type Where = {
   projectPrompt: (file: string) => boolean;
   /** What a named engine check makes sure of (CHECKS[name].about). */
   about: (check: string) => string;
+  /** The prompt a pack of the flow's chain ships for this file name (tools/flow/<id>/stages/<file>), or "" (#51). */
+  packPrompt?: (file: string) => string;
 };
 export type CheckView = { label: string; engine: boolean; from: string };
 export type StageView = {
-  id: string; title: string; kind: string; produces: string; prompt: string; promptFrom: "" | "built-in" | "project"; run: string;
+  id: string; title: string; kind: string; produces: string; prompt: string; promptFrom: "" | "built-in" | "project" | "pack"; run: string;
   skills: { path: string; from: string }[]; checks: CheckView[]; beforeAccept: { run: string; from: string }[]; from: string;
 };
 export type FlowView = {
@@ -43,7 +45,7 @@ export function flowView(layers: Flow[], where: Where): FlowView {
     const stageFrom = origin((f) => !!stageIn(f, s.id));
     return {
       id: s.id, title: s.title, kind: s.kind, produces: s.produces, prompt: s.prompt, run: s.run || "", from: stageFrom,
-      promptFrom: !s.prompt ? "" : where.projectPrompt(s.prompt) ? "project" : "built-in",
+      promptFrom: !s.prompt ? "" : where.projectPrompt(s.prompt) ? "project" : where.packPrompt?.(s.prompt) ? "pack" : "built-in",
       skills: (s.skills || []).map((path) => ({ path, from: origin((f) => !!stageIn(f, s.id)?.skills?.includes(path)) })),
       checks: s.checks.map((c) => ({ label: checkLabel(c, where), engine: typeof c === "string" && !origin((f) => !!stageIn(f, s.id)?.checks.some((x) => checkKey(x) === checkKey(c))),
         from: origin((f) => !!stageIn(f, s.id)?.checks.some((x) => checkKey(x) === checkKey(c))) })),
@@ -65,6 +67,8 @@ export function flowChanges(base: Flow, top: Flow, where: Where): string[] {
     const b = base.stages.find((x) => x.id === s.id);
     if (!b) { out.push(`adds the ${s.kind} stage "${s.title}"${s.produces ? `, which writes ${s.produces}` : ""}`); continue; }
     for (const k of ["title", "kind", "prompt", "produces", "run"] as const) if ((s[k] || "") !== (b[k] || "")) out.push(`${b.title}: ${k} ${b[k] ? `${b[k]} → ` : ""}${s[k] || "none"}`);
+    const packed = s.prompt && s.prompt === b.prompt && !where.projectPrompt(s.prompt) ? where.packPrompt?.(s.prompt) : "";
+    if (packed) out.push(`${b.title}: prompt from ${packed}`);
     for (const k of s.skills || []) if (!b.skills?.includes(k)) out.push(`${b.title}: adds the skill ${k}`);
     for (const c of s.checks) if (!b.checks.some((x) => checkKey(x) === checkKey(c))) out.push(`${b.title}: adds the check "${checkLabel(c, where)}"`);
     for (const h of (s.beforeAccept || []).map(cmd)) if (!(b.beforeAccept || []).some((x) => cmd(x).run === h.run)) out.push(`${b.title}: before accepting, runs ${h.run}`);

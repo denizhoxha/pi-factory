@@ -46,7 +46,7 @@
 <p>A new stage goes in front of an existing one with <code>"before": "interview"</code>, and can be any of the four kinds:</p>
 <table><tr><th>Kind</th><th>What happens</th><th>Needs</th></tr>
   <tr><td><code>ask</code></td><td>pi asks you in this session, with the stage's prompt.</td><td><code>prompt</code></td></tr>
-  <tr><td><code>agent</code></td><td>A fresh session works alone. It may write only the stage's <code>produces</code>.</td><td><code>prompt</code></td></tr>
+  <tr><td><code>agent</code></td><td>A fresh session works alone. It may write only the stage's <code>produces</code>: anything else it changes in the project, by any means, is put back when it ends.</td><td><code>prompt</code></td></tr>
   <tr><td><code>command</code></td><td>The command runs when the stage starts, and must exit 0.</td><td><code>run</code></td></tr>
   <tr><td><code>human</code></td><td>You decide, with the button.</td><td></td></tr></table>
 <p>The test check and the approval are the engine's own stages; a flow cannot change their kind. Approval is always last.</p>

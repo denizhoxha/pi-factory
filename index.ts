@@ -16,7 +16,7 @@ import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { APPROVED_COPY, SNAPSHOTS, buildHtml, buildState, runAlive, snapshot, snapshotNames } from "./ui.ts";
-import { CHECKS, PLANNING, STAGES, type StageId, promptPath, checkLight, checkStage, deriveWaves, flowPreview, isSlow, listMutants, promptList, PROMPTS, TOOLS, sourceFiles, stagePrompt, testFiles, validatePlan } from "./planning.ts";
+import { CHECKS, PLANNING, STAGES, type StageId, packPrompt, promptPath, checkLight, checkStage, deriveWaves, flowPreview, isSlow, listMutants, promptList, PROMPTS, TOOLS, sourceFiles, stagePrompt, testFiles, validatePlan } from "./planning.ts";
 import { mkdtempSync, renameSync } from "node:fs";
 import { analyze, signalsText } from "./metrics.ts";
 import { families, fileHistory, forgetProject, snapshotDb, stats, syncDb, trend, whereSession } from "./db.ts";
@@ -29,10 +29,12 @@ import { fillCommand } from "./commands.ts";
 import { DISK_SCAN, bareWait, judged, notAllowed, outsideDelete, segments } from "./regulator.ts";
 import { agentBrief, tryExample, tryOrigin, tryStart, tryState, tryStop, tryoutOf } from "./tryout.ts";
 import { CHANGE, DISCOVERY, SELF_REFUSAL, holdsSelf, type Mode, type Repo, TESTS, changeStarter, changeSummary, discoveryBlock, inspectRepo, readTests, repoSummary, strangers } from "./brownfield.ts";
-import { BASE, BUILTIN, bundleView, catalogText, starterKeys, withBundles } from "./bundles.ts";
+import { BASE, BUILTIN, bundleView, catalogText, parseRef, starterKeys, withBundles } from "./bundles.ts";
 import { type Rec, type StageDef, STAGE_TEMPLATES, buildView, gatePassCount, healthSignals, pipelineOf, readRecs, saveRec } from "./build.ts";
 import { flowView, layersFor, refusalView } from "./flowview.ts";
-import { type Command, type Flow, type FlowStage, HOOK_EVENTS, MODE_FLOWS, PROJECT_FLOW, RESOLVED, cmd as asCommand, flowPipeline, projectFlow, startFlow, validateFlow } from "./flow.ts";
+import { restoreOutside, snapshot as guardTree } from "./treeguard.ts";
+import { type Command, type Flow, type FlowStage, HOOK_EVENTS, INSTALLED_FLOWS, MODE_FLOWS, PROJECT_FLOW, RESOLVED, cmd as asCommand, flowPipeline, projectFlow, projectRaw, startFlow, validateFlow } from "./flow.ts";
+import { installPacks, testPacks } from "./packs.ts";
 import { type StageState, blockedBy, limiter, milestoneGraph, nextInLine, readyToStart, stageGraph, stagesReady } from "./graph.ts";
 
 /** `needs`: steps of the same milestone that must finish first. `check`: a command that tells whether this step alone is done. */
@@ -94,6 +96,9 @@ const globToRegex = (g: string) => new RegExp("^" + g.split("**").map((x) => x.s
 const SELF = fileURLToPath(import.meta.url);
 /** Worker mode: this process is one step of a parallel group. It may write only its own files. */
 const WORKER_FILES: string[] | null = process.env.PI_FACTORY_WORKER_FILES ? JSON.parse(process.env.PI_FACTORY_WORKER_FILES) : null;
+/** The project's main folder, as the harness that started this worker sees it: a worker in a worktree never writes there (bug #57). */
+const PROJECT_ROOT = process.env.PI_FACTORY_PROJECT || "";
+const within = (base: string, p: string) => { const r = relative(base, p); return r === "" || (!r.startsWith("..") && !isAbsolute(r)); };
 const READ_ONLY = process.env.PI_FACTORY_READONLY === "1";
 /** An explorer may send requests to the running product and nowhere else, and may not save what comes back. */
 const TRY_ORIGIN = process.env.PI_FACTORY_TRY_ORIGIN || "";
@@ -152,7 +157,7 @@ export default async function (pi: any) {
     pattern.endsWith("/**") ? p === pattern.slice(0, -3) || p.startsWith(pattern.slice(0, -2)) : p === pattern;
   // Nothing is locked while the human and the model are still planning: locks protect what was approved.
   // The model may never edit the prompts it is given, in any phase.
-  const isLocked = (p: string) => rel(p).startsWith("factory/stages/") || rel(p) === "factory/settings.json" || rel(p) === RESOLVED || rel(p) === PROJECT_FLOW || (!!plan && !planning?.active && plan.locked.some((pat) => matches(rel(p), pat)));
+  const isLocked = (p: string) => rel(p).startsWith("factory/stages/") || rel(p).startsWith(`${INSTALLED_FLOWS}/`) || rel(p) === "factory/settings.json" || rel(p) === RESOLVED || rel(p) === PROJECT_FLOW || (!!plan && !planning?.active && plan.locked.some((pat) => matches(rel(p), pat)));
 
   function listFiles(pattern: string): string[] {
     if (!pattern.endsWith("/**")) return existsSync(abs(pattern)) ? [pattern] : [];
@@ -807,12 +812,17 @@ export default async function (pi: any) {
   function windowFlow() {
     try {
       const f = existsSync(abs(RESOLVED)) ? projectFlow(root, modeNow()) : startFlow(root, modeNow()).flow;
-      return flowView(layersFor(root, f), { projectPrompt: (file) => existsSync(abs(`factory/stages/${file}`)), about: (c) => CHECKS[c]?.about || "" });
+      return flowView(layersFor(root, f), flowWhere(f));
     } catch { return null; }   // a flow file that cannot be read: the Start tab says so when planning is started
+  }
+  /** Where the window finds a flow's prompts and check texts: the project's own copy, or a pack's of the flow's chain (#51). */
+  function flowWhere(f: Flow) {
+    return { projectPrompt: (file: string) => existsSync(abs(`factory/stages/${file}`)), about: (c: string) => CHECKS[c]?.about || "",
+      packPrompt: (file: string) => { const p = packPrompt(root, file, f.chain); return p ? rel(p) : ""; } };
   }
   /** Why the project's flow may not run (#46): each fault names the rule it would break. */
   const skillFile = (p: string) => abs(p.endsWith(".md") ? p : join(p, "SKILL.md"));
-  const flowRefusal = (flow: Flow) => validateFlow(flow, Object.keys(CHECKS), (f) => existsSync(promptPath(f, root)), (p) => existsSync(skillFile(p)));
+  const flowRefusal = (flow: Flow) => validateFlow(flow, Object.keys(CHECKS), (f) => existsSync(promptPath(f, root, flow.chain)), (p) => existsSync(skillFile(p)));
   /** An ask stage's skills, added to its prompt (#47). */
   const skillText = (st: FlowStage) => (st.skills || []).map((p) => `\n\n--- Skill: ${p}\n${readFileSync(skillFile(p), "utf8").trim()}`).join("");
   /**
@@ -831,7 +841,12 @@ export default async function (pi: any) {
     if (st.kind === "agent" && st.id !== "testcheck") {
       planning.ran = { stage: st.id, state: "running" }; savePlanning(); log("flow-stage", { stage: st.id, kind: "agent", phase: "start" });
       modelArg = ctx.model?.provider && ctx.model?.id ? `${ctx.model.provider}/${ctx.model.id}` : modelArg;
+      // R6 (bug #59): no worktree here, so the project is copied aside and whatever the session changed outside its
+      // produces is put back afterwards, however it was written.
+      const snap = guardTree(root);
       const r = await runPi(stagePrompt(st.prompt, vars, root), st.produces ? { PI_FACTORY_WORKER_FILES: JSON.stringify([st.produces]) } : {}, `flow ${st.id}`, 20, root, { role: "worker", stage: st.id, skills: st.skills });
+      const back = restoreOutside(root, snap, st.produces ? [st.produces] : []);
+      if (back.length) log("off-plan-reverted", { stage: st.id, paths: back });
       if (!planning?.active || planning.stage !== st.id) return;
       const why = r.code === 0 ? "" : `its session ended with exit ${r.code}`;
       planning.ran = { stage: st.id, state: "done", why }; log("flow-stage", { stage: st.id, kind: "agent", ok: !why, why: why || undefined });
@@ -839,6 +854,7 @@ export default async function (pi: any) {
     }
     if (st.kind === "ask" && st.prompt) say(stagePrompt(st.prompt, vars, root) + skillText(st), ctx);
   }
+  let installedNow: string[] = [];
   async function startPlanning(idea: string, ctx: any, chosen?: Mode, flowRef?: string) {
     if (holdsSelf(root, SELF)) return ctx.ui.notify(SELF_REFUSAL, "error");
     if (!idea.trim()) return ctx.ui.notify("factory: describe what to build, e.g. /factory new a 3D Rubik's cube with shuffle and solve", "warning");
@@ -846,12 +862,28 @@ export default async function (pi: any) {
     const repo = await refreshRepo(); const mode: Mode = chosen || (repo.existing ? "change" : "new");
     if (mode === "change" && !repo.existing) return ctx.ui.notify(`factory: this folder is not an existing project the factory can change (${repo.reason}). Use New product instead`, "warning");
     if (mode === "change" && repo.dirty.length) { log("dirty", { files: repo.dirty.slice(0, 50) }); return ctx.ui.notify(`factory: cannot start a change on a dirty working tree. Commit or stash these first, the factory never commits them: ${repo.dirty.slice(0, 12).join(", ")}${repo.dirty.length > 12 ? ` and ${repo.dirty.length - 12} more` : ""}`, "error"); }
+    // Packs in the flow's chain are copied into tools/flow/ first, from pi-factory or their git source (#51).
+    let own: any = null; try { own = projectRaw(root); } catch { /* unreadable: startFlow says so */ }
+    const planned: any = (() => { try { return JSON.parse(readFileSync(abs(PLAN), "utf8")); } catch { return {}; } })();
+    // A plan may pin a pack (#51); a shipped mode flow it names is left to the mode, as before.
+    if (!flowRef && !own && parseRef(planned.flow) && !Object.values(MODE_FLOWS).includes(planned.flow)) flowRef = planned.flow;
+    const head = flowRef || own?.extends;
+    if (head) {
+      const got = installPacks(root, head, { ...(planned.flowSources || {}), ...(own?.flowSources || {}) });
+      if (got.faults.length) { log("pack-refused", { flow: head, faults: got.faults }); return ctx.ui.notify(`factory: cannot get the packs of ${head}:\n- ${got.faults.join("\n- ")}`, "error"); }
+      if (got.installed.length) log("pack-installed", { packs: got.installed });
+      installedNow = got.installed;
+    }
     // The flow is resolved and checked against the rules before anything is written; a refused flow starts nothing (#46).
     let ref = flowRef || MODE_FLOWS[mode]; let flow: Flow;
     try { ({ ref, flow } = startFlow(root, mode, flowRef)); } catch (e: any) { return ctx.ui.notify(`factory: cannot use the flow ${existsSync(abs(PROJECT_FLOW)) && !flowRef ? PROJECT_FLOW : ref}: ${e.message}`, "error"); }
     const refused = flowRefusal(flow);
     flowRefused = refused.length ? { flow: ref, faults: refusalView(refused) } : null;
     if (refused.length) { log("flow-refused", { flow: ref, faults: refused }); return ctx.ui.notify(`factory: the flow ${ref} is refused, it would break the factory's rules:\n- ${refused.join("\n- ")}`, "error"); }
+    // Each pack proves itself when it arrives and after every pi-factory minor update; a failure blocks planning (#51).
+    const failed = await testPacks(root, flow.chain || [], installedNow, shell); installedNow = [];
+    if (failed.length) { log("pack-refused", { flow: ref, faults: failed }); return ctx.ui.notify(`factory: the flow ${ref} is refused, a pack's self-test failed:\n- ${failed.join("\n- ")}`, "error"); }
+    if (flow.chain!.length > 1) ctx.ui.notify(`factory: planning with ${flow.chain!.join(" → ")} (${flowView(layersFor(root, flow), flowWhere(flow)).changes.length} changes from ${flow.chain!.at(-1)})`, "info");
     mkdirSync(abs("factory/draft"), { recursive: true }); writeFileSync(abs(RESOLVED), JSON.stringify(flow, null, 1) + "\n");
     const first = flow.stages[0];
     planning = { active: true, idea: idea.trim(), mode, flow: ref, stage: first.id, problems: [`the ${first.id} has not finished yet`] };
@@ -1034,7 +1066,7 @@ export default async function (pi: any) {
       // PI_FACTORY_LOADED: where the session writes what it had loaded (capabilities.ts). PI_FACTORY_ALLOWED: what it was given on purpose.
       const loadedFile = abs(`factory/.sessions/${id}.loaded.json`);
       const given = JSON.stringify({ mcp: allowed.mcp, paths: allowedPaths(allowed, root), mcpFile: abs(MCP_FILE) });
-      const proc = spawn(process.argv[1] ? process.execPath : "pi", args, { cwd, env: { ...process.env, PI_FACTORY_LOG: abs(PROGRESS), PI_FACTORY_LOADED: loadedFile, PI_FACTORY_ALLOWED: given, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+      const proc = spawn(process.argv[1] ? process.execPath : "pi", args, { cwd, env: { ...process.env, PI_FACTORY_LOG: abs(PROGRESS), PI_FACTORY_LOADED: loadedFile, PI_FACTORY_ALLOWED: given, PI_FACTORY_PROJECT: root, ...env }, stdio: ["ignore", "pipe", "pipe"] });
       procs.add(proc); procOf.set(proc, meta.milestone || "");
       let buf = "", text = "", err = "";
       // Guards against a worker that is alive but not working. Each one stops the worker and names the cause.
@@ -1829,6 +1861,9 @@ export default async function (pi: any) {
     // The flow the project plans with is the human's, from the moment planning starts (#46).
     if ((WRITE_TOOLS.has(event.toolName) && early.path && rel(early.path) === RESOLVED) || (event.toolName === "bash" && typeof early.command === "string" && early.command.includes("flow.resolved.json") && (BASH_WRITES.test(early.command) || />/.test(early.command.replace(/2>&1|2>\/dev\/null/g, "")))))
       return { block: true, reason: `${RESOLVED} is the flow the human chose. You cannot change it.` };
+    // The packs the project's flow is made of are the human's too, from the moment they are copied in (#51).
+    if ((WRITE_TOOLS.has(event.toolName) && early.path && rel(early.path).startsWith(`${INSTALLED_FLOWS}/`)) || (event.toolName === "bash" && typeof early.command === "string" && early.command.includes(INSTALLED_FLOWS) && (BASH_WRITES.test(early.command) || />/.test(early.command.replace(/2>&1|2>\/dev\/null/g, "")))))
+      return { block: true, reason: `${INSTALLED_FLOWS}/ holds the flow packs the human chose. You cannot change them.` };
     // The project's own flow is the human's too (#47).
     if ((WRITE_TOOLS.has(event.toolName) && early.path && rel(early.path) === PROJECT_FLOW) || (event.toolName === "bash" && typeof early.command === "string" && /factory\/flow\.json/.test(early.command) && (BASH_WRITES.test(early.command) || />/.test(early.command.replace(/2>&1|2>\/dev\/null/g, "")))))
       return { block: true, reason: `${PROJECT_FLOW} is the flow the human wrote for this project. You cannot change it.` };
@@ -1859,6 +1894,14 @@ export default async function (pi: any) {
     if (WORKER_FILES && WRITE_TOOLS.has(event.toolName) && input.path && !WORKER_FILES.includes(rel(input.path)) && !rel(input.path).startsWith("scratch/")) {
       log("off-list", { path: rel(input.path) });
       return { block: true, reason: `Your step may write only: ${WORKER_FILES.join(", ")} (and scratch/). ${rel(input.path)} is not on that list.` };
+    }
+    // R6 (bug #57): a worker in a worktree writes nothing in the project's main folder or in another worktree, by any path.
+    if (WORKER_FILES && PROJECT_ROOT && event.toolName === "bash" && typeof input.command === "string") {
+      const cmd: string = input.command;
+      const named = [...[...cmd.matchAll(REDIRECT_TARGETS)].map((m) => m[1]), ...segments(cmd).filter((seg) => BASH_WRITES.test(seg)).flatMap((seg) => seg.split(/\s+/))];
+      const away = named.map((t) => t.replace(/^["']|["']$/g, "")).filter((t) => t && !/[$`*?]/.test(t) && (t.includes("/") || t.startsWith("..")))
+        .find((t) => { const at = resolve(root, t); return within(PROJECT_ROOT, at) && !within(root, at); });
+      if (away) { log("off-list", { path: away, tool: "bash", outside: true }); return { block: true, reason: `Your step works only in its own folder. ${away} is elsewhere in the project (its main folder or another milestone's worktree). Write only your step's files: ${WORKER_FILES.join(", ")} (and scratch/).` }; }
     }
     if (!plan) return;
     if (WRITE_TOOLS.has(event.toolName) && input.path && isLocked(input.path)) {
@@ -2072,9 +2115,11 @@ export default async function (pi: any) {
         if (ctx.hasUI && !win) { try { await openWindow(ctx); } catch { /* no window: questions fall back to the terminal */ } }
         // --change / --product override what the folder looks like: a change to this project, or a new product.
         // --flow <id@version> plans with another flow than the mode's own (#46).
-        const fl = /^--flow\s+(\S+)\s*/.exec(rest); const after = fl ? rest.slice(fl[0].length) : rest;
-        const flag = /^--(change|product)\b\s*/.exec(after);
-        return startPlanning(flag ? after.slice(flag[0].length) : after, ctx, flag ? (flag[1] === "change" ? "change" : "new") : undefined, fl?.[1]);
+        // The flags may come in any order (#69); the idea is what follows them.
+        let after = rest; let flowArg: string | undefined; let modeArg: Mode | undefined;
+        for (let m: RegExpExecArray | null; (m = /^--(flow\s+(\S+)|change\b|product\b)\s*/.exec(after)); after = after.slice(m[0].length))
+          if (m[2]) flowArg = m[2]; else modeArg = m[1] === "change" ? "change" : "new";
+        return startPlanning(after, ctx, modeArg, flowArg);
       }
       if (cmd === "restart") {
         if (!planning?.idea) return ctx.ui.notify("factory: nothing to restart (use /factory new <idea>)", "warning");

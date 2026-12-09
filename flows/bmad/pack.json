@@ -9,69 +9,75 @@
       "repo": "bmad-code-org/BMAD-METHOD",
       "tag": "v7.2.1",
       "commit": "5b9138e610fb5f9d16e302b4be3f5f031f440864",
-      "path": "skills/method/bmad-agent-analyst",
-      "to": "skills/bmad-agent-analyst",
-      "sha256": "2cdd4aa261713cb2f624258fbc97a4cc2856efa696c10556222c03a233b0bdd9"
+      "from": "skills/method/bmad-agent-analyst",
+      "path": "skills/bmad-agent-analyst",
+      "sha256": "a9f40ff5c4d6ac8a6e84af0c8fd294950dd02ee443898d314e7dba41a35ba8ca"
     },
     {
       "repo": "bmad-code-org/BMAD-METHOD",
       "tag": "v7.2.1",
       "commit": "5b9138e610fb5f9d16e302b4be3f5f031f440864",
-      "path": "skills/method/bmad-agent-pm",
-      "to": "skills/bmad-agent-pm",
-      "sha256": "63621c9648d6b1f088d7415d4bc5894523cf52d0ae589427945997afaba2b707"
+      "from": "skills/method/bmad-agent-pm",
+      "path": "skills/bmad-agent-pm",
+      "sha256": "60ed123652ab23a70ae98d3a1ea4505b3cd49a2f0d9759fd8d4d8356a27e8624"
     },
     {
       "repo": "bmad-code-org/BMAD-METHOD",
       "tag": "v7.2.1",
       "commit": "5b9138e610fb5f9d16e302b4be3f5f031f440864",
-      "path": "skills/method/bmad-agent-architect",
-      "to": "skills/bmad-agent-architect",
-      "sha256": "076de28a2b8baf1e1d69fd66baf6ceb5da38e71ff5808dc4186c94beee915a89"
+      "from": "skills/method/bmad-agent-architect",
+      "path": "skills/bmad-agent-architect",
+      "sha256": "45fa70eba9d0d204ea6f5a7c165bcfeb1d155da4e62f4ef09f99032b8521469b"
     },
     {
       "repo": "bmad-code-org/BMAD-METHOD",
       "tag": "v7.2.1",
       "commit": "5b9138e610fb5f9d16e302b4be3f5f031f440864",
-      "path": "skills/method/bmad-agent-po",
-      "to": "skills/bmad-agent-po",
-      "sha256": "875e17651d4d4ce973615d5bb0cb8ae9d8ccf3ae057329e29444feed9a09748f"
+      "from": "skills/method/bmad-agent-po",
+      "path": "skills/bmad-agent-po",
+      "sha256": "fd5cb0eaf6aae936299d6e0db10bc518171e256469f07cbc35a848c92bfc75b9"
     },
     {
       "repo": "bmad-code-org/BMAD-METHOD",
       "tag": "v7.2.1",
       "commit": "5b9138e610fb5f9d16e302b4be3f5f031f440864",
-      "path": "skills/method/bmad-code-review",
-      "to": "skills/bmad-code-review",
-      "sha256": "28f48b97494bd076df0caeaefa3c73621047ed1537587da9f2cec0eed08c2fda"
+      "from": "skills/method/bmad-code-review",
+      "path": "skills/bmad-code-review",
+      "sha256": "f836528f45493dafbc58a4e549793713d758f41dace04a174dfa6eb128c87288"
     },
     {
       "repo": "bmad-code-org/BMAD-METHOD",
       "tag": "v7.2.1",
       "commit": "5b9138e610fb5f9d16e302b4be3f5f031f440864",
-      "path": "skills/core-tools/bmad-facilitate",
-      "to": "skills/bmad-facilitate",
-      "sha256": "c4ac44172e4b2ee392ce5833d2d206a59eca1def2a6c9ba4aeb6f2e9af60227c"
+      "from": "skills/core-tools/bmad-facilitate",
+      "path": "skills/bmad-facilitate",
+      "sha256": "28a34da448366b64688d53c650ae49c21bb190d4cfce6aeb4989a95efef7c683"
     },
     {
       "repo": "bmad-code-org/BMAD-METHOD",
       "tag": "v7.2.1",
       "commit": "5b9138e610fb5f9d16e302b4be3f5f031f440864",
-      "path": "skills/method/bmod-method/doc-templates",
-      "to": "skills/doc-templates",
-      "sha256": "358f28d4219ab084c0a53fcbda1c02fcbdfd76c6cd6c734812b5dc6520890070"
+      "from": "skills/method/bmod-method/doc-templates",
+      "path": "skills/doc-templates",
+      "sha256": "3fb36bac672820b0be9388e122fbe2a87f62dd40a2dc69130a68b2d43f1e667b"
     },
     {
       "repo": "bmad-code-org/BMAD-METHOD",
       "tag": "v7.2.1",
       "commit": "5b9138e610fb5f9d16e302b4be3f5f031f440864",
-      "path": "LICENSE",
-      "to": "skills/LICENSE",
-      "sha256": "c66d8a3831f4a1116f880125b6446c39a6a69046a3e6f5c85c3b7aac2ca06aab"
+      "from": "LICENSE",
+      "path": "skills/LICENSE",
+      "sha256": "0aa79baf6328b4a1e694ce10a12ffc36d7666554da128dff0e8fcda0fc536a66"
     }
   ],
   "selfTest": "node {pack}/self-test.mjs",
   "examples": [
-    "examples/shop"
+    {
+      "name": "shop",
+      "in": "examples/shop/in",
+      "run": "node {pack}/import.mjs",
+      "expect": "pass",
+      "out": "examples/shop/out"
+    }
   ]
 }

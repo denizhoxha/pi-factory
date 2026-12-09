@@ -6,22 +6,22 @@
   "extends": "standard@1.0.0",
   "stages": [
     { "id": "interview", "title": "Clarify (analyst, PM)", "prompt": "bmad-clarify.md",
-      "skills": ["tools/flow/bmad/skills/bmad-agent-analyst", "tools/flow/bmad/skills/bmad-agent-pm"] },
+      "skills": ["{pack}/skills/bmad-agent-analyst", "{pack}/skills/bmad-agent-pm"] },
     { "id": "architecture", "before": "contract", "title": "Architecture (architect)", "kind": "ask", "prompt": "bmad-architecture.md", "produces": "_bmad-output/",
-      "skills": ["tools/flow/bmad/skills/bmad-agent-architect"],
-      "checks": [{ "run": "node tools/flow/bmad/import.mjs --check architecture", "about": "An architecture document (arch….md) is in _bmad-output/" }] },
+      "skills": ["{pack}/skills/bmad-agent-architect"],
+      "checks": [{ "run": "node {pack}/import.mjs --check architecture", "about": "An architecture document (arch….md) is in _bmad-output/" }] },
     { "id": "stories", "before": "contract", "title": "Stories (product owner)", "kind": "ask", "prompt": "bmad-stories.md", "produces": "_bmad-output/",
-      "skills": ["tools/flow/bmad/skills/bmad-agent-po"],
-      "checks": [{ "run": "node tools/flow/bmad/import.mjs --check stories", "about": "Every story can be imported: EARS lines, verification, prerequisites without a cycle" }] },
-    { "id": "import", "before": "contract", "title": "Import the stories", "kind": "command", "run": "node tools/flow/bmad/import.mjs", "produces": "factory/CONTRACT.md" },
+      "skills": ["{pack}/skills/bmad-agent-po"],
+      "checks": [{ "run": "node {pack}/import.mjs --check stories", "about": "Every story can be imported: EARS lines, verification, prerequisites without a cycle" }] },
+    { "id": "import", "before": "contract", "title": "Import the stories", "kind": "command", "run": "node {pack}/import.mjs", "produces": "factory/CONTRACT.md" },
     { "id": "contract", "prompt": "bmad-contract.md",
-      "checks": [{ "run": "node tools/flow/bmad/import.mjs --check contract", "about": "The contract's requirements are the ones imported from the stories" }] },
+      "checks": [{ "run": "node {pack}/import.mjs --check contract", "about": "The contract's requirements are the ones imported from the stories" }] },
     { "id": "tests", "prompt": "bmad-tests.md" },
     { "id": "plan", "prompt": "bmad-plan.md",
-      "checks": [{ "run": "node tools/flow/bmad/import.mjs --check plan", "about": "The plan's milestones (id, gate, needs, requirements) are the ones imported from the stories" }] }
+      "checks": [{ "run": "node {pack}/import.mjs --check plan", "about": "The plan's milestones (id, gate, needs, requirements) are the ones imported from the stories" }] }
   ],
   "pipeline": { "add": [
     { "id": "bmad-review", "title": "BMad code review (advisory)", "kind": "agent", "prompt": "bmad-review.md", "blocking": false,
-      "skills": ["tools/flow/bmad/skills/bmad-code-review"] }
+      "skills": ["{pack}/skills/bmad-code-review"] }
   ] }
 }

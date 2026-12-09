@@ -10,14 +10,14 @@ import { join } from "node:path";
 import { CONTRACT, OUT, PLAN, check, contractText, convert, earsLines, frontMatter, main, milestones, parseToml, planText, readStories, section, verification } from "../../flows/bmad/import.mjs";
 // @ts-ignore
 import { selfTest } from "../../flows/bmad/pack-check.mjs";
-// @ts-ignore
-import { folderHash } from "../../flows/bmad/hash.mjs";
 import { CHECKS, checkStage } from "../../planning.ts";
-import { flowFaults, readFlow, resolveFlow, validateFlow } from "../../flow.ts";
+import { flowFaults, packPaths, readFlow, resolveFlow, validateFlow } from "../../flow.ts";
+import { packFaults } from "../../packs.ts";
 import { REPO, fakeExec, project, read, write } from "../helpers.ts";
 
 const PACK = join(REPO, "flows/bmad");
-const SAMPLE = join(PACK, "examples/shop");
+const SAMPLE = join(PACK, "examples/shop/in");
+const EXPECTED = join(PACK, "examples/shop/out/factory");
 
 // ---------- building _bmad-output trees ----------
 const story = (id: number | string, o: { title?: string; after?: string; reqs?: string[]; rows?: string[]; verify?: string; extra?: string; fm?: string } = {}) => `---
@@ -98,13 +98,13 @@ describe("convert: stories → milestones and requirements", () => {
     const said: string[] = [];
     assert.equal(main([], dir, (l: string) => said.push(l)), 0);
     assert.match(said[0], /3 stories → 3 milestones, 6 requirements/);
-    assert.equal(read(dir, CONTRACT), readFileSync(join(SAMPLE, "expected/CONTRACT.md"), "utf8"));
-    assert.equal(read(dir, PLAN), readFileSync(join(SAMPLE, "expected/plan.json"), "utf8"));
+    assert.equal(read(dir, CONTRACT), readFileSync(join(EXPECTED, "CONTRACT.md"), "utf8"));
+    assert.equal(read(dir, PLAN), readFileSync(join(EXPECTED, "plan.json"), "utf8"));
     for (const n of ["contract-exists", "contract-sections", "requirements-numbered", "contract-not-vague", "requirements-examples"])
       assert.deepEqual(await CHECKS[n].run({ root: dir, exec: fakeExec({}) }), [], n);
     // Byte-identical on a second run, and every check passes on what it wrote.
     assert.equal(main([], dir, () => {}), 0);
-    assert.equal(read(dir, CONTRACT), readFileSync(join(SAMPLE, "expected/CONTRACT.md"), "utf8"));
+    assert.equal(read(dir, CONTRACT), readFileSync(join(EXPECTED, "CONTRACT.md"), "utf8"));
     for (const w of ["stories", "architecture", "contract", "plan"]) assert.deepEqual(check(dir, w), [], w);
   });
   test("prerequisites: a sibling id, epic.entry, a whole epic, an epic's own after; build order moves a story after what it needs", () => {
@@ -208,6 +208,7 @@ describe("the checks the flow runs, and the command line", () => {
   test("architecture: a file named arch….md", () => {
     assert.deepEqual(check(sample(), "architecture"), []);
     assert.match(check(project(epic({ "a.md": story(1) }, entry(1))), "architecture")[0], /No architecture document in _bmad-output\//);
+    assert.match(check(project(), "architecture")[0], /No architecture document in _bmad-output\//, "nor when there is no _bmad-output/ yet");
   });
   test("contract and plan: a changed requirement or milestone is refused; other edits are fine", () => {
     const d = sample(); main([], d, () => {});
@@ -248,44 +249,37 @@ describe("the checks the flow runs, and the command line", () => {
     const d = sample();
     const out = execFileSync(process.execPath, [join(PACK, "import.mjs")], { cwd: d, encoding: "utf8" });
     assert.match(out, /✓ 3 stories/);
-    assert.equal(read(d, CONTRACT), readFileSync(join(SAMPLE, "expected/CONTRACT.md"), "utf8"));
+    assert.equal(read(d, CONTRACT), readFileSync(join(EXPECTED, "CONTRACT.md"), "utf8"));
   });
 });
 
 describe("the pack: vendored skills, self-test, flow", () => {
-  test("the self-test passes as shipped, and fails on a changed skill file, a missing one, or a different expected output", () => {
+  test("the self-test passes as shipped, and fails when an example converts to something else or cannot be imported", () => {
     const said: string[] = [];
     assert.equal(selfTest(PACK, (l: string) => said.push(l)), 0);
-    assert.match(said[0], /✓ bmad@7\.2\.1: 8 vendored sources match their pins, 1 example\(s\) convert byte for byte/);
+    assert.deepEqual(said, ["✓ bmad@7.2.1: 1 example(s) convert to their expected files, byte for byte, twice"]);
     const copy = mkdtempSync(join(tmpdir(), "pack-")); cpSync(PACK, copy, { recursive: true });
-    writeFileSync(join(copy, "skills/bmad-agent-po/SKILL.md"), "changed");
-    rmSync(join(copy, "skills/LICENSE"));
-    writeFileSync(join(copy, "examples/shop/expected/plan.json"), "{}");
+    writeFileSync(join(copy, "examples/shop/out/factory/plan.json"), "{}");
     const bad: string[] = []; assert.equal(selfTest(copy, (l: string) => bad.push(l)), 1);
-    assert.match(bad.join("\n"), /skills\/bmad-agent-po is not bmad-code-org\/BMAD-METHOD@v7\.2\.1 skills\/method\/bmad-agent-po/);
-    assert.match(bad.join("\n"), /skills\/LICENSE .*sha256 missing/);
-    assert.match(bad.join("\n"), /examples\/shop: factory\/plan\.json differs from examples\/shop\/expected\/ \(round 1\)/);
-    rmSync(join(copy, "examples/shop/_bmad-output/initiative-tiny-shop/tickets/epic-cart/tickets/story-shoppers-remove-an-item.md"));
+    assert.deepEqual(bad, ["✗ shop: factory/plan.json differs from examples/shop/out/factory/plan.json (round 1)", "✗ shop: factory/plan.json differs from examples/shop/out/factory/plan.json (round 2)"]);
+    rmSync(join(copy, "examples/shop/in/_bmad-output/initiative-tiny-shop/tickets/epic-cart/tickets/story-shoppers-remove-an-item.md"));
     const worse: string[] = []; assert.equal(selfTest(copy, (l: string) => worse.push(l)), 1);
-    assert.match(worse.join("\n"), /examples\/shop: the import failed: ✗ .*has no story file/);
+    assert.equal(worse.length, 1); assert.match(worse[0], /^✗ shop: the import failed: ✗ .*has no story file/);
     const bare = mkdtempSync(join(tmpdir(), "pack-")); writeFileSync(join(bare, "pack.json"), JSON.stringify({ version: "0.0.1" }));
     assert.equal(selfTest(bare, () => {}), 0);
   });
-  test("folderHash: a folder by its sorted paths and bytes, a file by itself", () => {
-    const a = project({ "x/b.txt": "b", "x/a.txt": "a", "f.txt": "f" });
-    const h = folderHash(join(a, "x")); assert.match(h, /^[0-9a-f]{64}$/);
-    write(a, { "x/a.txt": "A" }); assert.notEqual(folderHash(join(a, "x")), h);
-    assert.notEqual(folderHash(join(a, "f.txt")), folderHash(join(a, "x")));
-  });
-  test("the vendored files are what pack.json pins (scripts/vendor-bmad.mjs --check, offline)", () => {
+  test("the pack has no faults; the vendored BMad files are what pack.json pins, and a changed one is caught", () => {
+    assert.deepEqual(packFaults(PACK), []);
     execFileSync(process.execPath, [join(REPO, "scripts/vendor-bmad.mjs"), "--check"], { encoding: "utf8" });
     const m = JSON.parse(readFileSync(join(PACK, "pack.json"), "utf8"));
-    for (const s of m.sources) { assert.equal(s.tag, "v7.2.1"); assert.equal(s.commit, "5b9138e610fb5f9d16e302b4be3f5f031f440864"); assert.match(s.sha256, /^[0-9a-f]{64}$/); }
-    const flow = JSON.parse(readFileSync(join(PACK, "flow.json"), "utf8"));
-    assert.deepEqual([m.id, m.version, m.extends], [flow.id, flow.version, flow.extends]);
+    assert.equal(m.sources.length, 8);
+    for (const s of m.sources) { assert.deepEqual([s.repo, s.tag, s.commit], ["bmad-code-org/BMAD-METHOD", "v7.2.1", "5b9138e610fb5f9d16e302b4be3f5f031f440864"]); assert.match(s.sha256, /^[0-9a-f]{64}$/); }
+    const copy = mkdtempSync(join(tmpdir(), "pack-")); cpSync(PACK, copy, { recursive: true });
+    writeFileSync(join(copy, "skills/bmad-agent-po/SKILL.md"), "changed");
+    assert.match(packFaults(copy).join("\n"), /skills\/bmad-agent-po does not match its sha256/);
   });
   const inProject = (p: string) => existsSync(join(PACK, p.replace(/^tools\/flow\/bmad\//, "")));
-  const bmad = () => resolveFlow(readFlow("bmad@7.2.1"));
+  const bmad = () => resolveFlow(packPaths(readFlow("bmad@7.2.1"), "bmad"));
   test("the flow extends standard: BMad's stages before the contract, every engine check of standard kept, and the rules hold", () => {
     const f = bmad(); const std = resolveFlow(readFlow("standard@1.0.0"));
     assert.deepEqual(f.stages.map((s) => [s.id, s.kind]), [["interview", "ask"], ["architecture", "ask"], ["stories", "ask"], ["import", "command"], ["contract", "ask"], ["tests", "ask"], ["testcheck", "agent"], ["plan", "ask"], ["approve", "human"]]);
