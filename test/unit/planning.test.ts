@@ -185,6 +185,12 @@ describe("validatePlan", () => {
     const noTools = project({ "factory/plan.json": JSON.stringify(validPlan({ approved: undefined, locked: undefined })), "factory/acceptance/m1.test.mjs": "" });
     assert.ok(validatePlan(noTools).includes('"approved" must include factory/CONTRACT.md'));
   });
+  test("a rule judges shell commands (match) or tool calls (tool), not both or neither; capability faults are part of the check", () => {
+    const rules = [...validPlan().rules, { id: "both", match: "x", tool: "y", decision: "deny", reason: "r" }, { id: "none", decision: "deny", reason: "r" }, { id: "tool", tool: "mcp__t__*", decision: "deny", reason: "r" }];
+    assert.deepEqual(validatePlan(validProject(validPlan({ rules, capabilities: { builder: {} } }))), [
+      'rule "both" needs either "match" (a shell command regex) or "tool" (a tool name glob)', 'rule "none" needs either "match" (a shell command regex) or "tool" (a tool name glob)',
+      'capabilities "builder" is not "default", a role (worker, fixer, reviewer, checker, explorer, triage, testsanity, reference) or a pipeline stage (review)']);
+  });
   test("tryout faults are part of the plan check", () => {
     assert.deepEqual(validatePlan(validProject(validPlan({ tryout: { kind: "web" } }))), ['"tryout.start" is missing: the command that starts the page ("static" serves the project folder as files)']);
   });

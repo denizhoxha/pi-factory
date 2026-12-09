@@ -8,6 +8,7 @@
     "tryout.ts",
     "bundles/js-plain/lint.mjs",
     "capabilities.ts",
+    "allowlist.ts",
     "brownfield.ts",
     "graph.ts",
     "bundles.ts",

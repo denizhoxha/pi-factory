@@ -27,7 +27,10 @@ const rule = i >= 0 ? rules[i] : { text: "DONE" };
 if (i >= 0) { uses[i] = (uses[i] || 0) + 1; writeFileSync(`${usesFile}.${process.pid}`, JSON.stringify(uses)); renameSync(`${usesFile}.${process.pid}`, usesFile); }
 if (scriptFile) rmdirSync(lock);
 if (scriptFile) appendFileSync(`${scriptFile}.log`, JSON.stringify({ rule: i, step: (/^Step (\S+):/m.exec(prompt) || [])[1] || "", first: prompt.split("\n")[0].slice(0, 120), cwd: process.cwd(),
-  files: process.env.PI_FACTORY_WORKER_FILES || "", readonly: process.env.PI_FACTORY_READONLY === "1", model: opt("--model") }) + "\n");
+  files: process.env.PI_FACTORY_WORKER_FILES || "", readonly: process.env.PI_FACTORY_READONLY === "1", model: opt("--model"),
+  // What pi would load: the discovery switches and every -e, --skill and --prompt-template, and what the harness says it gave.
+  off: args.filter((a) => /^--no-/.test(a)), load: args.flatMap((a, n) => (["-e", "--skill", "--prompt-template"].includes(a) ? [`${a} ${args[n + 1]}`] : [])),
+  allowed: JSON.parse(process.env.PI_FACTORY_ALLOWED || "{}") }) + "\n");
 
 const out = (e) => process.stdout.write(JSON.stringify(e) + "\n");
 const sid = opt("--session-id"); const dir = opt("--session-dir");

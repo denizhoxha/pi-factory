@@ -1,4 +1,5 @@
 /** Planning: stage checks, the plan validator and the mutation engine. Pure code, no model calls. */
+import { capabilityFaults } from "./allowlist.ts";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -200,7 +201,12 @@ export function validatePlan(root: string): string[] {
   if (!Array.isArray(plan.lint) || !plan.lint.length) p.push('plan.json has no "lint" (the starter linter must stay)');
   for (const l of plan.lint || []) { const f = String(l.run || "").match(/(tools\/[\w.\-/]+)/); if (f && !existsSync(join(root, f[1]))) p.push(`lint command uses ${f[1]}, which does not exist`); }
   for (const id of ["no-network", "inline-script"]) if (!(plan.rules || []).some((r: any) => r.id === id)) p.push(`plan.json "rules" lost the starter rule "${id}"`);
-  for (const r of plan.rules || []) { try { new RegExp(r.match); } catch { p.push(`rule "${r.id}" has an invalid regex`); } if (!r.reason) p.push(`rule "${r.id}" needs a reason that says what to do instead`); }
+  for (const r of plan.rules || []) {
+    if ((r.match === undefined) === (r.tool === undefined)) p.push(`rule "${r.id}" needs either "match" (a shell command regex) or "tool" (a tool name glob)`);
+    else if (r.match !== undefined) { try { new RegExp(r.match); } catch { p.push(`rule "${r.id}" has an invalid regex`); } }
+    if (!r.reason) p.push(`rule "${r.id}" needs a reason that says what to do instead`);
+  }
+  p.push(...capabilityFaults(plan, root));
   if (plan.tryout !== undefined) p.push(...tryoutFaults(plan.tryout));
   for (const c of ["lint", "gates"]) if (!plan.commands?.[c]) p.push(`plan.json "commands" lost the starter command "${c}"`);
   if (existsSync(join(root, "tools"))) for (const k of ["approved", "locked"]) if (!(plan[k] || []).includes("tools/**")) p.push(`"${k}" must include tools/** (the linter and command scripts are part of what you approve)`);

@@ -35,10 +35,14 @@ export function fakePi() {
   const tools = new Map<string, any>(); const commands = new Map<string, any>();
   const sent: { text: string; opts?: any }[] = []; const messages: any[] = []; const execs: string[] = [];
   let sessionName = "";
+  /** MCP servers the harness registered, and the tools (with pi's sourceInfo) that getAllTools reports. */
+  const mcp: [string, any][] = []; const allTools: any[] = [];
   const pi = {
     on(name: string, fn: (e: any, ctx: any) => any) { handlers.set(name, [...(handlers.get(name) || []), fn]); },
     registerTool(t: any) { tools.set(t.name, t); },
     registerCommand(name: string, c: any) { commands.set(name, c); },
+    registerMcpServer(name: string, config: any) { mcp.push([name, config]); },
+    getAllTools: () => allTools,
     async exec(cmd: string, args: string[], opts: any) { execs.push([cmd, ...args].join(" ")); return run(cmd, args, opts); },
     sendUserMessage(text: string, opts?: any) { sent.push({ text, opts }); },
     sendMessage(msg: any, opts?: any) { messages.push({ msg, opts }); },
@@ -58,7 +62,7 @@ export function fakePi() {
     const out = []; for (const fn of handlers.get(name) || []) out.push(await fn(event, c)); return out;
   }
   const factory = (args: string, c: any) => commands.get("factory").handler(args, c);
-  return { pi, emit, factory, ctx, tools, commands, handlers, sent, messages, notes, execs, aborted: () => aborted, sessionName: () => sessionName };
+  return { pi, emit, factory, ctx, tools, commands, handlers, mcp, allTools, sent, messages, notes, execs, aborted: () => aborted, sessionName: () => sessionName };
 }
 
 /** Load a fresh copy of the harness into a fake pi. One module per process; each call gets fresh closure state. */
