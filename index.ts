@@ -15,7 +15,7 @@ import { cpSync, mkdirSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { APPROVED_COPY, SNAPSHOTS, buildHtml, buildState, runAlive, snapshot, snapshotNames } from "./ui.ts";
+import { APPROVED_COPY, SNAPSHOTS, approvalView, buildHtml, buildState, docsFor, projectStageDocs, readDoc, runAlive, snapshot, snapshotNames } from "./ui.ts";
 import { CHECKS, PLANNING, STAGES, type StageId, packPrompt, promptPath, checkLight, checkStage, deriveWaves, flowPreview, isSlow, listMutants, promptList, PROMPTS, TOOLS, sourceFiles, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinks } from "./planning.ts";
 import { mkdtempSync, renameSync } from "node:fs";
 import { analyze, signalsText } from "./metrics.ts";
@@ -325,7 +325,10 @@ export default async function (pi: any) {
       log("tryout-agent", { report: r.text.slice(0, 3000), tokensOut: r.tokensOut, ms: r.ms, turns: r.turns });
     } finally { tryAgentState = null; pushState(); }
   }
-  const liveState = () => ({
+  /** The Documents tab's data (#89), from what the state already holds: the flow's stages, their documents and checks. */
+  const withDocs = <T extends { flowView: any; mode: string; approvals: { ok: boolean; problems: string[] }; changed: string[]; product: string[] }>(s: T) =>
+    ({ ...s, docs: docsFor(root, { view: s.flowView, planning, plan, mode: s.mode, approvals: s.approvals, changed: s.changed, product: s.product, working }) });
+  const liveState = () => withDocs({
     tryout: tryView(),
     ...buildState(root, plan || EMPTY_PLAN, { running, scanning, current, approvals: plan ? checkApprovals() : { ok: false, problems: ["no plan yet"] } }),
     hasPlan: !!plan, planning, tcStamp: tcStamp(), tcRuns: planning?.active && planning.stage === "testcheck" ? readEvents(root).filter((e) => e.event === "testcheck" && e.ok !== undefined).slice(-12).map((e) => ({ at: e.at, ok: !!e.ok, rate: e.rate || 0, mutants: e.mutants || 0, failing: e.failing || 0 })) : [], revision: readEvents(root).filter((e) => e.event === "approved").length, ideaDraft, gateWatch, triage, light: lightView(),
@@ -401,15 +404,17 @@ export default async function (pi: any) {
     const title = finished ? `What changed from ${from} until ${id} turned green` : `What has changed since ${from} (${id} is not finished)`;
     return { id, title, text: (r.stdout || "").split("\n").slice(0, 4000).join("\n") };
   }
-  async function approvalDiff(): Promise<{ files: string[]; text: string }> {
+  async function approvalDiff() {
     const files = Object.keys(approvedHashes());
-    if (!existsSync(abs(APPROVED_COPY))) return { files, text: "" };
+    // What the person is asked to judge, apart from what is only pinned (#97). Every file stays in `files`, hashed and locked as before.
+    const view = approvalView(root, files, liveState().docs.stages);
+    if (!existsSync(abs(APPROVED_COPY))) return { files, text: "", view };
     let text = "";
     for (const f of files) {
       const r = await pi.exec("diff", ["-uN", join(APPROVED_COPY, f), f], { cwd: root, timeout: 10_000 });
       if (r.code !== 0) text += r.stdout || "";
     }
-    return { files, text };
+    return { files, text, view };
   }
   /**
    * A change to the plan made by the human in the window (limits, pipeline). The click is the approval: only this change is written,
@@ -482,7 +487,7 @@ export default async function (pi: any) {
     if (planning?.active) { planning.active = false; planning.stage = "approve"; savePlanning(); }
     rmSync(abs(APPROVED_COPY), { recursive: true, force: true });
     for (const f of Object.keys(files)) { mkdirSync(dirname(abs(join(APPROVED_COPY, f))), { recursive: true }); cpSync(abs(f), abs(join(APPROVED_COPY, f))); }
-    log("approved", { files: Object.keys(files).length, bundles: plan?.bundles || [], revision: readEvents(root).filter((e) => e.event === "approved").length + 1 });
+    log("approved", { files: Object.keys(files).length, ...approvalView(root, Object.keys(files)).counts, bundles: plan?.bundles || [], revision: readEvents(root).filter((e) => e.event === "approved").length + 1 });
     return Object.keys(files).length;
   }
   async function doRun(ctx: any) {
@@ -607,7 +612,7 @@ export default async function (pi: any) {
         else if (msg.type === "testcheck") await runTestcheck(ctx);
         else if (msg.type === "replan") { planning = { active: true, idea: planning?.idea || plan?.name || "", stage: msg.stage || "contract", problems: [] }; savePlanning(); log("replan", { stage: planning.stage }); }
         else if (msg.type === "file-history") { recordMetrics(ctx); pushState({ fileHistory: { path: msg.path, rows: fileHistory(root, msg.path) } }); }
-        else if (msg.type === "doc") pushState({ doc: { path: msg.path, text: existsSync(abs(msg.path)) && !statSync(abs(msg.path)).isDirectory() ? readFileSync(abs(msg.path), "utf8").slice(0, 200_000) : "(does not exist yet)" } });
+        else if (msg.type === "doc") pushState({ doc: { path: msg.path, text: readDoc(root, msg.path) } });
         else if (msg.type === "limits-set") {
           // Limits are money and time, so they are the human's to set, at any time, from the window. The click is the approval:
           // only these numbers change in the plan, and the lock on plan.json is renewed for exactly that change.
@@ -956,7 +961,9 @@ export default async function (pi: any) {
   const ACCEPTED = "factory/.accepted";
   const stageFiles = (stage: string): string[] =>
     stage === "discovery" ? [DISCOVERY] : stage === "interview" ? ["factory/draft/DECISIONS.md"] : stage === "contract" ? ["factory/CONTRACT.md"] : stage === "tests" ? [...testFiles(root), ...(existsSync(abs(TESTS)) ? [TESTS] : [])]
-    : stage === "plan" ? [PLAN, ...productFiles().filter((f) => f.startsWith("tools/"))] : [];
+    : stage === "plan" ? [PLAN, ...productFiles().filter((f) => f.startsWith("tools/"))]
+    // A stage a flow adds (#89): what it `produces`, a folder file by file, so its documents are accepted and compared like the others.
+    : projectStageDocs(root, projectFlow(root, modeNow()).stages)[stage] || [];
   function recordAccepted(stage: string) {
     if (!planning) return;
     planning.accepted = planning.accepted || {};
