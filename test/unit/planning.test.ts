@@ -432,3 +432,23 @@ describe("a change to an existing project (#4)", () => {
     assert.deepEqual(await checkStage(dir, "plan", fakeExec({ "npm test": { code: 0, out: "" } })), []);
   });
 });
+
+describe("validatePlan: each required field on its own (mutation survivors on main)", () => {
+  const faults = (p: any) => validatePlan(validProject(p));
+  test("a budget without tokens, or without minutes, is refused", () => {
+    const need = 'plan.json needs "budget" with "minutes" and "tokens" (per milestone)';
+    assert.ok(faults(validPlan({ budget: { minutes: 5 } })).includes(need));
+    assert.ok(faults(validPlan({ budget: { tokens: 5 } })).includes(need));
+  });
+  test("a milestone missing only its goal, or only its gate, is refused", () => {
+    const base = validPlan();
+    const m = base.milestones[0];
+    assert.ok(faults({ ...base, milestones: [{ ...m, goal: "" }] }).some((x: string) => x.startsWith("A milestone lacks id, goal or gate")));
+    assert.ok(faults({ ...base, milestones: [{ ...m, gate: "" }] }).some((x: string) => x.startsWith("A milestone lacks id, goal or gate")));
+  });
+  test("a step missing only its goal, and a pipeline stage missing only its title, are refused", () => {
+    const base = validPlan(); const m = base.milestones[0];
+    assert.ok(faults({ ...base, milestones: [{ ...m, steps: [{ id: "s", goal: "", files: ["a.js"] }] }] }).includes(`${m.id}: a step lacks id, goal or files`));
+    assert.ok(faults({ ...base, pipeline: [{ id: "x", kind: "command", run: "true" }] }).some((x: string) => x.startsWith("A pipeline stage lacks id, title or kind")));
+  });
+});

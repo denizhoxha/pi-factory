@@ -6,29 +6,23 @@ import { fileURLToPath } from "node:url";
 import { tryoutFaults } from "./tryout.ts";
 import { pipelineOf } from "./build.ts";
 import { milestoneGraph, stageGraph } from "./graph.ts";
+import { flowFor } from "./flow.ts";
 import { bundleFaults, bundlePrompt, catalog, installBundles, installedBundles, selfTest } from "./bundles.ts";
 import { type Mode, baselineFaults, changeContractFaults, changePlanFaults, changeTestFiles, checkChangeTests, checkDiscovery, projectMode } from "./brownfield.ts";
 
 const TESTS_FILE = "factory/tests.json";
 const here = dirname(fileURLToPath(import.meta.url));
 export const PLANNING = "factory/planning.json";
-export const STAGES = [
-  { id: "discovery", title: "Discovery", prompt: "0-discovery.md", produces: "factory/DISCOVERY.md" },
-  { id: "interview", title: "Interview", prompt: "1-interview.md", produces: "factory/draft/DECISIONS.md" },
-  { id: "contract", title: "Contract", prompt: "2-contract.md", produces: "factory/CONTRACT.md" },
-  { id: "tests", title: "Acceptance tests", prompt: "3-tests.md", produces: "factory/acceptance/" },
-  { id: "testcheck", title: "Test the tests", prompt: "", produces: "" },
-  { id: "plan", title: "Plan", prompt: "5-plan.md", produces: "factory/plan.json" },
-  { id: "approve", title: "Approve", prompt: "", produces: "" },
-] as const;
-export type StageId = (typeof STAGES)[number]["id"];
-/** The stages of a mode: Discovery comes first for a change to an existing project, and only then. */
-export const stagesFor = (mode: Mode) => STAGES.filter((st) => mode === "change" || st.id !== "discovery");
-/** The prompt a stage sends. A change has its own versions of the interview, contract, tests and plan prompts. */
-export const promptFor = (stage: string, mode: Mode): string => {
-  const st = STAGES.find((x) => x.id === stage); if (!st?.prompt) return "";
-  return mode === "change" && st.id !== "discovery" ? st.prompt.replace(/\.md$/, "-change.md") : st.prompt;
-};
+/**
+ * The planning stages are data: flows/<id>/flow.json, resolved by flow.ts (issue #45). These are the stages of each mode,
+ * kept under their old names for the callers that predate flows.
+ */
+export const stagesFor = (mode: Mode) => flowFor(mode).stages;
+/** Every stage of either mode, Discovery first. */
+export const STAGES = flowFor("change").stages;
+export type StageId = string;
+/** The prompt a stage sends in a mode ("" for a stage that sends none). */
+export const promptFor = (stage: string, mode: Mode): string => flowFor(mode).stages.find((x) => x.id === stage)?.prompt || "";
 
 /** A project can replace any built-in prompt with its own copy in factory/stages/<file>. */
 export const promptPath = (file: string, root = "") => {
@@ -112,55 +106,89 @@ export const requirementIds = (contract: string) => [...new Set([...(section(con
 
 type Exec = (cmd: string, cwd: string, timeoutMs: number) => Promise<{ code: number; out: string }>;
 
-/** Problems that block leaving a stage. An empty list means the stage's output is acceptable to code; the human still decides. */
-export async function checkStage(root: string, stage: StageId, exec: Exec): Promise<string[]> {
-  const p: string[] = []; const mode = projectMode(root);
-  if (stage === "discovery") return checkDiscovery(root, exec);
-  if (stage === "interview") {
+type Ctx = { root: string; exec: Exec };
+/**
+ * One named check of a stage's output. `halts`: when it finds something, the stage's later checks do not run (they would
+ * only repeat it). `ifClean`: it runs only when the checks before it found nothing (it is slow, or needs a valid plan).
+ */
+export type Check = { about: string; run: (c: Ctx) => string[] | Promise<string[]>; halts?: boolean; ifClean?: boolean };
+const sectionFaults = (c: string, heads: string[]) => heads.filter((h) => section(c, h) === null).map((h) => `CONTRACT.md has no "## ${h}" section`);
+const contract = (root: string) => read(root, "factory/CONTRACT.md");
+const planJson = (root: string): any => { try { return JSON.parse(read(root, "factory/plan.json")); } catch { return null; } };
+/** The checks a flow's stages name, by name. Each is code: deterministic, no model. */
+export const CHECKS: Record<string, Check> = {
+  discovery: { about: "DISCOVERY.md has its sections, and the install, build and test commands it found really run", run: ({ root, exec }) => checkDiscovery(root, exec) },
+  decisions: { about: "DECISIONS.md has decisions, out of scope, anti-goals and no open questions", run: ({ root }) => {
     const d = read(root, "factory/draft/DECISIONS.md");
     if (!d) return ["factory/draft/DECISIONS.md does not exist yet"];
+    const p: string[] = [];
     for (const h of ["Decisions", "Out of scope", "Anti-goals", "Open questions"]) if (section(d, h) === null) p.push(`DECISIONS.md has no "## ${h}" section`);
     const open = section(d, "Open questions");
     if (open && !/^\W*none\W*$/i.test(open)) p.push("Open questions are left: answer them or move them out of scope");
     if ((section(d, "Decisions") || "").split("\n").filter((l) => /^\s*\d+[.)]/.test(l)).length < 3) p.push("Fewer than 3 numbered decisions");
-  }
-  if (stage === "contract") {
-    const c = read(root, "factory/CONTRACT.md");
-    if (!c) return ["factory/CONTRACT.md does not exist yet"];
-    for (const h of ["Problem", ...(mode === "change" ? [] : ["Solution"]), "Requirements", "Seams", "Decisions", "Out of scope"]) if (section(c, h) === null) p.push(`CONTRACT.md has no "## ${h}" section`);
-    if (mode === "change") p.push(...changeContractFaults(c));
-    const ids = requirementIds(c);
+    return p;
+  } },
+  "contract-exists": { about: "CONTRACT.md exists", halts: true, run: ({ root }) => (contract(root) ? [] : ["factory/CONTRACT.md does not exist yet"]) },
+  "contract-sections": { about: "CONTRACT.md has Problem, Solution, Requirements, Seams, Decisions and Out of scope",
+    run: ({ root }) => sectionFaults(contract(root), ["Problem", "Solution", "Requirements", "Seams", "Decisions", "Out of scope"]) },
+  "contract-sections-change": { about: "CONTRACT.md has Problem, Requirements, Seams, Decisions and Out of scope",
+    run: ({ root }) => sectionFaults(contract(root), ["Problem", "Requirements", "Seams", "Decisions", "Out of scope"]) },
+  "contract-change": { about: "CONTRACT.md says what changes and what must not change", run: ({ root }) => changeContractFaults(contract(root)) },
+  "requirements-numbered": { about: "At least 3 requirements, numbered R1, R2, … without gaps", run: ({ root }) => {
+    const ids = requirementIds(contract(root)); const p: string[] = [];
     if (ids.length < 3) p.push(`Only ${ids.length} numbered requirements (R1., R2., …)`);
     ids.forEach((id, i) => { if (id !== `R${i + 1}`) p.push(`Requirement numbering jumps at ${id} (expected R${i + 1})`); });
-    const vague = c.split("\n").map((l, i) => [l, i + 1] as const).filter(([l]) => /\b(TBD|TODO|etc\.|and so on|as needed|if possible)\b/i.test(l));
-    for (const [l, n] of vague.slice(0, 5)) p.push(`CONTRACT.md:${n} is vague: "${l.trim().slice(0, 70)}"`);
-    for (const line of (section(c, "Requirements") || "").split("\n").filter((l) => /^\s*(?:[-*]\s*)?\**R\d+/.test(l)))
-      if (!/[`"“]|→|->|=>|\be\.g\.|: \S|\b(results? in|returns?|becomes?|equals?|equal to|shows?|is \d)/i.test(line)) p.push(`${line.match(/R\d+/)![0]} has no concrete example (input → output)`);
-  }
-  if (stage === "tests" && mode === "change") return checkChangeTests(root, requirementIds(read(root, "factory/CONTRACT.md")), exec);
-  if (stage === "tests") {
-    const files = testFiles(root); const ids = requirementIds(read(root, "factory/CONTRACT.md"));
-    if (!files.length) return ["No test files in factory/acceptance/ (name them m1-<topic>.test.mjs)"];
-    const all = files.map((f) => read(root, f)).join("\n");
-    for (const id of ids) if (!new RegExp(`\\[${id}\\]`).test(all)) p.push(`${id} has no test (put [${id}] in a test name)`);
-    for (const f of files) {
+    return p;
+  } },
+  "contract-not-vague": { about: "No TBD, TODO, etc. or as needed in CONTRACT.md", run: ({ root }) => contract(root).split("\n").map((l, i) => [l, i + 1] as const)
+    .filter(([l]) => /\b(TBD|TODO|etc\.|and so on|as needed|if possible)\b/i.test(l)).slice(0, 5).map(([l, n]) => `CONTRACT.md:${n} is vague: "${l.trim().slice(0, 70)}"`) },
+  "requirements-examples": { about: "Every requirement has a concrete example (input → output)", run: ({ root }) =>
+    (section(contract(root), "Requirements") || "").split("\n").filter((l) => /^\s*(?:[-*]\s*)?\**R\d+/.test(l))
+      .filter((line) => !/[`"“]|→|->|=>|\be\.g\.|: \S|\b(results? in|returns?|becomes?|equals?|equal to|shows?|is \d)/i.test(line)).map((line) => `${line.match(/R\d+/)![0]} has no concrete example (input → output)`) },
+  "tests-change": { about: "The change's tests are in the project's own runner, cover every requirement, and fail before the change", run: ({ root, exec }) => checkChangeTests(root, requirementIds(contract(root)), exec) },
+  "tests-exist": { about: "There are acceptance tests", halts: true, run: ({ root }) => (testFiles(root).length ? [] : ["No test files in factory/acceptance/ (name them m1-<topic>.test.mjs)"]) },
+  "tests-cover-requirements": { about: "Every requirement has a test that names it ([R1])", run: ({ root }) => {
+    const all = testFiles(root).map((f) => read(root, f)).join("\n");
+    return requirementIds(contract(root)).filter((id) => !new RegExp(`\\[${id}\\]`).test(all)).map((id) => `${id} has no test (put [${id}] in a test name)`);
+  } },
+  "tests-fail-first": { about: "Every test file is valid and fails while nothing is built", run: async ({ root, exec }) => {
+    const p: string[] = [];
+    for (const f of testFiles(root)) {
       const syn = await exec(`node --check '${f}'`, root, 20_000);
       if (syn.code !== 0) { p.push(`${f}: syntax error: ${syn.out.split("\n").find((l) => /Error/.test(l)) || ""}`); continue; }
       if (isSlow(root, f)) continue;
       const r = await exec(`node '${f}'`, root, 120_000);
       if (r.code === 0) p.push(`${f} passes although nothing is implemented, so it tests nothing`);
     }
+    return p;
+  } },
+  // The plan's bundles are copied into tools/bundle/ now, so what the human approves is what the run will use.
+  "plan-bundles": { about: "The plan's bundles exist and are copied into tools/bundle/", run: ({ root }) => installBundles(root, planJson(root), catalog()) },
+  "plan-valid": { about: "plan.json is valid: milestones, gates, steps, files, pipeline, capabilities", run: ({ root }) => validatePlan(root) },
+  // A built-in bundle is tested in pi-factory's CI; a bundle from elsewhere proves its examples here, before approval.
+  "bundle-self-test": { about: "Every bundle from outside pi-factory passes its own examples", ifClean: true, run: async ({ root, exec }) => {
+    const p: string[] = [];
+    for (const b of installedBundles(root, planJson(root)).filter((x) => x.source === "external")) p.push(...await selfTest(root, b, exec));
+    return p;
+  } },
+  // New plans say how a person tries the result; older approved plans without it still run (the harness then goes by the files).
+  "plan-tryout": { about: "plan.json says how a person tries the result", run: ({ root }) =>
+    (planJson(root) && planJson(root).tryout === undefined ? ['plan.json has no "tryout": say how a person starts and tries the finished product (kind web, api, cli or none)'] : []) },
+  "plan-baseline": { about: "The existing suite (the baseline) is green before the change", ifClean: true, run: ({ root, exec }) => baselineFaults(root, exec) },
+};
+
+/** Problems that block leaving a stage: its flow's checks, in order. An empty list means the output is acceptable to code; the human still decides. */
+export async function checkStage(root: string, stage: StageId, exec: Exec): Promise<string[]> {
+  const st = flowFor(projectMode(root)).stages.find((s) => s.id === stage);
+  const p: string[] = [];
+  for (const name of st?.checks || []) {
+    const c = CHECKS[name];
+    if (!c) { p.push(`the flow names the check "${name}", which does not exist`); continue; }
+    if (c.ifClean && p.length) continue;
+    const found = await c.run({ root, exec });
+    p.push(...found);
+    if (c.halts && found.length) break;
   }
-  if (stage === "plan") {
-    // The plan's bundles are copied into tools/bundle/ now, so what the human approves is what the run will use.
-    let pj: any = null; try { pj = JSON.parse(read(root, "factory/plan.json")); } catch { /* reported by validatePlan */ }
-    p.push(...installBundles(root, pj, catalog()));
-    p.push(...validatePlan(root));
-    // A built-in bundle is tested in pi-factory's CI; a bundle from elsewhere proves its examples here, before approval.
-    if (!p.length) for (const b of installedBundles(root, pj).filter((x) => x.source === "external")) p.push(...await selfTest(root, b, exec));
-    // New plans say how a person tries the result; older approved plans without it still run (the harness then goes by the files).
-    try { if (JSON.parse(read(root, "factory/plan.json")).tryout === undefined) p.push('plan.json has no "tryout": say how a person starts and tries the finished product (kind web, api, cli or none)'); } catch { /* reported above */ } 
-    if (mode === "change" && !p.length) p.push(...await baselineFaults(root, exec)); }
   return p;
 }
 
