@@ -18,7 +18,9 @@
     "flow.ts",
     "flowview.ts",
     "treeguard.ts",
-    "packs.ts"
+    "packs.ts",
+    "flows/bmad/import.mjs",
+    "flows/bmad/pack-check.mjs"
   ],
   "ratchet": {
     "index.ts": {

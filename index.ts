@@ -954,7 +954,11 @@ export default async function (pi: any) {
     // The starter is the base bundle (bundles/js-plain): its linter becomes tools/lint.mjs, its keys go into plan.json.
     mkdirSync(abs("tools"), { recursive: true });
     if (!existsSync(abs("tools/lint.mjs"))) cpSync(join(BUILTIN, BASE, "lint.mjs"), abs("tools/lint.mjs"));
-    if (!existsSync(abs(PLAN))) {
+    // A converter stage (#43 slot 9, e.g. the bmad pack's import) may have written plan.json already, with its milestones:
+    // the starter then fills in only the keys that plan lacks, and never replaces what the converter wrote.
+    let own: any = null;
+    if (existsSync(abs(PLAN))) { try { own = JSON.parse(readFileSync(abs(PLAN), "utf8")); } catch { own = undefined; } }
+    if (own !== undefined && !(own && own.lint)) {
       const starter = starterKeys();
       const skeleton = { name: folderName(), contract: "factory/CONTRACT.md",
         approved: ["factory/CONTRACT.md", "factory/plan.json", "factory/acceptance/**", "tools/**"], locked: ["factory/**", "tools/**"],
@@ -966,7 +970,7 @@ export default async function (pi: any) {
         Object.assign(skeleton, { mode: "change", baseline: ch.baseline, approved: [...skeleton.approved, ...ch.approved], locked: [...skeleton.locked, ...ch.locked],
           commands: { ...skeleton.commands, ...ch.commands }, rules: [...ch.rules, ...skeleton.rules] });
       }
-      writeFileSync(abs(PLAN), JSON.stringify(skeleton, null, 2) + "\n");
+      writeFileSync(abs(PLAN), JSON.stringify({ ...skeleton, ...(own || {}) }, null, 2) + "\n");
     }
     loadPlanOnly(); log("starter-installed", { files: ["tools/lint.mjs", PLAN] });
   }
@@ -1236,7 +1240,7 @@ export default async function (pi: any) {
   /** One read-only look by the stage's agent. `extra` tells it what kind of look this is. */
   async function look(m: Milestone, st: StageDef, label: string, pl: Place, extra: string): Promise<{ ok: boolean; text: string }> {
     const prompt = stagePrompt(st.prompt || "review.md", { id: m.id, goal: m.goal, contract: plan!.contract, gate: m.gate, range: changeRange(m, pl) }, root) + extra;
-    const r = await slots.run(() => runPi(prompt, { PI_FACTORY_READONLY: "1" }, `${m.id}/${st.id}`, 15, pl.dir, { role: "reviewer", milestone: m.id, stage: st.id, step: label }));
+    const r = await slots.run(() => runPi(prompt, { PI_FACTORY_READONLY: "1" }, `${m.id}/${st.id}`, 15, pl.dir, { role: "reviewer", milestone: m.id, stage: st.id, step: label, skills: st.skills }));
     tokensOut += r.tokensOut;
     const must = mustLines(r.text).length, notes = noteLines(r.text).length;
     r.rec.verdict = r.code !== 0 ? "failed" : must ? `${must} must-fix` : notes ? `${notes} note${notes > 1 ? "s" : ""}` : "ok"; saveRec(root, r.rec);
@@ -2111,9 +2115,11 @@ export default async function (pi: any) {
         if (ctx.hasUI && !win) { try { await openWindow(ctx); } catch { /* no window: questions fall back to the terminal */ } }
         // --change / --product override what the folder looks like: a change to this project, or a new product.
         // --flow <id@version> plans with another flow than the mode's own (#46).
-        const fl = /^--flow\s+(\S+)\s*/.exec(rest); const after = fl ? rest.slice(fl[0].length) : rest;
-        const flag = /^--(change|product)\b\s*/.exec(after);
-        return startPlanning(flag ? after.slice(flag[0].length) : after, ctx, flag ? (flag[1] === "change" ? "change" : "new") : undefined, fl?.[1]);
+        // The flags may come in any order (#69); the idea is what follows them.
+        let after = rest; let flowArg: string | undefined; let modeArg: Mode | undefined;
+        for (let m: RegExpExecArray | null; (m = /^--(flow\s+(\S+)|change\b|product\b)\s*/.exec(after)); after = after.slice(m[0].length))
+          if (m[2]) flowArg = m[2]; else modeArg = m[1] === "change" ? "change" : "new";
+        return startPlanning(after, ctx, modeArg, flowArg);
       }
       if (cmd === "restart") {
         if (!planning?.idea) return ctx.ui.notify("factory: nothing to restart (use /factory new <idea>)", "warning");
