@@ -1,0 +1,8 @@
+{
+  "id": "acme-bmad",
+  "version": "1.0.0",
+  "title": "ACME ships (BMad-based)",
+  "description": "ACME's way of shipping, planned with the BMad Method: an intake brief with a tracker ticket id feeds numbered contract requirements, the plan carries an architecture note with a Data protection section and stories as tested requirements, a security engineer signs off before approval, every touched source file carries the ACME licence header, a second-person review record is required before the delivery commit, and each delivered story appends a line to the release notes. Manual QA is an added human pass on top of the gates, never a replacement, and no stage (including hotfixes) skips approval or review.",
+  "extends": "bmad@7.2.1",
+  "selfTest": "node {pack}/self-test.mjs"
+}

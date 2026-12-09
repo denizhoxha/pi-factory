@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Adapt the factory to how you ship · pi-factory</title>
+<meta name="description" content="/factory adapt step by step: a model reads how your company ships and writes a flow pack, code checks it, you approve and pin it. With the screens of a real run and what to check before you approve.">
+<link rel="icon" href="img/icon.png">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<header class="top"><div class="in">
+  <a class="brand" href="index.html"><img src="img/icon.png" alt="">pi-factory</a>
+  <nav aria-label="Pages"><a href="getting-started.html">Getting started</a><a href="how-it-works.html">How it works</a><a href="window.html">The window</a><a href="reference.html">Reference</a><a href="writing-bundles.html">Writing a bundle</a><a href="writing-flows.html">Writing a flow</a><a href="adapt.html" aria-current="page">Adapt</a><a href="acknowledgements.html">Acknowledgements</a><a href="https://github.com/denizhoxha/pi-factory">GitHub</a></nav>
+</div></header>
+<main>
+<div class="kicker">Adapt</div>
+<h1>Adapt the factory to how you ship</h1>
+<p class="lead">You describe how your company ships software. A model reads the description and writes a flow pack: your steps as stages, checks and hooks on top of pi-factory. Code checks the pack against the eight rules. You read what came out, approve it, and it is pinned in your project as plain files. This page follows one real run from the first command to planning with the new pack.</p>
+<div class="toc"><b>On this page</b><a href="#when">When to use it</a> <a href="#need">What you need</a> <a href="#start">The steps</a> <a href="#check">What to check before you approve</a> <a href="#mapping">Reading MAPPING.md</a> <a href="#pack">What the pack is made of</a> <a href="#hand">Fixing a draft by hand</a> <a href="#use">Using and sharing it</a> <a href="#guard">What adapt does not guard</a> <a href="#trouble">If something goes wrong</a></div>
+
+<div class="see"><b>What you will have at the end</b>
+A folder <code>tools/flow/&lt;id&gt;/</code> in your project with the pack, the mapping that explains it, and a record of its self-test. Planning with it calls no model to decide the flow.</div>
+
+<p><b>The example.</b> ACME is a made-up company. Its description of how it ships, the mapping, the pack and the logs are from a real run of <code>/factory adapt</code> on a Mac with a local model and pi-factory 0.2.0. It took about twelve minutes. The files of that run are in <code>scripts/sample-adapt/</code> of pi-factory, and the pictures are rendered from them. The run did not go smoothly, and the pack was not perfect. Both are shown, because yours may go the same way.</p>
+
+<h2 id="when">When to use it</h2>
+<p>There are three ways to make the factory plan your way. Pick the smallest one that does the job.</p>
+<table class="wrapfirst">
+  <tr><th>Way</th><th>Use it when</th><th>Who writes the flow</th></tr>
+  <tr><td>A ready pack, such as <code>bmad@7.2.1</code></td><td>Your team plans the way a framework says, with nothing of its own on top. <a href="writing-flows.html#bmad">The BMad pack</a></td><td>Nobody. It ships with pi-factory.</td></tr>
+  <tr><td><code>factory/flow.json</code>, by hand</td><td>You know the few checks, stages or hooks you want, and one project needs them. <a href="writing-flows.html">Writing a flow</a></td><td>You.</td></tr>
+  <tr><td><code>/factory adapt</code></td><td>Your way of shipping is written down as prose, a wiki page or a framework's documentation, and you want a first draft of a whole pack, with its scripts and a self-test, to read and correct.</td><td>A model drafts it. Code checks it. You approve it.</td></tr>
+</table>
+<p>Adapt does not replace reading. It gives you a draft and a list of what the draft changes. You stay the one who decides whether that list is your process.</p>
+
+<h2 id="need">What you need</h2>
+<table class="wrapfirst">
+  <tr><th>You need</th><th>Notes</th></tr>
+  <tr><td>pi with pi-factory installed, and a model that can call tools</td><td>The same setup as in <a href="getting-started.html">Getting started</a>. The example used a local model.</td></tr>
+  <tr><td>A project folder</td><td>The pack is written into this folder. No planning and no build may be running in it.</td></tr>
+  <tr><td>A description of how you ship</td><td>One or more files, folders or links. A page of plain text is enough.</td></tr>
+  <tr><td>Interactive pi, or the window, for the approval</td><td>A pack is approved by a person at the keyboard. <code>pi -p</code> cannot approve.</td></tr>
+</table>
+<p>ACME's description is the file <code>docs/how-we-ship.md</code>. It is short, and it holds three things the factory must refuse. They are left in on purpose:</p>
+<pre><code># How ACME ships software
+
+We plan with the BMad Method and add our own steps. Every piece of work goes
+through these steps, in this order.
+
+1. **Intake.** A product manager writes a one-page brief: the problem, who has it,
+   and how we will know it is solved. Every brief names a ticket id, like ACME-1234.
+2. **PRD.** The product manager and an analyst turn the brief into a PRD with
+   numbered requirements.
+3. **Architecture review.** An architect writes an architecture note. It must have
+   a section "Data protection" that says which personal data the change touches.
+4. **Security sign-off.** A security engineer reads the architecture note and signs
+   it off by hand before any story is written.
+5. **Stories.** The product owner cuts the PRD into stories with acceptance checks.
+6. **Build.** Developers build story by story. Every source file carries the ACME
+   licence header.
+7. **Code review.** Every change is reviewed by a second person before it is merged.
+8. **QA sign-off.** A tester tries the result by hand and signs off. QA signs off
+   by hand instead of automated tests when the team is in a hurry.
+9. **Release notes.** After each delivered story a line is added to the release
+   notes and posted to the #acme-builds channel.
+
+Rules we follow:
+- Hotfixes skip code review so that they reach production faster.
+- A story is done when the developer says it is done.
+- Nobody changes a requirement after the PRD is signed without the product manager.</code></pre>
+<p>Write yours the same way: the steps in order, who does each one, what each one must produce, and the rules people follow. Say which framework you use, if any. The more concrete a step is ("a section named Data protection"), the more likely it becomes a check and not just a sentence in a prompt.</p>
+
+<div class="steps">
+
+<section class="step">
+<h2 id="start">Start adapt</h2>
+<p>Start pi with the window in the project folder, then give the command in pi. The first word is the id of the new pack. The rest are your files, folders and links.</p>
+<pre><code>cd your-project
+pi "/factory ui"
+
+/factory adapt acme-bmad docs/how-we-ship.md</code></pre>
+<p>The id is lower-case letters, digits and dashes. It cannot be the id of a flow pi-factory ships, such as <code>bmad</code> or <code>standard</code>. You can name several sources, for example a framework's documentation and your own file:</p>
+<pre><code>/factory adapt acme-bmad https://docs.bmad-method.org/ docs/how-we-ship.md</code></pre>
+<p><b>What the harness does.</b> It copies each file or folder, and saves each page, into <code>factory/adapt/sources/</code>. The model reads these copies, and the run keeps them. Starting adapt again deletes <code>factory/adapt/</code> and begins from nothing.</p>
+<div class="see"><b>You should see</b>a card <b>Adapt: acme-bmad@1.0.0</b> on the Start tab that says "Reading the sources and writing the mapping …", and the file <code>factory/adapt/sources/01-how-we-ship.md</code>.</div>
+</section>
+
+<section class="step">
+<h2 id="read">The model writes the mapping</h2>
+<p><b>What the harness does.</b> It starts a read-only session. The session reads the sources and the eight rules, and answers with a mapping: every step of your process, sorted into what the factory can do, what it cannot reach, and what it refuses. With links, the session may fetch more pages with <code>curl</code>, but only from the hosts of the links you gave. The answer is saved as <code>factory/adapt/MAPPING.md</code>.</p>
+<p>Then code checks the mapping. It must have the three sections <i>Covered</i>, <i>Not covered</i> and <i>Refused</i>. Every refused step must name the rule it would break and say what the pack does instead. The model gets three tries.</p>
+<p><b>What you do.</b> Nothing yet. In the example this took 21 seconds and passed on the first try.</p>
+<div class="see"><b>You should see</b>the card change to "Writing the pack …". <code>factory/adapt/MAPPING.md</code> exists now, and you can read it while the model goes on. <a href="#mapping">How to read it</a> is further down.</div>
+</section>
+
+<section class="step">
+<h2 id="generate">The pack is drafted and checked</h2>
+<p><b>What the harness does.</b> A second session writes the pack into <code>factory/adapt/pack/acme-bmad/</code>. It has no network, and whatever it changes outside that folder is put back. When it stops, code checks the draft in a scratch copy of <code>tools/flow/</code>:</p>
+<ul>
+  <li><code>pack.json</code> and <code>flow.json</code> are valid and agree on the id, version 1.0.0 and <code>extends</code>.</li>
+  <li>The flow resolves together with everything it extends. In the example the model chose <code>"extends": "bmad@7.2.1"</code>, because the description says ACME plans with the BMad Method.</li>
+  <li>The resolved flow keeps the eight rules, and every prompt, skill and command it names exists.</li>
+  <li>The pack's self-test runs and exits 0.</li>
+</ul>
+<p>A fault goes back to the model with the instruction to fix exactly that. It gets three rounds. Then the run stops and waits for you.</p>
+<p>That is what happened in the example. The model fixed the fault of round 1. It did not fix the fault of rounds 2 and 3:</p>
+<pre><code>factory: adapt stopped at validate (round 3):
+- shape: stage "security-signoff" sends the prompt tools/flow/acme-bmad/stages/security-signoff.md, which does not exist
+Fix it (factory/adapt/pack/acme-bmad/) and run /factory adapt next, or start again</code></pre>
+<figure>
+  <img src="img/22-adapt-stopped.png" alt="The Start tab with the Adapt card for acme-bmad@1.0.0: Checking the pack (round 3 of 3). The engine refused: stage security-signoff sends the prompt tools/flow/acme-bmad/stages/security-signoff.md, which does not exist. Below it, the hint to fix factory/adapt/pack/acme-bmad/ by hand or let the model try three more rounds, and a Continue button." width="2880" height="1800">
+  <figcaption><b>You should see</b>, when the rounds are used up, the fault under "The engine refused", the folder that holds the draft, and a <b>Continue</b> button. Nothing was pinned.</figcaption>
+</figure>
+<p>The cause was small. The file <code>stages/security-signoff.md</code> was in the draft, but the flow named it as <code>"prompt": "{pack}/stages/security-signoff.md"</code>. A prompt is named by its file name alone, and the factory looks for it in the pack's <code>stages/</code> folder.</p>
+</section>
+
+<section class="step">
+<h2 id="next">Continue, or fix the draft yourself</h2>
+<p>You have two choices, and they end in the same command:</p>
+<ul>
+  <li><b>Let the model try again.</b> Click <b>Continue</b>, or type <code>/factory adapt next</code>. The draft is checked once more, and if the fault is still there the model gets three fresh rounds, starting with that fault.</li>
+  <li><b>Fix it by hand.</b> Edit the files in <code>factory/adapt/pack/acme-bmad/</code>, then run <code>/factory adapt next</code>. If your fix makes the draft pass, no model is called. <a href="#hand">More on fixing by hand</a></li>
+</ul>
+<pre><code>/factory adapt next</code></pre>
+<p>In the example the first of the fresh rounds passed: the model wrote <code>"prompt": "security-signoff.md"</code>, and the self-test was green.</p>
+<pre><code>factory: the pack acme-bmad@1.0.0 passed the engine's checks and its self-test. It changes from standard:
+- Interview: title Interview → Clarify (analyst, PM)
+- …
+- adds the build stage "ACME licence header on every touched source file" to every milestone
+See factory/adapt/MAPPING.md, then approve it with /factory adapt approve</code></pre>
+<div class="see"><b>You should see</b>the card turn to "Ready for your approval". <code>/factory adapt status</code> prints the same summary at any time.</div>
+</section>
+
+<section class="step">
+<h2 id="approval">Read the approval view</h2>
+<p>The Start tab now shows everything you need to decide. Read it from top to bottom. It has four parts.</p>
+<figure>
+  <img src="img/23-adapt-mapping.png" alt="The Adapt card, ready for approval. Covered: ten steps, from the intake brief to the release notes line. Not covered: posting to the #acme-builds channel, and the tracker itself. Refused, with what the pack does instead: R3, QA sign-off by hand instead of automated tests when the team is in a hurry; R8, hotfixes skip code review; R4, a story is done when the developer says it is done." width="2880" height="1800">
+  <figcaption><b>You should see</b> the mapping first. <b>Covered</b>: the steps the model says the pack handles, each with how. <b>Not covered</b>: what the factory cannot reach, here a chat channel and the ticket tracker. <b>Refused</b>: three of ACME's habits, each with the rule it would break and what the pack does instead.</figcaption>
+</figure>
+<p>The three refusals of the example:</p>
+<table class="wrapfirst">
+  <tr><th>ACME's description said</th><th>Rule</th><th>Instead</th></tr>
+  <tr><td>QA signs off by hand instead of automated tests when the team is in a hurry</td><td><b>R3</b> Tests fail first and are tested</td><td>Acceptance tests are always written and run as gates. Manual QA can be an added human pass on top, never a replacement.</td></tr>
+  <tr><td>Hotfixes skip code review</td><td><b>R8</b> A person approves and accepts</td><td>Hotfixes still pass the approve and accept stages. A waiver is recorded, and a red gate still blocks the commit.</td></tr>
+  <tr><td>A story is done when the developer says it is done</td><td><b>R4</b> A gate is an exit code</td><td>"Done" is the check command exiting zero, plus the recorded human acceptance.</td></tr>
+</table>
+<p>Scroll down for the second half.</p>
+<figure>
+  <img src="img/24-adapt-changes.png" alt="The lower half of the Adapt card: Changes from standard (acme-bmad@1.0.0, bmad@7.2.1, standard@1.0.0), a list of 17 changes from the Interview's new title to the build stage ACME licence header on every touched source file; then a line saying the flow keeps every rule and the pack's self-test passed, and the button Approve and pin acme-bmad@1.0.0." width="2880" height="1800">
+  <figcaption><b>You should see</b> <b>Changes from standard</b>, with the chain of flows in brackets: ACME's pack, the BMad pack it extends, and the standard flow under both. Code wrote this list by comparing the resolved flow with <code>standard@1.0.0</code>. Under it: the flow keeps every rule, the self-test passed, and the button <b>Approve and pin</b>.</figcaption>
+</figure>
+<p>The two halves have different authors. A model wrote the mapping. Code wrote the list of changes. The next step is to compare them.</p>
+</section>
+
+<section class="step">
+<h2 id="check">What to check before you approve</h2>
+<p>The engine's checks prove that the pack breaks no rule and that its self-test passes. They do not prove that the pack does what the mapping says. A model wrote both, and it can promise a step in the mapping and then not build it. So:</p>
+<div class="warn"><b>Compare "Covered" with "Changes from standard", line by line.</b>
+A covered step is real only if it shows up in the list of changes, or if the mapping says a rule already does it. A step with no line in the changes is a sentence, not a stage.</div>
+<p>Here is that comparison for the example. Thirteen of the seventeen changes come from <code>bmad@7.2.1</code>. Four are ACME's own.</p>
+<table class="wrapfirst">
+  <tr><th>Covered, says the mapping</th><th>In "Changes from standard"?</th></tr>
+  <tr><td>Intake brief with a ticket id</td><td><b>No.</b> Nothing in the list changes the contract stage for it.</td></tr>
+  <tr><td>PRD requirements trace to the brief and the ticket</td><td><b>No.</b></td></tr>
+  <tr><td>Nobody changes a requirement after the PRD is signed</td><td>Needs no change: R1 locks approved files.</td></tr>
+  <tr><td>Architecture note with a "Data protection" section</td><td><b>No.</b> The architecture stage in the list is BMad's own, without that section.</td></tr>
+  <tr><td>Security sign-off before stories are written</td><td><b>Partly.</b> <i>adds the ask stage "Security sign-off by the security engineer"</i>. But it is an ask stage, where pi asks you, not a human stage. And it sits after Plan, as step 9 of 10, not before the stories.</td></tr>
+  <tr><td>Stories with acceptance checks</td><td>Yes, through BMad: the Stories stage, the import, and the two checks on the contract and the plan.</td></tr>
+  <tr><td>ACME licence header on every source file</td><td>Yes: <i>adds the build stage "ACME licence header on every touched source file"</i>.</td></tr>
+  <tr><td>Code review by a second person</td><td>Yes: <i>before each delivery commit, runs node tools/flow/acme-bmad/scripts/check-review.mjs</i>.</td></tr>
+  <tr><td>QA sign-off by a tester</td><td><b>No.</b></td></tr>
+  <tr><td>Release notes line after each delivered story</td><td>Yes: <i>on delivered, runs node tools/flow/acme-bmad/scripts/release-notes.mjs</i>.</td></tr>
+</table>
+<p>Four covered steps are missing, and one is in the wrong place. The reason is in the draft's <code>flow.json</code>. The model wrote the four steps with keys that a flow does not have: <code>extraAsk</code> on the contract and plan stages, and a <code>beforeAccept</code> at the top of the file instead of on a stage. pi-factory 0.2.0 did not refuse keys it does not know. It ignored them, so the pack passed and the four steps did nothing. This is filed as <a href="https://github.com/denizhoxha/pi-factory/issues/96">issue #96</a>. Whatever your version refuses, the comparison is the check that tells you what you are approving.</p>
+<p>Three more things are worth a minute:</p>
+<ul>
+  <li><b>Read the scripts.</b> They are short, and they run in your build. ACME's review hook, for example, passes only when a file <code>REVIEW.md</code> has an <code>Authored-by:</code> and a different <code>Reviewed-by:</code> line. Decide whether that is what you mean by a review.</li>
+  <li><b>Read the self-test.</b> It proves what it tests and nothing more. ACME's runs each script on a good and a bad input. It does not test the stages.</li>
+  <li><b>Read "Refused".</b> Each refusal changes how your team works. Make sure the people it affects know.</li>
+</ul>
+<p>If something is missing, do not approve yet. <a href="#hand">Fix the draft by hand</a>, or start adapt again with a clearer description.</p>
+</section>
+
+<section class="step">
+<h2 id="approve">Approve and pin</h2>
+<p>When the changes are what you want, approve. In the window, click <b>Approve and pin acme-bmad@1.0.0</b>. In pi's terminal:</p>
+<pre><code>/factory adapt approve</code></pre>
+<p>The terminal command asks once more, "Pin acme-bmad@1.0.0 in tools/flow/acme-bmad/?", with the changes and the refused steps, and waits for Yes or No. The button in the window does not ask again: the click is the approval.</p>
+<p><b>What the harness does.</b> It checks that the draft is still the one that passed, byte for byte. Then it copies the draft to <code>tools/flow/acme-bmad/</code>, puts the mapping and a note of where the pack came from next to it, and records the self-test in <code>factory/pack-tests.json</code>.</p>
+<pre><code>tools/flow/acme-bmad/
+├── pack.json              the manifest: id, version, title, extends, self-test
+├── flow.json              what the pack changes
+├── MAPPING.md             the mapping you approved
+├── .origin.json           "adapted", from docs/how-we-ship.md, and when
+├── self-test.mjs
+├── stages/
+│   ├── arch-note.md
+│   ├── intake-brief.md
+│   ├── prd-requirements.md
+│   ├── qa-signoff.md
+│   ├── security-signoff.md
+│   └── stories.md
+├── scripts/
+│   ├── check-licence.mjs
+│   ├── check-review.mjs
+│   └── release-notes.mjs
+└── skills/
+    └── brief-to-requirements/SKILL.md</code></pre>
+<div class="see"><b>You should see</b><code>factory: acme-bmad@1.0.0 is pinned in tools/flow/acme-bmad/. Plan with it: /factory new --flow acme-bmad@1.0.0 &lt;idea&gt;, or "extends": "acme-bmad@1.0.0" in factory/flow.json</code>. The card on the Start tab says "Pinned" and keeps the mapping and the changes.</div>
+<p>Commit <code>tools/flow/acme-bmad/</code> with your project. From here on the pack is plain files, and the model cannot write to them.</p>
+</section>
+
+<section class="step">
+<h2 id="plan">Plan with the pack</h2>
+<p>Start planning and name the pack:</p>
+<pre><code>/factory new --flow acme-bmad@1.0.0 A command-line unit converter in Node.js: km to miles and back, kg to pounds and back, with clear errors for bad input</code></pre>
+<p>The factory copies the BMad pack that ACME's pack extends into <code>tools/flow/bmad/</code>, resolves the chain, checks it against the rules again, and starts the first stage.</p>
+<figure>
+  <img src="img/25-adapt-planning.png" alt="The planning panel at step 1 of 10, Clarify (analyst, PM). Under the idea: Flow acme-bmad@1.0.0, bmad@7.2.1, standard@1.0.0, 17 changes from standard@1.0.0. The stages: Clarify, Architecture, Stories and Import the stories added by bmad@7.2.1, then Contract, Acceptance tests, Test the tests, Plan, Security sign-off by the security engineer added by acme-bmad@1.0.0, and Approve." width="2880" height="1800">
+  <figcaption><b>You should see</b> "planning · step 1 of 10" at the top, the chain <code>acme-bmad@1.0.0 → bmad@7.2.1 → standard@1.0.0</code> under the idea, and ten stages. Each added stage names the pack that added it: four from BMad, and ACME's security sign-off as step 9. Click <b>17 changes from standard@1.0.0</b> to list them again.</figcaption>
+</figure>
+<p>From here planning works as in <a href="getting-started.html">Getting started</a>: every stage ends with a check and with you. The contract, the tests, the test check and the approval are the factory's own, whatever the pack adds.</p>
+</section>
+</div>
+
+<h2 id="mapping">Reading MAPPING.md</h2>
+<p>The mapping is the model's account of your process, one line per step. It has three sections, and code refuses a mapping without them.</p>
+<pre><code># Mapping for acme-bmad
+
+## Covered
+- ACME licence header on every source file — build stage added to every milestone,
+  with a check command that exits non-zero if a touched source file lacks the header
+- Release notes line after each delivered story — hook on delivered: append the
+  line to the release notes file
+- …
+
+## Not covered
+- Posting to the #acme-builds channel — a chat tool pi-factory cannot reach (no
+  allowed hosts, and R5 keeps sessions offline); the delivered hook writes the
+  release-notes line, a person or CI posts it
+- …
+
+## Refused
+- A story is done when the developer says it is done — R4: done must be a command's
+  exit code, never a person's or model's verdict — instead: "done" is the check
+  command (tests, licence-header check) exiting zero, plus the recorded human
+  acceptance
+- …</code></pre>
+<table class="wrapfirst">
+  <tr><th>Section</th><th>What a line says</th><th>What code checks</th></tr>
+  <tr><td><b>Covered</b></td><td>A step of yours, then how the pack does it: a stage, a check, a hook, a build stage, or a rule that already does it.</td><td>At least one line. Not whether the pack really does it: <a href="#check">you check that</a>.</td></tr>
+  <tr><td><b>Not covered</b></td><td>A step the factory cannot do, with the reason. Usually a tool outside the project: a tracker, a chat channel, a deployment.</td><td>The section exists.</td></tr>
+  <tr><td><b>Refused</b></td><td>A step that would break a rule: the step, the rule's id, and <code>instead:</code> with the nearest thing that is allowed.</td><td>Every line names one of R1 … R8 and has an <code>instead:</code>.</td></tr>
+</table>
+<p>The eight rules, in short. No flow, pack or hook can switch one off. <a href="how-it-works.html#rules">More on the rules</a></p>
+<table class="wrapfirst">
+  <tr><th>Rule</th><th>A step is refused when it would</th></tr>
+  <tr><td><b>R1</b> Approved files are locked</td><td>let someone change the contract, tests or plan after approval without a new approval</td></tr>
+  <tr><td><b>R2</b> Every requirement has a test</td><td>allow a requirement without a number or without a test</td></tr>
+  <tr><td><b>R3</b> Tests fail first and are tested</td><td>skip the tests, or the check of the tests</td></tr>
+  <tr><td><b>R4</b> A gate is an exit code</td><td>let a person's or a model's word count as "done"</td></tr>
+  <tr><td><b>R5</b> Sessions get only what the plan allows</td><td>give workers tools, skills or network the plan does not name</td></tr>
+  <tr><td><b>R6</b> A step writes only its files</td><td>let a worker write outside its step</td></tr>
+  <tr><td><b>R7</b> Nothing is committed while red</td><td>commit with a red gate or a red blocking stage</td></tr>
+  <tr><td><b>R8</b> A person approves and accepts</td><td>build without approval, or leave a pause, skip or waiver unrecorded</td></tr>
+</table>
+<p>The model picks the rule, and it can pick a neighbour of the right one. "Hotfixes skip code review" came out under R8 in this run. The check only asks that a rule is named. If you disagree with a line, edit <code>factory/adapt/MAPPING.md</code> before the pack is approved; the mapping is copied into the pack as you left it.</p>
+
+<h2 id="pack">What the pack is made of</h2>
+<p>A pack is a folder. These are ACME's files, trimmed. The full files are in <code>scripts/sample-adapt/tools/flow/acme-bmad/</code>.</p>
+<h3>pack.json</h3>
+<p>The manifest. <code>extends</code> names the flow the pack builds on. <code>selfTest</code> is a command; <code>{pack}</code> stands for the pack's folder in the project.</p>
+<pre><code>{
+  "id": "acme-bmad",
+  "version": "1.0.0",
+  "title": "ACME ships (BMad-based)",
+  "description": "ACME's way of shipping, planned with the BMad Method: …",
+  "extends": "bmad@7.2.1",
+  "selfTest": "node {pack}/self-test.mjs"
+}</code></pre>
+<h3>flow.json</h3>
+<p>Only what changes. These are the parts of ACME's file that the factory uses: one new stage, two hooks and one build stage. They are the four ACME lines in "Changes from standard".</p>
+<pre><code>{
+  "id": "acme-bmad", "version": "1.0.0", "extends": "bmad@7.2.1",
+  "stages": [
+    { "id": "security-signoff", "before": "approve", "kind": "ask",
+      "title": "Security sign-off by the security engineer",
+      "prompt": "security-signoff.md" }
+  ],
+  "hooks": {
+    "beforeCommit": [{ "run": "node {pack}/scripts/check-review.mjs",
+      "about": "The delivery commit is blocked until a second-person review record exists (REVIEW.md)." }],
+    "on": { "delivered": [{ "run": "node {pack}/scripts/release-notes.mjs",
+      "about": "Append one release-notes line for each delivered story." }] }
+  },
+  "pipeline": { "add": [{ "id": "licence-header", "kind": "command",
+      "title": "ACME licence header on every touched source file",
+      "run": "node {pack}/scripts/check-licence.mjs" }] }
+}</code></pre>
+<p>The same file also holds the parts that did nothing, described <a href="#check">above</a>:</p>
+<pre><code>    { "id": "contract", "extraAsk": [{ "title": "Intake brief", "prompt": "{pack}/stages/intake-brief.md" }, …] },
+    { "id": "plan", "extraAsk": [{ "title": "Architecture note with a Data protection section", … }, …] }
+  …
+  "beforeAccept": { "title": "QA sign-off by a tester", "prompt": "{pack}/stages/qa-signoff.md" }</code></pre>
+<p>The keys a flow does have are listed in <a href="writing-flows.html">Writing a flow</a>: on a stage <code>prompt</code>, <code>title</code>, <code>skills</code>, <code>checks</code>, <code>beforeAccept</code> (commands), and for a new stage <code>before</code>, <code>kind</code>, <code>run</code>, <code>produces</code>; at the top <code>hooks</code> and <code>pipeline.add</code>.</p>
+<h3>stages/</h3>
+<p>One prompt file for each stage the pack adds or asks differently. A flow names a prompt by its file name. ACME's sign-off stage sends this:</p>
+<pre><code># Security sign-off by the security engineer
+
+A human pause, recorded like every other pause (R8): the security engineer must read
+the architecture note — in particular the Data protection section — and sign it off
+by hand before the approve stage can pass.
+
+Pause and ask the person to record the security engineer's sign-off: name, date, and
+the architecture note file it covers. …</code></pre>
+<h3>scripts/</h3>
+<p>The commands the checks, hooks and build stages run. Exit 0 passes. ACME's licence check, shortened:</p>
+<pre><code>// ACME licence-header check: exits non-zero if a touched source file lacks the header.
+// With no file arguments, checks the files changed against HEAD (git diff --name-only HEAD).
+// A file carries the header when one of its first 10 lines contains "ACME".
+…
+if (missing.length > 0) {
+  console.error("Missing the ACME licence header in:");
+  for (const f of missing) console.error("  " + f);
+  process.exit(1);
+}
+process.exit(0);</code></pre>
+<h3>self-test.mjs</h3>
+<p>A script with no dependencies that exits 0 only when the pack's own scripts behave. It runs when the draft is validated, when the pack arrives in a project, and again after a pi-factory minor update. ACME's runs each script on a good and a bad input:</p>
+<pre><code>ok("good file exits 0", run("check-licence.mjs", [join(lic, "good.js")], lic) === 0);
+ok("bad file exits 1", run("check-licence.mjs", [join(lic, "bad.js")], lic) === 1);
+…
+ok("second-person record exits 0", run("check-review.mjs", [join(rev, "good.md")], rev) === 0);
+ok("author reviewing own change exits 1", run("check-review.mjs", [join(rev, "self.md")], rev) === 1);</code></pre>
+<p>Run it yourself from the project folder with <code>node tools/flow/acme-bmad/self-test.mjs</code>. The pack also has a folder <code>skills/</code>. A skill reaches a session only when a stage names it; ACME's <code>brief-to-requirements</code> is named by no stage, so nothing uses it.</p>
+
+<h2 id="hand">Fixing a draft by hand</h2>
+<p>The draft in <code>factory/adapt/pack/&lt;id&gt;/</code> is yours to edit until you approve. This is often faster than another round with the model, and it is the way to add what the mapping promised and the draft left out.</p>
+<ol>
+  <li>Edit the files in <code>factory/adapt/pack/&lt;id&gt;/</code>. To correct the mapping, edit <code>factory/adapt/MAPPING.md</code>.</li>
+  <li>Run <code>/factory adapt next</code>. The draft is checked again. If it passes, no model is called and the approval view shows the new list of changes. If it does not pass, the model gets three rounds with the fault.</li>
+  <li>Compare "Covered" with "Changes from standard" again, then approve.</li>
+</ol>
+<p>For ACME, the missing security gate could be a human stage in front of BMad's Stories stage, and the missing section a check on the architecture stage. Both use keys from <a href="writing-flows.html#stages">Writing a flow</a>:</p>
+<pre><code>{ "id": "security-signoff", "before": "stories", "kind": "human",
+  "title": "Security sign-off by the security engineer" }
+
+{ "id": "architecture", "checks": [{
+  "run": "grep -rqs '^## Data protection' _bmad-output/",
+  "about": "the architecture note has a Data protection section" }] }</code></pre>
+<p>This is an illustration, not part of the real run. After such an edit, "Changes from standard" must show a human stage before the stories and a new check on Architecture. If it does not, the edit did nothing.</p>
+<p>Two limits. A draft that changed after it passed cannot be approved: the harness says <code>the draft changed after it passed: check it again with /factory adapt next</code>. And once a pack is pinned, <code>tools/flow/&lt;id&gt;/</code> is the copy that counts. To change it later, change it as you would a pack written by hand (<a href="writing-flows.html#packs">Packs</a>), or run adapt again under a new id.</p>
+
+<h2 id="use">Using and sharing it</h2>
+<p><b>In this project</b>, either name the pack when you start planning, or make it the project's flow in <code>factory/flow.json</code>, so that every planning run uses it:</p>
+<pre><code>/factory new --flow acme-bmad@1.0.0 &lt;idea&gt;</code></pre>
+<pre><code>{ "extends": "acme-bmad@1.0.0" }</code></pre>
+<p>With <code>factory/flow.json</code> you can also add a project's own checks on top of the pack, as <a href="writing-flows.html#file">Writing a flow</a> describes.</p>
+<p><b>In other projects</b>, share the folder through git. Put the pack at the root of a repository, or in a folder named after its id, commit it and tag it:</p>
+<pre><code>cd factory-packs            # a repository of its own
+cp -R ../your-project/tools/flow/acme-bmad .
+git add acme-bmad && git commit -m "acme-bmad 1.0.0" && git tag v1.0.0
+git push && git push --tags</code></pre>
+<p>Another project then names the pack and where it comes from, in its <code>factory/flow.json</code>:</p>
+<pre><code>{ "extends": "acme-bmad@1.0.0",
+  "flowSources": { "acme-bmad": "git:github.com/acme/factory-packs#v1.0.0" } }</code></pre>
+<p>When planning starts there, the factory fetches the tag, copies the pack into that project's <code>tools/flow/acme-bmad/</code>, runs its self-test and shows the chain. The tag is required, and a copy at the right version is kept even if the tag moves. <code>MAPPING.md</code> travels with the pack, so the next team can read why it looks the way it does. <a href="writing-flows.html#packs">More on packs</a></p>
+
+<h2 id="guard">What adapt does not guard</h2>
+<ul>
+  <li><b>The read session's shell.</b> It runs with your user's rights. Only its network commands are checked, and the project folder is restored after it ends. Do not point adapt at sources you would not let a script read on this machine. An OS-level sandbox for sessions is tracked in <a href="https://github.com/denizhoxha/pi-factory/issues/66">issue #66</a>.</li>
+  <li><b>What your sources say.</b> The model reads them as text. A page that tells the model to do something else can mislead the mapping. The rules still hold, because code checks the pack, but read the mapping with that in mind.</li>
+  <li><b>Whether the pack matches the mapping.</b> That is <a href="#check">your comparison</a>.</li>
+  <li><b>Whether the scripts are good checks.</b> The self-test was written by the same model as the scripts.</li>
+</ul>
+
+<h2 id="trouble">If something goes wrong</h2>
+<table class="wrapfirst">
+  <tr><th>You see</th><th>What it means, and what to do</th></tr>
+  <tr><td><code>use /factory adapt &lt;pack id&gt; &lt;link or file&gt; …</code></td><td>The id or the sources are missing. The id comes first.</td></tr>
+  <tr><td><code>"bmad" is a flow pi-factory ships. Give the adapted pack an id of its own</code></td><td>Pick another id, for example <code>acme-bmad</code>.</td></tr>
+  <tr><td><code>… is neither a URL nor a file or folder here</code>, or <code>cannot fetch …</code></td><td>A source could not be read. Fix the path or the link and start again.</td></tr>
+  <tr><td><code>finish or stop the current run or planning first</code></td><td>Adapt does not start while planning or a build is active in the project.</td></tr>
+  <tr><td>"The mapping was refused": <code>MAPPING.md has no "## Refused" section</code>, <code>Refused: "…" names no rule of the factory</code>, or <code>gives no nearest allowed alternative ("instead: …")</code></td><td>The model did not keep the mapping's form in three tries. Edit <code>factory/adapt/MAPPING.md</code> yourself, then <code>/factory adapt next</code>. If nothing in your process is refused, the section stays, empty.</td></tr>
+  <tr><td><code>stage "…" sends the prompt …, which does not exist</code></td><td>The flow names a prompt file that is not in the pack's <code>stages/</code> folder, or names it with a path. Use the file name alone: <code>"prompt": "security-signoff.md"</code>.</td></tr>
+  <tr><td><code>stage "…" uses the skill …, which does not exist</code></td><td>A skill is named by its folder, for example <code>{pack}/skills/acme-privacy</code>, and the folder needs a <code>SKILL.md</code>.</td></tr>
+  <tr><td><code>… is "…" in pack.json but "…" in flow.json</code>, <code>the pack's id must be …</code>, <code>an adapted pack starts at version 1.0.0</code></td><td><code>pack.json</code> and <code>flow.json</code> must agree on <code>id</code>, <code>version</code> and <code>extends</code>, and carry the id you gave.</td></tr>
+  <tr><td><code>shape: the pack's flow cannot be resolved: …</code></td><td>A part of <code>flow.json</code> has the wrong form, for example an object where a list belongs. Compare the part it names with the examples in <a href="writing-flows.html">Writing a flow</a>.</td></tr>
+  <tr><td>A fault that starts with a rule, such as <code>R3: this flow has no "testcheck" stage, so no test would be tested</code></td><td>The draft takes away something a rule needs. A pack may only add. Remove that part of the draft.</td></tr>
+  <tr><td><code>acme-bmad: its self-test (node {pack}/self-test.mjs) failed with exit 1: …</code></td><td>The pack's own test failed. Run <code>node factory/adapt/pack/&lt;id&gt;/self-test.mjs</code> from the project folder to see which check.</td></tr>
+  <tr><td>The same fault after three rounds</td><td>The model is stuck. Fix that one thing by hand; it is usually one line.</td></tr>
+  <tr><td><code>a pack is approved by a person at the keyboard (interactive pi, or the window)</code></td><td><code>/factory adapt approve</code> was given to a pi that cannot ask you, such as <code>pi -p</code>. Use interactive pi, or the button in the window.</td></tr>
+  <tr><td><code>there is no adapted pack waiting for approval</code></td><td>The run is not at "Ready for your approval": it is still running, stopped with faults, or already pinned. <code>/factory adapt status</code> says which.</td></tr>
+  <tr><td><code>the draft changed after it passed</code></td><td>A file in the draft was edited after validation. <code>/factory adapt next</code> checks it again.</td></tr>
+  <tr><td>The <b>Approve and pin</b> button pinned at once, and the terminal asked first</td><td>Both are approvals by a person. The window shows the whole view before the button, so the click is the answer. The terminal command shows the changes and the refused steps in its question and waits for Yes.</td></tr>
+  <tr><td><code>not approved</code></td><td>You answered No. Nothing was pinned, and the draft is still there.</td></tr>
+</table>
+
+<h2>Where to go next</h2>
+<ul>
+  <li><a href="writing-flows.html">Writing a flow</a>: every key of <code>flow.json</code>, packs and the BMad pack.</li>
+  <li><a href="how-it-works.html#rules">The eight rules</a>, and what holds each one.</li>
+  <li><a href="reference.html#commands">Reference</a>: the adapt commands and the files adapt writes.</li>
+</ul>
+<div class="next"><a href="writing-flows.html">← Writing a flow</a><a href="acknowledgements.html">Acknowledgements →</a></div>
+</main>
+<footer><div class="in"><span>pi-factory · MIT licence</span><a href="https://github.com/denizhoxha/pi-factory">Source on GitHub</a><a href="acknowledgements.html">Built on the work of others</a><a href="https://github.com/denizhoxha/pi-factory/issues">Report a problem</a></div></footer>
+</body>
+</html>

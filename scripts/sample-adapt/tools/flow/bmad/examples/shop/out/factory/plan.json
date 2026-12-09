@@ -1,0 +1,43 @@
+{
+  "contract": "factory/CONTRACT.md",
+  "milestones": [
+    {
+      "id": "M1",
+      "goal": "Shoppers add items to the cart: A shopper adds an item with a price and a quantity and sees the new total.",
+      "gate": "node factory/acceptance/m1-shoppers-add-items-to-the-cart.test.mjs",
+      "needs": [],
+      "requirements": [
+        "R1",
+        "R2"
+      ],
+      "source": "_bmad-output/initiative-tiny-shop/tickets/epic-cart/tickets/story-shoppers-add-items-to-the-cart.md"
+    },
+    {
+      "id": "M2",
+      "goal": "Shoppers remove an item: A shopper removes an item by name and the total drops.",
+      "gate": "node factory/acceptance/m2-shoppers-remove-an-item.test.mjs",
+      "needs": [
+        "M1"
+      ],
+      "requirements": [
+        "R3",
+        "R4"
+      ],
+      "source": "_bmad-output/initiative-tiny-shop/tickets/epic-cart/tickets/story-shoppers-remove-an-item.md"
+    },
+    {
+      "id": "M3",
+      "goal": "Shoppers pay less with a code: A shopper applies a percentage code and the total drops by that share.",
+      "gate": "node factory/acceptance/m3-shoppers-pay-less-with-a-code.test.mjs",
+      "needs": [
+        "M1",
+        "M2"
+      ],
+      "requirements": [
+        "R5",
+        "R6"
+      ],
+      "source": "_bmad-output/initiative-tiny-shop/tickets/epic-codes/tickets/story-shoppers-pay-less-with-a-code.md"
+    }
+  ]
+}

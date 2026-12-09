@@ -1,0 +1,10 @@
+{
+ "acme-bmad@1.0.0": {
+  "piFactory": "0.2.0",
+  "sha256": "5d55203bf2153f6632018935daa0b7e64a4a9ce87bb7fdea04787aaee95ca0ad"
+ },
+ "bmad@7.2.1": {
+  "piFactory": "0.2.0",
+  "sha256": "7e5e6f69eebfd46439936c382feca2354944467c74f6cf86c8d41ca98517427e"
+ }
+}

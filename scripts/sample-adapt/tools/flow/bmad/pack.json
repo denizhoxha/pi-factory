@@ -1,0 +1,83 @@
+{
+  "id": "bmad",
+  "version": "7.2.1",
+  "title": "BMad Method 7.2.1 way of asking",
+  "extends": "standard@1.0.0",
+  "description": "Plans the BMad Method way (analyst and PM, architect, product owner), then hands the stories to the factory through a converter script. Compatible with BMad Method 7.2.1; not an official BMad product.",
+  "sources": [
+    {
+      "repo": "bmad-code-org/BMAD-METHOD",
+      "tag": "v7.2.1",
+      "commit": "5b9138e610fb5f9d16e302b4be3f5f031f440864",
+      "from": "skills/method/bmad-agent-analyst",
+      "path": "skills/bmad-agent-analyst",
+      "sha256": "a9f40ff5c4d6ac8a6e84af0c8fd294950dd02ee443898d314e7dba41a35ba8ca"
+    },
+    {
+      "repo": "bmad-code-org/BMAD-METHOD",
+      "tag": "v7.2.1",
+      "commit": "5b9138e610fb5f9d16e302b4be3f5f031f440864",
+      "from": "skills/method/bmad-agent-pm",
+      "path": "skills/bmad-agent-pm",
+      "sha256": "60ed123652ab23a70ae98d3a1ea4505b3cd49a2f0d9759fd8d4d8356a27e8624"
+    },
+    {
+      "repo": "bmad-code-org/BMAD-METHOD",
+      "tag": "v7.2.1",
+      "commit": "5b9138e610fb5f9d16e302b4be3f5f031f440864",
+      "from": "skills/method/bmad-agent-architect",
+      "path": "skills/bmad-agent-architect",
+      "sha256": "45fa70eba9d0d204ea6f5a7c165bcfeb1d155da4e62f4ef09f99032b8521469b"
+    },
+    {
+      "repo": "bmad-code-org/BMAD-METHOD",
+      "tag": "v7.2.1",
+      "commit": "5b9138e610fb5f9d16e302b4be3f5f031f440864",
+      "from": "skills/method/bmad-agent-po",
+      "path": "skills/bmad-agent-po",
+      "sha256": "fd5cb0eaf6aae936299d6e0db10bc518171e256469f07cbc35a848c92bfc75b9"
+    },
+    {
+      "repo": "bmad-code-org/BMAD-METHOD",
+      "tag": "v7.2.1",
+      "commit": "5b9138e610fb5f9d16e302b4be3f5f031f440864",
+      "from": "skills/method/bmad-code-review",
+      "path": "skills/bmad-code-review",
+      "sha256": "f836528f45493dafbc58a4e549793713d758f41dace04a174dfa6eb128c87288"
+    },
+    {
+      "repo": "bmad-code-org/BMAD-METHOD",
+      "tag": "v7.2.1",
+      "commit": "5b9138e610fb5f9d16e302b4be3f5f031f440864",
+      "from": "skills/core-tools/bmad-facilitate",
+      "path": "skills/bmad-facilitate",
+      "sha256": "28a34da448366b64688d53c650ae49c21bb190d4cfce6aeb4989a95efef7c683"
+    },
+    {
+      "repo": "bmad-code-org/BMAD-METHOD",
+      "tag": "v7.2.1",
+      "commit": "5b9138e610fb5f9d16e302b4be3f5f031f440864",
+      "from": "skills/method/bmod-method/doc-templates",
+      "path": "skills/doc-templates",
+      "sha256": "3fb36bac672820b0be9388e122fbe2a87f62dd40a2dc69130a68b2d43f1e667b"
+    },
+    {
+      "repo": "bmad-code-org/BMAD-METHOD",
+      "tag": "v7.2.1",
+      "commit": "5b9138e610fb5f9d16e302b4be3f5f031f440864",
+      "from": "LICENSE",
+      "path": "skills/LICENSE",
+      "sha256": "0aa79baf6328b4a1e694ce10a12ffc36d7666554da128dff0e8fcda0fc536a66"
+    }
+  ],
+  "selfTest": "node {pack}/self-test.mjs",
+  "examples": [
+    {
+      "name": "shop",
+      "in": "examples/shop/in",
+      "run": "node {pack}/import.mjs",
+      "expect": "pass",
+      "out": "examples/shop/out"
+    }
+  ]
+}
