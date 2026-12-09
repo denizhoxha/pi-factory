@@ -16,7 +16,7 @@ import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { APPROVED_COPY, SNAPSHOTS, buildHtml, buildState, runAlive, snapshot, snapshotNames } from "./ui.ts";
-import { CHECKS, PLANNING, STAGES, type StageId, promptPath, checkLight, checkStage, deriveWaves, flowPreview, isSlow, listMutants, promptList, PROMPTS, TOOLS, sourceFiles, stagePrompt, testFiles, validatePlan } from "./planning.ts";
+import { CHECKS, PLANNING, STAGES, type StageId, packPrompt, promptPath, checkLight, checkStage, deriveWaves, flowPreview, isSlow, listMutants, promptList, PROMPTS, TOOLS, sourceFiles, stagePrompt, testFiles, validatePlan } from "./planning.ts";
 import { mkdtempSync, renameSync } from "node:fs";
 import { analyze, signalsText } from "./metrics.ts";
 import { families, fileHistory, forgetProject, snapshotDb, stats, syncDb, trend, whereSession } from "./db.ts";
@@ -29,11 +29,12 @@ import { fillCommand } from "./commands.ts";
 import { DISK_SCAN, bareWait, judged, notAllowed, outsideDelete, segments } from "./regulator.ts";
 import { agentBrief, tryExample, tryOrigin, tryStart, tryState, tryStop, tryoutOf } from "./tryout.ts";
 import { CHANGE, DISCOVERY, SELF_REFUSAL, holdsSelf, type Mode, type Repo, TESTS, changeStarter, changeSummary, discoveryBlock, inspectRepo, readTests, repoSummary, strangers } from "./brownfield.ts";
-import { BASE, BUILTIN, bundleView, catalogText, starterKeys, withBundles } from "./bundles.ts";
+import { BASE, BUILTIN, bundleView, catalogText, parseRef, starterKeys, withBundles } from "./bundles.ts";
 import { type Rec, type StageDef, STAGE_TEMPLATES, buildView, gatePassCount, healthSignals, pipelineOf, readRecs, saveRec } from "./build.ts";
 import { flowView, layersFor, refusalView } from "./flowview.ts";
 import { restoreOutside, snapshot as guardTree } from "./treeguard.ts";
-import { type Command, type Flow, type FlowStage, HOOK_EVENTS, MODE_FLOWS, PROJECT_FLOW, RESOLVED, cmd as asCommand, flowPipeline, projectFlow, startFlow, validateFlow } from "./flow.ts";
+import { type Command, type Flow, type FlowStage, HOOK_EVENTS, INSTALLED_FLOWS, MODE_FLOWS, PROJECT_FLOW, RESOLVED, cmd as asCommand, flowPipeline, projectFlow, projectRaw, startFlow, validateFlow } from "./flow.ts";
+import { installPacks, testPacks } from "./packs.ts";
 import { type StageState, blockedBy, limiter, milestoneGraph, nextInLine, readyToStart, stageGraph, stagesReady } from "./graph.ts";
 
 /** `needs`: steps of the same milestone that must finish first. `check`: a command that tells whether this step alone is done. */
@@ -153,7 +154,7 @@ export default async function (pi: any) {
     pattern.endsWith("/**") ? p === pattern.slice(0, -3) || p.startsWith(pattern.slice(0, -2)) : p === pattern;
   // Nothing is locked while the human and the model are still planning: locks protect what was approved.
   // The model may never edit the prompts it is given, in any phase.
-  const isLocked = (p: string) => rel(p).startsWith("factory/stages/") || rel(p) === "factory/settings.json" || rel(p) === RESOLVED || rel(p) === PROJECT_FLOW || (!!plan && !planning?.active && plan.locked.some((pat) => matches(rel(p), pat)));
+  const isLocked = (p: string) => rel(p).startsWith("factory/stages/") || rel(p).startsWith(`${INSTALLED_FLOWS}/`) || rel(p) === "factory/settings.json" || rel(p) === RESOLVED || rel(p) === PROJECT_FLOW || (!!plan && !planning?.active && plan.locked.some((pat) => matches(rel(p), pat)));
 
   function listFiles(pattern: string): string[] {
     if (!pattern.endsWith("/**")) return existsSync(abs(pattern)) ? [pattern] : [];
@@ -808,12 +809,17 @@ export default async function (pi: any) {
   function windowFlow() {
     try {
       const f = existsSync(abs(RESOLVED)) ? projectFlow(root, modeNow()) : startFlow(root, modeNow()).flow;
-      return flowView(layersFor(root, f), { projectPrompt: (file) => existsSync(abs(`factory/stages/${file}`)), about: (c) => CHECKS[c]?.about || "" });
+      return flowView(layersFor(root, f), flowWhere(f));
     } catch { return null; }   // a flow file that cannot be read: the Start tab says so when planning is started
+  }
+  /** Where the window finds a flow's prompts and check texts: the project's own copy, or a pack's of the flow's chain (#51). */
+  function flowWhere(f: Flow) {
+    return { projectPrompt: (file: string) => existsSync(abs(`factory/stages/${file}`)), about: (c: string) => CHECKS[c]?.about || "",
+      packPrompt: (file: string) => { const p = packPrompt(root, file, f.chain); return p ? rel(p) : ""; } };
   }
   /** Why the project's flow may not run (#46): each fault names the rule it would break. */
   const skillFile = (p: string) => abs(p.endsWith(".md") ? p : join(p, "SKILL.md"));
-  const flowRefusal = (flow: Flow) => validateFlow(flow, Object.keys(CHECKS), (f) => existsSync(promptPath(f, root)), (p) => existsSync(skillFile(p)));
+  const flowRefusal = (flow: Flow) => validateFlow(flow, Object.keys(CHECKS), (f) => existsSync(promptPath(f, root, flow.chain)), (p) => existsSync(skillFile(p)));
   /** An ask stage's skills, added to its prompt (#47). */
   const skillText = (st: FlowStage) => (st.skills || []).map((p) => `\n\n--- Skill: ${p}\n${readFileSync(skillFile(p), "utf8").trim()}`).join("");
   /**
@@ -845,6 +851,7 @@ export default async function (pi: any) {
     }
     if (st.kind === "ask" && st.prompt) say(stagePrompt(st.prompt, vars, root) + skillText(st), ctx);
   }
+  let installedNow: string[] = [];
   async function startPlanning(idea: string, ctx: any, chosen?: Mode, flowRef?: string) {
     if (holdsSelf(root, SELF)) return ctx.ui.notify(SELF_REFUSAL, "error");
     if (!idea.trim()) return ctx.ui.notify("factory: describe what to build, e.g. /factory new a 3D Rubik's cube with shuffle and solve", "warning");
@@ -852,12 +859,28 @@ export default async function (pi: any) {
     const repo = await refreshRepo(); const mode: Mode = chosen || (repo.existing ? "change" : "new");
     if (mode === "change" && !repo.existing) return ctx.ui.notify(`factory: this folder is not an existing project the factory can change (${repo.reason}). Use New product instead`, "warning");
     if (mode === "change" && repo.dirty.length) { log("dirty", { files: repo.dirty.slice(0, 50) }); return ctx.ui.notify(`factory: cannot start a change on a dirty working tree. Commit or stash these first, the factory never commits them: ${repo.dirty.slice(0, 12).join(", ")}${repo.dirty.length > 12 ? ` and ${repo.dirty.length - 12} more` : ""}`, "error"); }
+    // Packs in the flow's chain are copied into tools/flow/ first, from pi-factory or their git source (#51).
+    let own: any = null; try { own = projectRaw(root); } catch { /* unreadable: startFlow says so */ }
+    const planned: any = (() => { try { return JSON.parse(readFileSync(abs(PLAN), "utf8")); } catch { return {}; } })();
+    // A plan may pin a pack (#51); a shipped mode flow it names is left to the mode, as before.
+    if (!flowRef && !own && parseRef(planned.flow) && !Object.values(MODE_FLOWS).includes(planned.flow)) flowRef = planned.flow;
+    const head = flowRef || own?.extends;
+    if (head) {
+      const got = installPacks(root, head, { ...(planned.flowSources || {}), ...(own?.flowSources || {}) });
+      if (got.faults.length) { log("pack-refused", { flow: head, faults: got.faults }); return ctx.ui.notify(`factory: cannot get the packs of ${head}:\n- ${got.faults.join("\n- ")}`, "error"); }
+      if (got.installed.length) log("pack-installed", { packs: got.installed });
+      installedNow = got.installed;
+    }
     // The flow is resolved and checked against the rules before anything is written; a refused flow starts nothing (#46).
     let ref = flowRef || MODE_FLOWS[mode]; let flow: Flow;
     try { ({ ref, flow } = startFlow(root, mode, flowRef)); } catch (e: any) { return ctx.ui.notify(`factory: cannot use the flow ${existsSync(abs(PROJECT_FLOW)) && !flowRef ? PROJECT_FLOW : ref}: ${e.message}`, "error"); }
     const refused = flowRefusal(flow);
     flowRefused = refused.length ? { flow: ref, faults: refusalView(refused) } : null;
     if (refused.length) { log("flow-refused", { flow: ref, faults: refused }); return ctx.ui.notify(`factory: the flow ${ref} is refused, it would break the factory's rules:\n- ${refused.join("\n- ")}`, "error"); }
+    // Each pack proves itself when it arrives and after every pi-factory minor update; a failure blocks planning (#51).
+    const failed = await testPacks(root, flow.chain || [], installedNow, shell); installedNow = [];
+    if (failed.length) { log("pack-refused", { flow: ref, faults: failed }); return ctx.ui.notify(`factory: the flow ${ref} is refused, a pack's self-test failed:\n- ${failed.join("\n- ")}`, "error"); }
+    if (flow.chain!.length > 1) ctx.ui.notify(`factory: planning with ${flow.chain!.join(" → ")} (${flowView(layersFor(root, flow), flowWhere(flow)).changes.length} changes from ${flow.chain!.at(-1)})`, "info");
     mkdirSync(abs("factory/draft"), { recursive: true }); writeFileSync(abs(RESOLVED), JSON.stringify(flow, null, 1) + "\n");
     const first = flow.stages[0];
     planning = { active: true, idea: idea.trim(), mode, flow: ref, stage: first.id, problems: [`the ${first.id} has not finished yet`] };
@@ -1831,6 +1854,9 @@ export default async function (pi: any) {
     // The flow the project plans with is the human's, from the moment planning starts (#46).
     if ((WRITE_TOOLS.has(event.toolName) && early.path && rel(early.path) === RESOLVED) || (event.toolName === "bash" && typeof early.command === "string" && early.command.includes("flow.resolved.json") && (BASH_WRITES.test(early.command) || />/.test(early.command.replace(/2>&1|2>\/dev\/null/g, "")))))
       return { block: true, reason: `${RESOLVED} is the flow the human chose. You cannot change it.` };
+    // The packs the project's flow is made of are the human's too, from the moment they are copied in (#51).
+    if ((WRITE_TOOLS.has(event.toolName) && early.path && rel(early.path).startsWith(`${INSTALLED_FLOWS}/`)) || (event.toolName === "bash" && typeof early.command === "string" && early.command.includes(INSTALLED_FLOWS) && (BASH_WRITES.test(early.command) || />/.test(early.command.replace(/2>&1|2>\/dev\/null/g, "")))))
+      return { block: true, reason: `${INSTALLED_FLOWS}/ holds the flow packs the human chose. You cannot change them.` };
     // The project's own flow is the human's too (#47).
     if ((WRITE_TOOLS.has(event.toolName) && early.path && rel(early.path) === PROJECT_FLOW) || (event.toolName === "bash" && typeof early.command === "string" && /factory\/flow\.json/.test(early.command) && (BASH_WRITES.test(early.command) || />/.test(early.command.replace(/2>&1|2>\/dev\/null/g, "")))))
       return { block: true, reason: `${PROJECT_FLOW} is the flow the human wrote for this project. You cannot change it.` };

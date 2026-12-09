@@ -502,7 +502,7 @@ const srcOf = (from) => (from ? `added by ${esc(from)}` : '');
 function stageTip(v) { return [v.produces ? `writes ${v.produces}` : '', v.prompt ? `prompt ${v.prompt} (${v.promptFrom})` : '', v.run ? `runs ${v.run}` : '', v.checks.length ? `${v.checks.length} check${v.checks.length > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · '); }
 /** The current stage as the flow defines it: what it writes, where its prompt and skills come from, and its checks, the engine's locked ones apart from added ones. */
 function stageCard(v) {
-  const rows = [v.produces ? `Writes <code>${esc(v.produces)}</code>` : '', v.prompt ? `Prompt <code>${esc(v.prompt)}</code> <span class="note">(${v.promptFrom === 'project' ? 'this project\'s own copy' : 'built-in'})</span>` : '',
+  const rows = [v.produces ? `Writes <code>${esc(v.produces)}</code>` : '', v.prompt ? `Prompt <code>${esc(v.prompt)}</code> <span class="note">(${v.promptFrom === 'project' ? 'this project\'s own copy' : v.promptFrom === 'pack' ? 'from a pack' : 'built-in'})</span>` : '',
     v.run ? `Runs <code>${esc(v.run)}</code>` : '', ...v.skills.map((k) => `Skill <code>${esc(k.path)}</code> <span class="note">${srcOf(k.from) || 'from the flow'}</span>`)].filter(Boolean);
   const checks = v.checks.map((c) => `<span class="chk">${c.engine ? '🔒' : '＋'} ${esc(c.label)} <span class="src">${c.engine ? 'engine check' : srcOf(c.from) || 'flow check'}</span></span>`).join('')
     + v.beforeAccept.map((h) => `<span class="chk">⇥ before accepting: <code>${esc(h.run)}</code> <span class="src">${srcOf(h.from)}</span></span>`).join('');

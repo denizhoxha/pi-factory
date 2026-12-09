@@ -29,7 +29,7 @@ test("a flow that does not exist cannot be used", async () => {
   const dir = project();
   const f = await loadHarness();
   await f.factory("new --flow nope@1.0.0 a calculator", f.ctx(dir));
-  assert.match(lastNote(f), /cannot use the flow nope@1\.0\.0: flow "nope" does not exist/);
+  assert.match(lastNote(f), /cannot get the packs of nope@1\.0\.0:\n- flow "nope" does not exist: pi-factory does not ship it/);
 });
 
 test("a valid flow from tools/flow/ is resolved, written, used for the stages, and locked while planning", async () => {
