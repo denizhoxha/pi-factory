@@ -8,12 +8,13 @@
     "tryout.ts",
     "starter/lint.mjs",
     "capabilities.ts",
+    "brownfield.ts",
     "graph.ts"
   ],
   "ratchet": {
     "index.ts": {
-      "lines": 78,
-      "branches": 74,
+      "lines": 79,
+      "branches": 76,
       "functions": 81
     },
     "ui.ts": {

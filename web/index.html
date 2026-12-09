@@ -474,8 +474,11 @@ function codeDiffHtml(text) {
         <span class="note" style="margin:0"><span style="color:var(--green)">+${f.add}</span> <span style="color:var(--red)">−${f.del}</span></span><a class="open" data-open="${esc(f.name)}" style="margin-left:auto">open file →</a></summary>
       <pre class="diff code">${f.lines.map((x) => x.t === 'h' ? `<span class="h">… ${esc(x.s)}</span>` : `<span class="${x.t}">${x.t === 'a' ? '+ ' : x.t === 'd' ? '− ' : '  '}${f.kind === 'new' || x.t !== 'd' ? hl(x.s) : esc(x.s)}</span>`).join('')}</pre></details>`).join('');
 }
-const DOCS = [['factory/draft/DECISIONS.md', 'Decisions'], ['factory/CONTRACT.md', 'Contract'], ['factory/plan.json', 'Plan'], ['factory/IMPROVEMENTS.md', 'Improvements']];
-const defaultDoc = () => { const want = { interview: DOCS[0][0], contract: DOCS[1][0], plan: DOCS[2][0] }[S.planning && S.planning.stage] || DOCS[1][0]; const ok = (p) => !(S.exists && S.exists[p] === false); return ok(want) ? want : DOCS.map((d) => d[0]).filter(ok).pop() || want; };
+const DOCS_NEW = [['factory/draft/DECISIONS.md', 'Decisions'], ['factory/CONTRACT.md', 'Contract'], ['factory/plan.json', 'Plan'], ['factory/IMPROVEMENTS.md', 'Improvements']];
+// A change adds what Discovery found, the list of its tests, and the summary written at the end of the run.
+const DOCS_CHANGE = [['factory/DISCOVERY.md', 'Discovery'], ...DOCS_NEW.slice(0, 2), ['factory/tests.json', 'Tests list'], DOCS_NEW[2], ['factory/CHANGE.md', 'Change summary'], DOCS_NEW[3]];
+const docsNow = () => (S.mode === 'change' ? DOCS_CHANGE : DOCS_NEW);
+const defaultDoc = () => { const DOCS = docsNow(); const want = { discovery: 'factory/DISCOVERY.md', interview: DOCS_NEW[0][0], contract: DOCS_NEW[1][0], tests: 'factory/tests.json', plan: DOCS_NEW[2][0] }[S.planning && S.planning.stage] || DOCS_NEW[1][0]; const ok = (p) => !(S.exists && S.exists[p] === false); return ok(want) ? want : DOCS.map((d) => d[0]).filter(ok).pop() || want; };
 function openDoc(path) { docPath = path; send({ type: 'doc', path }); if (path && !path.startsWith('factory/') && !path.startsWith('approach/')) send({ type: 'file-history', path }); renderView(); }
 function renderPlanning() {
   const P = S.planning; const el = $('planning');
@@ -596,10 +599,9 @@ function renderAttention() {
 // The live part is updated on its own, several times a second. The thinking box has a fixed height,
 // so its changing text never moves the rest of the chat.
 // A new planning step starts: show it as a divider across the chat, not as a tool line.
-const STEP_FILE = { 1: '1-interview.md', 2: '2-contract.md', 3: '3-tests.md', 5: '5-plan.md' };
 function stepDivider(m) {
   const x = m.role === 'tool' && m.text.match(/^harness → pi: Planning stage (\d) of \d: (.+)$/); if (!x) return '';
-  return `<div class="step"><span>Step ${x[1]} of ${S.stages.length} · ${esc(x[2])}</span><a class="open" data-prompt="${STEP_FILE[x[1]] || ''}">what pi was told →</a></div>`;
+  return `<div class="step"><span>Step ${x[1]} of ${S.stages.length} · ${esc(x[2])}</span><a class="open" data-prompt="${(S.stages[x[1] - 1] || {}).prompt || ''}">what pi was told →</a></div>`;
 }
 function updateLive() {
   const box = $('liveBox'), log = $('chatlog'); if (!box) return;
@@ -889,7 +891,8 @@ function renderViewNow() {
   }
   if (tab === 'prompts') {
     const P = cache.prompts; if (!P) { v.innerHTML = '<p class="note">Loading…</p>'; return; }
-    const stageFile = { interview: '1-interview.md', contract: '2-contract.md', tests: '3-tests.md', testcheck: 'reference.md', plan: '5-plan.md' }[S.planning && S.planning.active ? S.planning.stage : ''];
+    const stageNow = S.planning && S.planning.active ? S.planning.stage : '';
+    const stageFile = stageNow === 'testcheck' ? (S.mode === 'change' ? 'testsanity.md' : 'reference.md') : ((S.stages || []).find((x) => x.id === stageNow) || {}).prompt;
     if (!cache.pfile) cache.pfile = stageFile || P.list[0].file;
     const ROLE = { 'reference.md': 'reference', 'worker.md': 'worker', 'checker.md': 'checker' };
     const cur = P.list.find((x) => x.file === cache.pfile) || P.list[0]; const draft = cache['pdraft:' + cur.file] ?? cur.text; const changed = draft !== cur.text;
@@ -1028,7 +1031,7 @@ function renderViewNow() {
     return;
   }
   if (tab === 'docs') {
-    const list = DOCS.concat((S.approaches || []).filter((a) => a.exists).map((a) => [`approach/${a.id}.md`, `Approach ${a.id}`]));
+    const DOCS = docsNow(); const list = DOCS.concat((S.approaches || []).filter((a) => a.exists).map((a) => [`approach/${a.id}.md`, `Approach ${a.id}`]));
     const tests = (S.tests || []).map((f) => [f, f.split('/').pop().replace('.test.mjs', '')]);
     const d = cache['doc:' + docPath];
     const bl = d === undefined ? [] : blocks(d, docPath); const key = 'cm:' + docPath; const cms = (cache[key] = cache[key] || {}); const n = Object.keys(cms).length;
@@ -1041,11 +1044,13 @@ function renderViewNow() {
           : c ? `<div class="cmt"><span class="note" style="margin:0">Your comment</span><div class="said">${esc(c)}</div></div>` : '');
     }).join('');
     const cnt = (pth) => { const k = Object.keys(cache['cm:' + pth] || {}).length; return k ? `<span class="pill amber" style="margin-left:auto">${k}</span>` : ''; };
-    const WHEN = { 'factory/draft/DECISIONS.md': 'written in step 1', 'factory/CONTRACT.md': 'written in step 2', 'factory/plan.json': 'written in step 5', 'factory/IMPROVEMENTS.md': 'written when you ask for improvements in Metrics' };
+    const stepOf = (id) => (S.stages || []).findIndex((x) => x.id === id) + 1;
+    const WHEN = { 'factory/DISCOVERY.md': `written in step ${stepOf('discovery')}`, 'factory/draft/DECISIONS.md': `written in step ${stepOf('interview')}`, 'factory/CONTRACT.md': `written in step ${stepOf('contract')}`, 'factory/tests.json': `written in step ${stepOf('tests')}`, 'factory/plan.json': `written in step ${stepOf('plan')}`, 'factory/CHANGE.md': 'written by the harness when the last milestone is delivered', 'factory/IMPROVEMENTS.md': 'written when you ask for improvements in Metrics' };
     const there = (pth) => !(S.exists && S.exists[pth] === false);
     // Where each document stands: accepted in an earlier step, under review now, or locked by your approval.
     const stageIdx = S.planning && S.planning.active && !S.planning.light ? S.stages.findIndex((x) => x.id === S.planning.stage) : 99;
-    const docStage = (pth) => (pth.includes('DECISIONS') ? 0 : pth.includes('CONTRACT') ? 1 : pth.startsWith('factory/acceptance/') ? 2 : pth.includes('plan.json') || pth.startsWith('tools/') ? 4 : -1);
+    const docStage = (pth) => { const id = pth.includes('DISCOVERY') ? 'discovery' : pth.includes('DECISIONS') ? 'interview' : pth.includes('CONTRACT') ? 'contract' : pth.startsWith('factory/acceptance/') || pth === 'factory/tests.json' || (S.tests || []).includes(pth) ? 'tests' : pth.includes('plan.json') || pth.startsWith('tools/') ? 'plan' : '';
+      return id ? (S.stages || []).findIndex((x) => x.id === id) : -1; };
     const sr = sinceRev();
     const apOf = (pth) => { const m = /^approach\/(.+)\.md$/.exec(pth); return m ? (S.approaches || []).find((a) => a.id === m[1]) : null; };
     const mark = (pth) => { const ds = docStage(pth);
@@ -1210,7 +1215,8 @@ function renderStart(v) {
         <span class="spacer"></span><span class="note" style="margin:0">${esc((T.model || '').split('/').pop() || 'the model')} · ${fmtTok(T.tokensOut || 0)} tokens · ${fmtCost(T.cost || 0)}</span></div></div>`;
   }
   v.innerHTML = `<div style="max-width:860px;margin:0 auto">
-    <div class="bcard"><b style="font-size:15px">${S.hasPlan ? 'What do you want to change or add?' : 'What do you want built?'}</b>
+    ${repoCard()}
+    <div class="bcard"><b style="font-size:15px">${S.hasPlan || cache.mode === 'change' ? 'What do you want to change or add?' : 'What do you want built?'}</b>
       <p class="note" style="margin:2px 0 8px">Describe it in your own words. The harness suggests how much planning it needs; you accept the suggestion or choose yourself. Nothing is built before a plan is approved and locked.</p>
       <textarea id="ideaBox" rows="5" placeholder="A 3D Rubik's cube in the browser with shuffle and auto solve">${esc(idea)}</textarea>
       <p id="ideaErr" class="warn" style="display:none;margin:6px 0 0">Describe what you want first.</p>
@@ -1225,8 +1231,19 @@ function renderStart(v) {
   const need = () => { if (box.value.trim()) return true; $('ideaErr').style.display = ''; box.focus(); return false; };
   $('tSuggest').onclick = () => { if (need()) send({ type: 'triage', idea: box.value.trim() }); };
   v.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => { if (!need()) return; const path = b.dataset.go; cache.idea = '';
-    if (path === 'light') { send({ type: 'start-light', idea: box.value.trim() }); tab = 'light'; } else { send({ type: 'new', idea: box.value.trim() }); tab = 'chat'; } render(); }));
+    if (path === 'light') { send({ type: 'start-light', idea: box.value.trim() }); tab = 'light'; } else { send({ type: 'new', idea: box.value.trim(), mode: cache.mode }); tab = 'chat'; } render(); }));
+  v.querySelectorAll('[data-mode]').forEach((b) => (b.onclick = () => { cache.mode = b.dataset.mode; render(); }));
   if ($('tTalk')) $('tTalk').onclick = () => { if (!need()) return; send({ type: 'triage-clear' }); send({ type: 'chat', text: `I am thinking about this, and it is not ready to plan yet: ${box.value.trim()}\n\nDo not write files. Ask me what you need to know to make it concrete, one question at a time.` }); tab = 'chat'; render(); };
+}
+// What this folder is. An existing project is changed (Discovery first); the human can switch to a new product.
+function repoCard() {
+  const R = S.repo; if (!R || !R.git || S.hasPlan) return '';
+  if (!cache.mode) cache.mode = R.existing ? 'change' : 'new';
+  const ch = cache.mode === 'change';
+  const dirty = R.dirty && R.dirty.length ? `<p class="warn" style="margin:8px 0 0">${R.dirty.length} file${R.dirty.length === 1 ? ' has' : 's have'} uncommitted changes: ${R.dirty.slice(0, 8).map((f) => `<code>${esc(f)}</code>`).join(' ')}${R.dirty.length > 8 ? ' …' : ''}. A change starts only on a clean tree: commit or stash them first. The factory never commits them.</p>` : '';
+  return `<div class="bcard"><div class="row" style="margin:0"><b>This folder</b><span class="note" style="margin:0 0 0 8px">${esc(R.reason)}</span><span class="spacer"></span>
+    ${R.existing ? `<button data-mode="change" class="${ch ? 'primary' : ''}">Change to this project</button><button data-mode="new" class="${ch ? '' : 'primary'}">New product</button>` : ''}</div>
+    ${R.existing ? `<p class="note" style="margin:6px 0 0">${ch ? `A change starts with <b>Discovery</b>: pi reads the project, read-only, and the harness runs its install, build and test commands. The existing suite becomes the baseline every milestone must keep green. The factory works on its own branch, from <code>${esc(R.branch || 'HEAD')}</code>.` : 'Plan a new product in this folder, as if it were empty.'}</p>` : ''}${ch ? dirty : ''}</div>`;
 }
 // ---------- Light plan: one page to read and approve ----------
 function renderLight(v) {
@@ -1724,7 +1741,7 @@ ${r.guard ? `<div>Stopped because</div><div style="color:var(--amber,#e0a030)">$
       <div class="bcard"><div style="margin-bottom:8px">${head}</div><div class="bkv">${kv}</div>
         <div class="btabs">${[['live', R.rec ? 'Live' : 'Result'], ['task', R.rec ? 'Its task' : 'What it is'], ['changes', 'Changes'], ['evidence', 'Evidence']].filter(([k]) => R.rec || k !== 'evidence').map(([k, l]) => `<button class="${bt === k ? 'on' : ''}" data-bt="${k}">${l}</button>`).join('')}</div>
         ${outHtml}</div></div>
-    <div class="bcard bgit"><span class="note" style="margin:0">Branch</span><code>${esc(B.git.branch || 'git is off for this project')}</code>
+    <div class="bcard bgit"><span class="note" style="margin:0">Branch</span><code>${esc(B.git.branch || 'git is off for this project')}</code>${B.git.base ? `<span class="note" style="margin:0">from <code>${esc(B.git.base)}</code></span>` : ''}
       ${B.milestones.map((m) => `<span class="pill ${m.commit ? 'green' : 'grey'}">${esc(m.id)} ${esc(m.commit || (m.delivered ? 'delivered' : 'not delivered'))}</span>`).join('')}
       <span class="spacer"></span><span class="note" style="margin:0">${B.git.branch ? 'Your own branch is untouched until you merge this one.' : ''}</span></div>`;
 

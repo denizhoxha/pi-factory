@@ -165,7 +165,7 @@ export function buildView(root: string, plan: any, live: Live) {
     stages, milestones, now, health, blocked, escalate, runs, revision, stopped, light: !!plan.light,
     sessions: recs.map((r) => ({ ...r, task: undefined, lines: r.ended ? r.lines.slice(-3) : r.lines })),
     totals: { tokensOut: tot("tokensOut"), cost: tot("cost"), cap: live.cap ?? (plan.cap?.runTokens || 0), planCap: plan.cap?.runTokens || 0, capUsed: recs.filter((r: any) => !r.rev).reduce((n, r) => n + (r.tokensOut || 0), 0), ms: recs.filter((r) => r.role !== "main").reduce((a, r) => a + ((r.ended || Date.now()) - r.started), 0) },
-    git: { branch: live.branch || lastOf((e) => e.event === "git")?.branch || "", commits: milestones.filter((m: any) => m.commit).map((m: any) => ({ id: m.id, hash: m.commit })) },
+    git: { branch: live.branch || lastOf((e) => e.event === "git")?.branch || "", base: lastOf((e) => e.event === "git" && e.base)?.base || "", commits: milestones.filter((m: any) => m.commit).map((m: any) => ({ id: m.id, hash: m.commit })) },
     mainId: live.mainId,
   };
 }

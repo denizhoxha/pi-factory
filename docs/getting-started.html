@@ -51,6 +51,7 @@ pi install "$PWD"</code></pre>
 
 <section class="step">
 <h2 id="open">Open the Factory window in an empty folder</h2>
+<p>This page builds a new product. To change a project you already have, follow <a href="#change">Change an existing project</a> further down; the window works the same way after the first stage.</p>
 <p>Each product gets its own folder. Make one, and start pi with the window:</p>
 <pre><code>mkdir rubiks-cube && cd rubiks-cube
 pi "/factory ui"</code></pre>
@@ -153,6 +154,54 @@ pi "/factory ui"</code></pre>
 </section>
 </div>
 
+<h2 id="change">Change an existing project</h2>
+<p>The same factory takes on a feature, a fix or a refactor in a repository that already has code, tests and conventions. These pictures come from a small sample project committed with pi-factory (<code>scripts/sample-change</code>), not from a real run.</p>
+
+<section class="step">
+<h2 id="change-open">Commit your work, then open the window at the repository root</h2>
+<p>The factory never commits a file you changed. Commit or stash your work first, then start pi in the folder that holds <code>.git</code>:</p>
+<pre><code>cd ~/code/greet
+git status          # nothing to commit
+pi "/factory ui"</code></pre>
+<figure>
+  <img src="img/11-change-start.png" alt="The Start tab in an existing project: a card named This folder says it is a git repository on main with 5 tracked files, with the buttons Change to this project (selected) and New product, above the box asking what to change." width="2880" height="1800">
+  <figcaption><b>You should see</b> a card that recognises the folder as an existing project, with <b>Change to this project</b> selected. If it lists uncommitted files, commit or stash them: planning a change does not start on a dirty tree. <b>New product</b> plans in this folder as if it were empty.</figcaption>
+</figure>
+</section>
+
+<section class="step">
+<h2 id="change-idea">Say what to change, and what must stay</h2>
+<p>Describe the change, for example <code>Add a shout function: shout('hi') returns 'HI'. greet must not change.</code>, then click <b>Full plan</b>. From the terminal, <code>/factory new --change &lt;idea&gt;</code> does the same.</p>
+<div class="see"><b>You should see</b>seven planning stages on the left, with <b>Discovery</b> first and current.</div>
+</section>
+
+<section class="step">
+<h2 id="change-discovery">Read and accept Discovery</h2>
+<p>pi reads the project, read-only: the manifests and CI files first, then a bounded sample of the code. It writes <code>factory/DISCOVERY.md</code>: the stack, the install, build, test and lint commands, the test suite, the layout, the conventions and the areas the change will touch. When pi stops, the harness runs the install, build and test commands itself and records what happened in <code>factory/discovery.json</code>.</p>
+<figure>
+  <img src="img/12-discovery.png" alt="The Documents tab during Discovery: DISCOVERY.md with Stack, Commands, Test suite, Layout, Conventions and Change areas, and the stage list with Discovery first of seven." width="2880" height="1800">
+  <figcaption><b>You should see</b> DISCOVERY.md in the Documents tab and <b>Ready for your review</b> once the commands ran. If the existing suite is red, pi asks you which failures are known and lists them under <code>## Known failures</code>.</figcaption>
+</figure>
+</section>
+
+<section class="step">
+<h2 id="change-plan">The rest of planning, for a change</h2>
+<ul>
+  <li><b>Interview</b> asks about the change and about what must not change.</li>
+  <li><b>Contract</b> has <code>## Change</code> and <code>## Must not change</code>, numbered <code>K1.</code>, <code>K2.</code>, beside the requirements.</li>
+  <li><b>Tests</b> go into the project's own test folder and runner, listed in <code>factory/tests.json</code>. Characterisation tests (one per K) must pass on today's code; acceptance tests must fail on it. The harness runs both.</li>
+  <li><b>Test the tests</b> is the quick read-only check for tests that cannot pass; no throwaway copy of a large project is built.</li>
+  <li><b>Plan</b> starts with the commands Discovery found and a <code>baseline</code>: the existing suite, which must be green before the build and after every milestone.</li>
+</ul>
+<div class="see"><b>You should see</b>the same Approve and Run buttons as for a new product.</div>
+</section>
+
+<section class="step">
+<h2 id="change-run">Run, then read CHANGE.md</h2>
+<p>The build runs on a branch <code>factory/&lt;name&gt;</code> started from the branch you were on; the Build tab shows that base. A milestone is green only when its tests and the baseline pass. At the end the harness writes <code>factory/CHANGE.md</code>, a summary fit for a pull request: what changed, the requirements, the tests and the files.</p>
+<div class="see"><b>You should see</b>a last commit <code>factory: CHANGE.md</code> on the factory branch, and your own branch as you left it.</div>
+</section>
+
 <h2>What just happened</h2>
 <ul>
   <li>You defined "correct" in a contract and in tests, and the tests were themselves tested. <a href="how-it-works.html#planning">More on planning</a></li>
@@ -166,6 +215,8 @@ pi "/factory ui"</code></pre>
   <tr><th>You see</th><th>Do this</th></tr>
   <tr><td>No window opens</td><td>Type <code>/factory ui</code> in pi. If it reports a problem with the window library, run <code>npm install</code> in the pi-factory folder.</td></tr>
   <tr><td><code>factory: cannot run. approvals: …</code></td><td>An approved file changed, or the plan was never approved. Open the <b>Approval</b> tab to see the difference, then approve again.</td></tr>
+  <tr><td><code>factory: cannot start a change on a dirty working tree</code> or <code>cannot run. … uncommitted changes</code></td><td>Commit or stash the files it lists. The factory never commits your uncommitted work.</td></tr>
+  <tr><td><code>The existing suite (baseline …) is red before any change</code></td><td>Leave the known failures and the new acceptance tests out of <code>baseline.run</code> in the plan, or fix them, then approve again.</td></tr>
   <tr><td>A stage check lists problems</td><td>Click the button that sends them to pi, wait for pi to finish, then <b>Check again</b>.</td></tr>
   <tr><td>pi seems stuck</td><td>The pill at the top says whether pi is working or idle. The Chat tab shows what it is writing. <b>Stop</b> ends a run; nothing delivered is lost.</td></tr>
 </table>
