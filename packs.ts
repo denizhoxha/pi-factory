@@ -4,8 +4,8 @@
  * still reach it: nothing of pi-factory is forked.
  *
  * At planning start every pack in the chain of the chosen flow is copied into tools/flow/<id>/ when it is missing there
- * or at another version: from pi-factory's flows/ when it ships there, else from the git source the project names in
- * `flowSources` (`git:github.com/acme/factory-packs#v1.0.0`). From then on the project reads only its copy, which is
+ * or at another version: from the git source the project or a pack names in `flowSources`
+ * (`git:github.com/acme/factory-packs#v1.0.0`), else from pi-factory's flows/ when it ships there. From then on the project reads only its copy, which is
  * locked and, at approval, hashed with the rest of tools/**; a pinned pack never changes under an approved run.
  *
  * A pack proves itself: its `selfTest` command and its `examples` run when it is installed, when no test of it is on
@@ -159,9 +159,10 @@ export function installPacks(root: string, ref: string, sources: Record<string, 
     if (existsSync(join(shipped, "flow.json")) && !existsSync(join(shipped, PACK))) break;   // a plain shipped flow ends the chain
     if (!(have && versionFits(have.m.version, r.version, compatible))) {
       const shippedPack = readJson(join(shipped, PACK));
-      const no = shippedPack && versionFits(shippedPack.version, r.version, compatible)
+      // A source named for this id wins over a pack pi-factory ships under the same id (bug #70): the project or pack said where it comes from.
+      const no = known[r.id] ? fetchPack(root, r.id, r.version, known[r.id], compatible, git)
+        : shippedPack && versionFits(shippedPack.version, r.version, compatible)
         ? (place(root, r.id, shipped, { source: "built-in", from: `pi-factory/flows/${r.id}` }), [])
-        : known[r.id] ? fetchPack(root, r.id, r.version, known[r.id], compatible, git)
         : have ? [`${INSTALLED_FLOWS}/${r.id} holds ${r.id} version ${have.m.version}, not ${r.version}; name where to fetch ${r.id}@${r.version} in "flowSources"`]
         : existsSync(join(root, INSTALLED_FLOWS, r.id, "flow.json")) ? []
         : [`flow "${r.id}" does not exist: pi-factory does not ship it and ${INSTALLED_FLOWS}/${r.id} does not hold it; name where to fetch it in "flowSources", for example { "${r.id}": "git:github.com/<owner>/<repo>#v${r.version}" }`];

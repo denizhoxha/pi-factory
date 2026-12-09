@@ -139,7 +139,7 @@ test("fetchPack: from a tag at the repository root or in <id>/, recording the co
 
 test("installPacks: walks the chain, copies shipped packs, fetches the rest once, and keeps a copy that fits", () => {
   const shipped = project({ ...pack("bmad", "7.2.1", "standard@1.0.0", { flowSources: { acme: "git:ignored#v0" } }), "standard/flow.json": JSON.stringify(STANDARD) });
-  const src = repo({ ...pack("acme", "1.0.0", "bmad@7.2.1", { flowSources: { bmad: "git:ignored#v0" } }) });
+  const src = repo({ ...pack("acme", "1.0.0", "bmad@7.2.1") });
   const root = project();
   const calls: string[][] = []; const spy = (a: string[], c: string) => { calls.push(a); return runGit(a, c); };
   assert.deepEqual(installPacks(root, "acme@1.0.0", { acme: `git:${src}#v1.0.0` }, spy, shipped), { faults: [], installed: ["acme", "bmad"] });
@@ -219,4 +219,21 @@ test("a pack's source repository can be a path relative to the project", () => {
   const root = mkdtempSync(join(tmpdir(), "pf-rel-"));
   const relSrc = join("..", src.split("/").pop()!);
   assert.deepEqual(fetchPack(root, "acme", "1.0.0", `git:${relSrc}#v1.0.0`, false), []);
+});
+
+test("installPacks: a source named for an id wins over the pack pi-factory ships under that id (bug #70)", () => {
+  const shipped = project({ ...pack("bmad", "7.2.1", "standard@1.0.0", {}, { title: "shipped" }), "standard/flow.json": JSON.stringify(STANDARD) });
+  const company = repo({ ...pack("bmad", "7.2.1", "standard@1.0.0", {}, { title: "company" }) });
+  const root = project();
+  assert.deepEqual(installPacks(root, "bmad@7.2.1", { bmad: `git:${company}#v1.0.0` }, runGit, shipped), { faults: [], installed: ["bmad"] });
+  assert.equal(JSON.parse(readFileSync(join(root, "tools/flow/bmad/flow.json"), "utf8")).title, "company");
+  // Named by a pack further up the chain, too.
+  const top = repo({ ...pack("acme", "1.0.0", "bmad@7.2.1", { flowSources: { bmad: `git:${company}#v1.0.0` } }) });
+  const r2 = project();
+  assert.deepEqual(installPacks(r2, "acme@1.0.0", { acme: `git:${top}#v1.0.0` }, runGit, shipped).faults, []);
+  assert.equal(JSON.parse(readFileSync(join(r2, "tools/flow/bmad/flow.json"), "utf8")).title, "company");
+  // With no source named, the shipped pack is used as before.
+  const r3 = project();
+  installPacks(r3, "bmad@7.2.1", {}, runGit, shipped);
+  assert.equal(JSON.parse(readFileSync(join(r3, "tools/flow/bmad/flow.json"), "utf8")).title, "shipped");
 });
