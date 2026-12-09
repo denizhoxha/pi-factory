@@ -97,3 +97,50 @@ A test may show a bug in the harness. Do not change behaviour in the same pull r
 ```ts
 test("bareWait sees `while :;` as an endless loop", { todo: "bug #11" }, () => { … });
 ```
+
+## Building pi-factory with pi-factory
+
+Changes to pi-factory can be planned, tested and built by the factory itself (issue #7). The rule is **two copies, never one**: the *tool* is a pinned copy of pi-factory that pi loads, the *work* is a separate clone that the factory changes. The factory refuses to plan or run in a folder that holds the extension it is running from, so it can never edit the code it is executing.
+
+### On a Mac, with pi and a model
+
+```bash
+# The tool: a released commit, pinned. `pi update` skips pinned packages.
+pi install git:github.com/denizhoxha/pi-factory@<commit or tag>
+
+# The work: a separate clone, with its own dependencies.
+git clone https://github.com/denizhoxha/pi-factory ~/pi-factory-work
+cd ~/pi-factory-work
+npm ci --ignore-scripts && npm run bundle-tools
+pi "/factory ui"          # Change an existing project: Discovery, interview, contract, tests, plan
+```
+
+What to tell the factory about this repository:
+
+- **Discovery.** Test command `npm test` (it includes the coverage policy). Lint `npm run lint`, typecheck `npm run typecheck`. Name issues the change fixes.
+- **Tests.** Acceptance tests are tests in `test/unit/` or `test/harness/`, run one file at a time with `node --test {file}` (`factory/tests.json`). A `todo` test that names the bug is the acceptance test of its fix: the change removes the `todo`.
+- **Baseline.** `npm test` (unit, harness and coverage). A milestone that lowers coverage is red.
+- **Plan.** A gate per milestone: its acceptance test file plus `npm run typecheck`. Steps name their files; `index.ts` is large, so give a step the smallest file list that does the job.
+- **Model.** Name it in the pull request. Workers are set per role in `factory/settings.json` (`models`).
+
+When the run is green, `factory/CHANGE.md` on the factory's branch is the start of the pull request. The planning files stay out of `main`: make the pull request from the factory's branch without `factory/` (for example `git checkout -b my-change main && git checkout factory/<name> -- . ':!factory'`). Put the run summary in the pull request: model, wall time, gate attempts, rework rounds, cost. Every problem the run showed is filed as an issue with the run's evidence (`factory/progress.jsonl`, `factory/agents.jsonl`, the metrics view).
+
+A change built by the factory is released only after CI passes and a person has tried it, and the tool moves to the new commit only after that. If a run exposes a bug in the tool, stop the run (`/factory stop`), go back to the previous pinned commit, and file the bug.
+
+### Without pi's window or a model API (headless, with an outside agent)
+
+Where the window cannot open (it is macOS only) and pi has no model to call, the factory can be driven headless and its workers played by an outside coding agent, such as Claude Code:
+
+```bash
+git clone https://github.com/denizhoxha/pi-factory ~/pf-tool && git -C ~/pf-tool checkout <commit>
+(cd ~/pf-tool && npm ci --ignore-scripts)
+git clone https://github.com/denizhoxha/pi-factory ~/pf-work && (cd ~/pf-work && npm ci --ignore-scripts && npm run bundle-tools)
+export PI_FACTORY_RELAY_MODEL=<the outside agent's model>
+node ~/pf-tool/scripts/self-host/host.mjs ~/pf-work ~/pf-queue >> ~/pf-queue/host.log 2>&1 &
+echo '/factory new --change <what>' >> ~/pf-queue/host.in
+```
+
+- `scripts/self-host/host.mjs` loads the tool's `index.ts` into a stand-in for pi's extension API and reads the human's commands from `host.in` (`/factory …`, `settle`, `start`, `quit`). Every prompt the harness gives the main session, every notification, and the result of each `settle` goes to `host.log`. The outside agent plays the main session: it writes the files each planning stage asks for, then appends `/factory next`.
+- `scripts/self-host/relay-pi.mjs` is started by the factory in place of `pi` for every worker, reviewer and check. It writes the task to `~/pf-queue/tasks/<id>.md` (its folder, the files it may change, the prompt) and waits for `<id>.reply.md`, the worker's final answer. The outside agent does the work in that folder, then writes the reply.
+
+Everything the factory decides by code stays real: the planning checks, Discovery's commands, the test check and its mutants, the baseline, gates, reviews, worktrees and merges. What is not real is pi: no window, no per-worker tool lock (the relay tells the agent which files it may change, and the factory's checks of the diff still run), and no token count or cost from the model. Say so in the pull request.

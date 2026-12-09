@@ -236,3 +236,23 @@ describe("CHANGE.md", () => {
     assert.equal(existsSync(join(project({}), CHANGE)), false); mkdirSync(join(project({}), "x"));
   });
 });
+
+describe("holdsSelf (#7)", () => {
+  test("true for the folder of the running extension and any folder above it, false for a separate clone", async () => {
+    const { holdsSelf } = await import("../../brownfield.ts");
+    const { mkdtempSync, writeFileSync, symlinkSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const tool = mkdtempSync(join(tmpdir(), "pf-tool-")); const clone = mkdtempSync(join(tmpdir(), "pf-clone-"));
+    writeFileSync(join(tool, "index.ts"), "");
+    assert.equal(holdsSelf(tool, join(tool, "index.ts")), true);
+    assert.equal(holdsSelf(tool + "/", join(tool, "index.ts")), true);
+    assert.equal(holdsSelf(join(tool, ".."), join(tool, "index.ts")), true);
+    assert.equal(holdsSelf(clone, join(tool, "index.ts")), false);
+    assert.equal(holdsSelf(tool + "-x", join(tool, "index.ts")), false, "a sibling whose name starts the same is not inside");
+    // A symlink to the tool's folder is the same folder.
+    const link = join(clone, "link"); symlinkSync(tool, link);
+    assert.equal(holdsSelf(link, join(tool, "index.ts")), true);
+    // A file that does not exist is compared by its path.
+    assert.equal(holdsSelf("/nowhere/x", "/nowhere/x/index.ts"), true);
+  });
+});
