@@ -6,6 +6,7 @@ pi-factory promises that code enforces what the human approved. The test suite i
 
 ```bash
 npm ci --ignore-scripts      # TypeScript and Node types; no native build is needed for the tests
+npm run bundle-tools         # once: the tools the shipped bundles are tested with, into .cache/bundle-tools/ (needs the network)
 npm test                     # unit + harness tests, then the coverage policy
 npm run test:e2e             # slow: one project from an idea to a delivered milestone
 npm run test:mutation        # mutation score of the pure modules (several minutes)
@@ -13,7 +14,7 @@ npm run typecheck            # tsc --noEmit
 npm run lint                 # this repository, linted with the starter linter every project gets
 ```
 
-Node 22.18 or newer runs the `.ts` files directly; Node's built-in test runner and coverage are used, so there is no test framework to install. No test calls a model or needs a network.
+Node 22.18 or newer runs the `.ts` files directly; Node's built-in test runner and coverage are used, so there is no test framework to install. No test calls a model or needs a network (`npm run bundle-tools` does, once).
 
 ## Layout
 
@@ -26,6 +27,7 @@ Node 22.18 or newer runs the `.ts` files directly; Node's built-in test runner a
 | `test/helpers.ts` | Temp project folders, a valid plan, a contract. |
 | `test/coverage.json` | The coverage policy: which files must stay at 100%, and the stored floors of the others. |
 | `test/mutation.json` | The mutation policy: the test files of each pure module, and the stored scores. |
+| `bundles/` | The shipped bundles. `test/unit/bundles.test.ts` runs every example of each one (bad must be reported, good must pass) with the real tools. |
 
 ## The fake pi
 

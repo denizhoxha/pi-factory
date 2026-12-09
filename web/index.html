@@ -129,6 +129,8 @@
   .fn small { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .fn:hover { border-color: var(--blue); } .fn.on { border-color: var(--blue); box-shadow: 0 0 0 2px var(--blue); }
   .fn.start, .fn.end { border-radius: 99px; padding: 8px 22px; background: var(--code); }
+  .fn.start.bundle { border-radius: 10px; border-style: dashed; }
+  table.layers { margin: 6px 0; } table.layers th { text-align: left; color: var(--muted); font-weight: 500; }
   .fms { width: 100%; max-width: 640px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px 12px; display: flex; flex-direction: column; align-items: center; background: var(--bg); }
   .fms.green { border-color: var(--green); } .fms.red { border-color: var(--red); } .fms.now { border-color: var(--blue); }
   .fn.mhead { width: 100%; text-align: left; display: flex; gap: 8px; align-items: baseline; border: 0; background: transparent; padding: 2px 4px; } .fn.mhead.on { box-shadow: none; background: var(--blue-bg); }
@@ -952,6 +954,7 @@ function renderViewNow() {
     const ckSt = checker ? (!checker.ended ? 'run' : recState(checker)) : 'none', trySt = allDone ? (S.tryout && (S.tryout.checks || []).length && S.tryout.checks.every((c) => c.ok) ? 'pass' : 'wait') : 'none';
     const flow = `<div class="flow">
       ${node('start', 'run', '', '', `<b>Start of a run</b><small>every gate is checked first · green milestones are skipped</small>`)}
+      ${(S.bundles || []).map((b) => `<div class="arrow"></div>${node('start bundle', 'bundle', '', b.id, `<b>Bundle ${esc(b.id)} <span class="pill grey">${esc(b.version)}</span>${b.source === 'external' ? ' <span class="pill red">external</span>' : ''}</b><small>${esc(b.title)}${b.layers.length ? ` · ${b.layers.length} layers: ${b.layers.map((l) => esc(l.name)).join(', ')}` : ''}${b.missing.length ? ` · <span class="warn">tools missing</span>` : ''}</small>`, 'Click for the layers and the checks this bundle adds')}`).join('')}
       ${D.graph ? `<div class="arrow"></div><div class="fms graphms">${node('mhead', 'graph', '', '', `<b>Milestones as a graph</b><small>one column builds at the same time, each milestone in its own worktree · merged into the branch in listed order</small>`)}<div class="gwrap">${msGraphSvg(D, sel)}</div></div>` : ''}
       ${D.milestones.map((m) => `<div class="arrow"></div><div class="fms graphms ${stat[m.id] || ''}">
           ${node('mhead', 'ms', m.id, '', `<span class="pill ${stat[m.id] === 'green' ? 'green' : stat[m.id] === 'red' ? 'red' : stat[m.id] === 'now' ? 'blue' : 'grey'}">${esc(m.id)}${stat[m.id] === 'now' ? ' · ▶ now' : stat[m.id] === 'green' ? ' · ✓' : ''}</span><b>${esc(m.goal)}</b>${D.graph ? `<small>${(m.needs || []).length ? `after ${m.needs.map(esc).join(', ')}` : 'needs nothing: starts right away'}</small>` : ''}`)}
@@ -962,11 +965,24 @@ function renderViewNow() {
       ${endNode('end pause', 'end', `⏸ <b>You check</b><small>${R.humanGates.length ? `${R.humanGates.length} thing${R.humanGates.length > 1 ? 's' : ''} only you can judge · then you merge` : 'then you merge; nothing is merged for you'}</small>`, 'What only a person can judge')}
     </div>`;
     const M = sel.m ? D.milestones.find((x) => x.id === sel.m) : null; const ST = M && sel.s ? [...M.waves.flat(), ...(M.stuck || [])].find((x) => x.id === sel.s) : null;
-    const PS = sel.s ? D.pipeline.find((x) => x.id === sel.s) : null;
+    const PS = sel.s ? D.pipeline.find((x) => x.id === sel.s) : null; const BU = sel.t === 'bundle' ? (S.bundles || []).find((x) => x.id === sel.s) : null;
     const row = (a2, v2) => `<tr><td style="white-space:nowrap;color:var(--muted)">${a2}</td><td>${v2}</td></tr>`;
     const MG = D.graph; const into = (id) => (MG ? MG.edges.filter((e) => e.to === id) : []);
-    const what = sel.t === 'graph' ? 'the order of the milestones (which ones are built at the same time)' : sel.t === 'step' && ST ? `step “${ST.id}” of milestone ${M.id}` : sel.t === 'gate' && M ? `the gate of milestone ${M.id}` : sel.t === 'approach' && M ? `the approach approval of milestone ${M.id}` : (sel.t === 'ms' || sel.t === 'main') && M ? `milestone ${M.id}` : sel.t === 'end' ? 'the end of the run (checker and human gates)' : sel.t === 'try' ? 'the Try it step at the end of the run' : (sel.t === 'stage' || sel.t === 'fix') && M ? `the ${PS ? PS.title : sel.s} stage of milestone ${M.id}` : sel.t === 'commit' && M ? `the commit of milestone ${M.id}` : 'the run settings (limits, attempts, workers)';
-    const detail = sel.t === 'step' && ST ? `<h3>Step ${esc(ST.id)}</h3><p>${esc(ST.goal)}</p><table>${row('Milestone', esc(M.id))}${row('Writes', ST.files.map((x) => `<code>${esc(x)}</code>`).join(' '))}
+    const what = sel.t === 'bundle' && BU ? `the ${BU.id} bundle` : sel.t === 'graph' ? 'the order of the milestones (which ones are built at the same time)' : sel.t === 'step' && ST ? `step “${ST.id}” of milestone ${M.id}` : sel.t === 'gate' && M ? `the gate of milestone ${M.id}` : sel.t === 'approach' && M ? `the approach approval of milestone ${M.id}` : (sel.t === 'ms' || sel.t === 'main') && M ? `milestone ${M.id}` : sel.t === 'end' ? 'the end of the run (checker and human gates)' : sel.t === 'try' ? 'the Try it step at the end of the run' : (sel.t === 'stage' || sel.t === 'fix') && M ? `the ${PS ? PS.title : sel.s} stage of milestone ${M.id}` : sel.t === 'commit' && M ? `the commit of milestone ${M.id}` : 'the run settings (limits, attempts, workers)';
+    const archRow = (S.bundles || []).filter((b) => b.architecture).map((b) => row('Architecture', `after a green gate: <code>${esc(b.architecture)}</code> (bundle ${esc(b.id)}); a forbidden import makes the milestone red`)).join('');
+    const bundleDetail = (b) => `<h3>Bundle ${esc(b.id)} ${esc(b.version)}</h3><p>${esc(b.description || b.title)}</p>
+        ${b.layers.length ? `<table class="layers"><tr><th>Layer</th><th>Files</th><th>May use</th></tr>${b.layers.map((l) => `<tr><td><b>${esc(l.name)}</b></td><td><code>${esc(l.files)}</code></td><td>${l.uses.length ? l.uses.map(esc).join(', ') : '<span style="color:var(--muted)">no other layer</span>'}</td></tr>`).join('')}</table>
+          <p class="note">Every other direction between two layers is forbidden. Imports inside a layer are fine.</p>` : ''}
+        <table>${row('Source', b.source === 'external' ? `<span class="warn">external</span>: ${esc(b.from)}. Read every command below before you approve.` : 'built-in, tested in pi-factory’s CI')}
+          ${row('After each edit', b.lint.length ? b.lint.map((l) => `<code>${esc(l.files)}</code> → <code>${esc(l.run)}</code>`).join('<br>') : 'nothing')}
+          ${row('At each gate', b.architecture ? `<code>${esc(b.architecture)}</code>` : 'nothing')}
+          ${b.rules.length ? row('Command rules', b.rules.map((r) => `${esc(r.decision)} <b>${esc(r.id)}</b>: ${esc(r.reason || '')}`).join('<br>')) : ''}
+          ${b.commands.length ? row('Commands', b.commands.map((c) => `<b>${esc(c.name)}</b>: <code>${esc(c.run)}</code>`).join('<br>')) : ''}
+          ${b.stages.length ? row('Prompts it replaces', b.stages.map(esc).join(', ')) : ''}
+          ${Object.keys(b.requires).length ? row('Tools', Object.entries(b.requires).map(([k, v]) => `${esc(k)} ${esc(v)}`).join(', ') + (b.missing.length ? `<br><span class="warn">not installed yet: ${b.missing.map(esc).join(', ')}</span> (project command <code>bundle-tools</code>)` : '')) : ''}
+          ${row('Proven on', `${b.examples} bad and good examples`)}</table>
+        <p class="note">Locked in <code>tools/bundle/${esc(b.id)}/</code> when you approve. Your contract’s own rules (<code>tools/lint-rules.mjs</code>) come on top.</p>`;
+    const detail = sel.t === 'bundle' && BU ? bundleDetail(BU) : sel.t === 'step' && ST ? `<h3>Step ${esc(ST.id)}</h3><p>${esc(ST.goal)}</p><table>${row('Milestone', esc(M.id))}${row('Writes', ST.files.map((x) => `<code>${esc(x)}</code>`).join(' '))}
           ${row('Runs after', ST.needs.length ? ST.needs.map(esc).join(', ') : 'nothing: it can start right away')}${row('Done when', ST.check ? `<code>${esc(ST.check)}</code>` : 'the worker checks its own files')}
           ${row('Who', 'a fresh worker agent with an empty context; it can write only these files')}
           ${(M.edges || []).filter((e) => e.to === ST.id && e.kind === 'file').map((e) => row('Order derived', `after ${esc(e.from)}: both write <code>${esc(e.file)}</code>`)).join('')}
@@ -981,7 +997,7 @@ function renderViewNow() {
       : sel.t === 'try' ? `<h3>Try it</h3><p>After the last milestone the harness starts the product (${esc(R.tryout)}) and checks that it loads. Then you use it yourself in the Try it tab and tick what only you can judge.</p>`
       : sel.t === 'gate' && M ? `<h3>Gate of ${esc(M.id)}</h3><p>Code runs this after the workers finish. Its exit code decides, not the model.</p><table>${row('Command', `<code>${esc(M.gate)}</code>`)}
           ${row('Green', 'the run moves on to the next milestone')}${row('Red', M.waves.length ? 'only steps with failing evidence run again, up to 2 rounds; then the main session takes over' : `the output goes back to the main session, up to ${R.maxAttempts} attempts`)}
-          ${row('Still red', 'the run stops and comes to you')}</table>`
+          ${archRow}${row('Still red', 'the run stops and comes to you')}</table>`
       : sel.t === 'approach' && M ? `<h3>Approach approval for ${esc(M.id)}</h3><p>Before any code, pi writes a short note: the method, the data structures and their size, the expected cost, the risks. The run pauses until you approve it in “Needs you”. If the note changes later, the run stops.</p>`
       : (sel.t === 'ms' || sel.t === 'main') && M ? `<h3>${esc(M.id)}</h3><p>${esc(M.goal)}</p><table>${row('Steps', M.waves.flat().length ? M.waves.map((w, i) => `wave ${i + 1}: ${w.map((x) => esc(x.id)).join(', ')}`).join('<br>') : 'none: the main session builds it')}
           ${row('Order', M.derived.length ? M.derived.map(esc).join('<br>') : 'from each step’s “needs”')}

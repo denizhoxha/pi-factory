@@ -26,7 +26,7 @@ Then follow [Getting started](https://denizhoxha.github.io/pi-factory/getting-st
 
 1. **You decide what "correct" means.** pi interviews you, then writes a contract with numbered requirements and a test for each. You approve them. In an existing project pi first reads the code, and the contract also says what must not change, pinned by tests that pass on today's code.
 2. **The tests get tested.** A fresh worker builds a throwaway version from the contract alone; small bugs are planted in it; the tests must catch at least 80%.
-3. **The factory builds it.** Workers build each milestone in their own git worktree. A gate runs the tests, a reviewer reads the change, a fixer repairs findings, then it is committed.
+3. **The factory builds it.** Workers build each milestone in their own git worktree. A gate runs the tests, a reviewer reads the change, a fixer repairs findings, then it is committed. A plan can pull in a [bundle](https://denizhoxha.github.io/pi-factory/writing-bundles.html) of ready-made checks for its kind of project, for example a three-tier TypeScript app whose layers may only import in allowed directions.
 4. **You try the result.** The harness starts the finished product and checks that it answers. You, or an agent, mark what only a person can judge. Nothing is merged before that.
 
 More: [How it works](https://denizhoxha.github.io/pi-factory/how-it-works.html) · [The window](https://denizhoxha.github.io/pi-factory/window.html) · [Reference](https://denizhoxha.github.io/pi-factory/reference.html)
@@ -43,6 +43,7 @@ pi-factory adapts the ideas of Gojko Adzic's [lights-on software factory](https:
 
 ```bash
 npm ci --ignore-scripts
+npm run bundle-tools     # once: the tools the shipped bundles are tested with (needs the network)
 npm test                 # unit and harness tests, with the coverage policy
 npm run test:e2e         # one project from an idea to a delivered milestone (slow)
 npm run test:mutation    # mutation score of the pure modules
@@ -53,7 +54,7 @@ No model is called: pi and its workers are replaced by a fake pi and a fake work
 
 The coverage policy is enforced by code (`test/coverage.json`):
 
-- `regulator.ts`, `decide.ts`, `planning.ts`, `metrics.ts`, `build.ts`, `tryout.ts` and `starter/lint.mjs` stay at **100%** of lines, branches and functions.
+- `regulator.ts`, `decide.ts`, `planning.ts`, `metrics.ts`, `build.ts`, `tryout.ts`, `bundles.ts`, `bundles/js-plain/lint.mjs` and `bundles/ts-three-tier/lint-rules.mjs` stay at **100%** of lines, branches and functions.
 - `index.ts`, `ui.ts` and `db.ts` have a stored floor that may only go up. `npm run test:update` raises it after an improvement.
 - Every coverage exclusion carries its reason on the same line, and CI lists them.
 - The mutation score of the pure modules is at least 80% and may only go up (`test/mutation.json`).

@@ -27,6 +27,7 @@ import { inventory } from "./capabilities.ts";
 import { DISK_SCAN, bareWait, judged, notAllowed, outsideDelete, segments } from "./regulator.ts";
 import { agentBrief, tryExample, tryOrigin, tryStart, tryState, tryStop, tryoutOf } from "./tryout.ts";
 import { CHANGE, DISCOVERY, type Mode, type Repo, TESTS, changeStarter, changeSummary, discoveryBlock, inspectRepo, readTests, repoSummary, strangers } from "./brownfield.ts";
+import { BASE, BUILTIN, bundleView, catalogText, starterKeys, withBundles } from "./bundles.ts";
 import { type Rec, type StageDef, STAGE_TEMPLATES, buildView, gatePassCount, healthSignals, pipelineOf, readRecs, saveRec } from "./build.ts";
 import { type StageState, blockedBy, limiter, milestoneGraph, nextInLine, readyToStart, stageGraph, stagesReady } from "./graph.ts";
 
@@ -66,6 +67,10 @@ type Plan = {
   mode?: Mode;
   /** A change: the existing suite. `run` after every green gate (a red baseline makes the milestone red), `full` once before delivery. */
   baseline?: { run: string; full?: string };
+  /** Bundles of ready-made checks, as "id@x.y.z", copied into tools/bundle/<id>/ (bundles.ts). */
+  bundles?: string[];
+  /** Filled in by withBundles: the bundles' architecture checks, run after every green gate. */
+  architecture?: { bundle: string; run: string }[];
 };
 type GateResult = { pass: boolean; code: number; output: string; ms: number };
 
@@ -181,14 +186,20 @@ export default async function (pi: any) {
     const output = `${r.stdout || ""}${r.stderr || ""}`.trim();
     // A change is green only when the existing suite still is: the baseline runs after a green gate, and its failure is the gate's.
     if (r.code === 0 && plan?.baseline?.run) {
-      const b = await baseline(plan.baseline.run);
+      const b = await baseline(plan.baseline.run, dir);
       if (!b.pass) return { pass: false, code: b.code, output: `${output}\n\nThe milestone's tests pass, but the existing suite (baseline \`${plan.baseline.run}\`) is red now. Whatever broke it is part of this milestone:\n${b.output}`.trim(), ms: Date.now() - t };
+    }
+    // A bundle's architecture check needs the whole import graph, so it runs here, at the gate, and its failure is the gate's.
+    for (const a of r.code === 0 ? plan?.architecture || [] : []) {
+      const x = await pi.exec("bash", ["-c", a.run], { cwd: dir, timeout: 300_000 }); const out = tail(`${x.stdout || ""}${x.stderr || ""}`.trim(), 40);
+      log("architecture", { bundle: a.bundle, pass: x.code === 0, out: tail(out, 20) });
+      if (x.code !== 0) return { pass: false, code: x.code, output: `${output}\n\nThe milestone's tests pass, but the architecture check of the ${a.bundle} bundle (\`${a.run}\`) found imports in a forbidden direction. They are part of this milestone:\n${out}`.trim(), ms: Date.now() - t };
     }
     return { pass: r.code === 0, code: r.code, output, ms: Date.now() - t };
   }
-  async function baseline(cmd: string): Promise<GateResult> {
+  async function baseline(cmd: string, dir = root): Promise<GateResult> {
     const t = Date.now();
-    const r = await pi.exec("bash", ["-c", cmd], { cwd: root, timeout: 1_800_000 });
+    const r = await pi.exec("bash", ["-c", cmd], { cwd: dir, timeout: 1_800_000 });
     const res = { pass: r.code === 0, code: r.code, output: tail(`${r.stdout || ""}${r.stderr || ""}`.trim(), 40), ms: Date.now() - t };
     log("baseline", { cmd, pass: res.pass, ms: res.ms, out: tail(res.output, 20) });
     return res;
@@ -272,7 +283,7 @@ export default async function (pi: any) {
     build: plan ? buildView(root, plan, { running, current, working, agents, branch, gateWatch, mainId: session.id, awaiting, cap: capNow(), inFlight: [...inFlight] }) : null,
     pipelineEditable: !running, stageTemplates: Object.values(STAGE_TEMPLATES).map((t) => { const sc = t.kind === "command" ? (String(t.run || "").match(/\btools\/[\w./-]+/) || [])[0] : ""; return sc && !existsSync(abs(sc)) ? { ...t, missing: sc } : t; }), pipeline: plan ? pipelineOf(plan) : [],
     agents: agents.filter((a) => a.role !== "main").slice(-12).map((a) => ({ ...a, task: undefined, seconds: Math.round(((a.ended || Date.now()) - a.started) / 1000) })), changed: changedSinceAccepted(), tests: testFiles(root), product: productFiles(),
-    exists: Object.fromEntries(["factory/draft/DECISIONS.md", "factory/CONTRACT.md", "factory/plan.json", "factory/IMPROVEMENTS.md", DISCOVERY, TESTS, CHANGE].map((f) => [f, existsSync(abs(f))])), session, sessions: sessionList(), question: pending ? { id: pending.id, question: pending.question, options: pending.options, recommended: pending.recommended } : null, flow: plan ? flowPreview(plan) : null, stages: stagesFor(modeNow()).map((st) => ({ id: st.id, title: st.title, prompt: promptFor(st.id, modeNow()) })), mode: modeNow(), repo: repoInfo ? { ...repoInfo, tracked: repoInfo.tracked.length } : null, chat: chat.slice(-200), working, awaiting,
+    exists: Object.fromEntries(["factory/draft/DECISIONS.md", "factory/CONTRACT.md", "factory/plan.json", "factory/IMPROVEMENTS.md", DISCOVERY, TESTS, CHANGE].map((f) => [f, existsSync(abs(f))])), session, sessions: sessionList(), question: pending ? { id: pending.id, question: pending.question, options: pending.options, recommended: pending.recommended } : null, flow: plan ? flowPreview(plan) : null, bundles: plan ? bundleView(root, plan) : [], stages: stagesFor(modeNow()).map((st) => ({ id: st.id, title: st.title, prompt: promptFor(st.id, modeNow()) })), mode: modeNow(), repo: repoInfo ? { ...repoInfo, tracked: repoInfo.tracked.length } : null, chat: chat.slice(-200), working, awaiting,
     approaches: approachState(), spent: { runTokens: tokensOut, cap: plan?.cap?.runTokens || 0, msTokens, msCap: plan?.budget?.tokens || 0 },
     commands: Object.entries(plan?.commands || {}).map(([name, c]) => ({ name, description: c.description, takesArgs: c.run.includes("{args}") })) });
   // Metrics are pushed, not polled: whatever changes the numbers (a finished model turn of pi or of a worker, a logged
@@ -414,7 +425,7 @@ export default async function (pi: any) {
     if (planning?.active) { planning.active = false; planning.stage = "approve"; savePlanning(); }
     rmSync(abs(APPROVED_COPY), { recursive: true, force: true });
     for (const f of Object.keys(files)) { mkdirSync(dirname(abs(join(APPROVED_COPY, f))), { recursive: true }); cpSync(abs(f), abs(join(APPROVED_COPY, f))); }
-    log("approved", { files: Object.keys(files).length, revision: readEvents(root).filter((e) => e.event === "approved").length + 1 });
+    log("approved", { files: Object.keys(files).length, bundles: plan?.bundles || [], revision: readEvents(root).filter((e) => e.event === "approved").length + 1 });
     return Object.keys(files).length;
   }
   async function doRun(ctx: any) {
@@ -443,7 +454,7 @@ export default async function (pi: any) {
     modelArg = ctx.model?.provider && ctx.model?.id ? `${ctx.model.provider}/${ctx.model.id}` : "";
     lastCtx = ctx; runNo = readEvents(root).filter((e) => e.event === "run").length + 1; mainRecs.clear();
     fanned.clear(); inFlight.clear(); built.clear(); handedBack.clear(); paused.clear(); notWorker.clear(); graphLogged = false; slots = limiter(plan!.parallel ?? 3);
-    running = true; log("run", {});
+    running = true; log("run", plan!.bundles?.length ? { bundles: plan!.bundles } : {});
     try { writeFileSync(abs("factory/.run.lock"), JSON.stringify({ pid: process.pid, at: new Date().toISOString() })); } catch { /* no folder */ }
     await gitSetup();
     const next = await advance(0).finally(() => { scanning = false; });
@@ -624,7 +635,7 @@ export default async function (pi: any) {
 
   function loadPlan(cwd: string) {
     root = cwd;
-    try { plan = existsSync(join(root, PLAN)) ? JSON.parse(readFileSync(join(root, PLAN), "utf8")) : null; } catch { plan = null; }
+    try { plan = existsSync(join(root, PLAN)) ? withBundles(JSON.parse(readFileSync(join(root, PLAN), "utf8")), root) : null; } catch { plan = null; }
     try { planning = existsSync(join(root, PLANNING)) ? JSON.parse(readFileSync(join(root, PLANNING), "utf8")) : null; } catch { planning = null; }
     // A run whose pi was killed (terminal closed, crash) never logged its stop. Say so now, so no window waits for a run that is gone.
     if (!WORKER_FILES && !READ_ONLY && plan) { try {
@@ -728,7 +739,7 @@ export default async function (pi: any) {
       : planning.stage === "approve" ? [] : await checkStage(root, planning.stage as StageId, shell);
     loadPlanOnly(); savePlanning();
   }
-  const loadPlanOnly = () => { try { plan = existsSync(abs(PLAN)) ? JSON.parse(readFileSync(abs(PLAN), "utf8")) : null; } catch { plan = null; } };
+  const loadPlanOnly = () => { try { plan = existsSync(abs(PLAN)) ? withBundles(JSON.parse(readFileSync(abs(PLAN), "utf8")), root) : null; } catch { plan = null; } };
   /**
    * Start planning. In an existing project (a git root with commits and files of its own) planning is a change and starts with Discovery,
    * unless the human chose a new product. A change never starts on a dirty tree: the human's uncommitted work is theirs.
@@ -792,18 +803,18 @@ export default async function (pi: any) {
     const order = stagesFor(planning.mode || "new"); const i = order.findIndex((st) => st.id === planning!.stage); const next = order[Math.min(i + 1, order.length - 1)];
     planning.stage = next.id; planning.autoFix = undefined; planning.problems = next.prompt ? ["pi has not finished this stage yet"] : []; savePlanning(); log("planning", { stage: next.id });
     if (next.id === "plan") installStarter();
-    if (next.prompt) say(stagePrompt(promptFor(next.id, planning.mode || "new"), { idea: planning.idea }, root), ctx);
+    if (next.prompt) say(stagePrompt(promptFor(next.id, planning.mode || "new"), { idea: planning.idea, bundles: catalogText(root) }, root), ctx);
   }
   /**
    * Every project starts with deterministic checks in place: a linter that runs after each edit, command rules,
    * and named commands. Code installs them, so the model does not have to retype them (and cannot get them wrong).
    */
   function installStarter() {
-    const dir = join(dirname(SELF), "starter");
+    // The starter is the base bundle (bundles/js-plain): its linter becomes tools/lint.mjs, its keys go into plan.json.
     mkdirSync(abs("tools"), { recursive: true });
-    if (!existsSync(abs("tools/lint.mjs"))) cpSync(join(dir, "lint.mjs"), abs("tools/lint.mjs"));
+    if (!existsSync(abs("tools/lint.mjs"))) cpSync(join(BUILTIN, BASE, "lint.mjs"), abs("tools/lint.mjs"));
     if (!existsSync(abs(PLAN))) {
-      const starter = JSON.parse(readFileSync(join(dir, "plan-starter.json"), "utf8"));
+      const starter = starterKeys();
       const skeleton = { name: folderName(), contract: "factory/CONTRACT.md",
         approved: ["factory/CONTRACT.md", "factory/plan.json", "factory/acceptance/**", "tools/**"], locked: ["factory/**", "tools/**"],
         maxAttempts: 4, parallel: 3, checker: true, budget: { minutes: 20, turns: 40, tokens: 40000, maxOverruns: 2 }, cap: { runTokens: 300000 },

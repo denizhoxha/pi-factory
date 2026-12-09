@@ -12,7 +12,8 @@
     "test:e2e": "node --test --test-timeout=300000 \"test/e2e/*.test.ts\"",
     "test:mutation": "node scripts/mutation.mjs",
     "typecheck": "tsc --noEmit -p .",
-    "lint": "node scripts/lint-repo.mjs"
+    "lint": "node scripts/lint-repo.mjs",
+    "bundle-tools": "node scripts/bundle-tools.mjs"
   },
   "pi": {
     "extensions": [

@@ -18,7 +18,7 @@ export function write(dir: string, files: Record<string, string>): void {
 export const read = (dir: string, p: string) => readFileSync(join(dir, p), "utf8");
 
 /** The starter part of every plan (lint, rules, commands), as the harness installs it. */
-export const starter = () => JSON.parse(readFileSync(join(REPO, "starter/plan-starter.json"), "utf8"));
+export const starter = () => { const m = JSON.parse(readFileSync(join(REPO, "bundles/js-plain/bundle.json"), "utf8")); return { lint: m.lint, rules: m.rules, commands: m.commands }; };
 
 /** A plan that passes validatePlan, for a project made by validProject(). */
 export function validPlan(over: Record<string, unknown> = {}): any {
