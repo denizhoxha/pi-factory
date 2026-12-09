@@ -1,0 +1,162 @@
+{
+ "id": "project",
+ "version": "1.0.0",
+ "title": "This project's flow",
+ "extends": "acme-bmad@1.0.0",
+ "flowSources": {
+  "acme-bmad": "git:../acme-factory-packs#v1.0.0"
+ },
+ "chain": [
+  "project@1.0.0",
+  "acme-bmad@1.0.0",
+  "bmad@7.2.1",
+  "standard@1.0.0"
+ ],
+ "hooks": {
+  "beforeCommit": [
+   {
+    "run": "node tools/flow/acme-bmad/check.mjs"
+   }
+  ]
+ },
+ "pipeline": {
+  "add": [
+   {
+    "id": "bmad-review",
+    "title": "BMad code review (advisory)",
+    "kind": "agent",
+    "prompt": "bmad-review.md",
+    "blocking": false,
+    "skills": [
+     "tools/flow/bmad/skills/bmad-code-review"
+    ]
+   }
+  ]
+ },
+ "stages": [
+  {
+   "id": "interview",
+   "title": "Clarify (analyst, PM)",
+   "kind": "ask",
+   "prompt": "acme-interview.md",
+   "produces": "factory/draft/DECISIONS.md",
+   "checks": [
+    "decisions"
+   ],
+   "skills": [
+    "tools/flow/bmad/skills/bmad-agent-analyst",
+    "tools/flow/bmad/skills/bmad-agent-pm",
+    "tools/flow/acme-bmad/skills/acme-analyst"
+   ]
+  },
+  {
+   "id": "architecture",
+   "title": "Architecture (architect)",
+   "kind": "ask",
+   "prompt": "bmad-architecture.md",
+   "produces": "_bmad-output/",
+   "skills": [
+    "tools/flow/bmad/skills/bmad-agent-architect"
+   ],
+   "checks": [
+    {
+     "run": "node tools/flow/bmad/import.mjs --check architecture",
+     "about": "An architecture document (arch….md) is in _bmad-output/"
+    }
+   ]
+  },
+  {
+   "id": "stories",
+   "title": "Stories (product owner)",
+   "kind": "ask",
+   "prompt": "bmad-stories.md",
+   "produces": "_bmad-output/",
+   "skills": [
+    "tools/flow/bmad/skills/bmad-agent-po"
+   ],
+   "checks": [
+    {
+     "run": "node tools/flow/bmad/import.mjs --check stories",
+     "about": "Every story can be imported: EARS lines, verification, prerequisites without a cycle"
+    }
+   ]
+  },
+  {
+   "id": "import",
+   "title": "Import the stories",
+   "kind": "command",
+   "run": "node tools/flow/bmad/import.mjs",
+   "produces": "factory/CONTRACT.md",
+   "prompt": "",
+   "checks": []
+  },
+  {
+   "id": "contract",
+   "title": "Contract",
+   "kind": "ask",
+   "prompt": "bmad-contract.md",
+   "produces": "factory/CONTRACT.md",
+   "checks": [
+    "contract-exists",
+    "contract-sections",
+    "requirements-numbered",
+    "contract-not-vague",
+    "requirements-examples",
+    {
+     "run": "node tools/flow/bmad/import.mjs --check contract",
+     "about": "The contract's requirements are the ones imported from the stories"
+    },
+    "contract-change",
+    {
+     "run": "node tools/flow/acme-bmad/check.mjs",
+     "about": "The contract names an owner"
+    }
+   ]
+  },
+  {
+   "id": "tests",
+   "title": "Acceptance tests",
+   "kind": "ask",
+   "prompt": "bmad-tests.md",
+   "produces": "factory/acceptance/",
+   "checks": [
+    "tests-exist",
+    "tests-cover-requirements",
+    "tests-fail-first"
+   ]
+  },
+  {
+   "id": "testcheck",
+   "title": "Test the tests",
+   "kind": "agent",
+   "prompt": "",
+   "produces": "",
+   "checks": []
+  },
+  {
+   "id": "plan",
+   "title": "Plan",
+   "kind": "ask",
+   "prompt": "bmad-plan.md",
+   "produces": "factory/plan.json",
+   "checks": [
+    "plan-bundles",
+    "plan-valid",
+    "bundle-self-test",
+    "plan-tryout",
+    {
+     "run": "node tools/flow/bmad/import.mjs --check plan",
+     "about": "The plan's milestones (id, gate, needs, requirements) are the ones imported from the stories"
+    }
+   ]
+  },
+  {
+   "id": "approve",
+   "title": "Approve",
+   "kind": "human",
+   "prompt": "",
+   "produces": "",
+   "checks": []
+  }
+ ]
+}

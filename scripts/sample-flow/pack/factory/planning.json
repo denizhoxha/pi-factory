@@ -1,0 +1,10 @@
+{
+ "active": true,
+ "idea": "A tiny shop: list products, add them to a cart, check out.",
+ "mode": "new",
+ "flow": "factory/flow.json",
+ "stage": "interview",
+ "problems": [
+  "the interview has not finished yet"
+ ]
+}

@@ -1,0 +1,7 @@
+{
+ "id": "acme-bmad",
+ "version": "1.0.0",
+ "extends": "bmad@7.2.1",
+ "title": "Acme way of delivering",
+ "selfTest": "node {pack}/self-test.mjs"
+}

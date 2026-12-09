@@ -24,15 +24,28 @@
 </div>
 
 <div style="max-width:820px">
-<h2>What code enforces, so you do not have to trust the model</h2>
+<h2>Eight rules code enforces, so you do not have to trust the model</h2>
 <table class="wrapfirst">
   <tr><th>Rule</th><th>How it is enforced</th></tr>
-  <tr><td>Approved files stay as you approved them</td><td>The contract, the tests and the plan are hashed when you approve. A changed hash stops the run and hands it to you.</td></tr>
-  <tr><td>A milestone is done when its tests pass</td><td>The harness runs the gate itself. The model's claim that it is finished counts for nothing.</td></tr>
-  <tr><td>Workers stay in their lane</td><td>Each worker may write only the files of its step and may run only commands on an allow-list. Anything else is refused with a reason.</td></tr>
-  <tr><td>Spending has a ceiling</td><td>A budget per milestone and a hard cap per run, in tokens and minutes. When one is reached, the run stops and asks you.</td></tr>
-  <tr><td>Every decision of yours is recorded</td><td>Approvals, answers, waived findings and raised limits go into a log file in the project, next to every gate result.</td></tr>
+  <tr><td><b>R1</b> Approved files are locked</td><td>The contract, the tests and the plan are hashed when you approve. A changed hash stops the run and hands it to you.</td></tr>
+  <tr><td><b>R2</b> Every requirement has a test</td><td>Code checks that each numbered requirement of the contract is named by a test.</td></tr>
+  <tr><td><b>R3</b> Tests fail first and are tested</td><td>The tests must fail before anything is built, and must catch bugs planted in a throwaway version.</td></tr>
+  <tr><td><b>R4</b> A gate is an exit code</td><td>The harness runs the gate itself. The model's claim that it is finished counts for nothing.</td></tr>
+  <tr><td><b>R5</b> Sessions get only what the plan allows</td><td>Workers start without your installed skills and extensions, and get only what the approved plan names.</td></tr>
+  <tr><td><b>R6</b> A step writes only its files</td><td>Each worker may write only the files of its step and run only allowed commands. Anything else is refused with a reason, or put back.</td></tr>
+  <tr><td><b>R7</b> Nothing is committed while red</td><td>A milestone is committed only when its gate and every blocking review are green. Budgets and a hard cap stop the spending.</td></tr>
+  <tr><td><b>R8</b> A person approves and accepts</td><td>Approvals, answers, waived findings and raised limits go into a log file in the project, next to every gate result.</td></tr>
 </table>
+<p>No flow, pack or hook can switch a rule off. <a href="how-it-works.html#rules">More on the rules</a></p>
+
+<h2>Your company's way of shipping, on top</h2>
+<p>The planning stages are data, not code. A project adds its own checks, stages, hooks and build stages in <code>factory/flow.json</code>; a company shares them across projects as a <b>pack</b> pinned to a git tag. pi-factory ships a pack for the <a href="https://github.com/bmad-code-org/BMAD-METHOD">BMad Method</a>, so BMad's analyst, architect and product owner do the asking while the factory keeps the proof, and <code>/factory adapt</code> drafts a pack from a framework's documentation for you to approve. Everything a flow adds can only make the factory stricter. <a href="writing-flows.html">Writing a flow</a></p>
+</div>
+<figure>
+  <img src="img/21-pack-chain.png" alt="The planning panel with the chain factory/flow.json, acme-bmad@1.0.0, bmad@7.2.1, standard@1.0.0 and the list of the 17 changes the chain makes to the standard flow." width="2880" height="1800">
+  <figcaption><b>A company pack on top of BMad.</b> The chain from the project's file down to the standard flow, and every change it makes, each named by the pack that made it.</figcaption>
+</figure>
+<div style="max-width:820px">
 
 <h2>One real run, in numbers</h2>
 <p>The screens on this site come from one project: a 3D Rubik's cube for the browser, built with a local open model (Qwen, served by Unsloth Studio) on a laptop.</p>
@@ -62,11 +75,12 @@
   <li><b>Not a sandbox.</b> The command checks stop honest mistakes, not a determined attacker. Run it in a container if you need isolation.</li>
   <li><b>Not hands-off.</b> It asks you during planning and whenever a decision is yours: an approach, a finding nobody could fix, a limit that was reached.</li>
   <li><b>Not a model.</b> It uses whatever model you have connected to pi, local or hosted.</li>
-  <li><b>Not finished.</b> It is a young project, built and tested on macOS with one local model. Expect rough edges and <a href="https://github.com/denizhoxha/pi-factory/issues">report them</a>.</li>
+  <li><b>Not a web app.</b> The window is a native window on the machine where pi runs. It is built and used on macOS; on Linux it opens through Chromium, so far only tried. Everything also works from pi's terminal. <a href="window.html#where">Where the window runs</a></li>
+  <li><b>Not finished.</b> It is a young project, used on macOS with one local model. Expect rough edges and <a href="https://github.com/denizhoxha/pi-factory/issues">report them</a>.</li>
 </ul>
 
 <h2>Before you begin</h2>
-<p>You need macOS, Node.js 22 or newer, git, and the pi coding agent with a model connected. <a href="getting-started.html">Getting started</a> walks through all of it.</p>
+<p>You need macOS with the Xcode Command Line Tools, Node.js 22.18 or newer, git, and the pi coding agent with a model connected. <a href="getting-started.html">Getting started</a> walks through all of it.</p>
 
 <h2>Standing on the work of others</h2>
 <p>pi-factory is an adaptation of ideas from Gojko Adzic's <a href="https://github.com/gojko/lights-on-software-factory">lights-on software factory</a> to the <a href="https://pi.dev/">pi</a> agent by Mario Zechner, with planning practices from Matt Pocock's <a href="https://github.com/mattpocock/skills">skills</a>. The window is drawn with <a href="https://github.com/hazat/glimpse">Glimpse</a>. The <a href="acknowledgements.html">acknowledgements</a> say exactly what was taken from whom.</p>

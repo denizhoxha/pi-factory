@@ -5,6 +5,8 @@
 //   build/     an approved plan of two milestones, run: M1 delivered, M2 stopped by the company's beforeCommit hook
 //   refused/   a flow that leaves out the test check, refused before planning starts
 //   adapt/     /factory adapt (#50) on BMad docs and a company's way of shipping, waiting for approval
+//   bmad/      planning with the shipped bmad@7.2.1 pack (#49), at the Stories stage, with BMad's sample stories
+//   pack/      a company pack fetched from a git tag named in flowSources (#51), on top of bmad@7.2.1
 // Usage: node --experimental-strip-types scripts/sample-flow.mjs   (then scripts/flow-shots.mjs)
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -112,5 +114,36 @@ const IDEA = 'A small expense tracker: add an expense, list them, and total a mo
   await f.factory('adapt acme-bmad docs/bmad-method.md docs/how-we-ship.md', f.ctx(dir));
   console.log('adapt:', f.notes.at(-1)?.text.split('\n')[0]);
   keep(dir, 'adapt', ['factory']);
+}
+// 5. The BMad pack (#49): Clarify and Architecture accepted, the product owner's stories pass the import check.
+{
+  const shop = join(F, 'flows/bmad/examples/shop/in');
+  const dir = project({});
+  cpSync(join(shop, '_bmad-output'), join(dir, '_bmad-output'), { recursive: true });
+  const f = await loadHarness(); const c = f.ctx(dir);
+  await f.factory('new --flow bmad@7.2.1 --product A tiny shop: list products, add them to a cart, check out.', c);
+  write(dir, { 'factory/draft/DECISIONS.md': '## Decisions\n1. A web page and a small JSON API.\n2. Prices are cents.\n3. Products come from a JSON file.\n## Out of scope\nPayments.\n## Anti-goals\nNo accounts.\n## Open questions\nNone\n' });
+  await f.factory('next', c);   // Clarify -> Architecture
+  await f.factory('next', c);   // Architecture -> Stories
+  await f.emit('agent_settled', {}, c);   // pi ends its turn: the stage's checks run on the stories
+  console.log('bmad:', f.notes.map((n) => n.text.split('\n')[0]).join(' | '));
+  keep(dir, 'bmad', ['factory', '_bmad-output']);
+}
+
+// 6. A company pack from git (#51): the project names acme-bmad@1.0.0 and where it comes from; acme-bmad extends bmad@7.2.1.
+{
+  const { packFiles } = await import(`${F}/test/fixtures/adapt/sample.ts`);
+  const dir = project({ 'factory/flow.json': JSON.stringify({ extends: 'acme-bmad@1.0.0', flowSources: { 'acme-bmad': 'git:../acme-factory-packs#v1.0.0' } }, null, 2) + '\n' });
+  const repo = join(dir, '..', 'acme-factory-packs'); rmSync(repo, { recursive: true, force: true }); mkdirSync(repo, { recursive: true });
+  for (const [p, text] of Object.entries(packFiles('acme-bmad', 'bmad@7.2.1'))) { mkdirSync(dirname(join(repo, p)), { recursive: true }); writeFileSync(join(repo, p), text); }
+  const { execSync } = await import('node:child_process');
+  execSync('git init -q && git add -A && git -c user.email=acme@example.com -c user.name=acme commit -qm "acme-bmad 1.0.0" && git tag v1.0.0', { cwd: repo });
+  const f = await loadHarness(); const c = f.ctx(dir);
+  await f.factory('new --product A tiny shop: list products, add them to a cart, check out.', c);
+  console.log('pack:', f.notes.map((n) => n.text.split('\n')[0]).join(' | '));
+  keep(dir, 'pack', ['factory', 'tools']);
+  // The copy of bmad@7.2.1 is the shipped pack, byte for byte: its vendored skills are left out of the sample to keep it small.
+  rmSync(join(OUT, 'pack/tools/flow/bmad/skills'), { recursive: true, force: true });
+  rmSync(repo, { recursive: true, force: true });
 }
 process.exit(0);

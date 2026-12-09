@@ -19,6 +19,16 @@
 <p class="lead">Everything the factory does can be driven from one window. This page says what each part is for and when you will want it.</p>
 <p>Open it with <code>/factory ui</code> inside pi, or start pi with <code>pi "/factory ui"</code>. The window reads the project's files, so it can also watch a run that another pi session is driving.</p>
 
+<h2 id="where">Where the window runs</h2>
+<p>The window is a native window drawn by <a href="https://github.com/hazat/glimpse">Glimpse</a>, opened by pi on the machine where pi runs. There is no web version and no server to host: closing the window does not stop pi, and <code>/factory ui</code> opens it again.</p>
+<table class="wrapfirst">
+  <tr><th>System</th><th>State</th></tr>
+  <tr><td><b>macOS</b></td><td>Where it is built and used. Glimpse compiles a small Swift program when pi-factory is installed, so it needs the Xcode Command Line Tools (<code>xcode-select --install</code>). The window shows in the Dock as <b>Factory</b>, with its own icon.</td></tr>
+  <tr><td><b>Linux</b></td><td>Opens through Glimpse's Chromium fallback when Chromium or Chrome is installed: tried on 9 December 2026 in a container, where the Start tab opened and drew correctly. Not used for real work yet. Set <code>GLIMPSE_CHROME_PATH</code> if the browser is not on the <code>PATH</code>.</td></tr>
+  <tr><td><b>Windows</b></td><td>Untried.</td></tr>
+  <tr><td><b>No window</b></td><td>Everything also works from pi's terminal: every button has a <a href="reference.html#commands">command</a>, questions fall back to the terminal, and <code>/factory status</code> prints the gates. Approving needs interactive pi.</td></tr>
+</table>
+
 <h2 id="frame">What is always there</h2>
 <table class="wrapfirst">
   <tr><td><b>Top bar</b></td><td>The project, whether the plan is approved, and whether pi is working or idle. On the right: <b>Approve…</b>, <b>Run</b>, <b>Stop</b>, and <b>Check all gates</b>, which runs every gate without calling the model.</td></tr>
@@ -29,7 +39,12 @@
 
 <h2 id="planning">While you plan</h2>
 <h3>Start, or New task</h3>
-<p>Where an idea goes in. The harness can suggest how much planning it needs; you choose.</p>
+<p>Where an idea goes in. The harness can suggest how much planning it needs; you choose. In an existing repository a card says what the folder is and offers <b>Change to this project</b>. When a project's flow is refused, the box that names the broken rules is here, and so is the card of <code>/factory adapt</code> while a pack waits for your approval (<a href="writing-flows.html#adapt">Adapt</a>).</p>
+<h3>Light plan</h3>
+<p>Shown instead of the planning stages when you chose the light plan: the one-page plan, its check, and the button to approve it.</p>
+<h3>The planning panel</h3>
+<p>The left column during planning: the flow in use and its chain (for example <code>bmad@7.2.1 → standard@1.0.0</code>), how many changes it makes to the standard flow (click the count to list them), every stage with who works in it, and <b>This stage in the flow</b>: what the stage writes, where its prompt and skills come from, and its checks, with a lock 🔒 on the engine's own. Under it, the stage's problems or a green box, and <b>Accept and go on</b>.</p>
+<figure><img src="img/20-bmad-planning.png" alt="The planning panel under bmad@7.2.1 at the Stories stage, with the stage card and a green box." width="2880" height="1800"><figcaption><b>The planning panel under the BMad pack.</b> Notice the chain under the idea, and the stage card: the product owner's skill comes from the pack, and the pack added the import check.</figcaption></figure>
 <h3>Chat</h3>
 <p>Your conversation with pi. Questions arrive as cards with a recommended answer. You can also just write.</p>
 <figure><img src="img/02-interview.png" alt="The Chat tab with a question card." width="2880" height="1800"><figcaption><b>Chat during the interview.</b> One question, a few answers, pi's recommendation marked. Nothing is sent until you confirm.</figcaption></figure>
@@ -37,7 +52,7 @@
 <p>Everything pi wrote for you to read: decisions, contract, plan, the acceptance tests, and the product's own files. Click a line to comment on it; your comments go to pi together.</p>
 <figure><img src="img/03-contract.png" alt="The Documents tab showing the contract." width="2880" height="1800"><figcaption><b>The contract in Documents.</b> The list on the left switches between documents and test files.</figcaption></figure>
 <h3>Test check</h3>
-<p>The result of testing the tests: one verdict, one next step, then the failing tests or the planted bugs that went unnoticed, and the rounds so far.</p>
+<p>Shown during the test check stage. The result of testing the tests: one verdict, one next step, then the failing tests or the planted bugs that went unnoticed, and the rounds so far.</p>
 <figure><img src="img/04-testcheck.png" alt="The Test check tab with a passed result." width="2880" height="1800"><figcaption><b>A passed test check.</b> Two planted bugs still went unnoticed; they are listed so you can decide whether they matter.</figcaption></figure>
 <h3>Flow</h3>
 <p>What a run will do, derived by code from the plan, drawn as a graph. Read it before you approve. Each milestone is one box, top to bottom:</p>

@@ -1,0 +1,2 @@
+{"at":"2026-12-09T19:56:38.225Z","event":"pack-installed","packs":["acme-bmad","bmad"]}
+{"at":"2026-12-09T19:56:38.335Z","event":"planning","stage":"interview","mode":"new","flow":"factory/flow.json","session":"main-session"}

@@ -1,0 +1,11 @@
+{
+ "acme-bmad@1.0.0": {
+  "piFactory": "0.2.0",
+  "commit": "5bbb78205c65793ecd2c8451f9c80990709d9aed",
+  "sha256": "38546f12604f8578e9a3f5aaec4b6932b1f362bdd5742b23e0fe8ee748c54a3f"
+ },
+ "bmad@7.2.1": {
+  "piFactory": "0.2.0",
+  "sha256": "7e5e6f69eebfd46439936c382feca2354944467c74f6cf86c8d41ca98517427e"
+ }
+}

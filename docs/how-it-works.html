@@ -25,7 +25,21 @@
   <tr><td><b>The model</b></td><td>How to write the code that turns a failing test green, and what to ask you.</td><td>Whether it is finished, or what "correct" means.</td></tr>
 </table>
 
-<div class="toc"><b>On this page</b><a href="#words">Eight words</a><a href="#planning">Planning</a><a href="#testcheck">Testing the tests</a><a href="#build">The build</a><a href="#regulator">What workers may do</a><a href="#cost">Cost</a><a href="#tryit">Trying it</a><a href="#grow">How it grows</a></div>
+<h2 id="rules">The eight rules</h2>
+<p>Eight rules hold for every project, whatever flow, pack, bundle or hook it uses. Nothing a project adds can switch one off. Each is held by code (<code>rules.ts</code> names the functions), and the test suite attacks each one through the harness and checks that the attack is refused. When the factory refuses something, it names the rule.</p>
+<table class="wrapfirst">
+  <tr><th>Rule</th><th>What it means</th></tr>
+  <tr><td><b>R1</b> Approved files are locked</td><td>The contract, the tests, the plan, the flow and <code>tools/</code> are hashed when you approve. The model cannot write them, and if one changes anyway the run stops.</td></tr>
+  <tr><td><b>R2</b> Every requirement has a test</td><td>The contract has numbered requirements, and each one has an acceptance test that names it.</td></tr>
+  <tr><td><b>R3</b> Tests fail first and are tested</td><td>The tests exist and fail before anything is built, and are themselves tested: the full test check, or the quick check with the skip recorded.</td></tr>
+  <tr><td><b>R4</b> A gate is an exit code</td><td>A milestone is done when its gate command exits 0. The model's claim that it is finished counts for nothing.</td></tr>
+  <tr><td><b>R5</b> Sessions get only what the plan allows</td><td>Every worker, reviewer and fixer starts with pi's discovery of installed skills and extensions off, and gets only what the approved plan names.</td></tr>
+  <tr><td><b>R6</b> A step writes only its files</td><td>A worker may write only the files of its step, and runs only allowed commands. What it changes anyway is put back before its work is merged.</td></tr>
+  <tr><td><b>R7</b> Nothing is committed while red</td><td>A milestone is committed only when its gate and every blocking stage are green.</td></tr>
+  <tr><td><b>R8</b> A person approves and accepts</td><td>A person approves before the build and judges the result at the end. Every pause, skip and waiver is recorded in <code>factory/progress.jsonl</code>.</td></tr>
+</table>
+
+<div class="toc"><b>On this page</b><a href="#rules">Eight rules</a><a href="#words">Eight words</a><a href="#planning">Planning</a><a href="#flows">Flows</a><a href="#testcheck">Testing the tests</a><a href="#build">The build</a><a href="#regulator">What workers may do</a><a href="#cost">Cost</a><a href="#tryit">Trying it</a><a href="#grow">How it grows</a></div>
 
 <h2 id="words">Eight words worth knowing</h2>
 <table class="wrapfirst">
@@ -41,23 +55,6 @@
 
 <h2 id="planning">Planning: five stages, each closed by a check and by you</h2>
 <p>Planning happens in a conversation with pi, but it is not free-form. There are five stages (six for a change to an existing project, see <a href="#change">below</a>). In each one pi writes a document, code checks the document, and you accept it. Nothing is locked while you plan, so you can change your mind as often as you like.</p>
-<p>The stages are data, not code. Each kind of work is a <b>flow</b> in <code>flows/</code> of pi-factory: <code>flows/standard/flow.json</code> for a new product and <code>flows/standard-change/flow.json</code> for a change. A flow lists the stages in order, and for each one its kind (pi asks you, a fresh agent works, a command runs, or you decide), the prompt it sends, the file it produces and the named checks that must pass before you can go on. The checks themselves are code (<code>CHECKS</code> in <code>planning.ts</code>). A project can plan with another flow (<code>/factory new --flow &lt;id@version&gt;</code>), but the factory first checks it against its rules: the contract, tests, test check, plan and approval stages must be there, in that order, with the checks that hold them, and approval must be a person. A flow that leaves one out is refused before anything starts, with the rule it would break. The flow used is written to <code>factory/flow.resolved.json</code>, which only you can change and which is approved and locked with the rest.</p>
-<p><b>Your company's own flow.</b> A project can adapt the standard flow without copying it: write <code>factory/flow.json</code> with <code>"extends": "standard@1.0.0"</code> (only you can write this file; the model is refused). From there you can:</p>
-<ul>
-  <li><b>Change how a stage asks.</b> Give a stage another <code>prompt</code> (a file in <code>factory/stages/</code>) or a <code>title</code>, and add <code>skills</code>: an ask stage gets each skill's <code>SKILL.md</code> added to its prompt, and an agent stage's session is granted the skill.</li>
-  <li><b>Add checks.</b> Append <code>{"run": "…", "about": "…"}</code> to a stage's <code>checks</code>. A check runs after the engine's own checks; exit 0 passes, and anything else keeps the stage open with the end of its output.</li>
-  <li><b>Add stages.</b> Put a stage of any of the four kinds anywhere before <code>approve</code>, with <code>before</code>. A <b>converter</b> is a command stage that writes core files, for example a contract from another tool's PRD. What it writes is checked by the next stages exactly like a contract or tests written in the interview.</li>
-  <li><b>Add hooks.</b> <code>beforeAccept</code> on a stage runs when you leave it. <code>hooks.beforeCommit</code> runs before each milestone's delivery commit. Both run after the engine's checks, in order, and the first command that exits non-zero or outlives its <code>timeoutSec</code> (120 by default) refuses. What they print is saved under <code>factory/evidence/</code>. <code>hooks.on</code> tells commands about <code>approved</code>, <code>delivered</code>, <code>stage-blocked</code> and <code>done</code>, for example to post to a chat. These hooks only observe: a failure is logged as <code>hook-failed</code> and the run goes on.</li>
-  <li><b>Add build stages.</b> Stages under <code>"pipeline": {"add": […]}</code> run for every milestone after the plan's own stages, and the plan cannot drop them.</li>
-</ul>
-<p>How to write one, with a full example: <a href="writing-flows.html">Writing a flow</a>. Everything a project flow adds can only make the factory stricter. A flow without <code>extends</code> must list every stage itself, and the rules still apply: a flow that leaves out the test check is refused, just like a <code>--flow</code> that does.</p>
-<p><b>Sharing a flow as a pack.</b> A company that wants the same flow in many projects publishes it as a <b>pack</b>: a folder with a <code>flow.json</code> and a <code>pack.json</code> (<code>id</code>, <code>version</code>, <code>title</code>, <code>extends</code>, and optionally <code>sources</code>, <code>selfTest</code>, <code>examples</code> and <code>flowSources</code>), kept in a git repository and tagged. A pack is an overlay, not a fork: it <code>extends</code> another flow, in the end one that ships with pi-factory, so pi-factory's updates still reach it. A project names the pack in <code>factory/flow.json</code> (<code>"extends": "acme-bmad@1.0.0"</code>) or in the plan (<code>"flow": "acme-bmad@1.0.0"</code>), and says where it comes from with <code>"flowSources": {"acme-bmad": "git:github.com/acme/factory-packs#v1.0.0"}</code>. When planning starts, the factory:</p>
-<ul>
-  <li>copies every pack of the chain into <code>tools/flow/&lt;id&gt;/</code>, from the tag named in <code>flowSources</code> (by the project or by a pack), else from pi-factory's own <code>flows/</code>, once. A source you name wins over a pack pi-factory ships under the same id. A copy at the right version is kept as it is, even if the tag moves upstream, and the commit it came from is recorded in <code>.origin.json</code>.</li>
-  <li>shows the chain, for example <em>planning with project@1.0.0 → acme-bmad@1.0.0 → bmad@7.2.1 → standard@1.0.0 (3 changes from standard@1.0.0)</em>, and checks the whole chain against the rules.</li>
-  <li>runs each pack's <code>selfTest</code> and <code>examples</code> when it arrives, and again after every pi-factory minor update. A failure stops planning with the reason. The results are kept in <code>factory/pack-tests.json</code>.</li>
-</ul>
-<p>In a pack, <code>{pack}</code> in any string stands for its folder in the project (<code>"run": "node {pack}/convert.mjs"</code>), and a prompt file in its <code>stages/</code> folder replaces pi-factory's prompt of the same name. The model cannot write to <code>tools/flow/</code>, and the copies are approved and locked with the rest of <code>tools/</code>. An <code>extends</code> takes the parent with the same major version at that version or later (<code>standard@1.0.0</code> also accepts <code>1.4.2</code>). The pin a project names is exact.</p>
 <table class="wrapfirst">
   <tr><th>Stage</th><th>pi writes</th><th>Code checks before you can go on</th></tr>
   <tr><td>1. Interview</td><td>Your decisions, from one question at a time</td><td>All sections are there and no question is left open</td></tr>
@@ -68,6 +65,19 @@
 </table>
 <p>Then you approve. Approval stores a fingerprint of the contract, the tests and the plan. From then on those files are locked. If you reopen planning later, you approve again, and the log keeps both revisions.</p>
 <div class="note"><b>A shorter path</b>For a small change there is the <i>light plan</i>: one milestone, at most four files, one test that fails now, a small budget. It goes through the same build pipeline. If the work turns out bigger, the build stops and offers the full plan.</div>
+
+<h2 id="flows">Flows: the stages are data, and yours to extend</h2>
+<p>The stages above are not written in code. They are a <b>flow</b>, a JSON file in pi-factory's <code>flows/</code>: <code>standard@1.0.0</code> for a new product and <code>standard-change@1.0.0</code> for a change. A flow lists the stages in order, and for each one its kind (pi asks you, a fresh agent works alone, a command runs, or you decide), the prompt it sends, the file it writes and the named checks that must pass before you can go on. The checks themselves are code (<code>CHECKS</code> in <code>planning.ts</code>).</p>
+<p>A company changes the factory without forking it, in one file only a person may write, <code>factory/flow.json</code>:</p>
+<ul>
+  <li><b>How a stage asks</b>: another prompt, a title, BMad's or your own skills.</li>
+  <li><b>More checks</b>: commands that must exit 0 before a stage can be left.</li>
+  <li><b>More stages</b>: anywhere before approval, including a <b>converter</b> that turns another tool's PRD or stories into the contract, which is then checked like any contract.</li>
+  <li><b>Hooks</b>: before a stage is accepted, before every delivery commit, and notices on <code>approved</code>, <code>delivered</code>, <code>stage-blocked</code> and <code>done</code>.</li>
+  <li><b>Build stages</b>: for every milestone, which a plan cannot drop.</li>
+</ul>
+<p>Everything a flow adds can only make the factory stricter. Before planning starts, and again at approval, the flow is checked against <a href="#rules">the eight rules</a>: the contract, tests, test check, plan and approval stages must be there, in that order, with the checks that hold them, and approval must be a person. A flow that breaks one is refused with the rule's number. The flow planning used is written to <code>factory/flow.resolved.json</code> and approved and locked with the rest.</p>
+<p>A flow that many projects share is a <b>pack</b>: an overlay on another flow, kept in a git repository and pinned by tag, so pi-factory's updates still reach it. pi-factory ships one, <code>bmad@7.2.1</code>, for teams that plan with the BMad Method, and <code>/factory adapt</code> lets a model draft a pack from a framework's documentation and your way of shipping, which code checks and you approve. All of it is in <a href="writing-flows.html">Writing a flow</a>.</p>
 
 <h2 id="change">Changing an existing project</h2>
 <p>In a folder that is the root of a git repository with commits and files of its own, planning is a <b>change</b> by default (the Start tab lets you choose a new product instead). Three things are added, and planning has six stages instead of five.</p>

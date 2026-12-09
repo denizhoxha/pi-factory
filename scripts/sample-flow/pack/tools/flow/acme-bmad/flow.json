@@ -1,0 +1,30 @@
+{
+ "id": "acme-bmad",
+ "version": "1.0.0",
+ "extends": "bmad@7.2.1",
+ "title": "Acme",
+ "stages": [
+  {
+   "id": "interview",
+   "prompt": "acme-interview.md",
+   "skills": [
+    "{pack}/skills/acme-analyst"
+   ]
+  },
+  {
+   "id": "contract",
+   "checks": [
+    "contract-change",
+    {
+     "run": "node {pack}/check.mjs",
+     "about": "The contract names an owner"
+    }
+   ]
+  }
+ ],
+ "hooks": {
+  "beforeCommit": [
+   "node {pack}/check.mjs"
+  ]
+ }
+}
