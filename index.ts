@@ -31,7 +31,7 @@ import { agentBrief, tryExample, tryOrigin, tryStart, tryState, tryStop, tryoutO
 import { CHANGE, DISCOVERY, SELF_REFUSAL, holdsSelf, type Mode, type Repo, TESTS, changeStarter, changeSummary, discoveryBlock, inspectRepo, readTests, repoSummary, strangers } from "./brownfield.ts";
 import { BASE, BUILTIN, bundleView, catalogText, starterKeys, withBundles } from "./bundles.ts";
 import { type Rec, type StageDef, STAGE_TEMPLATES, buildView, gatePassCount, healthSignals, pipelineOf, readRecs, saveRec } from "./build.ts";
-import { type Flow, MODE_FLOWS, RESOLVED, projectFlow, resolveFor, validateFlow } from "./flow.ts";
+import { type Command, type Flow, type FlowStage, HOOK_EVENTS, MODE_FLOWS, PROJECT_FLOW, RESOLVED, cmd as asCommand, flowPipeline, projectFlow, startFlow, validateFlow } from "./flow.ts";
 import { type StageState, blockedBy, limiter, milestoneGraph, nextInLine, readyToStart, stageGraph, stagesReady } from "./graph.ts";
 
 /** `needs`: steps of the same milestone that must finish first. `check`: a command that tells whether this step alone is done. */
@@ -134,7 +134,7 @@ export default async function (pi: any) {
   const mainRecs = new Map<string, Rec>();   // the main session's share of each milestone, in this run
   const startMilestone = (i: number) => { current = i; attempts = 0; overruns = 0; msTurns = 0; msTokens = 0; msStart = Date.now(); };
   // Planning state (factory/planning.json): which stage the human and the model are in before the first approval.
-  type Planning = { active: boolean; idea: string; mode?: Mode; flow?: string; stage: StageId | "light"; light?: boolean; problems: string[]; testcheck?: any; quick?: any; rework?: { milestone: string }; autostart?: boolean; autoFix?: { stage: string; n: number }; accepted?: Record<string, string> };
+  type Planning = { active: boolean; idea: string; mode?: Mode; flow?: string; stage: StageId | "light"; light?: boolean; problems: string[]; testcheck?: any; quick?: any; rework?: { milestone: string }; autostart?: boolean; autoFix?: { stage: string; n: number }; accepted?: Record<string, string>; ran?: { stage: string; state: "running" | "done"; why?: string } };
   let planning: Planning | null = null;
   let triage: any = null;   // the suggestion for the idea the human typed: light plan, full plan, or keep talking
   const chat: { role: string; text: string; at: string }[] = [];
@@ -151,7 +151,7 @@ export default async function (pi: any) {
     pattern.endsWith("/**") ? p === pattern.slice(0, -3) || p.startsWith(pattern.slice(0, -2)) : p === pattern;
   // Nothing is locked while the human and the model are still planning: locks protect what was approved.
   // The model may never edit the prompts it is given, in any phase.
-  const isLocked = (p: string) => rel(p).startsWith("factory/stages/") || rel(p) === "factory/settings.json" || rel(p) === RESOLVED || (!!plan && !planning?.active && plan.locked.some((pat) => matches(rel(p), pat)));
+  const isLocked = (p: string) => rel(p).startsWith("factory/stages/") || rel(p) === "factory/settings.json" || rel(p) === RESOLVED || rel(p) === PROJECT_FLOW || (!!plan && !planning?.active && plan.locked.some((pat) => matches(rel(p), pat)));
 
   function listFiles(pattern: string): string[] {
     if (!pattern.endsWith("/**")) return existsSync(abs(pattern)) ? [pattern] : [];
@@ -172,6 +172,7 @@ export default async function (pi: any) {
     for (const pat of plan!.approved) for (const f of listFiles(pat)) files[f] = hashFile(f);
     // The flow the project planned with is part of what the human approves, whatever plan.json lists (#46).
     if (existsSync(abs(RESOLVED))) files[RESOLVED] = hashFile(RESOLVED);
+    if (existsSync(abs(PROJECT_FLOW))) files[PROJECT_FLOW] = hashFile(PROJECT_FLOW);
     return files;
   };
 
@@ -220,7 +221,36 @@ export default async function (pi: any) {
     mkdirSync(abs("factory"), { recursive: true });
     appendFileSync(process.env.PI_FACTORY_LOG || abs(PROGRESS), JSON.stringify({ at: new Date().toISOString(), event, ...data }) + "\n");
     pushState(); metricsChanged();
+    if ((HOOK_EVENTS as readonly string[]).includes(event) && !SPAWNED) void observe(event, data);
   };
+  /** Hook 12 (#47): the flow's commands for this event are told about it. They observe: a failure is logged, never fatal. */
+  async function observe(event: string, data: Record<string, unknown>) {
+    try {
+      if (!existsSync(abs(RESOLVED))) return;
+      const hooks = (projectFlow(root, modeNow()).hooks?.on as any)?.[event] || [];
+      if (!hooks.length) return;
+      const no = await runHooks(hooks, root, { FACTORY_EVENT: event, FACTORY_DATA: JSON.stringify(data) }, abs(`factory/evidence/hooks/${event}.txt`));
+      if (no) log("hook-failed", { on: event, why: no });
+    } catch (e: any) { log("hook-failed", { on: event, why: String(e?.message || e).slice(0, 300) }); }
+  }
+  /**
+   * Runs a flow's commands in order (#47). The first that exits non-zero or outlives its timeout refuses, and the rest do
+   * not run. Returns why it refused ("" when all passed). What each printed is saved to `evidence`.
+   */
+  async function runHooks(hooks: (string | Command)[], cwd: string, env: Record<string, string>, evidence: string): Promise<string> {
+    const vars = Object.entries(env).map(([k, v]) => `export ${k}='${v.replace(/'/g, "'\\''")}'; `).join("");
+    let report = "", why = "";
+    for (const h of hooks.map(asCommand)) {
+      const limit = (h.timeoutSec ?? 120) * 1000; const t0 = Date.now();
+      const r = await pi.exec("bash", ["-c", vars + h.run], { cwd, timeout: limit });
+      const late = r.killed || Date.now() - t0 >= limit;
+      const ok = r.code === 0 && !late;
+      report += `$ ${h.run}\n${`${r.stdout || ""}${r.stderr || ""}`.trim()}\n${ok ? "passed" : late ? `timed out after ${limit / 1000}s` : `exit ${r.code}`}\n\n`;
+      if (!ok) { why = `${h.about || h.run} ${late ? `timed out after ${limit / 1000}s` : `exited ${r.code}`}`; break; }
+    }
+    mkdirSync(dirname(evidence), { recursive: true }); writeFileSync(evidence, report);
+    return why;
+  }
 
   /** Named project commands: the same ones for the model (`check` tool) and for the human (window). */
   function commandList(): Record<string, { run: string; description: string }> {
@@ -291,7 +321,7 @@ export default async function (pi: any) {
     ...buildState(root, plan || EMPTY_PLAN, { running, scanning, current, approvals: plan ? checkApprovals() : { ok: false, problems: ["no plan yet"] } }),
     hasPlan: !!plan, planning, tcStamp: tcStamp(), tcRuns: planning?.active && planning.stage === "testcheck" ? readEvents(root).filter((e) => e.event === "testcheck" && e.ok !== undefined).slice(-12).map((e) => ({ at: e.at, ok: !!e.ok, rate: e.rate || 0, mutants: e.mutants || 0, failing: e.failing || 0 })) : [], revision: readEvents(root).filter((e) => e.event === "approved").length, ideaDraft, gateWatch, triage, light: lightView(),
     build: plan ? buildView(root, plan, { running, current, working, agents, branch, gateWatch, mainId: session.id, awaiting, cap: capNow(), inFlight: [...inFlight] }) : null,
-    pipelineEditable: !running, stageTemplates: Object.values(STAGE_TEMPLATES).map((t) => { const sc = t.kind === "command" ? (String(t.run || "").match(/\btools\/[\w./-]+/) || [])[0] : ""; return sc && !existsSync(abs(sc)) ? { ...t, missing: sc } : t; }), pipeline: plan ? pipelineOf(plan) : [],
+    pipelineEditable: !running, stageTemplates: Object.values(STAGE_TEMPLATES).map((t) => { const sc = t.kind === "command" ? (String(t.run || "").match(/\btools\/[\w./-]+/) || [])[0] : ""; return sc && !existsSync(abs(sc)) ? { ...t, missing: sc } : t; }), pipeline: plan ? pipelineNow() : [],
     agents: agents.filter((a) => a.role !== "main").slice(-12).map((a) => ({ ...a, task: undefined, seconds: Math.round(((a.ended || Date.now()) - a.started) / 1000) })), changed: changedSinceAccepted(), tests: testFiles(root), product: productFiles(),
     exists: Object.fromEntries(["factory/draft/DECISIONS.md", "factory/CONTRACT.md", "factory/plan.json", "factory/IMPROVEMENTS.md", DISCOVERY, TESTS, CHANGE].map((f) => [f, existsSync(abs(f))])), session, sessions: sessionList(), question: pending ? { id: pending.id, question: pending.question, options: pending.options, recommended: pending.recommended } : null, flow: plan ? flowPreview(plan) : null, bundles: plan ? bundleView(root, plan) : [], stages: projectFlow(root, modeNow()).stages.map((st) => ({ id: st.id, title: st.title, prompt: st.prompt })), flowRef: planning?.flow || plan?.flow || MODE_FLOWS[modeNow()], mode: modeNow(), repo: repoInfo ? { ...repoInfo, tracked: repoInfo.tracked.length } : null, chat: chat.slice(-200), working, awaiting,
     approaches: approachState(), spent: { runTokens: tokensOut, cap: plan?.cap?.runTokens || 0, msTokens, msCap: plan?.budget?.tokens || 0 },
@@ -477,7 +507,7 @@ export default async function (pi: any) {
     await gitSetup();
     const next = await advance(0).finally(() => { scanning = false; });
     if (!running) return;
-    if (next.index === -1) { const why = await finishChange(); if (why) return stop(ctx, why, "warning"); if (plan!.checker) await runChecker(); return stop(ctx, `all ${plan!.milestones.length} gates are green`); }
+    if (next.index === -1) { const why = await finishChange(); if (why) return stop(ctx, why, "warning"); if (plan!.checker) await runChecker(); log("done", { milestones: plan!.milestones.length }); return stop(ctx, `all ${plan!.milestones.length} gates are green`); }
     startMilestone(next.index);
     pi.sendUserMessage(enter(plan!.milestones[current], next.result!));
   }
@@ -754,8 +784,15 @@ export default async function (pi: any) {
       ? (planning.quick?.state === "done" && !planning.quick.findings.length ? [] : [planning.quick?.findings?.length ? `The quick check found tests that cannot pass:\n- ${planning.quick.findings.join("\n- ")}` : "The tests have not been checked yet (Test check runs the quick check)"])
       : planning.stage === "testcheck"
       ? (planning.testcheck?.ok ? [] : [planning.testcheck ? "The test check did not pass (see its result)" : "The tests have not been checked yet"])
-      : planning.stage === "approve" ? [] : await checkStage(root, planning.stage as StageId, shell);
+      : planning.stage === "approve" ? [] : [...ranProblems(), ...await checkStage(root, planning.stage as StageId, shell)];
     loadPlanOnly(); savePlanning();
+  }
+  /** A command or agent stage of the flow is not done before what it runs has finished, and passed. */
+  function ranProblems(): string[] {
+    const st = projectFlow(root, planning!.mode || "new").stages.find((x) => x.id === planning!.stage);
+    if (!st || st.id === "testcheck" || !(st.kind === "agent" || (st.kind === "command" && st.run))) return [];
+    const r = planning!.ran?.stage === st.id ? planning!.ran : undefined;
+    return !r ? [`${st.title} has not run yet`] : r.state === "running" ? [`${st.title} is still running`] : r.why ? [`${st.title}: ${r.why} (see factory/evidence/planning/${st.id}.txt)`] : [];
   }
   const loadPlanOnly = () => { try { plan = existsSync(abs(PLAN)) ? withBundles(JSON.parse(readFileSync(abs(PLAN), "utf8")), root) : null; } catch { plan = null; } };
   /**
@@ -763,7 +800,34 @@ export default async function (pi: any) {
    * unless the human chose a new product. A change never starts on a dirty tree: the human's uncommitted work is theirs.
    */
   /** Why the project's flow may not run (#46): each fault names the rule it would break. */
-  const flowRefusal = (flow: Flow) => validateFlow(flow, Object.keys(CHECKS), (f) => existsSync(promptPath(f, root)));
+  const skillFile = (p: string) => abs(p.endsWith(".md") ? p : join(p, "SKILL.md"));
+  const flowRefusal = (flow: Flow) => validateFlow(flow, Object.keys(CHECKS), (f) => existsSync(promptPath(f, root)), (p) => existsSync(skillFile(p)));
+  /** An ask stage's skills, added to its prompt (#47). */
+  const skillText = (st: FlowStage) => (st.skills || []).map((p) => `\n\n--- Skill: ${p}\n${readFileSync(skillFile(p), "utf8").trim()}`).join("");
+  /**
+   * Start a stage of the flow (#47). An ask stage sends its prompt to this session. A command stage runs its command, an
+   * agent stage its own session; either way the stage's checks then decide, as for any stage. testcheck and human stages wait for the human.
+   */
+  async function enterStage(st: FlowStage, ctx: any, vars: Record<string, string>) {
+    if (!planning) return;
+    if (st.kind === "command" && st.run) {
+      planning.ran = { stage: st.id, state: "running" }; savePlanning(); log("flow-stage", { stage: st.id, kind: "command", phase: "start" });
+      const no = await runHooks([{ run: st.run }], root, { FACTORY_STAGE: st.id, FACTORY_IDEA: planning.idea }, abs(`factory/evidence/planning/${st.id}.txt`));
+      if (!planning?.active || planning.stage !== st.id) return;
+      planning.ran = { stage: st.id, state: "done", why: no }; log("flow-stage", { stage: st.id, kind: "command", ok: !no, why: no || undefined });
+      return refreshProblems();
+    }
+    if (st.kind === "agent" && st.id !== "testcheck") {
+      planning.ran = { stage: st.id, state: "running" }; savePlanning(); log("flow-stage", { stage: st.id, kind: "agent", phase: "start" });
+      modelArg = ctx.model?.provider && ctx.model?.id ? `${ctx.model.provider}/${ctx.model.id}` : modelArg;
+      const r = await runPi(stagePrompt(st.prompt, vars, root), st.produces ? { PI_FACTORY_WORKER_FILES: JSON.stringify([st.produces]) } : {}, `flow ${st.id}`, 20, root, { role: "worker", stage: st.id, skills: st.skills });
+      if (!planning?.active || planning.stage !== st.id) return;
+      const why = r.code === 0 ? "" : `its session ended with exit ${r.code}`;
+      planning.ran = { stage: st.id, state: "done", why }; log("flow-stage", { stage: st.id, kind: "agent", ok: !why, why: why || undefined });
+      return refreshProblems();
+    }
+    if (st.kind === "ask" && st.prompt) say(stagePrompt(st.prompt, vars, root) + skillText(st), ctx);
+  }
   async function startPlanning(idea: string, ctx: any, chosen?: Mode, flowRef?: string) {
     if (holdsSelf(root, SELF)) return ctx.ui.notify(SELF_REFUSAL, "error");
     if (!idea.trim()) return ctx.ui.notify("factory: describe what to build, e.g. /factory new a 3D Rubik's cube with shuffle and solve", "warning");
@@ -772,15 +836,15 @@ export default async function (pi: any) {
     if (mode === "change" && !repo.existing) return ctx.ui.notify(`factory: this folder is not an existing project the factory can change (${repo.reason}). Use New product instead`, "warning");
     if (mode === "change" && repo.dirty.length) { log("dirty", { files: repo.dirty.slice(0, 50) }); return ctx.ui.notify(`factory: cannot start a change on a dirty working tree. Commit or stash these first, the factory never commits them: ${repo.dirty.slice(0, 12).join(", ")}${repo.dirty.length > 12 ? ` and ${repo.dirty.length - 12} more` : ""}`, "error"); }
     // The flow is resolved and checked against the rules before anything is written; a refused flow starts nothing (#46).
-    const ref = flowRef || MODE_FLOWS[mode]; let flow: Flow;
-    try { flow = resolveFor(root, ref); } catch (e: any) { return ctx.ui.notify(`factory: cannot use the flow ${ref}: ${e.message}`, "error"); }
+    let ref = flowRef || MODE_FLOWS[mode]; let flow: Flow;
+    try { ({ ref, flow } = startFlow(root, mode, flowRef)); } catch (e: any) { return ctx.ui.notify(`factory: cannot use the flow ${existsSync(abs(PROJECT_FLOW)) && !flowRef ? PROJECT_FLOW : ref}: ${e.message}`, "error"); }
     const refused = flowRefusal(flow);
     if (refused.length) { log("flow-refused", { flow: ref, faults: refused }); return ctx.ui.notify(`factory: the flow ${ref} is refused, it would break the factory's rules:\n- ${refused.join("\n- ")}`, "error"); }
     mkdirSync(abs("factory/draft"), { recursive: true }); writeFileSync(abs(RESOLVED), JSON.stringify(flow, null, 1) + "\n");
     const first = flow.stages[0];
     planning = { active: true, idea: idea.trim(), mode, flow: ref, stage: first.id, problems: [`the ${first.id} has not finished yet`] };
     savePlanning(); noteSession(ctx, "planning"); log("planning", { stage: first.id, mode, flow: ref, session: session.id });
-    if (first.prompt) say(stagePrompt(first.prompt, { idea: planning.idea, summary: repoSummary(repo.tracked) }, root), ctx);
+    await enterStage(first, ctx, { idea: planning.idea, summary: repoSummary(repo.tracked) });
   }
   /** What this folder is (an existing project, a new one, dirty or not): shown on the Start tab, refreshed when planning starts or the window opens. */
   let repoInfo: Repo | null = null;
@@ -825,12 +889,18 @@ export default async function (pi: any) {
       if (!q || q.findings.length) return ctx.ui.notify(`factory: the skip is refused, the quick check found tests that cannot pass:\n- ${(q?.findings || ["no answer"]).join("\n- ")}`, "warning");
     }
     if (planning.problems.length && !(skip && planning.stage === "testcheck")) return ctx.ui.notify(`factory: this stage is not done:\n- ${planning.problems.join("\n- ")}`, "warning");
+    // Hook 10 (#47): the flow's own commands run after the engine's checks, and can only refuse.
+    const cur = projectFlow(root, planning.mode || "new").stages.find((st) => st.id === planning!.stage);
+    if (cur?.beforeAccept?.length) {
+      const no = await runHooks(cur.beforeAccept, root, { FACTORY_STAGE: cur.id }, abs(`factory/evidence/planning/${cur.id}.beforeAccept.txt`));
+      if (no) { log("hook-refused", { hook: "beforeAccept", stage: cur.id, why: no }); return ctx.ui.notify(`factory: ${cur.title} is not accepted, its beforeAccept hook refused: ${no}`, "warning"); }
+    }
     recordAccepted(planning.stage);
     if (skip && planning.stage === "testcheck") { planning.testcheck = { ...(planning.testcheck || {}), skipped: true }; log("testcheck-skipped", { quick: planning.quick?.state === "done" ? "clean" : "none" }); }
     const order = projectFlow(root, planning.mode || "new").stages; const i = order.findIndex((st) => st.id === planning!.stage); const next = order[Math.min(i + 1, order.length - 1)];
-    planning.stage = next.id; planning.autoFix = undefined; planning.problems = next.prompt ? ["pi has not finished this stage yet"] : []; savePlanning(); log("planning", { stage: next.id });
+    planning.stage = next.id; planning.autoFix = undefined; planning.ran = undefined; planning.problems = next.prompt || (next.kind === "command" && next.run) ? ["pi has not finished this stage yet"] : []; savePlanning(); log("planning", { stage: next.id });
     if (next.id === "plan") installStarter();
-    if (next.prompt) say(stagePrompt(next.prompt, { idea: planning.idea, bundles: catalogText(root) }, root), ctx);
+    await enterStage(next, ctx, { idea: planning.idea, bundles: catalogText(root) });
   }
   /**
    * Every project starts with deterministic checks in place: a linter that runs after each edit, command rules,
@@ -932,7 +1002,7 @@ export default async function (pi: any) {
   const settings = (): { models?: Record<string, string> } => { try { return JSON.parse(readFileSync(abs(SETTINGS), "utf8")); } catch { return {}; } };
   const roleOf = (label: string) => (label === "reference" || label === "checker" ? label : "worker");
   const modelRole = (role: string) => (role === "fixer" ? "worker" : role);
-  type Meta = { role: string; milestone?: string; stage?: string; step?: string; rework?: number; files?: string[]; worktree?: string; branch?: string; tokenCap?: number };
+  type Meta = { role: string; milestone?: string; stage?: string; step?: string; rework?: number; files?: string[]; worktree?: string; branch?: string; tokenCap?: number; skills?: string[] };
   /**
    * Run one fresh `pi -p` process. Deterministic orchestration: code decides who runs, when, and with which files.
    * Each one is a saved pi session with its own id, recorded with its task, tokens and cost in factory/agents.jsonl.
@@ -943,6 +1013,7 @@ export default async function (pi: any) {
       const model = settings().models?.[modelRole(meta.role)] || modelArg;
       // Nothing the user installed in pi is loaded: only pi-factory and what the approved plan allows this role and stage (allowlist.ts).
       const allowed = allowedFor(plan, meta.role, meta.stage);
+      if (meta.skills?.length) allowed.skills = [...new Set([...allowed.skills, ...meta.skills])];   // a flow's agent stage (#47)
       const args = [...(process.argv[1] ? [process.argv[1]] : []), "--mode", "json", "-p", "--session-dir", abs("factory/.sessions"), "--session-id", id, ...piArgs(allowed, root), "-e", SELF, ...(model ? ["--model", model] : []), prompt];
       // PI_FACTORY_LOADED: where the session writes what it had loaded (capabilities.ts). PI_FACTORY_ALLOWED: what it was given on purpose.
       const loadedFile = abs(`factory/.sessions/${id}.loaded.json`);
@@ -1204,7 +1275,7 @@ export default async function (pi: any) {
    */
   async function deliver(m: Milestone, pl: Place = home(), pause = (why: string) => stop(lastCtx, why, "warning")): Promise<boolean> {
     if (isDelivered(m)) return true;
-    const stages = pipelineOf(plan); const sg = stageGraph(stages); const byId = new Map(stages.map((x) => [x.id, x]));
+    const stages = pipelineNow(); const sg = stageGraph(stages); const byId = new Map(stages.map((x) => [x.id, x]));
     const done: Record<string, StageState> = {}; const texts: Record<string, string> = {};
     for (const st of stages) {
       if (st.only && !st.only.includes(m.id)) { done[st.id] = "skip"; continue; }
@@ -1229,6 +1300,15 @@ export default async function (pi: any) {
       pause(`${m.id}: ${failed.map((id) => byId.get(id)!.title).join(" and ")} still ${failed.length > 1 ? "have" : "has"} open findings after ${first.fixCycles ?? 3} fix cycles, so it needs the human`);
       return false;
     }
+    // Hook 11 (#47): the flow's commands run after every engine check, before the delivery commit, and can only refuse.
+    const beforeCommit = existsSync(abs(RESOLVED)) ? projectFlow(root, modeNow()).hooks?.beforeCommit || [] : [];
+    if (beforeCommit.length) {
+      const no = await runHooks(beforeCommit, pl.dir, { FACTORY_MILESTONE: m.id }, join(pl.dir, `${evDir(m)}/beforeCommit.txt`));
+      if (no) {
+        log("hook-refused", { hook: "beforeCommit", milestone: m.id, why: no }); log("stage-blocked", { milestone: m.id, stage: "beforeCommit", title: "beforeCommit hook", text: no });
+        pause(`${m.id}: the beforeCommit hook refused the delivery (${no}), so it needs the human`); return false;
+      }
+    }
     const commit = await commitAll(`${m.id}: ${m.goal}`.slice(0, 120), true, pl.dir);   // every delivered milestone has its own commit
     if (pl.base) { log("built", { milestone: m.id, commit, branch: pl.branch }); return true; }
     if (commit && !m.steps?.length) { const mr = [...mainRecs.values()].filter((r) => r.milestone === m.id).pop();   // built by the main session: its commit is the delivery commit
@@ -1236,6 +1316,8 @@ export default async function (pi: any) {
     log("delivered", { milestone: m.id, commit, branch }); recordMetrics(lastCtx);
     return true;
   }
+  /** The build pipeline: the plan's stages and the ones its flow adds (#47), which the plan cannot drop. */
+  function pipelineNow() { return flowPipeline(pipelineOf(plan), existsSync(abs(RESOLVED)) ? projectFlow(root, modeNow()) : null); }
   /** What a stage left behind, for the window. */
   async function evidenceText(id: string, stage: string): Promise<string> {
     const m = plan?.milestones.find((x) => x.id === id); if (!m) return "";
@@ -1731,6 +1813,9 @@ export default async function (pi: any) {
     // The flow the project plans with is the human's, from the moment planning starts (#46).
     if ((WRITE_TOOLS.has(event.toolName) && early.path && rel(early.path) === RESOLVED) || (event.toolName === "bash" && typeof early.command === "string" && early.command.includes("flow.resolved.json") && (BASH_WRITES.test(early.command) || />/.test(early.command.replace(/2>&1|2>\/dev\/null/g, "")))))
       return { block: true, reason: `${RESOLVED} is the flow the human chose. You cannot change it.` };
+    // The project's own flow is the human's too (#47).
+    if ((WRITE_TOOLS.has(event.toolName) && early.path && rel(early.path) === PROJECT_FLOW) || (event.toolName === "bash" && typeof early.command === "string" && /factory\/flow\.json/.test(early.command) && (BASH_WRITES.test(early.command) || />/.test(early.command.replace(/2>&1|2>\/dev\/null/g, "")))))
+      return { block: true, reason: `${PROJECT_FLOW} is the flow the human wrote for this project. You cannot change it.` };
     if (READ_ONLY && WRITE_TOOLS.has(event.toolName)) return { block: true, reason: "You read and report; you write nothing." };
     // A spawned agent has nobody to interrupt it, so no command of its may run without an end, and none may crawl the whole disk.
     if (SPAWNED && event.toolName === "bash" && typeof early.command === "string") {
@@ -1753,12 +1838,13 @@ export default async function (pi: any) {
       const why = discoveryBlock(event.toolName, early, rel);
       if (why) { log("blocked", { tool: event.toolName, stage: "discovery", path: early.path ? rel(early.path) : undefined }); return { block: true, reason: why }; }
     }
-    if (!plan) return;
     const input = event.input || {};
+    // A session with a file list (a step's worker, a flow's agent stage while planning) writes only those files.
     if (WORKER_FILES && WRITE_TOOLS.has(event.toolName) && input.path && !WORKER_FILES.includes(rel(input.path)) && !rel(input.path).startsWith("scratch/")) {
       log("off-list", { path: rel(input.path) });
       return { block: true, reason: `Your step may write only: ${WORKER_FILES.join(", ")} (and scratch/). ${rel(input.path)} is not on that list.` };
     }
+    if (!plan) return;
     if (WRITE_TOOLS.has(event.toolName) && input.path && isLocked(input.path)) {
       log("blocked", { tool: event.toolName, path: rel(input.path) });
       return { block: true, reason: `${rel(input.path)} is locked (approved by the human). If you believe it is wrong, stop and explain why.` };
@@ -1942,6 +2028,7 @@ export default async function (pi: any) {
       if (next.index === -1) {
         const why = await finishChange(); if (why) { stop(ctx, why, "warning"); return; }
         if (plan.checker) await runChecker();
+        log("done", { milestones: plan.milestones.length });
         const human = (plan.humanGates || []).map((g) => `- ${g}`).join("\n");
         stop(ctx, `all ${plan.milestones.length} gates are green. Human gates left:\n${human}`);
         return { entries: [...event.entries, { type: "custom_message", customType: "factory", display: true,
