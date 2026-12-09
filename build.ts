@@ -15,6 +15,8 @@ export type StageDef = {
   id: string; title: string; kind: "agent" | "command";
   /** Prompt file in stages/ (agent), with {id} {goal} {contract} {gate} {range}. */
   prompt?: string;
+  /** Skills (a folder with SKILL.md) an agent stage's sessions load, as a flow's pipeline.add grants them (#49). */
+  skills?: string[];
   /** Shell command (command); {milestone} is the milestone id. Exit 0 passes. */
   run?: string;
   /** A blocking stage must pass before the milestone is delivered. An advisory stage only reports. */

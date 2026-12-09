@@ -194,6 +194,7 @@ export function flowFaults(flow: Flow, checks: string[], promptExists: (file: st
     pids.add(p?.id);
     if (p?.kind === "command" ? badCommand(p.run || "") : p?.kind === "agent" ? !p.prompt || !promptExists(p.prompt) : true)
       out.push(`pipeline.add stage "${p?.id}" needs kind "command" with run, or kind "agent" with a prompt that exists`);
+    for (const k of p?.skills || []) if (!skillExists(k)) out.push(`pipeline.add stage "${p.id}" uses the skill ${k}, which does not exist`);
   }
   return out;
 }

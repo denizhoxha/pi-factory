@@ -1,0 +1,27 @@
+{
+  "id": "bmad",
+  "version": "7.2.1",
+  "title": "BMad Method 7.2.1",
+  "description": "Plan the BMad Method way (analyst and PM, architect, product owner), then a script imports the stories into the factory's contract and plan; tests, test check, approval and the build are the factory's own. Compatible with BMad Method 7.2.1; not an official BMad product.",
+  "extends": "standard@1.0.0",
+  "stages": [
+    { "id": "interview", "title": "Clarify (analyst, PM)", "prompt": "bmad-clarify.md",
+      "skills": ["tools/flow/bmad/skills/bmad-agent-analyst", "tools/flow/bmad/skills/bmad-agent-pm"] },
+    { "id": "architecture", "before": "contract", "title": "Architecture (architect)", "kind": "ask", "prompt": "bmad-architecture.md", "produces": "_bmad-output/",
+      "skills": ["tools/flow/bmad/skills/bmad-agent-architect"],
+      "checks": [{ "run": "node tools/flow/bmad/import.mjs --check architecture", "about": "An architecture document (arch….md) is in _bmad-output/" }] },
+    { "id": "stories", "before": "contract", "title": "Stories (product owner)", "kind": "ask", "prompt": "bmad-stories.md", "produces": "_bmad-output/",
+      "skills": ["tools/flow/bmad/skills/bmad-agent-po"],
+      "checks": [{ "run": "node tools/flow/bmad/import.mjs --check stories", "about": "Every story can be imported: EARS lines, verification, prerequisites without a cycle" }] },
+    { "id": "import", "before": "contract", "title": "Import the stories", "kind": "command", "run": "node tools/flow/bmad/import.mjs", "produces": "factory/CONTRACT.md" },
+    { "id": "contract", "prompt": "bmad-contract.md",
+      "checks": [{ "run": "node tools/flow/bmad/import.mjs --check contract", "about": "The contract's requirements are the ones imported from the stories" }] },
+    { "id": "tests", "prompt": "bmad-tests.md" },
+    { "id": "plan", "prompt": "bmad-plan.md",
+      "checks": [{ "run": "node tools/flow/bmad/import.mjs --check plan", "about": "The plan's milestones (id, gate, needs, requirements) are the ones imported from the stories" }] }
+  ],
+  "pipeline": { "add": [
+    { "id": "bmad-review", "title": "BMad code review (advisory)", "kind": "agent", "prompt": "bmad-review.md", "blocking": false,
+      "skills": ["tools/flow/bmad/skills/bmad-code-review"] }
+  ] }
+}
