@@ -5,9 +5,9 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import "./setup.ts";
-import { makeProject, plan } from "./setup.ts";
+import { approveAndRun, makeProject, plan } from "./setup.ts";
 import { CONTRACT, project, write } from "../helpers.ts";
-import { events, loadHarness } from "./fake-pi.ts";
+import { events, loadHarness, useFakeWorker } from "./fake-pi.ts";
 import { PROJECT_FLOW, RESOLVED } from "../../flow.ts";
 
 const lastNote = (f: any) => f.notes.at(-1)!.text;
@@ -50,7 +50,69 @@ test("#86: after a converter stage wrote plan.json, shell commands and edits of 
   assert.equal(existsSync(join(dir, "tools/lint.mjs")), true);
 });
 
-const LIGHT_STEP = { id: "M1", goal: "greet by name", gate: "node factory/acceptance/greet.test.mjs", steps: [{ id: "a", goal: "write greet.mjs", files: ["greet.mjs"] }] };
+const budget = (maxOverruns: number) => ({ minutes: 10, tokens: 1000, turns: 50, maxOverruns });
+const workers = (tokens: number, ok = true) => [
+  { match: "^Step M1/a:", write: { "a.js": ok ? "A\n" : "wrong\n" }, text: "DONE", tokens },
+  { match: "^Step M1/b:", write: { "b.js": ok ? "B\n" : "wrong\n" }, text: "DONE", tokens },
+];
+const advisory = { id: "sec", title: "Security", kind: "agent", prompt: "security.md", blocking: false };
+const review = { id: "review", title: "Review", kind: "agent", prompt: "review.md", blocking: true };
+
+test("#92: the budget counts workers and reviewers, an overrun is logged, and an advisory stage looks once", async () => {
+  const dir = makeProject(plan({ budget: budget(2), pipeline: [advisory] }));
+  const w = useFakeWorker([...workers(295), { match: "security", text: "MUST-FIX: a.js trusts its input", tokens: 500 }], dir);
+  const f = await loadHarness();
+  await approveAndRun(f, dir);
+  assert.equal(w.log().filter((x) => x.readonly).length, 1, "one look of the advisory stage, not three");
+  assert.deepEqual(events(dir, "stage").map((e) => [e.stage, e.pass, e.blocking, e.mustFix]), [["sec", false, false, 1]]);
+  // 300 + 300 for the workers, 500 for the reviewer: 1100 of 1000.
+  assert.deepEqual(events(dir, "budget").map((e) => [e.milestone, e.overrun, e.by, e.tokens, e.budget]), [["M1", 1, "sessions", 1100, 1000]]);
+  assert.equal(events(dir, "delivered").length, 1, "one overrun of two: the milestone is delivered");
+  // A flow or plan may still ask an advisory stage for more looks.
+  const more = makeProject(plan({ pipeline: [{ ...advisory, rounds: 2 }] }));
+  const w2 = useFakeWorker([...workers(50), { match: "security", text: "MUST-FIX: a.js trusts its input" }], more);
+  await approveAndRun(await loadHarness(), more);
+  assert.equal(w2.log().filter((x) => x.readonly).length, 2);
+});
+
+test("#92: after maxOverruns no further fix is paid for, and the run stops for the human with the reason", async () => {
+  const dir = makeProject(plan({ budget: budget(2), pipeline: [review] }));
+  useFakeWorker([...workers(295),
+    { match: "^You are the reviewer", text: "MUST-FIX: a.js has no error handling", tokens: 500 },
+    { match: "^You fix findings", write: { "a.js": "A\n" }, text: "DONE", tokens: 595 }], dir);
+  const f = await loadHarness();
+  await approveAndRun(f, dir);
+  // workers 600 + round 1 500 = 1100 (overrun 1); round 2 500 + fix 600 = 1100 (overrun 2); the check after the fix still finds it.
+  assert.deepEqual(events(dir, "budget").map((e) => [e.overrun, e.tokens]), [[1, 1100], [2, 1100]]);
+  assert.equal(events(dir, "fix").length, 1, "the second fix cycle does not start");
+  assert.equal(lastNote(f), "factory: M1 used its budget of 1000 output tokens 2 times (its workers, reviewers and fixers together) and Review still has open findings, so it needs the human");
+  assert.deepEqual([events(dir, "stage-blocked").length, events(dir, "delivered").length, events(dir, "stop").length], [1, 0, 1]);
+});
+
+test("#92: a red build that used up its budget gets no more rework; what is left goes on counting in the main session", async () => {
+  const dir = makeProject(plan({ budget: budget(1) }));
+  const w = useFakeWorker(workers(595, false), dir);
+  const f = await loadHarness();
+  await approveAndRun(f, dir);
+  assert.deepEqual(events(dir, "budget").map((e) => [e.overrun, e.by, e.tokens]), [[1, "sessions", 1200]]);
+  assert.deepEqual([w.log().length, events(dir, "rework").length], [2, 0]);
+  assert.equal(lastNote(f), "factory: M1 used its budget of 1000 output tokens 1 time (its workers, reviewers and fixers together) and its gate is still red, so it needs the human");
+
+  // With overruns left the milestone goes to the main session, whose turns count on top of what the workers spent.
+  const dir2 = makeProject(plan({ parallel: 1, budget: budget(3) }));
+  useFakeWorker(workers(195, false), dir2);
+  const g = await loadHarness(); const c = g.ctx(dir2);
+  await approveAndRun(g, dir2);
+  assert.deepEqual(events(dir2, "budget").map((e) => [e.overrun, e.by, e.tokens]), [[1, "sessions", 1000]], "six workers of 200: the fifth closes the first window");
+  assert.match(g.sent.at(-1)!.text, /^Milestone M1 of 1/);
+  await g.emit("turn_end", { message: { usage: { output: 700 } } }, c);
+  assert.equal(events(dir2, "budget").length, 1, "200 of the workers and 700 of the main session: under 1000");
+  await g.emit("turn_end", { message: { usage: { output: 100 } } }, c);
+  assert.deepEqual(events(dir2, "budget").map((e) => [e.overrun, e.pass]), [[1, undefined], [2, false]]);
+  await g.factory("stop", c);
+});
+
+const LIGHT_STEP ={ id: "M1", goal: "greet by name", gate: "node factory/acceptance/greet.test.mjs", steps: [{ id: "a", goal: "write greet.mjs", files: ["greet.mjs"] }] };
 
 test("#88: a light plan starts in a folder that was never planned in, and can be approved", async () => {
   const dir = project();

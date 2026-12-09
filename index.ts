@@ -139,14 +139,39 @@ export default async function (pi: any) {
   let scanning = false;
   let msTurns = 0;      // turns spent in the current budget window
   let msStart = 0;      // start of the current budget window
-  let overruns = 0;     // budget windows used up on the current milestone
   let msTokens = 0;     // output tokens spent in the current budget window
   let awaiting = "";    // milestone whose approach note the model is writing
   let runNo = 0;        // which run of this project this is (1, 2, …): sessions are grouped by it
   let lastCtx: any = null;
   let gitOn = false; let branch = ""; let ident: string[] = [];
   const mainRecs = new Map<string, Rec>();   // the main session's share of each milestone, in this run
-  const startMilestone = (i: number) => { current = i; attempts = 0; overruns = 0; msTurns = 0; msTokens = 0; msStart = Date.now(); };
+  const startMilestone = (i: number) => { current = i; attempts = 0; msTurns = 0; msTokens = 0; msStart = Date.now(); mainOn = plan?.milestones[i]?.id || ""; };
+  /**
+   * The budget of a milestone counts every session that works on it (#92): the main session's turns and the workers, reviewers
+   * and fixers the harness starts. A budget window is used up when their output tokens together reach `budget.tokens` (or the
+   * main session reaches its turns or minutes); each window used up is one overrun, logged as a `budget` event.
+   */
+  const overOf = new Map<string, number>();       // milestone → budget windows used up in this run
+  const helperBase = new Map<string, number>();   // milestone → what its helper sessions had spent when its last window closed
+  let mainOn = "";                                // the milestone the main session builds: `msTokens` belongs to it
+  const helperTokens = (id: string) => agents.filter((a) => a.run === runNo && a.milestone === id && ["worker", "reviewer", "fixer"].includes(a.role)).reduce((n, a) => n + (a.tokensOut || 0), 0);
+  const windowTokens = (id: string) => (mainOn === id ? msTokens : 0) + Math.max(0, helperTokens(id) - (helperBase.get(id) || 0));
+  const overrunsOf = (id: string) => overOf.get(id) || 0;
+  /** The current budget window of a milestone is used up: count it, and start the next one. Returns the overruns so far. */
+  function closeWindow(id: string): number {
+    overOf.set(id, overrunsOf(id) + 1); helperBase.set(id, helperTokens(id));
+    if (mainOn === id) { msTurns = 0; msTokens = 0; msStart = Date.now(); }
+    return overrunsOf(id);
+  }
+  /** After a session the harness started for a milestone has ended: did the milestone's sessions use up its token budget? */
+  function sessionBudget(id: string) {
+    const b = plan?.budget; const used = windowTokens(id);
+    if (!running || !b?.tokens || used < b.tokens) return;
+    log("budget", { milestone: id, overrun: closeWindow(id), by: "sessions", tokens: used, budget: b.tokens, tokensOut });
+  }
+  /** false: the milestone used up its budget `maxOverruns` times in this run, so no further rework, review round or fix starts for it. */
+  const budgetLeft = (m: Milestone) => overrunsOf(m.id) < (plan?.budget?.maxOverruns ?? 2);
+  const budgetStop = (m: Milestone, still: string) => `${m.id} used its budget of ${plan!.budget!.tokens} output tokens ${overrunsOf(m.id)} time${overrunsOf(m.id) === 1 ? "" : "s"} (its workers, reviewers and fixers together) and ${still}, so it needs the human`;
   // Planning state (factory/planning.json): which stage the human and the model are in before the first approval.
   type Planning = { active: boolean; idea: string; mode?: Mode; flow?: string; stage: StageId | "light"; light?: boolean; problems: string[]; testcheck?: any; quick?: any; rework?: { milestone: string }; autostart?: boolean; autoFix?: { stage: string; n: number }; accepted?: Record<string, string>; ran?: { stage: string; state: "running" | "done"; why?: string } };
   let planning: Planning | null = null;
@@ -516,7 +541,7 @@ export default async function (pi: any) {
     if (!snapshotNames(root).length) snapshot(root, "base");
     modelArg = ctx.model?.provider && ctx.model?.id ? `${ctx.model.provider}/${ctx.model.id}` : "";
     lastCtx = ctx; runNo = readEvents(root).filter((e) => e.event === "run").length + 1; mainRecs.clear();
-    fanned.clear(); inFlight.clear(); built.clear(); handedBack.clear(); paused.clear(); notWorker.clear(); graphLogged = false; slots = limiter(plan!.parallel ?? 3);
+    fanned.clear(); overOf.clear(); helperBase.clear(); mainOn = ""; inFlight.clear(); built.clear(); handedBack.clear(); paused.clear(); notWorker.clear(); graphLogged = false; slots = limiter(plan!.parallel ?? 3);
     running = true; log("run", plan!.bundles?.length ? { bundles: plan!.bundles } : {});
     try { writeFileSync(abs("factory/.run.lock"), JSON.stringify({ pid: process.pid, at: new Date().toISOString() })); } catch { /* no folder */ }
     await gitSetup();
@@ -1327,7 +1352,7 @@ export default async function (pi: any) {
   async function look(m: Milestone, st: StageDef, label: string, pl: Place, extra: string): Promise<{ ok: boolean; text: string }> {
     const prompt = stagePrompt(st.prompt || "review.md", { id: m.id, goal: m.goal, contract: plan!.contract, gate: m.gate, range: changeRange(m, pl) }, root) + extra;
     const r = await slots.run(() => runPi(prompt, { PI_FACTORY_READONLY: "1" }, `${m.id}/${st.id}`, 15, pl.dir, { role: "reviewer", milestone: m.id, stage: st.id, step: label, skills: st.skills }));
-    tokensOut += r.tokensOut;
+    tokensOut += r.tokensOut; sessionBudget(m.id);
     const must = mustLines(r.text).length, notes = noteLines(r.text).length;
     r.rec.verdict = r.code !== 0 ? "failed" : must ? `${must} must-fix` : notes ? `${notes} note${notes > 1 ? "s" : ""}` : "ok"; saveRec(root, r.rec);
     return { ok: r.code === 0, text: r.text };
@@ -1344,7 +1369,7 @@ export default async function (pi: any) {
     const wt = await makeWorktree(`${m.id}-fix-${st.id}-${cycle}`.toLowerCase().replace(/[^a-z0-9-]/g, "-"), pl.dir);
     const r = await slots.run(() => runPi(prompt, files.length ? { PI_FACTORY_WORKER_FILES: JSON.stringify(files) } : {}, `${m.id}/fix-${st.id}`, plan!.budget?.minutes ?? 20, wt?.dir || pl.dir,
       { role: "fixer", milestone: m.id, stage: st.id, step: `fix ${cycle}`, files, worktree: wt?.dir, branch: wt?.branch }));
-    tokensOut += r.tokensOut;
+    tokensOut += r.tokensOut; sessionBudget(m.id);
     if (wt) await dropOffList(wt, files);   // the gate judges only what can be merged
     const g = await pi.exec("bash", ["-c", m.gate], { cwd: wt?.dir || pl.dir, timeout: 600_000 });
     const gateOut = tail(`${g.stdout || ""}${g.stderr || ""}`.trim(), 20);
@@ -1370,8 +1395,9 @@ export default async function (pi: any) {
       const r = await cmd(); report = `$ ${st.run}\n${r.text}`; open = r.pass ? [] : [r.text];
       log("stage", { milestone: m.id, stage: st.id, title: st.title, pass: r.pass, attempt: 1, blocking: st.blocking !== false });
     } else {
-      const rounds = Math.max(1, st.rounds ?? 3);
-      for (let round = 1; round <= rounds && running && !overCap(); round++) {
+      // An advisory stage only reports: one look by default (#92). A blocking stage looks until a round finds nothing new.
+      const rounds = Math.max(1, st.rounds ?? (st.blocking === false ? 1 : 3));
+      for (let round = 1; round <= rounds && running && !overCap() && (round === 1 || budgetLeft(m)); round++) {
         const r = await look(m, st, `round ${round}`, pl, round === 1 ? "" :
           `\n\nThis is review round ${round}. Earlier rounds already found:\n\`\`\`\n${[...open, ...notes].join("\n") || "(nothing)"}\n\`\`\`\nLook for what they missed: other files, other requirements, edge cases. Report ONLY findings that are not in the list above. If you find nothing new, answer with the single line: NONE`);
         const must = mustLines(r.text).filter((l) => !open.includes(l)), nts = noteLines(r.text).filter((l) => !notes.includes(l));
@@ -1384,7 +1410,7 @@ export default async function (pi: any) {
     save();
     if (st.blocking === false) return { pass: !open.length, text: report };
     let rejected = "";
-    for (let cycle = 1; open.length && cycle <= cycles && running && !overCap(); cycle++) {
+    for (let cycle = 1; open.length && cycle <= cycles && running && !overCap() && budgetLeft(m); cycle++) {
       const fx = await runFix(m, st, open.join("\n"), cycle, rejected, pl);
       if (!running) break;
       report += `--- Fix ${cycle}: ${fx.merged ? "merged, the gate is green" : "thrown away, the gate turned red"}\n${tail(fx.text.trim(), 12)}\n${fx.merged ? "" : fx.why + "\n"}\n`;
@@ -1431,7 +1457,8 @@ export default async function (pi: any) {
     if (failed.length) {
       for (const id of failed) { const st = byId.get(id)!; log("stage-blocked", { milestone: m.id, stage: st.id, title: st.title, text: tail(texts[id], 30) }); }
       const first = byId.get(failed[0])!;
-      pause(`${m.id}: ${failed.map((id) => byId.get(id)!.title).join(" and ")} still ${failed.length > 1 ? "have" : "has"} open findings after ${first.fixCycles ?? 3} fix cycles, so it needs the human`);
+      const titles = `${failed.map((id) => byId.get(id)!.title).join(" and ")} still ${failed.length > 1 ? "have" : "has"} open findings`;
+      pause(budgetLeft(m) ? `${m.id}: ${titles} after ${first.fixCycles ?? 3} fix cycles, so it needs the human` : budgetStop(m, titles));
       return false;
     }
     // Hook 11 (#47): the flow's commands run after every engine check, before the delivery commit, and can only refuse.
@@ -1580,7 +1607,7 @@ export default async function (pi: any) {
     // "done" is something the worker has to say or the gate has to show. A worker that ended without a report did not finish.
     const verdict = r.rec.verdict === "over budget" ? "over budget" : (r.rec.verdict === "thinking loop" || r.rec.verdict === "hung") && !stoppedGreen ? r.rec.verdict : r.rec.verdict === "timed out" && !stoppedGreen ? "timed out" : !merged.ok ? "merge-conflict" : /BLOCKED:/.test(r.text) ? "blocked" : /DEVIATION:/.test(r.text) ? "deviation"
       : stoppedGreen || (r.code === 0 && /\bDONE\b/.test(r.text)) ? "done" : r.code === 0 ? "no report" : "failed";
-    tokensOut += r.tokensOut; verdicts.set(`${m.id}/${st.id}`, verdict); lastGuard.set(`${m.id}/${st.id}`, r.rec.guard && verdict === r.rec.verdict ? r.rec.guard : verdict === "timed out" || verdict === "no report" ? `it ${verdict === "timed out" ? "ran out of time" : "ended"} without changing its files` : "");
+    tokensOut += r.tokensOut; sessionBudget(m.id); verdicts.set(`${m.id}/${st.id}`, verdict); lastGuard.set(`${m.id}/${st.id}`, r.rec.guard && verdict === r.rec.verdict ? r.rec.guard : verdict === "timed out" || verdict === "no report" ? `it ${verdict === "timed out" ? "ran out of time" : "ended"} without changing its files` : "");
     r.rec.verdict = verdict; r.rec.commit = merged.commit; r.rec.offPlan = merged.offPlan; r.rec.changed = merged.ok ? merged.changed : []; saveRec(root, r.rec);
     log("worker", { milestone: m.id, step: st.id, verdict, rework: !!rework, code: r.code, turns: r.turns, tokensOut: r.tokensOut, ms: r.ms, session: r.rec.id, summary: tail(r.text, 3).slice(0, 300) });
   }
@@ -1656,6 +1683,7 @@ export default async function (pi: any) {
       log("gate", { milestone: m.id, pass: g.pass, ms: g.ms, by: "harness-scan", out: tail(g.output, 30) });
       if (g.pass) { green = true; break; }
       if (round > 2 || (plan!.light && (round > 1 || lightTriggers(m).length))) break;   // a light task gets one rework, and none once it has left its limits
+      if (!budgetLeft(m)) break;   // the budget is used up: no more rework is paid for (#92)
       // Before paying for another round: if the workers already say they are blocked and the gate did not move, it is the plan.
       if (round === 2 && healthSignals(agents.filter((a) => a.run === runNo && a.milestone === m.id && a.role === "worker"), counts, rounds).length >= 2) break;
       const bad = await failedSteps(m, g.output, pl.dir);
@@ -1672,6 +1700,7 @@ export default async function (pi: any) {
       const reasons = [...lightTriggers(m), { title: "The gate is still red", detail: `after the build${rounds ? " and one rework" : ""}: ${counts[counts.length - 1] ?? 0} test${counts[counts.length - 1] === 1 ? "" : "s"} passing` }];
       log("escalate", { milestone: m.id, reasons }); stop(lastCtx, `${m.id}: this is bigger than a light task (${reasons.map((x) => x.title).join("; ")}), so it needs the human`, "warning"); return { state: "halt" };
     }
+    if (!green && !budgetLeft(m)) { pause(budgetStop(m, "its gate is still red")); return { state: "halt" }; }
     if (!green) {
       // Still red: is it the work or the plan? Code counts the signs. Two or more: the human decides, before more tokens are spent.
       const signals = healthSignals(agents.filter((a) => a.run === runNo && a.milestone === m.id && a.role === "worker"), counts, rounds);
@@ -2129,12 +2158,12 @@ export default async function (pi: any) {
       pi.sendUserMessage(`Stop exploring. Write approach/${id}.md now with what you know, in the required headings and bullets, and stop. Mark what you did not run as "Estimated:". One more overrun stops the run for the human.`, { deliverAs: "steer" });
       return;
     }
-    if (!((b.turns && msTurns >= b.turns) || (b.minutes && minutes >= b.minutes) || (b.tokens && msTokens >= b.tokens))) return;
-    const m = plan.milestones[current];
+    const m = plan.milestones[current]; if (!m) return;
+    mainOn = m.id;   // a turn of the main session during a run is spent on the current milestone
+    if (!((b.turns && msTurns >= b.turns) || (b.minutes && minutes >= b.minutes) || (b.tokens && windowTokens(m.id) >= b.tokens))) return;
     const r = await gate(m);
-    overruns++;
-    log("budget", { milestone: m.id, overrun: overruns, pass: r.pass, turns: msTurns, minutes: Math.round(minutes), tokensOut });
-    msTurns = 0; msTokens = 0; msStart = Date.now();
+    const was = { turns: msTurns, minutes: Math.round(minutes) }; const overruns = closeWindow(m.id);
+    log("budget", { milestone: m.id, overrun: overruns, pass: r.pass, ...was, tokensOut });
     if (r.pass) return; // the settle handler will advance when the model stops
     if (overruns >= (b.maxOverruns ?? 2)) {
       stop(ctx, `${m.id} used its budget ${overruns} times and is still red, so it needs the human`, "warning");
