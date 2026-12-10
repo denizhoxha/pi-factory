@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 import { APPROVED_COPY, SNAPSHOTS, approvalView, buildHtml, buildState, docsFor, projectStageDocs, readDoc, runAlive, snapshot, snapshotNames } from "./ui.ts";
 import { CHECKS, PLANNING, STAGES, type StageId, packPrompt, promptPath, checkLight, checkStage, deriveWaves, nextRequirement, flowPreview, isSlow, listMutants, clearStaleChecks, promptList, PROMPTS, reviewRounds, TOOLS, sourceFiles, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinks } from "./planning.ts";
 import { mkdtempSync, renameSync } from "node:fs";
-import { DOWNLOADS, DOWNLOAD_LOCK, downloadFaults, downloadsOf, fetchDownloads, readRecords, writeRecords } from "./downloads.ts";
+import { DOWNLOADS, DOWNLOAD_LOCK, declaredDownloads, downloadFaults, downloadsOf, draftFaults, fetchDownloads, mergeDraft, readRecords, writeRecords } from "./downloads.ts";
 import { analyze, signalsText } from "./metrics.ts";
 import { families, fileHistory, forgetProject, snapshotDb, stats, syncDb, trend, whereSession } from "./db.ts";
 import { readEvents } from "./ui.ts";
@@ -569,9 +569,11 @@ export default async function (pi: any) {
    * ("" when every file is there). Only a fetch into the project is recorded in factory/downloads.json.
    */
   async function placeDownloads(dir: string): Promise<string> {
-    const list = downloadsOf(plan); if (!list.length) return "";
-    const faults = downloadFaults(plan); if (faults.length) return `The plan's downloads are not valid: ${faults.join("; ")}`;
-    const known = readRecords(root); const own = dir === root;
+    // A run fetches what the approved plan names. The test check runs before the plan is approved, in the standard flow before it
+    // is written: it fetches what is declared so far, the contract stage's list (factory/draft/downloads.json) included.
+    const own = dir === root; const list = own ? downloadsOf(plan) : declaredDownloads(plan, root); if (!list.length) return "";
+    const faults = [...downloadFaults(plan), ...(own ? [] : draftFaults(root))]; if (faults.length) return `The ${own ? "plan's " : ""}downloads are not valid: ${faults.join("; ")}`;
+    const known = readRecords(root);
     if (!own) for (const d of list) if (existsSync(abs(d.to))) { mkdirSync(dirname(join(dir, d.to)), { recursive: true }); cpSync(abs(d.to), join(dir, d.to)); }
     const r = await fetchDownloads(dir, own ? list : list.filter((d) => !existsSync(join(dir, d.to))), known, { fetch: (url, init) => fetch(url, init) });
     if (!r.ok) { log("download-failed", { why: r.why.slice(0, 600) }); return r.why; }
@@ -1315,6 +1317,9 @@ export default async function (pi: any) {
       }
       writeFileSync(abs(PLAN), JSON.stringify({ ...skeleton, ...(own || {}) }, null, 2) + "\n");
     }
+    // What the contract stage declared in factory/draft/downloads.json goes into the plan, where it is approved (downloads.ts).
+    try { const pj = JSON.parse(readFileSync(abs(PLAN), "utf8")); const all = draftFaults(root).length ? null : mergeDraft(pj, root);
+      if (all) { writeFileSync(abs(PLAN), JSON.stringify({ ...pj, downloads: all }, null, 2) + "\n"); log("downloads-declared", { from: "factory/draft/downloads.json", downloads: all.length }); } } catch { /* no plan that can be read: the plan check says so */ }
     loadPlanOnly(); log("starter-installed", { files: ["tools/lint.mjs", PLAN] });
   }
   /** The price of skipping the full test check: one read-only look for tests that no correct product could pass. Cached until the tests or the contract change. */
@@ -1353,7 +1358,8 @@ export default async function (pi: any) {
     const tcStart = Date.now(); const tcLimit = plan?.budget?.minutes ?? 20; checking++;
     planning.testcheck = { state: "building a reference", startedAt: tcStart, limitMin: tcLimit }; savePlanning(); log("testcheck", { phase: "reference" });
     modelArg = ctx.model?.provider && ctx.model?.id ? `${ctx.model.provider}/${ctx.model.id}` : "";
-    const r = await runPi(stagePrompt("reference.md", {}, root), {}, "reference", tcLimit, tmp);
+    const given = declaredDownloads(plan, root).map((d) => d.to);
+    const r = await runPi(stagePrompt("reference.md", { downloads: given.length ? `- These third-party files are already in the folder: ${given.join(", ")}. Use them as they are: do not fetch, rewrite or replace them.` : "" }, root), {}, "reference", tcLimit, tmp);
     const res: any = { tokensOut: r.tokensOut, minutes: Math.round(r.ms / 6000) / 10, verdict: tail(r.text.trim(), 14).slice(0, 2000), failing: [], survivors: [], mutants: 0, killed: 0 };
     if (before !== files.map((f) => createHash("sha256").update(readFileSync(join(tmp, f))).digest("hex")).join()) res.failing.push("The reference worker changed the tests");
     planning.testcheck = { state: "running the tests on the reference", startedAt: tcStart, done: 0, total: files.length }; savePlanning();
@@ -1361,7 +1367,7 @@ export default async function (pi: any) {
     if (!res.failing.length) {
       // Listing is the harness's own code: say so first, and let the window draw it before the work starts (#112).
       planning.testcheck = { state: "listing the bugs to plant", startedAt: tcStart }; savePlanning(); pushState(); await new Promise((r) => setImmediate(r));
-      const skipped: string[] = []; const mus = listMutants(tmp, sourceFiles(tmp).filter((f) => !downloadsOf(plan).some((d) => d.to === f)), 24, 1, skipped);   // a download is other people's code: no bug is planted in it
+      const skipped: string[] = []; const mus = listMutants(tmp, sourceFiles(tmp).filter((f) => !declaredDownloads(plan, root).some((d) => d.to === f)), 24, 1, skipped);   // a download is other people's code: no bug is planted in it
       if (skipped.length) { res.skipped = skipped; log("testcheck", { phase: "mutants", skipped }); }
       planning.testcheck = { state: "running mutants", startedAt: tcStart, done: 0, total: mus.length, killed: 0 }; savePlanning();
       for (const mu of mus) {

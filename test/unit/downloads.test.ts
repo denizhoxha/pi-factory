@@ -5,9 +5,9 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { join } from "node:path";
-import { REPO, fakeWeb, project, read, tarOf, tgzOf, validPlan, validProject, write } from "../helpers.ts";
-import { DOWNLOADS, MAX_BYTES, type Recorded, downloadFaults, downloadsOf, downloadsView, fetchBytes, fetchDownloads, readRecords, sha256, tarMember, writeRecords } from "../../downloads.ts";
-import { validatePlan } from "../../planning.ts";
+import { CONTRACT, REPO, fakeExec, fakeWeb, project, read, tarOf, tgzOf, validPlan, validProject, write } from "../helpers.ts";
+import { DOWNLOADS, DRAFT_DOWNLOADS, MAX_BYTES, type Recorded, declaredDownloads, draftFaults, mergeDraft, readDraft, downloadFaults, downloadsOf, downloadsView, fetchBytes, fetchDownloads, readRecords, sha256, tarMember, writeRecords } from "../../downloads.ts";
+import { checkStage, validatePlan } from "../../planning.ts";
 
 const URL_JS = "https://cdn.example/lib-1.2.3.js";
 const URL_TGZ = "https://registry.npmjs.org/lib/-/lib-1.2.3.tgz";
@@ -258,5 +258,40 @@ describe("the starter rule no-network", () => {
   });
   test("its reason says how a needed file gets in", () => {
     assert.equal(rule.reason, "No network and no new dependencies. A file the project needs from outside is declared in the plan's downloads and fetched by the harness after you approve.");
+  });
+});
+
+describe("a download declared before the plan exists (factory/draft/downloads.json)", () => {
+  const entry = { url: URL_JS, to: "vendor/lib.js" };
+  const notJson = `${DRAFT_DOWNLOADS} is not valid JSON: write a list, e.g. [{ "url": "https://…", "to": "vendor/lib.js" }]`;
+  test("the contract stage's check refuses a bad list in plain words, and accepts a good one or none", async () => {
+    const exec = fakeExec({});
+    const stage = (extra: Record<string, string>, id = "contract") => checkStage(project({ "factory/CONTRACT.md": CONTRACT, ...extra }), id, exec);
+    assert.deepEqual(await stage({}), []);
+    assert.deepEqual(await stage({ [DRAFT_DOWNLOADS]: JSON.stringify([entry, { url: URL_TGZ, to: "vendor/m.js", unpack: "package/m.js" }]) }), [], "the stage passes with a good list");
+    assert.deepEqual(await stage({ [DRAFT_DOWNLOADS]: "[{ url:" }), [notJson]);
+    assert.deepEqual(await stage({ [DRAFT_DOWNLOADS]: JSON.stringify({ downloads: [entry] }) }), [`${DRAFT_DOWNLOADS}: "downloads" must be a list of files to fetch, e.g. [{ "url": "https://…", "to": "vendor/lib.js" }]`]);
+    assert.deepEqual(await stage({ [DRAFT_DOWNLOADS]: JSON.stringify([{ url: "http://cdn.example/lib.js", to: "../lib.js" }, entry, entry]) }), [
+      `${DRAFT_DOWNLOADS}: download 1 (../lib.js): "url" must be an https:// address`, `${DRAFT_DOWNLOADS}: download 1 (../lib.js): "to" must stay inside the project (no "..")`,
+      `${DRAFT_DOWNLOADS}: download 3 (vendor/lib.js): another download has the same "to"`]);
+    // The same file is checked in the stages after it, whatever checks the flow lists there.
+    assert.equal((await stage({ [DRAFT_DOWNLOADS]: "nope" }, "plan"))[0], notJson);
+    assert.deepEqual(draftFaults(project()), []);
+  });
+  test("readDraft and declaredDownloads: the plan's list first, then what only the draft names", () => {
+    assert.deepEqual(readDraft(project()), []); assert.deepEqual(readDraft(project({ [DRAFT_DOWNLOADS]: "{}" })), []); assert.deepEqual(readDraft(project({ [DRAFT_DOWNLOADS]: "x" })), []);
+    const dir = project({ [DRAFT_DOWNLOADS]: JSON.stringify([{ url: "https://cdn.example/other.js", to: "./vendor/lib.js" }, { url: URL_TGZ, to: "vendor/m.js", unpack: "package/m.js" }, null]) });
+    assert.deepEqual(declaredDownloads(null, dir), [{ url: "https://cdn.example/other.js", to: "vendor/lib.js" }, { url: URL_TGZ, to: "vendor/m.js", unpack: "package/m.js" }]);
+    assert.deepEqual(declaredDownloads({ downloads: [entry] }, dir), [entry, { url: URL_TGZ, to: "vendor/m.js", unpack: "package/m.js" }], "the plan's entry for a place wins");
+    assert.deepEqual(declaredDownloads({ downloads: [entry] }, project()), [entry]);
+  });
+  test("mergeDraft: the draft's new entries are added to the plan's list as written, once", () => {
+    const m = { url: URL_TGZ, to: "vendor/m.js", unpack: "package/m.js", sha256: HASH };
+    const dir = project({ [DRAFT_DOWNLOADS]: JSON.stringify([{ url: "https://cdn.example/other.js", to: "./vendor/lib.js" }, m, m, null, { url: 1, to: "a" }, { url: URL_JS }, { url: URL_JS, to: "" }]) });
+    assert.deepEqual(mergeDraft({ downloads: [entry] }, dir), [entry, m]);
+    assert.deepEqual(mergeDraft({}, dir), [{ url: "https://cdn.example/other.js", to: "./vendor/lib.js" }, m]);
+    assert.deepEqual(mergeDraft(null, dir), [{ url: "https://cdn.example/other.js", to: "./vendor/lib.js" }, m]);
+    assert.equal(mergeDraft({ downloads: [entry, m] }, dir), null, "nothing to add");
+    assert.equal(mergeDraft({ downloads: [entry] }, project()), null);
   });
 });

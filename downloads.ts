@@ -11,6 +11,11 @@ import { gunzipSync } from "node:zlib";
 
 /** The harness's record of what it fetched. Only the harness writes it. */
 export const DOWNLOADS = "factory/downloads.json";
+/**
+ * Where a download is declared before the plan exists: a list in the same form as the plan's `downloads`, written in the
+ * contract stage. The starter puts it into plan.json when it is installed, and the test check fetches from it.
+ */
+export const DRAFT_DOWNLOADS = "factory/draft/downloads.json";
 /** The largest file the harness fetches: 50 MB. An archive may unpack to four times that. */
 export const MAX_BYTES = 50 * 1024 * 1024;
 /** How long one fetch may take. */
@@ -70,6 +75,32 @@ export function downloadFaults(plan: any): string[] {
 export const downloadsOf = (plan: any): Download[] => (Array.isArray(plan?.downloads) ? plan.downloads : [])
   .filter((d: any) => d && typeof d.url === "string" && typeof d.to === "string" && d.to)
   .map((d: any) => ({ url: d.url, to: tidy(d.to), ...(typeof d.sha256 === "string" ? { sha256: d.sha256.toLowerCase() } : {}), ...(typeof d.unpack === "string" ? { unpack: d.unpack } : {}) }));
+
+/** The list in factory/draft/downloads.json: [] when there is no file or it is not a list. */
+export function readDraft(root: string): any[] {
+  try { const j = JSON.parse(readFileSync(join(root, DRAFT_DOWNLOADS), "utf8")); return Array.isArray(j) ? j : []; } catch { return []; }
+}
+/** Faults of factory/draft/downloads.json, by the same rules as the plan's `downloads`. No file, no fault. */
+export function draftFaults(root: string): string[] {
+  if (!existsSync(join(root, DRAFT_DOWNLOADS))) return [];
+  let j: unknown; try { j = JSON.parse(readFileSync(join(root, DRAFT_DOWNLOADS), "utf8")); } catch { return [`${DRAFT_DOWNLOADS} is not valid JSON: write a list, e.g. [{ "url": "https://…", "to": "vendor/lib.js" }]`]; }
+  return downloadFaults({ downloads: j }).map((f) => `${DRAFT_DOWNLOADS}: ${f}`);
+}
+/**
+ * Everything declared so far: the plan's downloads, then the entries of the draft list whose place the plan does not name.
+ * This is what the starter writes into the plan, and what the test check fetches for its reference.
+ */
+export function declaredDownloads(plan: any, root: string): Download[] {
+  const own = downloadsOf(plan);
+  return [...own, ...downloadsOf({ downloads: readDraft(root) }).filter((d) => !own.some((o) => o.to === d.to))];
+}
+/** plan.json's `downloads` with the draft list's new entries added, as written (null when the draft adds nothing). */
+export function mergeDraft(plan: any, root: string): any[] | null {
+  const have = Array.isArray(plan?.downloads) ? plan.downloads : [];
+  const taken = new Set(downloadsOf(plan).map((d) => d.to));
+  const add = readDraft(root).filter((d) => d && typeof d.url === "string" && typeof d.to === "string" && d.to && !taken.has(tidy(d.to)) && !!taken.add(tidy(d.to)));
+  return add.length ? [...have, ...add] : null;
+}
 
 /** factory/downloads.json as a list; a missing or unreadable file is an empty list. */
 export function readRecords(root: string): Recorded[] {

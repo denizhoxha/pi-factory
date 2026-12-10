@@ -2,13 +2,13 @@
 // a run, commits it, locks it, and gives it to the test check's reference. `fetch` is a table here: no test reaches the network.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import "./setup.ts";
 import { approveAndRun, makeProject, plan } from "./setup.ts";
 import { CONTRACT, fakeWeb, project, tgzOf, write } from "../helpers.ts";
 import { events, loadHarness, run, useFakeWorker } from "./fake-pi.ts";
-import { DOWNLOADS, sha256 } from "../../downloads.ts";
+import { DOWNLOADS, DRAFT_DOWNLOADS, sha256 } from "../../downloads.ts";
 
 const URL_TGZ = "https://registry.npmjs.org/lib/-/lib-1.2.3.tgz";
 const LIB = "export const lib = 1 + 1;\n";
@@ -161,4 +161,61 @@ test("the Approval view lists the downloads the person approves", async () => {
     { url: URL_TGZ, to: "vendor/lib.js", unpack: "package/build/lib.js", pinned: false, sha256: "", bytes: 0, at: "" },
     { url: "https://cdn.example/font.woff2", to: "fonts/a.woff2", unpack: "", pinned: true, sha256: "a".repeat(64), bytes: 0, at: "" }]);
   assert.deepEqual(approvalView(project(), []).downloads, [], "no plan, no downloads");
+});
+
+test("new product: a download declared in the contract stage is checked there, reaches the test check's reference, and lands in the plan", async () => {
+  const DECISIONS = "## Decisions\n1. a\n2. b\n3. c\n## Out of scope\nx\n## Anti-goals\ny\n## Open questions\nNone\n";
+  const TEST = `// [R1] [R2] [R3]
+import { existsSync } from "node:fs";
+if (!existsSync("lib/dl.js")) { console.log("FAIL the downloaded file is missing"); process.exit(1); }
+const { add } = await import(process.cwd() + "/src/add.js").catch(() => ({}));
+const ok = add && add(1, 2) === 3 && add(2, 2) === 4; console.log(ok ? "PASS" : "FAIL add"); process.exit(ok ? 0 : 1);
+`;
+  const dir = project();
+  // The reference worker writes the product only when its prompt names the file that is already there.
+  const w = useFakeWorker([{ match: "^- These third-party files are already in the folder: lib/dl\\.js\\. Use them as they are", write: { "src/add.js": "export const add = (a, b) => a + b;\n" }, text: "DONE" }], dir);
+  serve({ [URL_TGZ]: archive() });
+  const f = await loadHarness(); const c = f.ctx(dir);
+  await f.emit("session_start", { reason: "startup" }, c);
+  await f.factory("new --product a calculator", c);
+  write(dir, { "factory/draft/DECISIONS.md": DECISIONS }); await f.factory("next", c);
+  assert.match(f.sent.at(-1)!.text, /^# Planning stage 2 of \d: Contract/);
+  assert.match(f.sent.at(-1)!.text, /declare it now in `factory\/draft\/downloads\.json`/, "the contract stage is told where a file from outside is declared");
+  assert.equal(existsSync(join(dir, "factory/plan.json")), false, "there is no plan yet at this stage");
+  // A bad entry is refused at this stage, in plain words.
+  write(dir, { "factory/CONTRACT.md": CONTRACT, [DRAFT_DOWNLOADS]: JSON.stringify([{ url: "http://registry.npmjs.org/lib/-/lib-1.2.3.tgz", to: "factory/dl.js" }]) });
+  await f.factory("next", c);
+  assert.equal(lastNote(f), `factory: this stage is not done:\n- ${DRAFT_DOWNLOADS}: download 1 (factory/dl.js): "url" must be an https:// address\n- ${DRAFT_DOWNLOADS}: download 1 (factory/dl.js): "to" must not be under factory/, tools/, .git or .worktrees`);
+  write(dir, { [DRAFT_DOWNLOADS]: JSON.stringify([{ url: URL_TGZ, to: "lib/dl.js", unpack: "package/build/lib.js" }]) });
+  await f.factory("next", c);
+  write(dir, { "factory/acceptance/m1.test.mjs": TEST }); await f.factory("next", c);
+  assert.equal(JSON.parse(readFileSync(join(dir, "factory/planning.json"), "utf8")).stage, "testcheck");
+
+  // The test check: nothing is approved and no plan is written, and the reference still gets the file.
+  const top = readdirSync(dir).sort();
+  await f.factory("testcheck", c);
+  assert.deepEqual(web.calls, [URL_TGZ]);
+  const tc = JSON.parse(readFileSync(join(dir, "factory/planning.json"), "utf8")).testcheck;
+  assert.deepEqual([tc.failing, tc.survivors, tc.ok], [[], [], true], "the reference passed with the file in its folder, and no bug was planted in lib/dl.js");
+  const ev = events(dir);
+  assert.ok(ev.findIndex((e) => e.event === "download") < ev.findIndex((e) => e.event === "testcheck" && e.phase === "reference"), "the file was there before the reference worker started");
+  assert.match(events(dir, "download")[0].summary, /for the test check's reference$/);
+  assert.equal(w.log().length, 1); assert.equal(w.log()[0].rule, 0, "the reference worker was told the file is already there");
+  assert.ok(w.log()[0].cwd !== dir && !existsSync(w.log()[0].cwd));
+  assert.deepEqual(readdirSync(dir).sort(), top, "the test check wrote nothing into the project folder");
+  assert.equal(existsSync(join(dir, DOWNLOADS)), false, "and recorded no hash: nothing is approved yet");
+  assert.equal(existsSync(join(dir, "factory/plan.json")), false);
+
+  // A fetch that fails stops the check before the reference worker starts.
+  serve({ [URL_TGZ]: 503 });
+  await f.factory("testcheck", c);
+  assert.equal(lastNote(f), `factory: the test check cannot start. could not fetch ${URL_TGZ} for lib/dl.js: HTTP 503. Nothing was written.`);
+  assert.equal(w.log().length, 1);
+
+  // Entering the plan stage: the starter is installed and the declared list is in the plan, to be approved with it.
+  await f.factory("next", c);
+  assert.match(f.sent.at(-1)!.text, /The `downloads` list the contract stage declared \(`factory\/draft\/downloads\.json`\) is already in plan\.json: keep it/);
+  const pj = JSON.parse(readFileSync(join(dir, "factory/plan.json"), "utf8"));
+  assert.deepEqual(pj.downloads, [{ url: URL_TGZ, to: "lib/dl.js", unpack: "package/build/lib.js" }]);
+  assert.deepEqual(events(dir, "downloads-declared").map((e) => e.downloads), [1]);
 });
