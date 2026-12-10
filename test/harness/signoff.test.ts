@@ -8,7 +8,7 @@ import { userInfo } from "node:os";
 import { join } from "node:path";
 import "./setup.ts";
 import { approveAndRun, makeProject, plan } from "./setup.ts";
-import { events, loadHarness, run, useFakeWorker } from "./fake-pi.ts";
+import { events, loadHarness, openWindow, run, useFakeWorker } from "./fake-pi.ts";
 import { RESOLVED } from "../../flow.ts";
 import { SIGNOFFS } from "../../signoff.ts";
 
@@ -235,6 +235,53 @@ test("a run sign-off is asked once, when every milestone is delivered and before
   await f.factory("signoff release approve", person(f, dir));
   assert.equal(events(dir, "done").length, 1);
   assert.deepEqual(record(dir).map((r: any) => [r.id, r.decision, r.milestone]), [["release", "reject", undefined], ["release", "approve", undefined]]);
+  // #115 The run's own answers are copied into an evidence folder and committed, as a milestone's are.
+  assert.equal(existsSync(join(dir, "factory/evidence/M1/signoffs.json")), false, "a run sign-off is not a milestone's");
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, "factory/evidence/run/signoffs.json"), "utf8")).map((r: any) => [r.id, r.when, r.decision, r.note]), [["release", "run", "reject", "wait for the audit"], ["release", "run", "approve", ""]]);
+  assert.match(await subjects(dir), /^factory: sign-offs of the run$/m);
+  assert.match((await run("git", ["show", "--name-only", "--format=", "factory/demo-app"], { cwd: dir })).stdout, /^factory\/evidence\/run\/signoffs\.json$/m);
+  assert.equal((await run("git", ["status", "--porcelain", "--", "factory/evidence"], { cwd: dir })).stdout, "", "nothing of the evidence is left uncommitted");
+  // The model cannot write that copy either.
+  const blocked = (await f.emit("tool_call", { toolName: "write", input: { path: join(dir, "factory/evidence/run/signoffs.json") } }, f.ctx(dir)))[0];
+  assert.match(blocked.reason, /Only the harness writes it/);
+});
+
+test("#115 an answer given while other milestones still build is taken up by the same run: no new Run is needed", async () => {
+  const gate = (file: string, want: string) => `import { readFileSync, existsSync } from "node:fs";\nconst ok = existsSync("${file}") && readFileSync("${file}", "utf8").trim() === "${want}"; console.log(ok ? "PASS" : "FAIL ${file}"); process.exit(ok ? 0 : 1);\n`;
+  const ms = (id: string, file: string) => ({ id, goal: `write ${file}`, gate: `node factory/acceptance/${id.toLowerCase()}.test.mjs`, needs: [], steps: [{ id: "s", goal: `write ${file}`, files: [file] }] });
+  const dir = makeProject(plan({ parallel: 2, milestones: [ms("M1", "a.js"), ms("M2", "c.js")] }),
+    { "factory/acceptance/m1.test.mjs": gate("a.js", "A"), "factory/acceptance/m2.test.mjs": gate("c.js", "C"), ...resolved({ signoffs: [{ id: "po", title: "PO", when: "milestone", only: ["M1"] }] }) });
+  // M2's worker holds its answer back until the test lets it go, so M2 is still building when M1's sign-off is answered.
+  const hold = join(dir, "..", `hold-${process.pid}-${Date.now()}`);
+  useFakeWorker([{ match: "^Step M1/s:", write: { "a.js": "A\n" }, text: "DONE" }, { match: "^Step M2/s:", write: { "c.js": "C\n" }, text: "DONE", waitFor: hold }], dir);
+  const f = await loadHarness();
+  await f.factory("approve", person(f, dir));
+  const going = f.factory("run", f.ctx(dir));
+  while (!events(dir, "signoff-needed").length) await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(events(dir, "delivered"), [], "M1 waits for its sign-off; M2 is still building");
+  await f.factory("signoff po@M1 approve", person(f, dir));
+  assert.match(lastNote(f), /the sign-off "PO" for M1 is recorded: approved by .*\. Other milestones are still building; the run takes M1 up again by itself, no new Run is needed$/);
+  writeFileSync(hold, "");
+  await going;
+  assert.deepEqual(events(dir, "delivered").map((e) => e.milestone), ["M1", "M2"]);
+  assert.deepEqual([events(dir, "run").length, events(dir, "done").length, events(dir, "signoff-needed").length], [1, 1, 1], "one run did it all, and the person was asked once");
+  assert.deepEqual(events(dir, "stop").map((e) => e.reason), ["all 2 gates are green"], "a command typed while the run works is not taken for a pi that ended");
+  assert.equal(f.sent.length, 0, "the main session was not handed the milestone");
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, "factory/evidence/M1/signoffs.json"), "utf8")).map((r: any) => r.decision), ["approve"]);
+});
+
+test("#115 Rework the plan after a rejected sign-off hands pi the person's reason", async () => {
+  const dir = makeProject(plan(), resolved({ signoffs: [{ id: "po", title: "Product owner validation", when: "milestone", role: "product owner" }] }));
+  useFakeWorker([...WORKERS, { match: "^You fix findings from the Sign-off", write: { "notes.md": "x\n" }, text: "DONE" }], dir);
+  const f = await loadHarness(); const win = await openWindow(f, dir);
+  try {
+    await approveAndRun(f, dir);
+    await f.factory("signoff po@M1 reject the empty state is missing", win.ctx);
+    assert.equal(events(dir, "signoff-needed").length, 2, "reworked, and asked again");
+    await win.msg({ type: "rework-plan", milestone: "M1" });
+    assert.deepEqual(events(dir, "replan").map((e) => [e.stage, e.milestone]), [["contract", "M1"]]);
+    assert.match(f.sent.at(-1)!.text, new RegExp(`^The build of M1 stopped because the plan looks wrong, not the work\\. Planning is open again\\. Evidence from the harness:\\n- The sign-off "Product owner validation" was rejected by the product owner \\(${userInfo().username}\\) with this reason: the empty state is missing\\n`));
+  } finally { win.close(); }
 });
 
 test("`only` limits a milestone sign-off to the milestones it names, and a flow without sign-offs runs as before", async () => {
