@@ -1,5 +1,6 @@
 /** Shared test helpers: temporary project folders and a valid plan to start from. */
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { gzipSync } from "node:zlib";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -66,3 +67,32 @@ export function validProject(plan: any = validPlan(), extra: Record<string, stri
 /** A shell for checkStage/checkLight that runs nothing: answers by command text. */
 export const fakeExec = (answers: Record<string, { code: number; out: string }>, calls: string[] = []) =>
   async (cmd: string) => { calls.push(cmd); for (const [k, v] of Object.entries(answers)) if (cmd.includes(k)) return v; return { code: 1, out: "" }; };
+
+/** One entry of a tar archive made in a test. `type`: "0" a file (default), "5" a folder, "x" a pax header, "L" a GNU long name. */
+export type TarEntry = { name: string; body?: string | Uint8Array; type?: string; prefix?: string; size?: string };
+/** A tar archive in memory, so no test needs the system's tar or the network. */
+export function tarOf(entries: TarEntry[], end = true): Buffer {
+  const blocks: Buffer[] = [];
+  for (const e of entries) {
+    const body = Buffer.from(e.body ?? ""); const h = Buffer.alloc(512);
+    h.write(e.name, 0, 100); h.write(e.size ?? body.length.toString(8).padStart(11, "0"), 124, 12); h.write(e.type ?? "0", 156, 1); h.write("ustar", 257);
+    if (e.prefix) h.write(e.prefix, 345, 155);
+    blocks.push(h, body, Buffer.alloc((512 - (body.length % 512)) % 512));
+  }
+  return Buffer.concat([...blocks, ...(end ? [Buffer.alloc(1024)] : [])]);
+}
+export const tgzOf = (entries: TarEntry[]): Buffer => gzipSync(tarOf(entries));
+/**
+ * A stand-in for `fetch` that answers from a table (url → bytes, text, an HTTP status, or a function), and counts the
+ * calls. A url that is not in the table is answered 404, so a test never reaches the network.
+ */
+export function fakeWeb(pages: Record<string, string | Uint8Array | number | (() => Response | Promise<Response>)>) {
+  const calls: string[] = [];
+  const fetch = async (url: string): Promise<Response> => {
+    calls.push(url); const p = pages[url];
+    if (typeof p === "function") return p();
+    if (p === undefined || typeof p === "number") return new Response("no", { status: p ?? 404 });
+    return new Response(p as BodyInit);
+  };
+  return { fetch, calls, pages };
+}

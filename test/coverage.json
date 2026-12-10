@@ -24,7 +24,8 @@
     "adapt.ts",
     "userconfig.ts",
     "publish.ts",
-    "signoff.ts"
+    "signoff.ts",
+    "downloads.ts"
   ],
   "ratchet": {
     "index.ts": {
