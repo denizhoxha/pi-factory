@@ -94,6 +94,12 @@
         "test/unit/adapt-fetch.test.ts"
       ],
       "score": 80
+    },
+    "downloads.ts": {
+      "tests": [
+        "test/unit/downloads.test.ts"
+      ],
+      "score": 91
     }
   }
 }

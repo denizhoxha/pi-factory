@@ -4,6 +4,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tryoutFaults } from "./tryout.ts";
+import { downloadFaults, draftFaults } from "./downloads.ts";
 import { pipelineOf } from "./build.ts";
 import { milestoneGraph, stageGraph } from "./graph.ts";
 import { type Flow, INSTALLED_FLOWS, RESOLVED, cmd, flowFor, flowPipeline, projectFlow } from "./flow.ts";
@@ -227,7 +228,7 @@ export const CHECKS: Record<string, Check> = {
   } },
   // The plan's bundles are copied into tools/bundle/ now, so what the human approves is what the run will use.
   "plan-bundles": { about: "The plan's bundles exist and are copied into tools/bundle/", run: ({ root }) => installBundles(root, planJson(root), catalog()) },
-  "plan-valid": { about: "plan.json is valid: milestones, gates, steps, files, pipeline, capabilities", run: ({ root }) => validatePlan(root) },
+  "plan-valid": { about: "plan.json is valid: milestones, gates, steps, files, pipeline, capabilities, downloads", run: ({ root }) => validatePlan(root) },
   // A built-in bundle is tested in pi-factory's CI; a bundle from elsewhere proves its examples here, before approval.
   "bundle-self-test": { about: "Every bundle from outside pi-factory passes its own examples", ifClean: true, run: async ({ root, exec }) => {
     const p: string[] = [];
@@ -243,7 +244,9 @@ export const CHECKS: Record<string, Check> = {
 /** Problems that block leaving a stage: the checks of the project's flow (flow.ts projectFlow), in order. An empty list means the output is acceptable to code; the human still decides. */
 export async function checkStage(root: string, stage: StageId, exec: Exec): Promise<string[]> {
   const st = projectFlow(root, projectMode(root)).stages.find((s) => s.id === stage);
-  const p: string[] = [];
+  // A download declared before the plan exists (factory/draft/downloads.json, written in the contract stage) is checked in every
+  // stage and under every flow, by the rules of the plan's own list: the test check fetches from it.
+  const p: string[] = draftFaults(root);
   for (const name of st?.checks || []) {
     if (typeof name !== "string") {   // a project's own check (#47): a command, exit 0 passes
       const r = await exec(name.run, root, (name.timeoutSec ?? 120) * 1000);
@@ -315,6 +318,7 @@ export function validatePlan(root: string): string[] {
   }
   p.push(...capabilityFaults(plan, root));
   p.push(...worktreeLinkFaults(plan));
+  p.push(...downloadFaults(plan));
   if (plan.tryout !== undefined) p.push(...tryoutFaults(plan.tryout));
   for (const c of ["lint", "gates"]) if (!plan.commands?.[c]) p.push(`plan.json "commands" lost the starter command "${c}"`);
   if (existsSync(join(root, "tools"))) for (const k of ["approved", "locked"]) if (!(plan[k] || []).includes("tools/**")) p.push(`"${k}" must include tools/** (the linter and command scripts are part of what you approve)`);

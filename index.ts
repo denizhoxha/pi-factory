@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import { APPROVED_COPY, SNAPSHOTS, approvalView, buildHtml, buildState, docsFor, projectStageDocs, readDoc, runAlive, snapshot, snapshotNames } from "./ui.ts";
 import { CHECKS, PLANNING, STAGES, type StageId, packPrompt, promptPath, checkLight, checkStage, deriveWaves, nextRequirement, flowPreview, isSlow, listMutants, clearStaleChecks, promptList, PROMPTS, reviewRounds, TOOLS, sourceFiles, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinks } from "./planning.ts";
 import { mkdtempSync, renameSync } from "node:fs";
+import { DOWNLOADS, DOWNLOAD_LOCK, declaredDownloads, downloadFaults, downloadsOf, draftFaults, fetchDownloads, mergeDraft, readRecords, writeRecords } from "./downloads.ts";
 import { analyze, signalsText } from "./metrics.ts";
 import { families, fileHistory, forgetProject, snapshotDb, stats, syncDb, trend, whereSession } from "./db.ts";
 import { readEvents } from "./ui.ts";
@@ -206,7 +207,10 @@ export default async function (pi: any) {
     .filter((p) => p && !isAbsolute(p) && !p.startsWith("..") && !p.startsWith("factory/")).map((p) => (p.endsWith("/") ? `${p.replace(/\/+$/, "")}/**` : p)))];
   /** The flow documents the last approval covers. An approval given before they were covered names none, and stays valid as it is. */
   const lockedDocs = (): string[] => readApprovals().docs || [];
-  const isLocked = (p: string) => (!!plan && !planning?.active && lockedDocs().some((pat) => matches(rel(p), pat))) || rel(p).startsWith("factory/stages/") || rel(p).startsWith(`${INSTALLED_FLOWS}/`) || rel(p) === "factory/settings.json" || rel(p) === RESOLVED || rel(p) === PROJECT_FLOW || isSignoffFile(rel(p)) || (!!plan && !planning?.active && (plan.locked || []).some((pat) => matches(rel(p), pat)));
+  /** The files the harness fetched as the plan says (downloads.ts): other people's code, locked like what was approved. */
+  const downloadPaths = (): string[] => (plan && !planning?.active ? downloadsOf(plan).map((d) => d.to) : []);
+  const isDownload = (p: string) => downloadPaths().includes(rel(p));
+  const isLocked = (p: string) => (!!plan && !planning?.active && lockedDocs().some((pat) => matches(rel(p), pat))) || isDownload(p) || rel(p) === DOWNLOADS || rel(p).startsWith("factory/stages/") || rel(p).startsWith(`${INSTALLED_FLOWS}/`) || rel(p) === "factory/settings.json" || rel(p) === RESOLVED || rel(p) === PROJECT_FLOW || isSignoffFile(rel(p)) || (!!plan && !planning?.active && (plan.locked || []).some((pat) => matches(rel(p), pat)));
 
   function listFiles(pattern: string): string[] {
     if (!pattern.endsWith("/**")) return existsSync(abs(pattern)) ? [pattern] : [];
@@ -557,8 +561,26 @@ export default async function (pi: any) {
     if (planning?.active) { planning.active = false; planning.stage = "approve"; savePlanning(); }
     rmSync(abs(APPROVED_COPY), { recursive: true, force: true });
     for (const f of Object.keys(files)) { mkdirSync(dirname(abs(join(APPROVED_COPY, f))), { recursive: true }); cpSync(abs(f), abs(join(APPROVED_COPY, f))); }
-    log("approved", { files: Object.keys(files).length, ...approvalView(root, Object.keys(files)).counts, bundles: plan?.bundles || [], revision: readEvents(root).filter((e) => e.event === "approved").length + 1 });
+    log("approved", { files: Object.keys(files).length, ...approvalView(root, Object.keys(files)).counts, ...(downloadsOf(plan).length ? { downloads: downloadsOf(plan).length } : {}), bundles: plan?.bundles || [], revision: readEvents(root).filter((e) => e.event === "approved").length + 1 });
     return Object.keys(files).length;
+  }
+  /**
+   * The files the plan declares under `downloads`, put in place in `dir` by the harness (downloads.ts): the project at the start
+   * of a run, or the reference folder of the test check, which takes what the project already has. Returns why it could not
+   * ("" when every file is there). Only a fetch into the project is recorded in factory/downloads.json.
+   */
+  async function placeDownloads(dir: string): Promise<string> {
+    // A run fetches what the approved plan names. The test check runs before the plan is approved, in the standard flow before it
+    // is written: it fetches what is declared so far, the contract stage's list (factory/draft/downloads.json) included.
+    const own = dir === root; const list = own ? downloadsOf(plan) : declaredDownloads(plan, root); if (!list.length) return "";
+    const faults = [...downloadFaults(plan), ...(own ? [] : draftFaults(root))]; if (faults.length) return `The ${own ? "plan's " : ""}downloads are not valid: ${faults.join("; ")}`;
+    const known = readRecords(root);
+    if (!own) for (const d of list) if (existsSync(abs(d.to))) { mkdirSync(dirname(join(dir, d.to)), { recursive: true }); cpSync(abs(d.to), join(dir, d.to)); }
+    const r = await fetchDownloads(dir, own ? list : list.filter((d) => !existsSync(join(dir, d.to))), known, { fetch: (url, init) => fetch(url, init) });
+    if (!r.ok) { log("download-failed", { why: r.why.slice(0, 600) }); return r.why; }
+    if (own && JSON.stringify(r.records) !== JSON.stringify(known)) writeRecords(root, r.records);
+    for (const f of r.fetched) log("download", { to: f.to, url: f.url, bytes: f.bytes, sha256: f.sha256, ms: f.ms, summary: `${f.to} · ${f.bytes} bytes · sha256 ${f.sha256.slice(0, 12)} · ${f.ms} ms${own ? "" : " · for the test check's reference"}` });
+    return "";
   }
   async function doRun(ctx: any) {
     if (holdsSelf(root, SELF)) return ctx.ui.notify(SELF_REFUSAL, "error");
@@ -567,7 +589,7 @@ export default async function (pi: any) {
     if (running || scanning) return ctx.ui.notify("factory: a run is already active (use /factory stop first)", "warning");
     // Never sweep the human's uncommitted work into the factory's first commit. On the factory's own branch, uncommitted work is the factory's.
     if (plan!.git !== false) {
-      const repo = await inspectRepo(root, shell); const odd = repo.commits && repo.branch !== factoryBranch() ? strangers(repo.dirty, [...plan!.approved, ...lockedDocs()]) : [];
+      const repo = await inspectRepo(root, shell); const odd = repo.commits && repo.branch !== factoryBranch() ? strangers(repo.dirty, [...plan!.approved, ...lockedDocs(), ...downloadPaths()]) : [];
       if (odd.length) { log("dirty", { files: odd.slice(0, 50) }); return ctx.ui.notify(`factory: cannot run. ${odd.length} file${odd.length === 1 ? " has" : "s have"} uncommitted changes that are not part of the plan. Commit or stash them first, the factory never commits them: ${odd.slice(0, 12).join(", ")}${odd.length > 12 ? ` and ${odd.length - 12} more` : ""}`, "error"); }
     }
     // A change starts from a green baseline: the first run after an approval checks the existing suite before anything is built.
@@ -577,6 +599,9 @@ export default async function (pi: any) {
     }
     tryStop("a new run started");
     scanning = true; pushState(); ctx.ui.notify("factory: scanning gates… (a browser gate can take ~15 s)", "info");
+    // What the plan declares under `downloads` is fetched by the harness now: before the first commit of the run, so every worktree has it, and before any worker.
+    const noFile = await placeDownloads(root);
+    if (noFile) { scanning = false; pushState(); return ctx.ui.notify(`factory: cannot run. ${noFile}`, "error"); }
     approvalsAtStart = readFileSync(abs(APPROVALS), "utf8"); signoffsSeen = signoffsRaw(); waiting.clear();
     // The cap covers all work under the plan as it is approved now, not one click of Run: stopping and running again does not refill it.
     // Approving a new revision does, because that is the human deciding to spend more.
@@ -1321,6 +1346,9 @@ export default async function (pi: any) {
       }
       writeFileSync(abs(PLAN), JSON.stringify({ ...skeleton, ...(own || {}) }, null, 2) + "\n");
     }
+    // What the contract stage declared in factory/draft/downloads.json goes into the plan, where it is approved (downloads.ts).
+    try { const pj = JSON.parse(readFileSync(abs(PLAN), "utf8")); const all = draftFaults(root).length ? null : mergeDraft(pj, root);
+      if (all) { writeFileSync(abs(PLAN), JSON.stringify({ ...pj, downloads: all }, null, 2) + "\n"); log("downloads-declared", { from: "factory/draft/downloads.json", downloads: all.length }); } } catch { /* no plan that can be read: the plan check says so */ }
     loadPlanOnly(); log("starter-installed", { files: ["tools/lint.mjs", PLAN] });
   }
   /** The price of skipping the full test check: one read-only look for tests that no correct product could pass. Cached until the tests or the contract change. */
@@ -1352,11 +1380,15 @@ export default async function (pi: any) {
     const tmp = mkdtempSync(join(tmpdir(), "pi-factory-ref-"));
     cpSync(abs("factory"), join(tmp, "factory"), { recursive: true });
     for (const f of ["plan.json", "approvals.json", "planning.json", "progress.jsonl"]) rmSync(join(tmp, "factory", f), { force: true });
+    // The reference needs the files the plan's downloads name, as the build will have them.
+    const noFile = await placeDownloads(tmp);
+    if (noFile) { rmSync(tmp, { recursive: true, force: true }); return ctx.ui.notify(`factory: the test check cannot start. ${noFile}`, "error"); }
     const before = files.map((f) => createHash("sha256").update(readFileSync(join(tmp, f))).digest("hex")).join();
     const tcStart = Date.now(); const tcLimit = plan?.budget?.minutes ?? 20; checking++;
     planning.testcheck = { state: "building a reference", startedAt: tcStart, limitMin: tcLimit }; savePlanning(); log("testcheck", { phase: "reference" });
     modelArg = ctx.model?.provider && ctx.model?.id ? `${ctx.model.provider}/${ctx.model.id}` : "";
-    const r = await runPi(stagePrompt("reference.md", {}, root), {}, "reference", tcLimit, tmp);
+    const given = declaredDownloads(plan, root).map((d) => d.to);
+    const r = await runPi(stagePrompt("reference.md", { downloads: given.length ? `- These third-party files are already in the folder: ${given.join(", ")}. Use them as they are: do not fetch, rewrite or replace them.` : "" }, root), {}, "reference", tcLimit, tmp);
     const res: any = { tokensOut: r.tokensOut, minutes: Math.round(r.ms / 6000) / 10, verdict: tail(r.text.trim(), 14).slice(0, 2000), failing: [], survivors: [], mutants: 0, killed: 0 };
     if (before !== files.map((f) => createHash("sha256").update(readFileSync(join(tmp, f))).digest("hex")).join()) res.failing.push("The reference worker changed the tests");
     planning.testcheck = { state: "running the tests on the reference", startedAt: tcStart, done: 0, total: files.length }; savePlanning();
@@ -1364,7 +1396,7 @@ export default async function (pi: any) {
     if (!res.failing.length) {
       // Listing is the harness's own code: say so first, and let the window draw it before the work starts (#112).
       planning.testcheck = { state: "listing the bugs to plant", startedAt: tcStart }; savePlanning(); pushState(); await new Promise((r) => setImmediate(r));
-      const skipped: string[] = []; const mus = listMutants(tmp, sourceFiles(tmp), 24, 1, skipped);
+      const skipped: string[] = []; const mus = listMutants(tmp, sourceFiles(tmp).filter((f) => !declaredDownloads(plan, root).some((d) => d.to === f)), 24, 1, skipped);   // a download is other people's code: no bug is planted in it
       if (skipped.length) { res.skipped = skipped; log("testcheck", { phase: "mutants", skipped }); }
       planning.testcheck = { state: "running mutants", startedAt: tcStart, done: 0, total: mus.length, killed: 0 }; savePlanning();
       for (const mu of mus) {
@@ -2427,6 +2459,11 @@ export default async function (pi: any) {
       log("blocked", { tool: event.toolName, path: early.path ? rel(early.path) : SIGNOFFS });
       return { block: true, reason: `${SIGNOFFS} records what a person signed. Only the harness writes it: you cannot give, change or remove a sign-off.` };
     }
+    // The record of what the harness fetched is the harness's own: a session that could write it could change what a download is checked against.
+    if ((WRITE_TOOLS.has(event.toolName) && early.path && rel(early.path) === DOWNLOADS) || (event.toolName === "bash" && typeof early.command === "string" && early.command.includes("downloads.json") && (BASH_WRITES.test(early.command) || />/.test(early.command.replace(/2>&1|2>\/dev\/null/g, ""))))) {
+      log("blocked", { tool: event.toolName, path: DOWNLOADS });
+      return { block: true, reason: `${DOWNLOADS} records what the harness fetched. Only the harness writes it.` };
+    }
     // The person's settings say where every project's packs come from (#110): only a person changes them, with /factory flow.
     if ((WRITE_TOOLS.has(event.toolName) && early.path && resolve(root, String(early.path)) === userConfigFile()) || (event.toolName === "bash" && typeof early.command === "string" && (early.command.includes(".pi-factory/config.json") || early.command.includes(userConfigFile())) && (BASH_WRITES.test(early.command) || />/.test(early.command.replace(/2>&1|2>\/dev\/null/g, "")))))
       return { block: true, reason: `${userConfigFile()} holds the human's settings for every project. You cannot change it; the human does, with /factory flow add or /factory flow default.` };
@@ -2474,7 +2511,7 @@ export default async function (pi: any) {
     if (!plan) return;
     if (WRITE_TOOLS.has(event.toolName) && input.path && isLocked(input.path)) {
       log("blocked", { tool: event.toolName, path: rel(input.path) });
-      return { block: true, reason: `${rel(input.path)} is locked (approved by the human). If you believe it is wrong, stop and explain why.` };
+      return { block: true, reason: isDownload(input.path) ? `${rel(input.path)}: ${DOWNLOAD_LOCK}. Read or import it where it is.` : `${rel(input.path)} is locked (approved by the human). If you believe it is wrong, stop and explain why.` };
     }
     if (event.toolName === "bash" && typeof input.command === "string") {
       const cmd: string = input.command;
@@ -2489,7 +2526,7 @@ export default async function (pi: any) {
       // Deny rules come first, so their reasons win. Then an agent the harness started may run only what is on the list.
       const no = SPAWNED ? notAllowed(cmd, plan, root, tryCurl) : null;
       if (no) { log("regulated", { rule: "not-allowed", head: no.head, command: cmd.slice(0, 160) }); return { block: true, reason: no.reason }; }
-      const lockedRoots = [...(plan.locked || []), ...lockedDocs()].map((p) => p.replace("/**", ""));
+      const lockedRoots = [...(plan.locked || []), ...lockedDocs(), ...downloadPaths()].map((p) => p.replace("/**", ""));
       const redirected = [...cmd.matchAll(REDIRECT_TARGETS)].map((m) => m[1]).find((t) => isLocked(t));
       // Drop the project's own absolute path first, so a folder name such as "my-factory" is not mistaken for "factory/".
       const local = cmd.split(root).join(".");
@@ -2499,7 +2536,7 @@ export default async function (pi: any) {
       const hit = planning?.active ? undefined : redirected || written;   // nothing is locked while planning (prompts and settings are checked above)
       if (hit) {
         log("blocked", { tool: "bash", command: input.command.slice(0, 200) });
-        return { block: true, reason: `This command may modify locked files (${hit}). Locked files are approved by the human.` };
+        return { block: true, reason: isDownload(hit) ? `This command may modify ${hit}: ${DOWNLOAD_LOCK}. Read or import it where it is.` : `This command may modify locked files (${hit}). Locked files are approved by the human.` };
       }
       // A worker's shell redirect to a project file outside its step is refused like a write tool would be (R6, bug #52).
       const offList = WORKER_FILES ? [...cmd.matchAll(REDIRECT_TARGETS)].map((m) => m[1].replace(/^["']|["']$/g, "")).filter((t) => !/[$`]/.test(t)).map(rel).find((t) => !t.startsWith("..") && !isAbsolute(t) && !t.startsWith("scratch/") && !mayWrite(t, WORKER_FILES)) : undefined;
@@ -2738,9 +2775,11 @@ export default async function (pi: any) {
         const no = approveRefusal(); if (no) return ctx.ui.notify(no, "error");
         const files = approvedHashes();
         if (!ctx.hasUI) return ctx.ui.notify("factory: approval needs a human at the keyboard (interactive pi)", "error");
-        const ok = await ctx.ui.confirm("Approve the contract, plan and acceptance tests?", Object.keys(files).join("\n"));
+        // The downloads are part of what is approved: the harness fetches exactly these at the start of a run.
+        const dls = downloadsOf(plan); const dlNote = dls.length ? `${dls.length} download${dls.length === 1 ? "" : "s"} the harness will fetch at the start of a run` : "";
+        const ok = await ctx.ui.confirm("Approve the contract, plan and acceptance tests?", [...Object.keys(files), ...(dlNote ? [`${dlNote}:`, ...dls.map((d) => `  ${d.url} → ${d.to}${d.sha256 ? " (sha256 pinned)" : " (hash recorded at first fetch)"}`)] : [])].join("\n"));
         if (!ok) return ctx.ui.notify("factory: not approved", "warning");
-        return ctx.ui.notify(`factory: approved ${doApprove()} files`, "info");
+        return ctx.ui.notify(`factory: approved ${doApprove()} files${dlNote ? `, and ${dlNote}` : ""}`, "info");
       }
 
       if (cmd === "signoff") {
