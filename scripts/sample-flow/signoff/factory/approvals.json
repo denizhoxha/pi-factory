@@ -1,0 +1,14 @@
+{
+ "by": "human",
+ "at": "2026-12-10T18:03:16.335Z",
+ "files": {
+  "factory/CONTRACT.md": "39491205994eaa08ef5dd69ec02781972057adc05ca681fee8fef51c3c003b6d",
+  "factory/plan.json": "cd144c02dc3e2961728dbe9c28fd68d34ff1452846b9f1b2a86a957c7efaa2bd",
+  "factory/acceptance/m1.test.mjs": "7d0799dffbea400844a960f6c45471ddbdb6174c6528c369459a7f3656b73a5d",
+  "factory/acceptance/m2.test.mjs": "40b0dcb27937e37f41b9f893a82227813465d0e2d4b8cebf6bdad01d82d0fe59",
+  "tools/lint.mjs": "8bd84068849db1cf74863fdff2bc74704c33efb8fafe33347274fc758a63b302",
+  "factory/flow.resolved.json": "a8edc71e560f4a7f374444b406d57385d5078ffa69ef21f2b786e6a411201d44",
+  "factory/flow.json": "8970780339b5ac475e215d7707394eff3e198904dff50e784a46ec1ba6f34e7a"
+ },
+ "approaches": {}
+}

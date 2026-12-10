@@ -2,7 +2,7 @@
 // scripts/sample-flow (made by scripts/sample-flow.mjs). Nothing is invented: the flow view, the problems, the refusal and the
 // build rows come from the harness's own code reading those folders.
 // Usage: node --experimental-strip-types scripts/flow-shots.mjs <output folder> [--png [number…]]
-//   --png also captures each page with Playwright (1440×900, @2x, dark) into docs/img/.
+//   --png also captures each page with Playwright (1440×900, @2x, dark) into docs/img/; with numbers, only those pictures.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,7 +37,8 @@ const pages = [];
     hasPlan: false, planning: P, flowView: view, spent: { runTokens: 0, cap: 0, msTokens: 0, msCap: 0 }, commands: [], pipeline: [], flow: null, build: null,
     exists: { 'factory/draft/DECISIONS.md': true, 'factory/CONTRACT.md': true, 'factory/plan.json': false, 'factory/IMPROVEMENTS.md': false },
     chat: [{ role: 'tool', text: 'harness → pi: Planning stage 2 of 6: Contract' }, { role: 'assistant', text: 'Wrote **factory/CONTRACT.md**: problem, solution, three numbered requirements with examples, seams, decisions, out of scope.' }] };
-  pages.push(page('16-flow-planning', st, "cache.flowDiff = true; cache.stageCard = true; tab = 'chat';"));
+  // The list of changes stays folded (the panel shows their count), so the stage card with its checks and the open problem fit.
+  pages.push(page('16-flow-planning', st, "cache.stageCard = true; tab = 'chat';"));
 }
 // 17. A flow without the test check, refused before planning: the refusal as the harness logged it.
 {
@@ -45,7 +46,7 @@ const pages = [];
   const ev = ui.readEvents(dir).find((e) => e.event === 'flow-refused');
   const none = { name: 'expenses', milestones: [], approved: [], locked: [], maxAttempts: 0 };
   const st = { ...ui.buildState(dir, none, { running: false, scanning: false, current: -1, approvals: { ok: false, problems: [] } }), ...common(dir, FL.flowFor('new')), name: 'expenses', root: '~/code/expenses',
-    hasPlan: false, planning: null, flowView: null, flowRefused: { flow: ev.flow, faults: FV.refusalView(ev.faults) }, spent: { runTokens: 0, cap: 0, msTokens: 0, msCap: 0 }, commands: [], pipeline: [], flow: null, build: null, exists: {} };
+    hasPlan: false, planning: null, flowView: null, flowPick: { new: FL.flowPick(dir, 'new'), change: FL.flowPick(dir, 'change') }, flowRefused: { flow: ev.flow, faults: FV.refusalView(ev.faults) }, spent: { runTokens: 0, cap: 0, msTokens: 0, msCap: 0 }, commands: [], pipeline: [], flow: null, build: null, exists: {} };
   pages.push(page('17-flow-refused', st, `cache.idea = ${safe('A small expense tracker: add an expense, list them, and total a month.')}; tab = 'start';`));
 }
 // 18. The build: M1 delivered, M2 stopped by ACME's beforeCommit hook, with its evidence open.
@@ -86,15 +87,25 @@ const pages = [];
     chat: [{ role: 'tool', text: 'harness → pi: Planning stage 1 of 9: Clarify (analyst, PM)' }] };
   pages.push(page('21-pack-chain', st, "cache.flowDiff = true; tab = 'chat';"));
 }
+// 29 to 33. What the harness itself sent the window, kept by scripts/sample-flow.mjs in <sample>/window/<moment>.json: the
+// state, then the answers to what the page asked for (the approval view, a stage's evidence, the metrics, the publish plan).
+// The page takes them as it takes them from the factory. Nothing is built here.
+// A project without a plan is called by its folder, which was a temporary one: it is given the name of the folder the sample writes (~/code/<name>).
+const sent = (name, sample, moment, extra, scroll = '') => {
+  const [first, ...rest] = JSON.parse(read(join(S, sample), `window/${moment}.json`));
+  const st = first.state.hasPlan ? first.state : { ...first.state, name: first.state.root.split('/').pop() };
+  pages.push({ file: page(name, st, `${rest.map((m) => `window.__factory(${safe(m)});`).join(' ')} ${extra}`), scroll });
+};
+// 29. A project that holds a flow of its own and has not chosen yet (#111): the Flow list has it selected, and asks.
+sent('29-flow-choice', 'pinned', 'start', `cache.idea = ${safe('A page that lists products and adds them to a cart.')}; tab = 'start';`);
+// 30. A milestone sign-off (#113): M1 is delivered with the security engineer's answer, M2 waits for it.
+sent('30-signoff-build', 'signoff', 'build', "tab = 'build';");
+// 31. A planning sign-off (#113): the Approval tab, with the architect's card above the button, which is off.
+sent('31-signoff-approval', 'signoff', 'approval', "tab = 'approval';");
+// 32. Metrics with two models (#105): the split under By model. The model names are the sample's own, in factory/settings.json.
+sent('32-metrics-models', 'signoff', 'metrics', "cache.mScope = 'project'; tab = 'metrics';");
+// 33. The pinned adapt card with the publish box (#110): the repository typed in, and the rehearsal the harness answered with.
+sent('33-adapt-publish', 'pinned', 'publish', `cache.pubTarget = ${safe('github.com/acme/factory-packs')}; tab = 'start';`);
 console.log('pages written to', out);
-if (png) {
-  const { chromium } = (await import('node:module')).createRequire(import.meta.url)('playwright');   // installed globally, outside the project's dependencies
-  const browser = await chromium.launch(); const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: 'dark' });
-  const only = process.argv.filter((a) => /^\d+$/.test(a));   // e.g. `--png 19` captures only picture 19
-  for (const p of pages.filter((x) => !only.length || only.some((n) => x.split('/').pop().startsWith(n + '-')))) {
-    const pg = await ctx.newPage(); await pg.goto('file://' + p); await pg.waitForTimeout(400);
-    const name = p.split('/').pop().replace('.html', '.png'); await pg.screenshot({ path: join(F, 'docs/img', name) }); console.log('captured', name);
-  }
-  await browser.close();
-}
+if (png) { const { capture, onlyFrom } = await import('./capture.mjs'); await capture(pages, onlyFrom(process.argv)); }
 process.exit(0);

@@ -1,0 +1,10 @@
+{
+ "source": "adapted",
+ "version": "1.0.0",
+ "from": [
+  "docs/bmad-method.md",
+  "docs/how-we-ship.md"
+ ],
+ "mapping": "MAPPING.md",
+ "approved": "2026-12-10T18:03:22.763Z"
+}

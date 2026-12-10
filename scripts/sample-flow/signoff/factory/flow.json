@@ -1,0 +1,35 @@
+{
+  "extends": "standard@1.0.0",
+  "title": "ACME delivery",
+  "signoffs": [
+    {
+      "id": "architecture",
+      "title": "Architecture sign-off",
+      "when": "planning",
+      "role": "architect"
+    },
+    {
+      "id": "security-review",
+      "title": "Security review",
+      "when": "milestone",
+      "role": "security engineer",
+      "fields": [
+        {
+          "id": "reviewer",
+          "label": "Reviewer",
+          "required": true
+        },
+        {
+          "id": "ticket",
+          "label": "Ticket"
+        }
+      ]
+    },
+    {
+      "id": "po-validation",
+      "title": "Product owner validation",
+      "when": "run",
+      "role": "product owner"
+    }
+  ]
+}

@@ -28,11 +28,31 @@ Then follow [Getting started](https://denizhoxha.github.io/pi-factory/getting-st
 2. **The tests get tested.** A fresh worker builds a throwaway version from the contract alone; small bugs are planted in it; the tests must catch at least 80%.
 3. **The factory builds it.** Workers build each milestone in their own git worktree. A gate runs the tests, a reviewer reads the change, a fixer repairs findings, then it is committed. A plan can pull in a [bundle](https://denizhoxha.github.io/pi-factory/writing-bundles.html) of ready-made checks for its kind of project, for example a three-tier TypeScript app whose layers may only import in allowed directions.
 4. **You try the result.** The harness starts the finished product and checks that it answers. You, or an agent, mark what only a person can judge. Nothing is merged before that.
-5. **Your company's way, on top.** The planning stages are data. A project adds its own checks, stages, hooks and build stages in `factory/flow.json`, and a company shares them as a pack pinned to a git tag. pi-factory ships a pack for the BMad Method (`/factory new --flow bmad@7.2.1 <idea>`), and `/factory adapt` drafts a pack from a framework's documentation and your own description of how you ship, for you to approve ([Writing a flow](https://denizhoxha.github.io/pi-factory/writing-flows.html), [Adapt](https://denizhoxha.github.io/pi-factory/adapt.html)).
+5. **You see what it cost.** Every session is saved with its model, tokens, time and cost. The Metrics tab adds them up, in total and per model.
 
-Eight rules hold whatever a project adds: approved files are locked, every requirement has a test, tests fail first and are tested, a gate is an exit code, sessions get only what the plan allows, a step writes only its files, nothing is committed while red, and a person approves and accepts ([the rules](https://denizhoxha.github.io/pi-factory/how-it-works.html#rules)).
+## Your company's way, on top
 
-More: [How it works](https://denizhoxha.github.io/pi-factory/how-it-works.html) · [The window](https://denizhoxha.github.io/pi-factory/window.html) · [Reference](https://denizhoxha.github.io/pi-factory/reference.html) · [Writing a flow](https://denizhoxha.github.io/pi-factory/writing-flows.html) · [Adapt](https://denizhoxha.github.io/pi-factory/adapt.html)
+The planning stages are data: a **flow**. pi-factory ships a standard flow for a new product, one for a change, and a pack for the BMad Method (`/factory new --flow bmad@7.2.1 <idea>`).
+
+- **Write a flow.** A project adds its own checks, stages, hooks and build stages in `factory/flow.json`. A flow can leave out the interview when it plans from a document ([Writing a flow](https://denizhoxha.github.io/pi-factory/writing-flows.html)).
+- **Sign-offs.** A flow declares the decisions only a person can make: a security review before a milestone is committed, a product owner's validation before the run is done. The run pauses with a card in the window, and the harness records who answered. A model cannot sign ([Sign-offs](https://denizhoxha.github.io/pi-factory/writing-flows.html#signoffs)).
+- **Adapt once.** `/factory adapt`, or the Adapt… button in the window, lets a model draft a pack from a framework's repository or documentation and your own description of how you ship. It asks you what the description leaves open, code checks the pack, and you approve it ([Adapt](https://denizhoxha.github.io/pi-factory/adapt.html)).
+- **Publish, then install everywhere.** `/factory adapt publish <repository> --push` puts the pack into a git repository under a tag. Everyone else runs `/factory flow add <id> git:<repository>#<tag>` once; the pack is then in the window's Flow list in every project, and each project keeps its own pinned copy ([Publish](https://denizhoxha.github.io/pi-factory/adapt.html#publish), [Install](https://denizhoxha.github.io/pi-factory/adapt.html#install)).
+- **Choose a flow.** The Flow list on the Start tab names the flow a plan will run. A project that holds a flow of its own is asked once which one to use ([Choosing the flow](https://denizhoxha.github.io/pi-factory/writing-flows.html#choose)).
+
+Eight rules hold whatever a flow adds: approved files are locked, every requirement has a test, tests fail first and are tested, a gate is an exit code, sessions get only what the plan allows, a step writes only its files, nothing is committed while red, and a person approves, signs off and accepts ([the rules](https://denizhoxha.github.io/pi-factory/how-it-works.html#rules)).
+
+## Documentation
+
+| Page | What it is for |
+|---|---|
+| [Getting started](https://denizhoxha.github.io/pi-factory/getting-started.html) | Your first run, with a picture after every step. |
+| [How it works](https://denizhoxha.github.io/pi-factory/how-it-works.html) | The eight rules, planning, the test check, the build, sign-offs, cost. |
+| [The window](https://denizhoxha.github.io/pi-factory/window.html) | Every tab and what it is for. |
+| [Reference](https://denizhoxha.github.io/pi-factory/reference.html) | Every command, the plan file, the flow file, the files in a project, your settings. |
+| [Writing a flow](https://denizhoxha.github.io/pi-factory/writing-flows.html) | Stages, checks, hooks, sign-offs, packs, the BMad pack. |
+| [Adapt](https://denizhoxha.github.io/pi-factory/adapt.html) | One real adapt run step by step, then publish and install. |
+| [Writing a bundle](https://denizhoxha.github.io/pi-factory/writing-bundles.html) | Ready-made checks for a kind of project. |
 
 ## The window
 
@@ -65,7 +85,7 @@ The coverage policy is enforced by code (`test/coverage.json`): the modules that
 
 ## Working on the documentation
 
-The site in `docs/` is plain files. Page bodies are in `docs/_src/`; `node scripts/build-docs.mjs` wraps them with the shared navigation, and `node scripts/check-docs.mjs` checks every picture and link in the built pages. The pictures are the real window page, filled by the harness's own code from a real run or a sample project; [CONTRIBUTING.md](CONTRIBUTING.md#documentation-pictures) says which script makes which picture.
+The site in `docs/` is plain files. Page bodies are in `docs/_src/`; `node scripts/build-docs.mjs` wraps them with the shared navigation, and `node scripts/check-docs.mjs` checks every picture and link in the built pages. The pictures are the real window page, filled by the harness's own code from a real run or a sample project; [CONTRIBUTING.md](CONTRIBUTING.md#documentation-pictures) says which script makes which picture, and how to make them again.
 
 ## Licence
 

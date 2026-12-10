@@ -1,0 +1,7 @@
+--- Review round 1
+NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it.
+OK
+
+--- Review round 2
+NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it.
+OK

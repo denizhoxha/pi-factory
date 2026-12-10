@@ -1,0 +1,6 @@
+{
+ "models": {
+  "worker": "example/coder-small",
+  "reviewer": "example/reviewer-large"
+ }
+}

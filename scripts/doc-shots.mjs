@@ -1,12 +1,23 @@
 // Builds the pages the documentation screenshots are taken from: the real Factory window, filled with the state of a
 // real finished project. Usage: node --experimental-strip-types scripts/doc-shots.mjs <project folder> <output folder>
-// Then capture each page (see "Documentation pictures" in CONTRIBUTING.md). Planning screens use a short sample conversation.
+//   --png also captures, with Playwright (1440×900, @2x, dark), the pictures the docs take from a sample project into docs/img/;
+//   with numbers, only those. The stand-ins for the real-run pictures (01–04, 06–09) are written as pages and never captured.
+// Planning screens use a short sample conversation.
 import { readFileSync, writeFileSync, readdirSync, existsSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const F = join(dirname(fileURLToPath(import.meta.url)), '..');
 const ui = await import(`${F}/ui.ts`), pl = await import(`${F}/planning.ts`), B = await import(`${F}/build.ts`), M = await import(`${F}/metrics.ts`), T = await import(`${F}/tryout.ts`), db = await import(`${F}/db.ts`);
+const FL = await import(`${F}/flow.ts`), FV = await import(`${F}/flowview.ts`);
+// The Flow list of the Start tab (#111), as index.ts builds it for a folder.
+const flowPick = (dir) => ({ new: FL.flowPick(dir, 'new'), change: FL.flowPick(dir, 'change') });
+// A view of a rewound moment is built with the clock at that moment, so no time in it is counted up to today.
+const at = (t, fn) => { const now = Date.now; Date.now = () => t; try { return fn(); } finally { Date.now = now; } };
 const [root, out] = process.argv.slice(2); mkdirSync(out, { recursive: true });
+// The pictures a sample project makes (CONTRIBUTING.md). Every other page this script writes is a stand-in for a picture of the real run.
+const FROM_SAMPLE = ['05-flow', '05b-flow-running', '06c-session', '10-pipeline', '11-change-start', '12-discovery', '13-bundle', '14-bundle-gate', '11-flow-graph', '12-build-parallel', '13-flow-graph-running', '14-pipeline-graph'];
+const shoot = async () => { if (!process.argv.includes('--png')) return; const { capture, onlyFrom } = await import('./capture.mjs');
+  await capture(FROM_SAMPLE.map((n) => join(out, `${n}.html`)).filter((f) => existsSync(f)), onlyFrom(process.argv.slice(4))); };
 const read = (f) => readFileSync(join(root, f), 'utf8');
 const plan = JSON.parse(read('factory/plan.json')); const events = ui.readEvents(root);
 const branch = [...events].reverse().find((e) => e.event === 'git' && e.on)?.branch || '';
@@ -18,7 +29,7 @@ const common = { stages: pl.stagesFor('new').map((s) => ({ id: s.id, title: s.ti
 const done = { ...ui.buildState(root, plan, { running: false, scanning: false, current: -1, approvals: { ok: true, problems: [] } }), ...common, hasPlan: true, planning: { active: false, idea: "A 3D Rubik's cube in the browser: 12 move buttons, Shuffle, Auto Solve." }, flow: pl.flowPreview(plan),
   build: B.buildView(root, plan, { running: false, current: -1, working: false, agents: [], branch, gateWatch: null, mainId: '', awaiting: '', cap: plan.cap?.runTokens || 0 }) };
 const none = { name: 'rubiks-cube', milestones: [], approved: [], locked: [], maxAttempts: 0 };
-const blank = { ...ui.buildState(join(out, 'nothing-here'), none, { running: false, scanning: false, current: -1, approvals: { ok: false, problems: [] } }), ...common, tests: [], product: [], exists: {}, pipeline: [], commands: [], hasPlan: false, planning: null, flow: null, build: null };
+const blank = { ...ui.buildState(join(out, 'nothing-here'), none, { running: false, scanning: false, current: -1, approvals: { ok: false, problems: [] } }), ...common, tests: [], product: [], exists: {}, pipeline: [], commands: [], hasPlan: false, planning: null, flow: null, build: null, flowPick: flowPick(join(out, 'nothing-here')) };
 // Nothing of the machine it was made on belongs in a published picture: the home folder is written as ~.
 const home = process.env.HOME || '/nowhere'; const user = home.split('/').filter(Boolean).pop() || 'nobody';
 const page = (name, st, extra = '') => writeFileSync(join(out, `${name}.html`), ui.buildHtml(st).replace('render();\n</script>', `${extra} render();\n</script>`).split(home).join('~').split(user).join('you'));
@@ -33,9 +44,9 @@ if (G.milestoneGraph(plan).graph) {
   // 12 and 13. The run rewound to a moment when two milestones were being built at once: the latest moment at which the
   // largest number of milestones had a worker running. Events and sessions after it are left out; nothing is invented.
   const recs = B.readRecs(root); const workers = recs.filter((r) => r.role === 'worker' && r.ended);
-  const at = (t) => new Set(workers.filter((r) => r.started <= t && r.ended > t).map((r) => r.milestone));
-  const T = workers.map((r) => r.started + 500).sort((a, b) => at(b).size - at(a).size || b - a)[0];
-  const flying = [...at(T)].sort();
+  const inFlight = (t) => new Set(workers.filter((r) => r.started <= t && r.ended > t).map((r) => r.milestone));
+  const T = workers.map((r) => r.started + 500).sort((a, b) => inFlight(b).size - inFlight(a).size || b - a)[0];
+  const flying = [...inFlight(T)].sort();
   const rw = join(out, '.rewind-graph'); mkdirSync(join(rw, 'factory'), { recursive: true });
   writeFileSync(join(rw, 'factory/plan.json'), JSON.stringify(plan));
   writeFileSync(join(rw, 'factory/progress.jsonl'), events.filter((e) => Date.parse(e.at) <= T).map((e) => JSON.stringify(e)).join('\n') + '\n');
@@ -43,13 +54,13 @@ if (G.milestoneGraph(plan).graph) {
   writeFileSync(join(rw, 'factory/agents.jsonl'), then.map((r) => JSON.stringify(r)).join('\n') + '\n');
   const busy = then.filter((r) => !r.ended);
   const running = { ...ui.buildState(rw, plan, { running: true, scanning: false, current: -1, approvals: { ok: true, problems: [] } }), ...common, ...base, running: true, currentId: '', flow: pl.flowPreview(plan),
-    agents: busy, build: B.buildView(rw, plan, { running: true, current: -1, working: false, agents: busy, branch, gateWatch: null, mainId: '', awaiting: '', cap: plan.cap?.runTokens || 0, inFlight: flying }) };
+    agents: busy, build: at(T, () => B.buildView(rw, plan, { running: true, current: -1, working: false, agents: busy, branch, gateWatch: null, mainId: '', awaiting: '', cap: plan.cap?.runTokens || 0, inFlight: flying })) };
   page('12-build-parallel', running, `Date.now = () => ${T}; cache.bm = ${safe(flying[0])}; cache.bmUser = true; tab = 'build';`);
   page('13-flow-graph-running', running, `Date.now = () => ${T}; tab = 'flow';`);
   // 14. Pipeline: stages with needs, drawn as a graph.
   page('14-pipeline-graph', base, "tab = 'pipeline';");
   console.log('graph pages written to', out, '· in flight at the rewound moment:', flying.join(', '));
-  process.exit(0);
+  await shoot(); process.exit(0);
 }
 
 // 1. The first screen: say what you want.
@@ -86,7 +97,7 @@ page('05-flow', { ...done, approvals: { ok: false, problems: ['not approved yet'
     writeFileSync(join(rw, 'factory/agents.jsonl'), then.map((r) => JSON.stringify(r)).join('\n') + '\n');
     const cur = plan.milestones.findIndex((m) => m.id === mid); const busy = then.filter((r) => !r.ended);
     const st = { ...ui.buildState(rw, plan, { running: true, scanning: false, current: cur, approvals: { ok: true, problems: [] } }), ...common, hasPlan: true, running: true, currentId: mid, planning: { active: false, idea: done.planning.idea }, flow: pl.flowPreview(plan),
-      build: B.buildView(rw, plan, { running: true, current: cur, working: false, agents: busy, branch, gateWatch: null, mainId: '', awaiting: '', cap: plan.cap?.runTokens || 0 }) };
+      build: at(T, () => B.buildView(rw, plan, { running: true, current: cur, working: false, agents: busy, branch, gateWatch: null, mainId: '', awaiting: '', cap: plan.cap?.runTokens || 0 })) };
     // The running milestone is scrolled to the top of the flow, 8 px below its edge, after the first render (#22: the picture was
     // scrolled by hand before, so no script could make it again).
     page('05b-flow-running', st, `Date.now = () => ${T}; tab = 'flow'; setTimeout(() => { const c = document.querySelector('#flowCol'); const m = c && [...c.querySelectorAll('.fms')].find((e) => e.innerHTML.includes('▶ now')); if (m) c.scrollTop = Math.round(m.getBoundingClientRect().top - c.getBoundingClientRect().top - 8); }, 0);`);
@@ -129,12 +140,15 @@ const metrics = { ...M.analyze(entries, events, 0), scope: 'project', sessions: 
   const repo = await bf.inspectRepo(dir, sh); const disc = await bf.checkDiscovery(dir, sh);
   if (disc.length) throw new Error(`the sample's Discovery does not pass: ${disc.join('; ')}`);
   const cstages = pl.stagesFor('change').map((s) => ({ id: s.id, title: s.title, prompt: pl.promptFor(s.id, 'change') }));
-  const cblank = { ...blank, name: 'greet', root: '~/code/greet', stages: cstages, mode: 'change', repo: { ...repo, tracked: repo.tracked.length } };
+  const cblank = { ...blank, name: 'greet', root: '~/code/greet', stages: cstages, mode: 'change', repo: { ...repo, tracked: repo.tracked.length }, flowPick: flowPick(dir) };
   const cidea = "Add a shout function: shout('hi') returns 'HI'. greet must not change.";
   page('11-change-start', cblank, `tab = 'start'; cache.idea = ${safe(cidea)};`);
   const ran = JSON.parse(readFileSync(join(dir, 'factory/discovery.json'), 'utf8')).results;
-  page('12-discovery', { ...cblank, exists: { 'factory/DISCOVERY.md': true, 'factory/draft/DECISIONS.md': false, 'factory/CONTRACT.md': false, 'factory/tests.json': false, 'factory/plan.json': false, 'factory/CHANGE.md': false, 'factory/IMPROVEMENTS.md': false },
-    planning: { active: true, mode: 'change', idea: cidea, stage: 'discovery', problems: [] },
+  // The planning panel and the Documents tab as index.ts fills them: the flow's stages, each with its documents and checks.
+  const cflow = FL.flowFor('change'); const cview = FV.flowView(FV.layersFor(dir, cflow), { projectPrompt: () => false, about: (c) => pl.CHECKS[c]?.about || '' });
+  const cplanning = { active: true, mode: 'change', idea: cidea, stage: 'discovery', problems: [] };
+  page('12-discovery', { ...cblank, flowPick: null, flowView: cview, docs: ui.docsFor(dir, { view: cview, planning: cplanning, plan: null, mode: 'change', approvals: cblank.approvals, changed: [], product: [], working: false }), exists: { 'factory/DISCOVERY.md': true, 'factory/draft/DECISIONS.md': false, 'factory/CONTRACT.md': false, 'factory/tests.json': false, 'factory/plan.json': false, 'factory/CHANGE.md': false, 'factory/IMPROVEMENTS.md': false },
+    planning: cplanning,
     chat: [{ role: 'tool', text: 'harness → pi: Planning stage 1 of 6: Discovery' }, { role: 'assistant', text: `Read package.json, README.md, src/ and test/. Wrote **factory/DISCOVERY.md**.` },
       { role: 'tool', text: `harness ran test: \`${ran.test.cmd}\` → exit ${ran.test.code} in ${ran.test.ms} ms` }] },
     `docPath = 'factory/DISCOVERY.md'; cache['doc:' + docPath] = ${safe(readFileSync(join(dir, 'factory/DISCOVERY.md'), 'utf8'))}; tab = 'docs';`);
@@ -158,4 +172,4 @@ const metrics = { ...M.analyze(entries, events, 0), scope: 'project', sessions: 
 }
 page('08-metrics', done, `cache.metrics = ${safe(metrics)}; cache.mScope = 'project'; tab = 'metrics';`);
 console.log('pages written to', out, '·', n, 'sessions in metrics');
-process.exit(0);
+await shoot(); process.exit(0);

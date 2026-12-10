@@ -25,7 +25,7 @@ A folder <code>tools/flow/&lt;id&gt;/</code> in your project with the pack, the 
 <div class="see"><b>Who runs adapt, and who only installs</b>
 One person runs adapt, once per company. A model writes the pack, so two runs from the same description give two different packs. Run it in one project, approve it, and <a href="#publish">publish</a> it to a packs repository. Everyone else <a href="#install">installs</a> that pack. They do not run adapt, and they need no model for it.</div>
 
-<p><b>The example.</b> ACME is a made-up company. Its description of how it ships, the mapping, the pack and the logs are from a real run of <code>/factory adapt</code> on a Mac with a local model. It took about twelve minutes. The run was made before pi-factory refused keys it does not know in a flow file (<a href="https://github.com/denizhoxha/pi-factory/issues/96">issue #96</a>); where today's pi-factory would have acted differently, the page says so. The files of that run are in <code>scripts/sample-adapt/</code> of pi-factory, and the pictures are rendered from them. The run did not go smoothly, and the pack was not perfect. Both are shown, because yours may go the same way.</p>
+<p><b>The example.</b> ACME is a made-up company. Its description of how it ships, the mapping, the pack and the logs are from a real run of <code>/factory adapt</code> on a Mac with a local model. It took about twelve minutes. The run is older than four things this page describes: it was started from the terminal, before the window had the start form; its model could not ask questions; pi-factory did not yet refuse keys it does not know in a flow file (<a href="https://github.com/denizhoxha/pi-factory/issues/96">issue #96</a>); and a flow could not yet declare sign-offs. The recorded output is shown as it was. Where today's pi-factory acts differently, the page says so. The files of that run are in <code>scripts/sample-adapt/</code> of pi-factory, and the pictures are rendered from them. The run did not go smoothly, and the pack was not perfect. Both are shown, because yours may go the same way.</p>
 
 <h2 id="when">When to use it</h2>
 <p>There are three ways to make the factory plan your way. Pick the smallest one that does the job.</p>
@@ -90,7 +90,7 @@ pi "/factory ui"</code></pre>
 </ul>
 <figure>
   <img src="img/26-adapt-start.png" alt="The Start tab with the form Adapt the factory to how your team works. Pack id: acme-bmad. Sources: one row with docs/how-we-ship.md and an empty row, each with a Remove button, and the button Add a source. A line says what a source can be: a link to a git repository, a link to a web page, or a file or folder of this project. Below: Start and Cancel." width="2880" height="1800">
-  <figcaption><b>You should see</b> the form above the box for your idea. The line under the sources says what a source can be.</figcaption>
+  <figcaption><b>You should see</b> the form above the box for your idea. The line under the sources says what a source can be. The <b>Flow</b> list under the idea still shows the standard flow: the pack does not exist yet.</figcaption>
 </figure>
 <p>From the terminal, the same start is one command in pi. The first word is the id of the new pack. The rest are your files, folders and links.</p>
 <pre><code>/factory adapt acme-bmad docs/how-we-ship.md</code></pre>
@@ -232,11 +232,11 @@ A covered step is real only if it shows up in the list of changes, or if the map
   <tr><td>Release notes line after each delivered story</td><td>Yes: <i>on delivered, runs node tools/flow/acme-bmad/scripts/release-notes.mjs</i>.</td></tr>
 </table>
 <p>Four covered steps are missing, and one is in the wrong place. The reason is in the draft's <code>flow.json</code>. The model wrote the four steps with keys that a flow does not have: <code>extraAsk</code> on the contract and plan stages, and a <code>beforeAccept</code> at the top of the file instead of on a stage. The pi-factory of that run did not refuse a key it did not know. It ignored it, so the pack passed and the four steps did nothing.</p>
-<p><b>What is different today.</b> pi-factory now refuses a flow file with a key it does not know, or with a single object where a list belongs. The model is also given the full list of keys before it writes the pack. The same <code>flow.json</code> would stop at the check of the draft with these faults, and the model would be sent back to fix them:</p>
-<pre><code>acme-bmad: flow.json: the flow has the key "skills", which the engine does not know; a flow's keys are id, version, title, description, extends, stages, flowSources, hooks, pipeline
-acme-bmad: flow.json: the flow has the key "beforeAccept", which the engine does not know; a flow's keys are id, version, title, description, extends, stages, flowSources, hooks, pipeline
-acme-bmad: flow.json: stage "contract" has the key "extraAsk", which the engine does not know; a stage's keys are id, before, title, kind, prompt, run, produces, checks, skills, beforeAccept
-acme-bmad: flow.json: stage "plan" has the key "extraAsk", which the engine does not know; a stage's keys are id, before, title, kind, prompt, run, produces, checks, skills, beforeAccept
+<p><b>What is different today.</b> pi-factory now refuses a flow file with a key it does not know, or with a single object where a list belongs. The model is also given the full list of keys before it writes the pack. The same <code>flow.json</code> stops at the check of the draft with these faults, and the model is sent back to fix them. This is what today's pi-factory says about the pack in <code>scripts/sample-adapt/</code>:</p>
+<pre><code>acme-bmad: flow.json: the flow has the key "skills", which the engine does not know; a flow's keys are id, version, title, description, extends, stages, flowSources, hooks, pipeline, signoffs
+acme-bmad: flow.json: the flow has the key "beforeAccept", which the engine does not know; a flow's keys are id, version, title, description, extends, stages, flowSources, hooks, pipeline, signoffs
+acme-bmad: flow.json: stage "contract" has the key "extraAsk", which the engine does not know; a stage's keys are id, before, remove, title, kind, prompt, run, produces, checks, skills, beforeAccept
+acme-bmad: flow.json: stage "plan" has the key "extraAsk", which the engine does not know; a stage's keys are id, before, remove, title, kind, prompt, run, produces, checks, skills, beforeAccept
 acme-bmad: flow.json: pipeline.add stage "licence-header" has the key "checks", which the engine does not know; a build stage's keys are id, title, kind, prompt, run, skills, blocking, only, needs, rounds, fixCycles</code></pre>
 <p>The first four are the keys named above, with the <code>skills</code> key that was meant to hand out the pack's skill. The fifth, <code>checks</code> on the build stage, only repeated the stage's own command, so nothing was lost there.</p>
 <p>So a pack like this one no longer reaches the approval view. Code now also holds each line of "Covered" against the flow: a line that names nothing in the flow is refused, and so is a person's decision that is not a declared sign-off (<a href="#covered">how Covered lines are checked</a>). The two sign-offs of this run would be refused today: "Security sign-off by the security engineer" as an ask stage, and "QA sign-off by a tester" as a model session. Each would have to be an entry of <code>signoffs</code>, which the window asks a person for (<a href="writing-flows.html#signoffs">sign-offs</a>).</p>
@@ -300,7 +300,7 @@ acme-bmad: flow.json: pipeline.add stage "licence-header" has the key "checks", 
 
 <section class="step">
 <h2 id="plan">Plan with the pack</h2>
-<p>Start planning and name the pack. In the window, the <b>Flow</b> list next to <b>Start planning</b> has the pinned pack selected already. In the terminal:</p>
+<p>Start planning and name the pack. In the window, click <b>Plan with acme-bmad@1.0.0</b> on the pinned card, or look at the <b>Flow</b> list under the text box for your idea: it has the pinned pack selected already. In the terminal:</p>
 <pre><code>/factory new --flow acme-bmad@1.0.0 A command-line unit converter in Node.js: km to miles and back, kg to pounds and back, with clear errors for bad input</code></pre>
 <p>The factory copies the BMad pack that ACME's pack extends into <code>tools/flow/bmad/</code>, resolves the chain, checks it against the rules again, and starts the first stage. It also writes <code>{ "extends": "acme-bmad@1.0.0" }</code> to <code>factory/flow.json</code> and says so, so the next idea in this project runs the pack without <code>--flow</code>. If you start without naming a flow, planning does not begin on the standard flow: the factory names the pinned pack and asks which flow you want (<a href="writing-flows.html#choose">Choosing the flow</a>).</p>
 <figure>
@@ -474,10 +474,10 @@ ok("author reviewing own change exits 1", run("check-review.mjs", [join(rev, "se
 <h3 id="publish">Publish the pack</h3>
 <p>You need a git repository for packs. An empty one is fine. In the project where the pack is pinned:</p>
 <pre><code>/factory adapt publish github.com/acme/factory-packs</code></pre>
-<p>Without <code>--push</code> this is a rehearsal. The harness clones the repository into a scratch folder and says what it would do. Nothing reaches the repository:</p>
+<p>Without <code>--push</code> this is a rehearsal. The harness clones the repository into a scratch folder and says what it would do. Nothing reaches the repository. The lines below are what a pack with ACME's 14 files gives. They are not recorded from the run above: that pack has keys today's pi-factory refuses, so it would have to be adapted again before it could be published.</p>
 <pre><code>Publish acme-bmad 1.0.0 to github.com/acme/factory-packs:
   1. clone https://github.com/acme/factory-packs.git into a scratch folder
-  2. copy tools/flow/acme-bmad/ into its folder acme-bmad/ (12 files: acme-bmad/MAPPING.md, acme-bmad/flow.json, …)
+  2. copy tools/flow/acme-bmad/ into its folder acme-bmad/ (14 files: acme-bmad/MAPPING.md, acme-bmad/flow.json, acme-bmad/pack.json, acme-bmad/scripts/check-licence.mjs, acme-bmad/scripts/check-review.mjs, acme-bmad/scripts/release-notes.mjs, and 8 more)
   3. commit "acme-bmad 1.0.0" and tag it acme-bmad-v1.0.0
   4. push nothing and delete the scratch folder: this is a rehearsal. Run it again with --push to publish</code></pre>
 <p>To publish, add <code>--push</code>. pi shows the same list and asks you to confirm. Only then is anything pushed:</p>
@@ -492,6 +492,10 @@ ok("author reviewing own change exits 1", run("check-review.mjs", [join(rev, "se
   <li>The project's own copy in <code>tools/flow/</code> is not changed.</li>
 </ul>
 <p>In the window, the pinned adapt card has a field for the repository and a <b>Publish…</b> button. It shows the same list first, and pushes when you press the button under it.</p>
+<figure>
+  <img src="img/33-adapt-publish.png" alt="The Adapt card of acme-bmad@1.0.0, Pinned, with every step ticked. Under the buttons Plan with acme-bmad@1.0.0 and Adapt again, a line says: For your other projects, publish it once to a packs repository. The field holds github.com/acme/factory-packs, next to the button Publish. Below, the plan in four numbered lines: clone the repository into a scratch folder, copy tools/flow/acme-bmad/ into its folder acme-bmad/ (8 files), commit acme-bmad 1.0.0 and tag it acme-bmad-v1.0.0, push that commit and the tag. Under the plan the button Push acme-bmad-v1.0.0. Then what was read, the mapping and the changes from standard." width="2880" height="1800">
+  <figcaption><b>You should see</b>, after <b>Publish…</b>, the four steps and the button <b>Push acme-bmad-v1.0.0</b>. Nothing has left your machine yet: the push happens when you press that button. This picture is not from ACME's run above, whose pack today's pi-factory refuses to publish because of its unknown keys. It is rendered from a harness run with a scripted model, <code>scripts/sample-flow/pinned</code>, so its pack has 8 files, not 14.</figcaption>
+</figure>
 <p>When it is done, the harness prints the two lines the other projects need, and offers to add the pack to your own settings:</p>
 <pre><code>factory: acme-bmad 1.0.0 is committed in github.com/acme/factory-packs (3f2a91c, branch main) and tagged acme-bmad-v1.0.0. Both were pushed.
 Other projects get it with:
@@ -547,9 +551,13 @@ Other projects get it with:
   <tr><td><code>… gave almost no text (0 characters)</code></td><td>The server sent a page with no text in it, because a script draws the page in the browser. Name a page that holds the text itself, or the repository the documentation is written in.</td></tr>
   <tr><td><code>… gave nothing to read: it holds no text file under 1.0 MB</code>, or <code>it is not a text file under 1.0 MB</code></td><td>The folder, repository or file has no text the model could read: only pictures, archives or very large files. Name the folder that holds the documentation.</td></tr>
   <tr><td><code>finish or stop the current run or planning first</code></td><td>Adapt does not start while planning or a build is active in the project.</td></tr>
-  <tr><td>"The mapping was refused": <code>MAPPING.md has no "## Refused" section</code>, <code>Refused: "…" names no rule of the factory</code>, or <code>gives no nearest allowed alternative ("instead: …")</code></td><td>The model did not keep the mapping's form in three tries. Edit <code>factory/adapt/MAPPING.md</code> yourself, then <code>/factory adapt next</code>. If nothing in your process is refused, the section stays, empty.</td></tr>
+  <tr><td>"The mapping was refused": <code>MAPPING.md has no "## Refused" section</code>, <code>Refused: "…" names no rule of the factory</code>, or <code>gives no nearest allowed alternative ("instead: …")</code></td><td>The model did not keep the mapping's form in three tries. Change the lines on the card and click <b>Check again</b>, or edit <code>factory/adapt/MAPPING.md</code> yourself, then <code>/factory adapt next</code>. If nothing in your process is refused, the section stays, empty.</td></tr>
+  <tr><td><code>Covered: "…" names nothing the pack's flow has</code></td><td>The mapping promises a step that the draft does not carry. The model is sent back to give the stage, check, skill, hook, build stage or sign-off a name that is in the line. If the pack cannot carry the step, move the line to <i>Not covered</i> (<a href="#edit">Change the mapping</a>).</td></tr>
+  <tr><td><code>Covered: "…" has a person decide, but gives the step to something else</code>, or <code>… but the flow declares no sign-off that the line names</code></td><td>A person's decision must be a sign-off. The line needs the form "their step — sign-off &lt;id&gt; (planning, milestone or run)", and the flow needs that entry under <code>signoffs</code> (<a href="#covered">how Covered lines are checked</a>).</td></tr>
+  <tr><td><code>this run writes version 1.1.0: pack.json and flow.json must both say so</code></td><td>The id existed, so this run writes the next version, and the draft names another. The model is sent back to fix it (<a href="#versions">a new version</a>).</td></tr>
+  <tr><td><code>tools/flow/acme-bmad/ cannot be published:</code>, followed by faults</td><td>The pinned pack does not pass today's checks, for example a pack pinned by an older pi-factory with keys that are now refused. Adapt again under the same id, approve the new version, and publish that.</td></tr>
   <tr><td><code>stage "…" sends the prompt …, which does not exist</code>, sometimes followed by <code>write the prompt as the bare file name …</code></td><td>The flow names a prompt file that is not in the pack's <code>stages/</code> folder, or names it with a path. Use the file name alone: <code>"prompt": "security-signoff.md"</code>. <code>{pack}/stages/security-signoff.md</code> is read the same way.</td></tr>
-  <tr><td><code>stage "plan" has the key "extraAsk", which the engine does not know; a stage's keys are id, before, title, …</code>, or the same for <code>the flow</code>, <code>hooks</code>, <code>pipeline</code>, a check, a hook or <code>pipeline.add stage "…"</code></td><td>The flow file uses a key that does not exist. A key the engine does not know would do nothing, so the draft is refused. The message lists the keys allowed in that place; the <a href="writing-flows.html#keys">table of keys</a> has them all. Move what the key was meant to do into a stage, a check, a skill, a hook or a build stage.</td></tr>
+  <tr><td><code>stage "plan" has the key "extraAsk", which the engine does not know; a stage's keys are id, before, remove, title, …</code>, or the same for <code>the flow</code>, <code>hooks</code>, <code>pipeline</code>, a check, a hook or <code>pipeline.add stage "…"</code></td><td>The flow file uses a key that does not exist. A key the engine does not know would do nothing, so the draft is refused. The message lists the keys allowed in that place; the <a href="writing-flows.html#keys">table of keys</a> has them all. Move what the key was meant to do into a stage, a check, a skill, a hook or a build stage.</td></tr>
   <tr><td><code>hooks.beforeCommit must be a list of commands, each a string or { run, about, timeoutSec }</code>, or the same for <code>stages</code>, a stage's <code>checks</code>, <code>skills</code> or <code>beforeAccept</code>, <code>hooks.on.delivered</code>, <code>pipeline.add</code></td><td>A list was written as a single object or a string. Put it in square brackets: <code>"beforeCommit": [{ "run": "…" }]</code>.</td></tr>
   <tr><td><code>hooks must be an object with beforeCommit and on</code>, <code>pipeline must be an object with add</code>, <code>hooks.on must be an object with a list of commands for each event</code></td><td>The opposite mistake: a list where an object belongs. Write <code>"hooks": { "beforeCommit": […], "on": { "delivered": […] } }</code> and <code>"pipeline": { "add": […] }</code>.</td></tr>
   <tr><td><code>stage "…" uses the skill …, which does not exist</code></td><td>A skill is named by its folder, for example <code>{pack}/skills/acme-privacy</code>, and the folder needs a <code>SKILL.md</code>.</td></tr>
@@ -567,9 +575,9 @@ Other projects get it with:
 
 <h2>Where to go next</h2>
 <ul>
-  <li><a href="writing-flows.html">Writing a flow</a>: every key of <code>flow.json</code>, packs and the BMad pack.</li>
+  <li><a href="writing-flows.html">Writing a flow</a>: every key of <code>flow.json</code>, sign-offs, packs and the BMad pack.</li>
   <li><a href="how-it-works.html#rules">The eight rules</a>, and what holds each one.</li>
-  <li><a href="reference.html#commands">Reference</a>: the adapt commands and the files adapt writes.</li>
+  <li><a href="reference.html#commands">Reference</a>: the adapt and flow commands, the files adapt writes, and <a href="reference.html#user">your settings file</a>.</li>
 </ul>
 <div class="next"><a href="writing-flows.html">← Writing a flow</a><a href="acknowledgements.html">Acknowledgements →</a></div>
 </main>

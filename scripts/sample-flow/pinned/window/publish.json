@@ -1,0 +1,776 @@
+[
+ {
+  "state": {
+   "tryout": null,
+   "name": "pf-test-mI4hyA",
+   "root": "~/code/shop",
+   "approvals": {
+    "ok": false,
+    "problems": [
+     "no plan yet"
+    ]
+   },
+   "running": false,
+   "scanning": false,
+   "elsewhere": false,
+   "currentId": "",
+   "budget": null,
+   "maxAttempts": 0,
+   "humanGates": [],
+   "features": {
+    "lint": 0,
+    "rules": 0,
+    "commands": [],
+    "allowed": "reading and searching (ls, cat, head, tail, grep, rg, find, sed, awk, diff, wc, sort, jq); files inside the project (mkdir, touch, cp, mv, rm); git status, diff, log, show; npm test, npm run",
+    "refused": []
+   },
+   "milestones": [],
+   "snapshots": [],
+   "events": [
+    {
+     "at": "2026-12-10T18:03:22.536Z",
+     "event": "adapt-start",
+     "text": ""
+    },
+    {
+     "at": "2026-12-10T18:03:22.602Z",
+     "event": "adapt-mapping",
+     "text": ""
+    },
+    {
+     "at": "2026-12-10T18:03:22.757Z",
+     "event": "adapt-validate",
+     "text": ""
+    },
+    {
+     "at": "2026-12-10T18:03:22.764Z",
+     "event": "adapt-pinned",
+     "text": ""
+    }
+   ],
+   "at": "2026-12-10T18:03:22.767Z",
+   "hasPlan": false,
+   "planning": null,
+   "tcStamp": null,
+   "tcRuns": [],
+   "revision": 0,
+   "ideaDraft": "",
+   "gateWatch": null,
+   "triage": null,
+   "light": null,
+   "build": null,
+   "flowView": {
+    "chain": [
+     "standard@1.0.0"
+    ],
+    "changes": [],
+    "stages": [
+     {
+      "id": "interview",
+      "title": "Interview",
+      "kind": "ask",
+      "produces": "factory/draft/DECISIONS.md",
+      "prompt": "1-interview.md",
+      "run": "",
+      "from": "",
+      "promptFrom": "built-in",
+      "skills": [],
+      "checks": [
+       {
+        "label": "DECISIONS.md has decisions, out of scope, anti-goals and no open questions",
+        "engine": true,
+        "from": ""
+       }
+      ],
+      "beforeAccept": []
+     },
+     {
+      "id": "contract",
+      "title": "Contract",
+      "kind": "ask",
+      "produces": "factory/CONTRACT.md",
+      "prompt": "2-contract.md",
+      "run": "",
+      "from": "",
+      "promptFrom": "built-in",
+      "skills": [],
+      "checks": [
+       {
+        "label": "CONTRACT.md exists",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "CONTRACT.md has Problem, Solution, Requirements, Seams, Decisions and Out of scope",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "At least 3 requirements, numbered R1, R2, … without gaps, and no number used twice",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "No TBD, TODO, etc. or as needed in CONTRACT.md",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "Every requirement has a concrete example (input → output)",
+        "engine": true,
+        "from": ""
+       }
+      ],
+      "beforeAccept": []
+     },
+     {
+      "id": "tests",
+      "title": "Acceptance tests",
+      "kind": "ask",
+      "produces": "factory/acceptance/",
+      "prompt": "3-tests.md",
+      "run": "",
+      "from": "",
+      "promptFrom": "built-in",
+      "skills": [],
+      "checks": [
+       {
+        "label": "There are acceptance tests",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "Every requirement has a test that names it ([R1])",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "Every test file is valid and fails while nothing is built",
+        "engine": true,
+        "from": ""
+       }
+      ],
+      "beforeAccept": []
+     },
+     {
+      "id": "testcheck",
+      "title": "Test the tests",
+      "kind": "agent",
+      "produces": "",
+      "prompt": "",
+      "run": "",
+      "from": "",
+      "promptFrom": "",
+      "skills": [],
+      "checks": [],
+      "beforeAccept": []
+     },
+     {
+      "id": "plan",
+      "title": "Plan",
+      "kind": "ask",
+      "produces": "factory/plan.json",
+      "prompt": "5-plan.md",
+      "run": "",
+      "from": "",
+      "promptFrom": "built-in",
+      "skills": [],
+      "checks": [
+       {
+        "label": "The plan's bundles exist and are copied into tools/bundle/",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "plan.json is valid: milestones, gates, steps, files, pipeline, capabilities",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "Every bundle from outside pi-factory passes its own examples",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "plan.json says how a person tries the result",
+        "engine": true,
+        "from": ""
+       }
+      ],
+      "beforeAccept": []
+     },
+     {
+      "id": "approve",
+      "title": "Approve",
+      "kind": "human",
+      "produces": "",
+      "prompt": "",
+      "run": "",
+      "from": "",
+      "promptFrom": "",
+      "skills": [],
+      "checks": [],
+      "beforeAccept": []
+     }
+    ],
+    "beforeCommit": [],
+    "on": [],
+    "pipeline": [],
+    "signoffs": []
+   },
+   "flowRefused": null,
+   "adapt": {
+    "id": "acme-bmad",
+    "version": "1.0.0",
+    "links": [
+     "docs/bmad-method.md",
+     "docs/how-we-ship.md"
+    ],
+    "hosts": [],
+    "step": "pinned",
+    "round": 1,
+    "faults": [],
+    "sources": [
+     {
+      "link": "docs/bmad-method.md",
+      "file": "factory/adapt/sources/01-bmad-method.md",
+      "kind": "file",
+      "bytes": 337,
+      "read": "file, 337 bytes"
+     },
+     {
+      "link": "docs/how-we-ship.md",
+      "file": "factory/adapt/sources/02-how-we-ship.md",
+      "kind": "file",
+      "bytes": 298,
+      "read": "file, 298 bytes"
+     }
+    ],
+    "started": "2026-12-10T18:03:22.536Z",
+    "at": "2026-12-10T18:03:22.764Z",
+    "changes": [
+     "Interview: title Interview → Clarify (analyst, PM)",
+     "Interview: prompt 1-interview.md → acme-interview.md",
+     "Interview: produces factory/draft/DECISIONS.md → _bmad-output/",
+     "Interview: adds the skill tools/flow/bmad/skills/bmad-agent-analyst",
+     "Interview: adds the skill tools/flow/bmad/skills/bmad-agent-pm",
+     "Interview: adds the skill tools/flow/acme-bmad/skills/acme-analyst",
+     "adds the ask stage \"Architecture (architect)\", which writes _bmad-output/",
+     "adds the ask stage \"Stories (product owner)\", which writes _bmad-output/",
+     "adds the command stage \"Import the stories\", which writes factory/CONTRACT.md",
+     "Contract: prompt 2-contract.md → bmad-contract.md",
+     "Contract: adds the check \"The contract's requirements are the ones imported from the stories\"",
+     "Contract: adds the check \"CONTRACT.md says what changes and what must not change\"",
+     "Contract: adds the check \"The contract names an owner\"",
+     "Acceptance tests: prompt 3-tests.md → bmad-tests.md",
+     "Plan: prompt 5-plan.md → bmad-plan.md",
+     "Plan: adds the check \"The plan's milestones (id, gate, needs, requirements) are the ones imported from the stories\"",
+     "before each delivery commit, runs node tools/flow/acme-bmad/check.mjs",
+     "adds the build stage \"BMad code review (advisory)\" to every milestone"
+    ],
+    "chain": [
+     "acme-bmad@1.0.0",
+     "bmad@7.2.1",
+     "standard@1.0.0"
+    ],
+    "sha256": "38546f12604f8578e9a3f5aaec4b6932b1f362bdd5742b23e0fe8ee748c54a3f",
+    "ref": "acme-bmad@1.0.0",
+    "covered": [
+     "Analyst and PM clarify the idea; architect; product owner cuts stories — the bmad@7.2.1 pack's stages",
+     "Every story has an owner — Contract stage, check node {pack}/check.mjs",
+     "Lint before every commit — beforeCommit hook"
+    ],
+    "notCovered": [
+     "The weekly release meeting — a meeting of people, outside pi-factory"
+    ],
+    "refused": [
+     {
+      "step": "Hotfixes skip code review",
+      "rule": "R7",
+      "title": "Nothing is committed while red",
+      "instead": "a hotfix runs the same review; a person can waive a stage, and the waiver is recorded"
+     }
+    ],
+    "refusedLines": [
+     "Hotfixes skip code review — R7: a hotfix would be committed while its blocking review is not green — instead: a hotfix runs the same review; a person can waive a stage, and the waiver is recorded"
+    ],
+    "stop": "pinned"
+   },
+   "adapting": false,
+   "adaptSince": 1796925802535,
+   "adaptSessions": [
+    {
+     "id": "0fa2ee80-5981-4e1c-9f9c-dca21558c4b7",
+     "label": "adapt-read",
+     "model": "fake/main-model",
+     "started": 1796925802543,
+     "ended": 1796925802600,
+     "turns": 1,
+     "tokensOut": 50,
+     "now": "finished",
+     "saved": true
+    },
+    {
+     "id": "10deffd5-6520-4c22-9013-ff781a39a932",
+     "label": "adapt-generate",
+     "model": "fake/main-model",
+     "started": 1796925802607,
+     "ended": 1796925802663,
+     "turns": 8,
+     "tokensOut": 85,
+     "now": "finished",
+     "saved": true
+    }
+   ],
+   "signoffs": {
+    "due": [],
+    "given": []
+   },
+   "flowPick": {
+    "new": {
+     "flows": [
+      {
+       "ref": "standard@1.0.0",
+       "id": "standard",
+       "version": "1.0.0",
+       "title": "New product",
+       "where": "shipped",
+       "head": false
+      },
+      {
+       "ref": "bmad@7.2.1",
+       "id": "bmad",
+       "version": "7.2.1",
+       "title": "BMad Method 7.2.1",
+       "where": "shipped",
+       "extends": "standard@1.0.0",
+       "head": false
+      },
+      {
+       "ref": "acme-bmad@1.0.0",
+       "id": "acme-bmad",
+       "version": "1.0.0",
+       "title": "Acme",
+       "where": "installed",
+       "extends": "bmad@7.2.1",
+       "head": true
+      }
+     ],
+     "standard": "standard@1.0.0",
+     "own": false,
+     "ask": true,
+     "default": "",
+     "preselect": "acme-bmad@1.0.0"
+    },
+    "change": {
+     "flows": [
+      {
+       "ref": "standard-change@1.0.0",
+       "id": "standard-change",
+       "version": "1.0.0",
+       "title": "Change to an existing project",
+       "where": "shipped",
+       "head": false
+      },
+      {
+       "ref": "acme-bmad@1.0.0",
+       "id": "acme-bmad",
+       "version": "1.0.0",
+       "title": "Acme",
+       "where": "installed",
+       "extends": "bmad@7.2.1",
+       "head": true
+      }
+     ],
+     "standard": "standard-change@1.0.0",
+     "own": false,
+     "ask": true,
+     "default": "",
+     "preselect": "acme-bmad@1.0.0"
+    }
+   },
+   "pipelineEditable": true,
+   "stageTemplates": [
+    {
+     "id": "review",
+     "title": "Review",
+     "kind": "agent",
+     "prompt": "review.md",
+     "blocking": true
+    },
+    {
+     "id": "e2e",
+     "title": "End to end",
+     "kind": "command",
+     "run": "node tools/e2e.mjs {milestone}",
+     "blocking": true,
+     "missing": "tools/e2e.mjs"
+    },
+    {
+     "id": "security",
+     "title": "Security",
+     "kind": "agent",
+     "prompt": "security.md",
+     "blocking": false
+    }
+   ],
+   "pipeline": [],
+   "agents": [
+    {
+     "id": "0fa2ee80-5981-4e1c-9f9c-dca21558c4b7",
+     "run": 0,
+     "label": "adapt-read",
+     "role": "explorer",
+     "milestone": "",
+     "stage": "adapt-read",
+     "model": "fake/main-model",
+     "started": 1796925802543,
+     "parent": "",
+     "allowed": {
+      "skills": [],
+      "extensions": [],
+      "prompts": [],
+      "mcp": []
+     },
+     "turns": 1,
+     "tokensIn": 100,
+     "tokensOut": 50,
+     "cost": 0.01,
+     "worktree": "",
+     "branch": "",
+     "lines": [
+      "19:03:22  says: I read both sources."
+     ],
+     "now": "finished",
+     "cwd": ".",
+     "ended": 1796925802600,
+     "logFile": "factory/.sessions/2026-01-01_0fa2ee80-5981-4e1c-9f9c-dca21558c4b7.jsonl",
+     "summary": "- The weekly release meeting — a meeting of people, outside pi-factory\n\n## Refused\n- Hotfixes skip code review — R7: a hotfix would be committed while its blocking review is not green — instead: a hotfix runs the same review; a person can waive a stage, and the waiver is recorded",
+     "seconds": 0
+    },
+    {
+     "id": "10deffd5-6520-4c22-9013-ff781a39a932",
+     "run": 0,
+     "label": "adapt-generate",
+     "role": "worker",
+     "milestone": "",
+     "stage": "adapt-generate",
+     "model": "fake/main-model",
+     "started": 1796925802607,
+     "parent": "",
+     "allowed": {
+      "skills": [],
+      "extensions": [],
+      "prompts": [],
+      "mcp": []
+     },
+     "turns": 8,
+     "tokensIn": 170,
+     "tokensOut": 85,
+     "cost": 0.01,
+     "worktree": "",
+     "branch": "",
+     "lines": [
+      "19:03:22  write factory/adapt/pack/acme-bmad/pack.json",
+      "19:03:22  write factory/adapt/pack/acme-bmad/flow.json",
+      "19:03:22  write factory/adapt/pack/acme-bmad/stages/acme-interview.md",
+      "19:03:22  write factory/adapt/pack/acme-bmad/stages/2-contract.md",
+      "19:03:22  write factory/adapt/pack/acme-bmad/skills/acme-analyst/SKILL.md",
+      "19:03:22  write factory/adapt/pack/acme-bmad/check.mjs",
+      "19:03:22  write factory/adapt/pack/acme-bmad/self-test.mjs",
+      "19:03:22  says: DONE"
+     ],
+     "now": "finished",
+     "cwd": ".",
+     "ended": 1796925802663,
+     "logFile": "factory/.sessions/2026-01-01_10deffd5-6520-4c22-9013-ff781a39a932.jsonl",
+     "summary": "DONE",
+     "seconds": 0
+    }
+   ],
+   "changed": [],
+   "tests": [],
+   "product": [
+    "docs/bmad-method.md",
+    "docs/how-we-ship.md"
+   ],
+   "exists": {
+    "factory/draft/DECISIONS.md": false,
+    "factory/CONTRACT.md": false,
+    "factory/plan.json": false,
+    "factory/IMPROVEMENTS.md": false,
+    "factory/DISCOVERY.md": false,
+    "factory/tests.json": false,
+    "factory/CHANGE.md": false
+   },
+   "session": {
+    "id": "",
+    "file": ""
+   },
+   "sessions": [],
+   "question": null,
+   "flow": null,
+   "bundles": [],
+   "stages": [
+    {
+     "id": "interview",
+     "title": "Interview",
+     "prompt": "1-interview.md"
+    },
+    {
+     "id": "contract",
+     "title": "Contract",
+     "prompt": "2-contract.md"
+    },
+    {
+     "id": "tests",
+     "title": "Acceptance tests",
+     "prompt": "3-tests.md"
+    },
+    {
+     "id": "testcheck",
+     "title": "Test the tests",
+     "prompt": ""
+    },
+    {
+     "id": "plan",
+     "title": "Plan",
+     "prompt": "5-plan.md"
+    },
+    {
+     "id": "approve",
+     "title": "Approve",
+     "prompt": ""
+    }
+   ],
+   "flowRef": "standard@1.0.0",
+   "mode": "new",
+   "repo": {
+    "git": false,
+    "top": false,
+    "commits": false,
+    "existing": false,
+    "branch": "",
+    "tracked": 0,
+    "dirty": [],
+    "reason": "not a git repository"
+   },
+   "chat": [],
+   "working": false,
+   "awaiting": "",
+   "approaches": [],
+   "spent": {
+    "runTokens": 0,
+    "cap": 0,
+    "msTokens": 0,
+    "msCap": 0
+   },
+   "commands": [],
+   "docs": {
+    "stages": [
+     {
+      "id": "interview",
+      "n": 1,
+      "title": "Interview",
+      "kind": "ask",
+      "from": "",
+      "status": "todo",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [
+       {
+        "path": "factory/draft/DECISIONS.md",
+        "name": "Decisions",
+        "locked": false,
+        "since": "",
+        "state": "missing"
+       }
+      ],
+      "checks": [
+       {
+        "label": "DECISIONS.md has decisions, out of scope, anti-goals and no open questions",
+        "engine": true,
+        "from": "",
+        "pass": null
+       }
+      ]
+     },
+     {
+      "id": "contract",
+      "n": 2,
+      "title": "Contract",
+      "kind": "ask",
+      "from": "",
+      "status": "todo",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [
+       {
+        "path": "factory/CONTRACT.md",
+        "name": "Contract",
+        "locked": false,
+        "since": "",
+        "state": "missing"
+       }
+      ],
+      "checks": [
+       {
+        "label": "CONTRACT.md exists",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "CONTRACT.md has Problem, Solution, Requirements, Seams, Decisions and Out of scope",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "At least 3 requirements, numbered R1, R2, … without gaps, and no number used twice",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "No TBD, TODO, etc. or as needed in CONTRACT.md",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "Every requirement has a concrete example (input → output)",
+        "engine": true,
+        "from": "",
+        "pass": null
+       }
+      ]
+     },
+     {
+      "id": "tests",
+      "n": 3,
+      "title": "Acceptance tests",
+      "kind": "ask",
+      "from": "",
+      "status": "todo",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [],
+      "checks": [
+       {
+        "label": "There are acceptance tests",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "Every requirement has a test that names it ([R1])",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "Every test file is valid and fails while nothing is built",
+        "engine": true,
+        "from": "",
+        "pass": null
+       }
+      ]
+     },
+     {
+      "id": "testcheck",
+      "n": 4,
+      "title": "Test the tests",
+      "kind": "agent",
+      "from": "",
+      "status": "todo",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [],
+      "checks": []
+     },
+     {
+      "id": "plan",
+      "n": 5,
+      "title": "Plan",
+      "kind": "ask",
+      "from": "",
+      "status": "todo",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [
+       {
+        "path": "factory/plan.json",
+        "name": "Plan",
+        "locked": false,
+        "since": "",
+        "state": "missing"
+       }
+      ],
+      "checks": [
+       {
+        "label": "The plan's bundles exist and are copied into tools/bundle/",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "plan.json is valid: milestones, gates, steps, files, pipeline, capabilities",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "Every bundle from outside pi-factory passes its own examples",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "plan.json says how a person tries the result",
+        "engine": true,
+        "from": "",
+        "pass": null
+       }
+      ]
+     },
+     {
+      "id": "approve",
+      "n": 6,
+      "title": "Approve",
+      "kind": "human",
+      "from": "",
+      "status": "todo",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [],
+      "checks": []
+     }
+    ],
+    "open": "",
+    "changed": [],
+    "code": [
+     "docs/bmad-method.md",
+     "docs/how-we-ship.md"
+    ],
+    "pinned": [
+     {
+      "kind": "flow",
+      "ref": "acme-bmad@1.0.0",
+      "dir": "tools/flow/acme-bmad",
+      "files": 8
+     }
+    ]
+   }
+  }
+ },
+ {
+  "adaptPublish": {
+   "target": "github.com/acme/factory-packs",
+   "ok": true,
+   "kind": "remote",
+   "tag": "acme-bmad-v1.0.0",
+   "text": "Publish acme-bmad 1.0.0 to github.com/acme/factory-packs:\n  1. clone https://github.com/acme/factory-packs.git into a scratch folder\n  2. copy tools/flow/acme-bmad/ into its folder acme-bmad/ (8 files: acme-bmad/MAPPING.md, acme-bmad/check.mjs, acme-bmad/flow.json, acme-bmad/pack.json, acme-bmad/self-test.mjs, acme-bmad/skills/acme-analyst/SKILL.md, and 2 more)\n  3. commit \"acme-bmad 1.0.0\" and tag it acme-bmad-v1.0.0\n  4. push that commit and the tag acme-bmad-v1.0.0 to https://github.com/acme/factory-packs.git"
+  }
+ }
+]

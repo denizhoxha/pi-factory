@@ -16,11 +16,11 @@
 <main>
 <div class="kicker">Reference</div>
 <h1>Reference</h1>
-<p class="lead">Commands, the plan file, and the files the factory writes. Look things up here; to learn the product, start with <a href="getting-started.html">Getting started</a>.</p>
-<div class="toc"><b>On this page</b><a href="#commands">Commands</a><a href="#plan">The plan file</a><a href="#bundles">Bundles</a><a href="#files">Files in your project</a><a href="#store">The metrics store</a><a href="#settings">Environment settings</a><a href="#limits">Limits</a></div>
+<p class="lead">Commands, the plan file, the flow file, the files the factory writes, and your own settings. Look things up here; to learn the product, start with <a href="getting-started.html">Getting started</a>.</p>
+<div class="toc"><b>On this page</b><a href="#commands">Commands</a><a href="#plan">The plan file</a><a href="#bundles">Bundles</a><a href="#files">Files in your project</a><a href="#flow-keys">The flow file</a><a href="#user">Your settings</a><a href="#store">The metrics store</a><a href="#settings">Environment settings</a><a href="#limits">Limits</a></div>
 
 <h2 id="commands">Commands</h2>
-<p>Everything below is typed inside pi. Every command also has a button in the window.</p>
+<p>Everything below is typed inside pi. Almost every command also has a button in the window. <code>/factory flow sources</code>, <code>add</code> and <code>default</code>, <code>/factory where</code> and <code>/factory db</code> are terminal only. A subcommand pi-factory does not know is answered with the full list.</p>
 <table>
   <tr><th>Command</th><th>What it does</th></tr>
   <tr><td><code>/factory ui</code></td><td>Opens the Factory window.</td></tr>
@@ -217,12 +217,46 @@
   <tr><td><code>factory/agents.jsonl</code></td><td>One record per AI session: task, model (<code>provider/model</code>), tokens, cost, result.</td></tr>
   <tr><td><code>factory/evidence/</code></td><td>What each pipeline stage and <code>beforeCommit</code> hook reported, per milestone, under the approval in force, and <code>signoffs.json</code> with the sign-offs given for it. A new approval moves the milestone folders of the one before it to <code>factory/.archive/</code>, so a milestone never shows the reports of an earlier <code>M1</code>. <code>planning/</code> holds what a flow's command stages, checks and hooks printed while planning.</td></tr>
   <tr><td><code>factory/.sessions/</code></td><td>The saved conversation of every worker, reviewer and fixer.</td></tr>
+  <tr><td><code>factory/sessions.jsonl</code></td><td>One line per pi session of yours that worked on the project: when, its id and file, its model, and the stage it started in. The Metrics tab reads the main sessions from here.</td></tr>
+  <tr><td><code>factory/IMPROVEMENTS.md</code></td><td>Written by pi when you click <b>Ask pi to propose improvements</b> on the Metrics tab: numbered proposals for commands, lint rules and command rules, each with the signal it answers.</td></tr>
+  <tr><td><code>factory/.accepted/</code>, <code>factory/.approved/</code></td><td>Copies of the documents as you accepted each planning stage, and as you approved them. The window compares against them to show what changed since.</td></tr>
+  <tr><td><code>factory/.snapshots/</code></td><td>A copy of the product's files before the build and after each delivered milestone, for the Code diff tab and for reviewers.</td></tr>
+  <tr><td><code>factory/.run.lock</code></td><td>Says which pi process is running the build, so a second window only watches. Removed when the run stops.</td></tr>
+  <tr><td><code>approach/&lt;milestone&gt;.md</code></td><td>The approach note of a milestone with <code>"approach": true</code>, written by the model and approved by you before any code.</td></tr>
+  <tr><td><code>scratch/</code></td><td>A folder every worker may write to. It is never part of a delivery.</td></tr>
+  <tr><td><code>.worktrees/</code></td><td>The git worktrees of steps and milestones while they are built. Each is removed after its merge.</td></tr>
   <tr><td><code>factory/stages/</code></td><td>Optional: your own versions of the prompts, for this project only.</td></tr>
   <tr><td><code>factory/mcp.json</code></td><td>Optional: the MCP servers the plan's <code>capabilities</code> may name, in pi's <code>mcp.json</code> format. Credentials are written as <code>${NAME}</code> and come from your environment; the plan check refuses a written-out secret header and a <code>!command</code> value.</td></tr>
   <tr><td><code>tools/</code></td><td>The linter and the scripts behind the named commands.</td></tr>
   <tr><td><code>tools/bundle/&lt;id&gt;/</code></td><td>The copy of each bundle the plan chose, approved and locked with the rest of <code>tools/</code>. <code>.origin.json</code> says where it came from.</td></tr>
 </table>
 <p>The product itself is written wherever the plan's steps say, outside <code>factory/</code>.</p>
+
+<h2 id="flow-keys">The flow file</h2>
+<p>These are all the keys of a flow file: <code>factory/flow.json</code> in a project, <code>flow.json</code> in a pack. A key that is not here is refused, with the keys allowed in its place. <a href="writing-flows.html">Writing a flow</a> explains each one with examples.</p>
+<table class="wrapfirst">
+  <tr><th>Key</th><th>Meaning</th></tr>
+  <tr><td><code>extends</code></td><td>The flow this one builds on, as <code>id@version</code>. Without it the file must list every stage itself.</td></tr>
+  <tr><td><code>id</code>, <code>version</code>, <code>title</code>, <code>description</code></td><td>Required in a pack, where they must match <code>pack.json</code>. A project's own file needs none of them.</td></tr>
+  <tr><td><code>flowSources</code></td><td>Where the packs it extends come from, by id: <code>git:&lt;repo&gt;#&lt;tag&gt;</code>.</td></tr>
+  <tr><td><code>stages</code></td><td>A list. Each entry changes a stage of the parent flow, or adds one.</td></tr>
+  <tr><td><code>stages[].id</code></td><td>Required. The id of a parent's stage, or a new one.</td></tr>
+  <tr><td><code>stages[].before</code></td><td>For a new stage: the id of the stage it goes in front of.</td></tr>
+  <tr><td><code>stages[].remove</code></td><td><code>true</code> leaves a parent's stage out. Allowed only for a stage that holds no rule, such as the interview.</td></tr>
+  <tr><td><code>stages[].title</code></td><td>The name shown in the window.</td></tr>
+  <tr><td><code>stages[].kind</code></td><td><code>ask</code>, <code>agent</code>, <code>command</code> or <code>human</code>.</td></tr>
+  <tr><td><code>stages[].prompt</code></td><td>The file name of the prompt, in <code>factory/stages/</code> or the pack's <code>stages/</code>. Needed by <code>ask</code> and <code>agent</code>.</td></tr>
+  <tr><td><code>stages[].run</code></td><td>The command of a <code>command</code> stage. It gets <code>FACTORY_STAGE</code> and <code>FACTORY_IDEA</code>.</td></tr>
+  <tr><td><code>stages[].produces</code></td><td>The file or folder the stage writes. It is listed with the stage in Documents, and it is all an <code>agent</code> stage may change.</td></tr>
+  <tr><td><code>stages[].checks</code></td><td>A list: names of engine checks, or commands that must exit 0 before the stage can be left.</td></tr>
+  <tr><td><code>stages[].skills</code></td><td>A list of skill folders or <code>.md</code> files given to this stage only.</td></tr>
+  <tr><td><code>stages[].beforeAccept</code></td><td>A list of commands run when you accept the stage. A failure keeps it open.</td></tr>
+  <tr><td>A command, in <code>checks</code> and every hook</td><td>A string, or <code>{ "run", "about", "timeoutSec" }</code>: the command, what it checks in a few words, and its limit in seconds (120 by default).</td></tr>
+  <tr><td><code>hooks.beforeCommit</code></td><td>A list of commands run before each milestone's delivery commit. A failure stops the delivery. They get <code>FACTORY_MILESTONE</code> and <code>FACTORY_SIGNOFFS</code>.</td></tr>
+  <tr><td><code>hooks.on</code></td><td>An object: a list of commands for each of <code>approved</code>, <code>delivered</code>, <code>stage-blocked</code>, <code>done</code>. They only observe, and get <code>FACTORY_EVENT</code> and <code>FACTORY_DATA</code>.</td></tr>
+  <tr><td><code>pipeline.add</code></td><td>A list of build stages for every milestone. Each has <code>id</code>, <code>title</code>, <code>kind</code> (<code>agent</code> or <code>command</code>), <code>prompt</code> or <code>run</code>, and optionally <code>skills</code>, <code>blocking</code>, <code>only</code>, <code>needs</code>, <code>rounds</code>, <code>fixCycles</code>, as in the plan's <a href="#plan"><code>pipeline</code></a>.</td></tr>
+  <tr><td><code>signoffs</code></td><td>A list of decisions a person gives in the window. Each has <code>id</code>, <code>title</code>, <code>when</code> (<code>planning</code>, <code>milestone</code> or <code>run</code>), and optionally <code>role</code>, <code>fields</code> (each <code>{ "id", "label", "required" }</code>) and <code>only</code> (milestone ids). <a href="writing-flows.html#signoffs">Sign-offs</a></td></tr>
+</table>
 
 <h2 id="user">Your settings: <code>~/.pi-factory/config.json</code></h2>
 <p>One file for every project on your machine. It is optional. The harness writes it when you give <code>/factory flow add</code> or <code>/factory flow default</code>; you can also write it by hand, or get it from your company.</p>

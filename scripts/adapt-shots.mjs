@@ -10,7 +10,7 @@
 //             They are the two things it had to guess in that run (what "QA sign-off" means, where release notes go)
 //   edit      the approval view with "Edit the mapping" clicked
 // Usage: node --experimental-strip-types scripts/adapt-shots.mjs <output folder> [--png [number…]]
-//   --png also captures each page with Playwright (1440×900, @2x, dark) into docs/img/.
+//   --png also captures each page with Playwright (1440×900, @2x, dark) into docs/img/; with numbers, only those pictures.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,7 +27,9 @@ const base = (flow) => ({ ...ui.buildState(dir, none, { running: false, scanning
   stages: flow.stages.map((s) => ({ id: s.id, title: s.title, prompt: s.prompt })), mode: 'new', repo: null, agents: [], approaches: [], session: {}, sessions: [], changed: [],
   working: false, question: null, stageTemplates: Object.values(B.STAGE_TEMPLATES), pipelineEditable: false, triage: null, light: null, tcStamp: null, tcRuns: [], tryout: null, chat: [],
   tests: pl.testFiles(dir), product: [], flowRefused: null, name: NAME, root: `~/code/${NAME}`, hasPlan: false, planning: null, flowView: null, adapting: false, adaptSince: 0, adaptSessions: [],
-  spent: { runTokens: 0, cap: 0, msTokens: 0, msCap: 0 }, commands: [], pipeline: [], flow: null, build: null, exists: {} });
+  spent: { runTokens: 0, cap: 0, msTokens: 0, msCap: 0 }, commands: [], pipeline: [], flow: null, build: null, exists: {},
+  // The Flow list under the idea (#111) as it was before the pack was pinned: a folder without tools/flow/ offers the shipped flows.
+  flowPick: { new: FL.flowPick(out, 'new'), change: FL.flowPick(out, 'change') } });
 const pages = [];
 /** One page: the window with this state. `scroll` is the id of an element the capture scrolls into view first. */
 const page = (name, st0, extra, scroll = '') => {
@@ -69,21 +71,11 @@ page('26-adapt-start', { ...base(FL.flowFor('new')), adapt: null }, `tab = 'star
 {
   const flow = JSON.parse(read(FL.RESOLVED)); const P = JSON.parse(read('factory/planning.json'));
   const where = { projectPrompt: () => false, about: (c) => pl.CHECKS[c]?.about || '' };
-  const st = { ...base(flow), planning: P, flowView: FV.flowView(FV.layersFor(dir, flow), where), adapt: null,
+  const st = { ...base(flow), flowPick: null, planning: P, flowView: FV.flowView(FV.layersFor(dir, flow), where), adapt: null,
     exists: { 'factory/draft/DECISIONS.md': false, 'factory/CONTRACT.md': false, 'factory/plan.json': false, 'factory/IMPROVEMENTS.md': false },
     chat: [{ role: 'tool', text: `harness → pi: Planning stage 1 of ${flow.stages.length}: ${flow.stages[0].title}` }] };
   page('25-adapt-planning', st, "cache.stagesOpen = true; tab = 'chat';");
 }
 console.log('pages written to', out);
-if (png) {
-  const { chromium } = (await import('node:module')).createRequire(import.meta.url)('playwright');   // installed globally, outside the project's dependencies
-  const browser = await chromium.launch(); const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: 'dark' });
-  const only = process.argv.filter((a) => /^\d+$/.test(a));   // e.g. `--png 23` captures only picture 23
-  for (const p of pages.filter((x) => !only.length || only.some((n) => x.file.split('/').pop().startsWith(n + '-')))) {
-    const pg = await ctx.newPage(); await pg.goto('file://' + p.file); await pg.waitForTimeout(400);
-    if (p.scroll) { await pg.evaluate((id) => [...document.querySelectorAll('#' + id)].find((e) => e.offsetParent)?.scrollIntoView({ block: 'end' }), p.scroll); await pg.waitForTimeout(200); }
-    const name = p.file.split('/').pop().replace('.html', '.png'); await pg.screenshot({ path: join(F, 'docs/img', name) }); console.log('captured', name);
-  }
-  await browser.close();
-}
+if (png) { const { capture, onlyFrom } = await import('./capture.mjs'); await capture(pages, onlyFrom(process.argv)); }
 process.exit(0);

@@ -34,7 +34,11 @@ if (scriptFile) appendFileSync(`${scriptFile}.log`, JSON.stringify({ rule: i, st
 
 const out = (e) => process.stdout.write(JSON.stringify(e) + "\n");
 const sid = opt("--session-id"); const dir = opt("--session-dir");
-if (dir && sid) { mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, `2026-01-01_${sid}.jsonl`), JSON.stringify({ type: "message", message: { role: "user", content: prompt.slice(0, 200) } }) + "\n"); }
+// The session file, as pi saves one: the prompt, then (below) the turn that answers it, with its usage and the model that
+// wrote it: the one named with --model, as pi records it, else the fake one the stream names.
+const sessionFile = dir && sid ? join(dir, `2026-01-01_${sid}.jsonl`) : "";
+const started = Date.now();
+if (sessionFile) { mkdirSync(dir, { recursive: true }); writeFileSync(sessionFile, JSON.stringify({ type: "message", timestamp: new Date(started).toISOString(), message: { role: "user", content: prompt.slice(0, 200) } }) + "\n"); }
 
 out({ type: "agent_start" });
 out({ type: "message_update", assistantMessageEvent: { type: "thinking_start" } });
@@ -51,6 +55,11 @@ out({ type: "message_update", assistantMessageEvent: { type: "text_start" } });
 out({ type: "message_update", assistantMessageEvent: { type: "text_delta", delta: String(rule.text ?? "DONE") } });
 out({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: String(rule.text ?? "DONE") }], stopReason: rule.stopReason || "stop",
   usage: { input: 100, output: rule.tokens ?? 50, cost: { total: rule.cost ?? 0.01 } }, model: "fake-model", provider: "fake" } });
+if (sessionFile) {
+  const named = opt("--model"); const cut = named.indexOf("/");
+  appendFileSync(sessionFile, JSON.stringify({ type: "message", timestamp: new Date(started + (rule.sleepMs || 0)).toISOString(), message: { role: "assistant", content: [{ type: "text", text: String(rule.text ?? "DONE") }],
+    usage: { input: 100, output: rule.tokens ?? 50, cost: { total: rule.cost ?? 0.01 } }, ...(named ? { provider: cut > 0 ? named.slice(0, cut) : "", model: named.slice(cut + 1) } : { provider: "fake", model: "fake-model" }) } }) + "\n");
+}
 out({ type: "message_end", message: { role: "user", content: "ignored" } });
 process.stdout.write("not json\n");
 const finish = () => { if (rule.stderr) process.stderr.write(rule.stderr); process.exit(rule.exit ?? 0); };
