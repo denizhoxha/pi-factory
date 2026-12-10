@@ -180,7 +180,7 @@ export default async function (pi: any) {
   const budgetLeft = (m: Milestone) => overrunsOf(m.id) < (plan?.budget?.maxOverruns ?? 2);
   const budgetStop = (m: Milestone, still: string) => `${m.id} used its budget of ${plan!.budget!.tokens} output tokens ${overrunsOf(m.id)} time${overrunsOf(m.id) === 1 ? "" : "s"} (its workers, reviewers and fixers together) and ${still}, so it needs the human`;
   // Planning state (factory/planning.json): which stage the human and the model are in before the first approval.
-  type Planning = { active: boolean; idea: string; mode?: Mode; flow?: string; stage: StageId | "light"; light?: boolean; problems: string[]; testcheck?: any; quick?: any; rework?: { milestone: string }; autostart?: boolean; autoFix?: { stage: string; n: number }; accepted?: Record<string, string>; ran?: { stage: string; state: "running" | "done"; why?: string } };
+  type Planning = { active: boolean; idea: string; mode?: Mode; flow?: string; stage: StageId | "light"; light?: boolean; problems: string[]; testcheck?: any; quick?: any; rework?: { milestone: string }; autostart?: boolean; autoFix?: { stage: string; n: number }; /** Interview answers the person gave and did not take back (#118). */ answers?: number; accepted?: Record<string, string>; ran?: { stage: string; state: "running" | "done"; why?: string } };
   let planning: Planning | null = null;
   let triage: any = null;   // the suggestion for the idea the human typed: light plan, full plan, or keep talking
   const chat: { role: string; text: string; at: string }[] = [];
@@ -188,6 +188,7 @@ export default async function (pi: any) {
   let ideaDraft = "";
   let session = { id: "", file: "" };   // the pi session driving this project, so the human can find and resume it
   // A question the model asked with the ask_human tool, waiting for a click or a typed answer in the window.
+  let uncounted = "";   // the id of a question whose answer is not one of the person's own (#118): stopped, taken back, or ended by "Enough questions"
   let pending: { id: string; question: string; options: { label: string; description?: string }[]; recommended?: string; resolve: (a: string) => void } | null = null;   // /factory ui <idea> prefills the idea box
 
   // ---------- helpers ----------
@@ -664,7 +665,15 @@ export default async function (pi: any) {
           try { ctx.abort?.(); } catch { /* idle */ }
           setTimeout(() => pi.sendUserMessage("/factory restart", { expandPromptTemplates: true }), 900);
         }
-        else if (msg.type === "chat") { if (planning?.autoFix) { planning.autoFix = undefined; savePlanning(); } if (pending) { const p = pending; pending = null; addChat("user", String(msg.text || "")); p.resolve(String(msg.text || "")); } else say(String(msg.text || ""), ctx); }
+        else if (msg.type === "chat") tellPi(String(msg.text || ""), ctx);
+        // The interview's two buttons (#118). They work while a question waits: the open question is answered with what the button means.
+        else if (msg.type === "interview-wrap" || msg.type === "interview-redo") {
+          const redo = msg.type === "interview-redo";
+          if (planning?.active && planning.stage === "interview" && !(redo && !planning.answers)) {
+            if (redo) { planning.answers = planning.answers! - 1; savePlanning(); }
+            tellPi(INTERVIEW_SAYS[redo ? "redo" : "wrap"][pending ? "asked" : "idle"], ctx, true);
+          }
+        }
         else if (msg.type === "new") { triage = null; await startPlanning(String(msg.idea || ""), ctx, msg.mode === "change" || msg.mode === "new" ? msg.mode : undefined, msg.flow ? String(msg.flow) : undefined); }
         else if (msg.type === "triage") await runTriage(String(msg.idea || ""), ctx);
         else if (msg.type === "triage-clear") { triage = null; pushState(); }
@@ -876,6 +885,18 @@ export default async function (pi: any) {
     if (!text.trim()) return;
     if (ctx.isIdle?.() === false) pi.sendUserMessage(text, { deliverAs: "steer" }); else pi.sendUserMessage(text);
   }
+  /** What the person writes in the window: the answer to the question that waits, else a message to pi. `quiet`: not an answer of their own. */
+  function tellPi(text: string, ctx: any, quiet = false) {
+    if (planning?.autoFix) { planning.autoFix = undefined; savePlanning(); }
+    if (pending) { const p = pending; pending = null; if (quiet) uncounted = p.id; addChat("user", text); p.resolve(text); } else say(text, ctx);
+  }
+  /** What the interview's buttons tell pi (#118): while a question waits ("asked") the text is that question's answer. */
+  const INTERVIEW_SAYS = {
+    wrap: { asked: "Use your recommendation for this question. That is enough questions: use your recommendations for everything you have not asked yet, and write factory/draft/DECISIONS.md now.",
+      idle: "That is enough questions. Use your recommendations for everything you have not asked yet, and write factory/draft/DECISIONS.md now." },
+    redo: { asked: "I am not answering this question now. My answer to the question before it was a mistake. Discard that answer, ask me that earlier question again with ask_human, and wait for my answer. After that, ask this question again.",
+      idle: "My last answer was a mistake. Discard it, ask me that same question again with ask_human, and wait for my answer before you go on." },
+  };
   const savePlanning = () => { mkdirSync(abs("factory"), { recursive: true }); writeFileSync(abs(PLANNING), JSON.stringify(planning, null, 1) + "\n"); pushState(); };
   const shell: Parameters<typeof checkStage>[2] = async (cmd, cwd, timeoutMs) => {
     const r = await pi.exec("bash", ["-c", cmd], { cwd, timeout: timeoutMs });
@@ -2494,12 +2515,14 @@ export default async function (pi: any) {
         answer = await new Promise<string>((resolve) => {
           pending = { id, question: params.question, options, recommended: params.recommended, resolve };
           addChat("question", params.question); pushState();
-          signal?.addEventListener?.("abort", () => { if (pending?.id === id) { pending = null; resolve("(the human stopped the question)"); pushState(); } }, { once: true });
+          signal?.addEventListener?.("abort", () => { if (pending?.id === id) { pending = null; uncounted = id; resolve("(the human stopped the question)"); pushState(); } }, { once: true });
         });
       } else if (ctx.hasUI) {
         answer = (await ctx.ui.select(params.question, [...options.map((o: any) => o.label), "Other (I will type it)"])) || "(no answer)";
-      } else answer = `No human is available. Go with your recommendation${params.recommended ? `: ${params.recommended}` : ""}, and record it as an assumption.`;
+      } else { uncounted = id; answer = `No human is available. Go with your recommendation${params.recommended ? `: ${params.recommended}` : ""}, and record it as an assumption.`; }
       log("answer", { question: String(params.question).slice(0, 200), answer: answer.slice(0, 200) });
+      // "Redo my last answer" is offered once the person has answered an interview question themselves (#118).
+      if (uncounted === id) uncounted = ""; else if (planning?.active && planning.stage === "interview") { planning.answers = (planning.answers || 0) + 1; savePlanning(); }
       pushState();
       return { content: [{ type: "text", text: `The human answered: ${answer}` }], details: { answer } };
     },

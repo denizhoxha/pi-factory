@@ -794,6 +794,18 @@ function wireAdapt() {
   // Planning with the pinned pack: its flow is selected for the idea box of this tab.
   if ($('adaptPlan')) $('adaptPlan').onclick = () => { cache.flow = S.adapt.ref; tab = 'start'; render(); const box = $('ideaBox'); if (box) { box.scrollIntoView({ block: 'center' }); box.focus(); } };
 }
+/**
+ * The interview's two buttons (#118). Both work while a question card is on screen: the factory answers the open question
+ * with what the button means. Redo is off only while there is no answer to take back.
+ */
+function interviewAct() {
+  const none = !(S.planning.answers > 0), q = !!S.question;
+  return `<div class="row"><button id="bRedo" ${none ? 'disabled' : ''} title="${none ? 'You have not answered a question yet' : q ? 'Takes back your last answer: pi asks that question again, then the one on screen' : 'Tells pi your last answer was a mistake and to ask that question again'}">Redo my last answer</button><button id="bWrap" title="${q ? 'Answers the question on screen with pi’s recommendation and stops the interview: pi uses its recommendations for everything not asked yet' : 'Stop the interview: pi uses its recommendations for everything not asked yet'}">Enough questions, write it down</button></div>`;
+}
+function wireInterview() {
+  if ($('bRedo')) $('bRedo').onclick = () => { tab = 'chat'; send({ type: 'interview-redo' }); render(); };
+  if ($('bWrap')) $('bWrap').onclick = () => { tab = 'chat'; send({ type: 'interview-wrap' }); render(); };
+}
 function renderPlanning() {
   const P = S.planning; const el = $('planning');
   // The buttons of the current stage go into #planAct, under the part that scrolls, so they are in view however long the flow is (#91).
@@ -869,7 +881,7 @@ function renderPlanning() {
     act = `<div class="row"><button class="primary" id="bPlanApprove">${S.revision ? 'See the changes and approve…' : 'Review and approve…'}</button></div>`;
   } else if (P.active && P.stage === 'interview' && (P.problems.length || S.question || S.working)) {
     body = `<p class="note">${S.question ? '▶ pi asked you a question. Answer it in Chat.' : S.working ? '⟳ pi is thinking…' : 'pi is interviewing you in Chat. When it has no more questions it writes the decisions down, and you can go on.'}</p>`;
-    act = `<div class="row"><button id="bRedo" ${S.question ? 'disabled' : ''} title="Tells pi your last answer was a mistake and to ask that question again">Redo my last answer</button><button id="bWrap" ${S.working ? 'disabled' : ''} title="Stop the interview: pi uses its recommendations for everything not asked yet">Enough questions, write it down</button></div>`;
+    act = interviewAct();
   } else if (P.active) {
     // Who has to act now? Decided from state, said once.
     const lastPi = [...(S.chat || [])].reverse().find((m) => m.role === 'assistant' || m.role === 'user');
@@ -911,8 +923,7 @@ function renderPlanning() {
   el.querySelectorAll('[data-fold]').forEach((x) => (x.onclick = () => { cache.stagesOpen = !cache.stagesOpen; render(); })); on('bPlanTry', () => { tab = 'try'; render(); });
   on('aFlowDiff', () => { cache.flowDiff = !cache.flowDiff; render(); });
   if ($('dStage')) $('dStage').ontoggle = () => { cache.stageCard = $('dStage').open; };
-  on('bRedo', () => { tab = 'chat'; send({ type: 'chat', text: 'My last answer was a mistake. Discard it, ask me that same question again with ask_human, and wait for my answer before you go on.' }); render(); });
-  on('bWrap', () => { tab = 'chat'; send({ type: 'chat', text: 'That is enough questions. Use your recommendations for everything you have not asked yet, and write factory/draft/DECISIONS.md now.' }); render(); });
+  wireInterview();
   on('bRestart', () => { cache.restart = true; render(); }); on('bRestartNo', () => { cache.restart = false; render(); }); on('bRestartYes', () => { cache.restart = false; send({ type: 'restart' }); });
   document.querySelectorAll('#planning [data-go]').forEach((a) => (a.onclick = () => { const g = a.dataset.go;
     if (g === 'flow' || g === 'chat') { tab = g; render(); return; }
