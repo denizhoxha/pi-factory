@@ -67,6 +67,12 @@
         "test/unit/signoff.test.ts"
       ],
       "score": 100
+    },
+    "downloads.ts": {
+      "tests": [
+        "test/unit/downloads.test.ts"
+      ],
+      "score": 91
     }
   }
 }
