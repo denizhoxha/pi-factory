@@ -82,6 +82,7 @@
   #liveBox { display: flex; flex-direction: column; } #liveBox:empty { display: none; }
   .msg.think { opacity: .8; max-width: 100%; align-self: stretch; } .msg.think > div { height: 3.2em; line-height: 1.6; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; white-space: pre-wrap; }
   .msg.question { align-self: flex-start; background: var(--blue-bg); font-weight: 600; }
+  .msg.error { align-self: flex-start; border: 1px solid var(--amber, #b58900); background: transparent; }
   .msg code, .q code { background: var(--panel); padding: 0 4px; border-radius: 3px; font: 12px ui-monospace, Menlo, monospace; }
   .q { border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin-top: 8px; background: var(--panel); box-shadow: 0 2px 10px rgba(0,0,0,.06); }
   .q .qhead { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--blue); font-weight: 700; margin-bottom: 4px; }
@@ -415,6 +416,7 @@ function renderNow() {
   const R = S.scanning ? ['blue', '⟳ checking gates', 'The harness is running the gates. No model call.']
     : S.question ? ['amber', '❓ pi is waiting for your answer', 'pi asked you a question in Chat.']
     : S.working ? ['blue', '▶ pi is working', 'The model is thinking, writing or running a tool.']
+    : S.modelError ? ['amber', '⚠ the model did not answer', S.modelError.text + ' See Chat.']
     : S.adapting ? ['blue', '▶ adapt is working', 'Adapt reads the sources, or a model writes the mapping or the pack. The Start tab shows it.']
     : S.running ? ['blue', `▶ building ${S.currentId || ((S.build && S.build.milestones) || []).filter((m) => m.inFlight).map((m) => m.id).join(', ')}${(S.agents || []).filter((a) => !a.ended).length ? ` · ${(S.agents || []).filter((a) => !a.ended).length} agent${(S.agents || []).filter((a) => !a.ended).length > 1 ? 's' : ''} working` : ''}`, 'A run is active. The Build tab shows what each agent is doing.']
     : S.elsewhere ? ['blue', `▶ building ${S.currentId} in another session`, 'Another pi session is driving a run of this project.']
@@ -878,6 +880,7 @@ function renderPlanning() {
     const q = P.quick, ap = (S.approvals && S.approvals.problems) || [];
     const box = S.question ? ['you', 'Your turn: answer pi’s question', 'pi asked you something on a card in Chat. It waits until you answer.']
       : S.working ? ['wait', 'pi is working', 'Wait until it has finished. You can watch it in Chat.']
+      : S.modelError ? ['you', 'The model did not answer', modelErrorHtml()]
       : piAsks ? ['you', 'Your turn: pi is waiting for your reply', 'Its last message in Chat ends with a question for you. Reply there first, or go on if it is already settled.']
       : P.problems.length && !(P.autoFix && P.autoFix.stage === P.stage && P.autoFix.n >= 3) ? ['wait', 'pi is being asked to finish this', 'The check found something missing. The harness sends it back to pi by itself, up to 3 times. You do not need to do anything.']
       : P.problems.length ? ['you', 'pi could not fix this in 3 tries', '']
@@ -953,10 +956,24 @@ function updateLive() {
     : LIVE.thinking ? `<div class="msg tool think"><span>💭 thinking…</span><div><div>${esc(LIVE.thinking.slice(-400))}</div></div></div>` : '';
   if (atEnd) log.scrollTop = log.scrollHeight;
 }
+/**
+ * A model call that failed (#119): the provider's error, which model and session it was, and what Try again does.
+ * pi did not answer, so this is shown where its answer would be. It goes away when pi works again.
+ */
+function modelErrorHtml() {
+  const e = S.modelError; if (!e) return '';
+  const does = { run: 'Try again starts the run again where it stopped.', main: 'Try again asks pi to go on where the call failed.', testcheck: 'Try again runs the test check again.' }[e.retry];
+  return `<b>The model did not answer:</b> ${esc(e.text)}<br><span class="note" style="margin:0">${esc([e.model, e.who].filter(Boolean).join(' · '))}. pi did not run, so nothing was tried and nothing was counted.${e.note ? ' ' + esc(e.note) + '.' : ''} Check the model server, or choose another model.</span>
+    <div class="row" style="margin:6px 0 0">${does ? `<button class="primary" data-modelretry="1" ${S.working || S.running ? 'disabled' : ''}>Try again</button><span class="note" style="margin:0">${does}</span>` : '<span class="note" style="margin:0">Start it again when the model answers.</span>'}</div>`;
+}
+const retryModel = () => send({ type: 'model-retry' });
+document.addEventListener('click', (ev) => { const t = ev.target.closest && ev.target.closest('[data-modelretry]'); if (t && !t.disabled) { tab = 'chat'; retryModel(); render(); } });
 function updateChat() {
   const log = $('chatlog'); const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
-  log.innerHTML = (S.chat || []).map((m) => stepDivider(m) || `<div class="msg ${m.role}">${m.role === 'tool' ? '⚙ ' + esc(m.text).replace(DOC_RE, (pth) => `${pth} <a class="open" data-open="${docPathOf(pth)}">open ${docLabel(pth)} →</a>`) : md(m.text)}</div>`).join('') +
-    '<div id="liveBox"></div>' +
+  // The failure that is waiting for the person is drawn once, with its button (below); older ones stay in the history as lines.
+  const C = S.chat || [], live = S.modelError && !S.working && C.length && C[C.length - 1].role === 'error';
+  log.innerHTML = (live ? C.slice(0, -1) : C).map((m) => stepDivider(m) || `<div class="msg ${m.role}">${m.role === 'tool' ? '⚙ ' + esc(m.text).replace(DOC_RE, (pth) => `${pth} <a class="open" data-open="${docPathOf(pth)}">open ${docLabel(pth)} →</a>`) : md(m.text)}</div>`).join('') +
+    '<div id="liveBox"></div>' + (S.modelError && !S.working ? `<div class="msg error">${modelErrorHtml()}</div>` : '') +
     (S.working && !S.question && !LIVE.text && !LIVE.thinking ? '<div class="msg tool">pi is working…</div>' : '') || '<p class="note">Nothing yet. Describe what to build in the Planning panel, or just write to pi here.</p>';
   linkDocs(log); updateLive();
   log.querySelectorAll('[data-prompt]').forEach((a) => (a.onclick = () => { cache.pfile = a.dataset.prompt; tab = 'prompts'; render(); send({ type: 'prompts' }); }));
@@ -1179,7 +1196,7 @@ function renderViewNow() {
       </div>
       <h2 style="margin-top:2px">By model</h2>
       <p class="note">Who produced the totals above, counted from the same logs. The time between two entries of a session goes to the model at work in it.</p>
-      <table id="mByModel">${MM.length ? `<tr class="note"><td>model</td><td class="t">sessions</td><td class="t">turns</td><td class="t">output</td><td class="t">context sent</td><td class="t">time</td><td class="t">cost</td></tr>` + MM.map((x) => `<tr><td>${mdl(x.model)}</td><td class="t">${x.sessions}</td><td class="t">${x.turns}</td><td class="t">${k(x.output)}</td><td class="t">${k(x.input)}</td><td class="t">${sec(x.wallMs)}</td><td class="t">${fmtCost(x.cost)}</td></tr>`).join('') : '<tr><td class="note">No model turn yet.</td></tr>'}</table>
+      <table id="mByModel">${MM.length ? `<tr class="note"><td>model</td><td class="t">sessions</td><td class="t">turns</td><td class="t">output</td><td class="t">context sent</td><td class="t">time</td><td class="t">cost</td><td class="t" title="Model calls the provider answered with an error. Such a call is no turn of the model.">failed calls</td></tr>` + MM.map((x) => `<tr><td>${mdl(x.model)}</td><td class="t">${x.sessions}</td><td class="t">${x.turns}</td><td class="t">${k(x.output)}</td><td class="t">${k(x.input)}</td><td class="t">${sec(x.wallMs)}</td><td class="t">${fmtCost(x.cost)}</td><td class="t">${x.failed ? `<span class="warn">${x.failed}</span>` : '0'}</td></tr>`).join('') : '<tr><td class="note">No model turn yet.</td></tr>'}</table>
       <div class="row" style="margin-top:10px"><span class="note" style="margin:0">Price per million tokens, to estimate what this would cost on a paid model:</span>
         <input class="text" id="pIn" placeholder="input $" value="${esc(price.i)}" style="width:90px"><input class="text" id="pOut" placeholder="output $" value="${esc(price.o)}" style="width:90px"></div>
       ${(() => { const TR = M.trend; if (!TR) return '<h2 style="margin-top:14px">Trend</h2><p class="note">The metrics database is not available in this Node (it needs the built-in SQLite), so only the current numbers are shown.</p>';

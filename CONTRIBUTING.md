@@ -58,7 +58,7 @@ useFakeWorker([
 ], dir);
 ```
 
-Other fields: `tokens` (output tokens it reports), `exit`, `sleepMs`, `think` (characters of thinking), `stopReason`, `stderr`, `cost`, `onTerm` (its exit code when the harness terminates it during `sleepMs`; pi exits with 0 then). Like pi, it saves its session in `factory/.sessions/`: the prompt and the turn that answers it, with its tokens, its cost and its model (the one the harness names with `--model`, else `fake/fake-model`), so the Metrics tab has something to count. `log()` returns one line per worker that ran: which rule, which step, its folder, and whether it was limited to files or read-only.
+Other fields: `tokens` (output tokens it reports), `exit`, `sleepMs`, `think` (characters of thinking), `stopReason`, `stderr`, `cost`, `error` (the provider's error text: the model call fails and nothing is answered), `onTerm` (its exit code when the harness terminates it during `sleepMs`; pi exits with 0 then). Like pi, it saves its session in `factory/.sessions/`: the prompt and the turn that answers it, with its tokens, its cost and its model (the one the harness names with `--model`, else `fake/fake-model`), so the Metrics tab has something to count. `log()` returns one line per worker that ran: which rule, which step, its folder, and whether it was limited to files or read-only.
 
 ## Recording fixtures from a real pi
 

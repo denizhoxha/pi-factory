@@ -15,10 +15,10 @@ import { MAPPING_OK, packFiles, under } from "../fixtures/adapt/sample.ts";
 const exec = async (cmd: string, cwd: string) => { try { return { code: 0, out: execFileSync("bash", ["-c", cmd], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }) }; } catch (e: any) { return { code: e.status ?? 1, out: `${e.stdout || ""}${e.stderr || ""}` }; } };
 
 /** Deps whose model answers from a script: each call takes the next answer for its label; an answer may write files. */
-function deps(root: string, script: Record<string, { code?: number; text?: string; write?: Record<string, string> }[]>, fetchText: AdaptDeps["fetchText"] = async (u) => { if (u.endsWith("/llms.txt")) throw new Error("HTTP 404"); return `page ${u}\n${WORDS}`; }) {
+function deps(root: string, script: Record<string, { code?: number; text?: string; why?: string; write?: Record<string, string> }[]>, fetchText: AdaptDeps["fetchText"] = async (u) => { if (u.endsWith("/llms.txt")) throw new Error("HTTP 404"); return `page ${u}\n${WORDS}`; }) {
   const calls: { label: string; prompt: string; files?: string[]; hosts: string[] }[] = []; const events: string[] = []; let saved = 0;
   const d: AdaptDeps = {
-    agent: async (prompt, o) => { calls.push({ ...o, prompt }); const list = script[o.label]; const a = list.length > 1 ? list.shift()! : list[0]; if (a.write) write(root, a.write); return { code: a.code ?? 0, text: a.text ?? "DONE" }; },
+    agent: async (prompt, o) => { calls.push({ ...o, prompt }); const list = script[o.label]; const a = list.length > 1 ? list.shift()! : list[0]; if (a.write) write(root, a.write); return { code: a.code ?? 0, text: a.text ?? "DONE", ...(a.why ? { why: a.why } : {}) }; },
     prompt: (file, vars) => `${file}\n${Object.entries(vars).map(([k, v]) => `${k}=${v}`).join("\n")}`,
     fetchText, exec, log: (e) => events.push(e), saved: () => { saved++; },
   };
@@ -441,4 +441,18 @@ test("fetchBlock: curl GET from the named hosts only, nothing saved, no other ne
   for (const c of ["wget https://docs.example/a", "git clone https://docs.example/r", "sudo nc docs.example 80", "ssh x"])
     assert.match(fetchBlock(c, h), /reaches the network/, c);
   assert.match(fetchBlock("curl https://docs.example/a", []), /no host: this session works offline/);
+});
+
+test("#119 runAdapt: a model that does not answer spends no further round, and what was written stays", async () => {
+  const why = "the model did not answer: 400 memory guard (local/qwen)";
+  const root = project({ "how.md": "x" });
+  const { d, calls } = deps(root, { "adapt-read": [{ code: 1, text: "", why }, { text: MAPPING_OK }], "adapt-generate": [{ code: 1, why }, good()] });
+  const s = await runAdapt(root, "acme", ["how.md"], d);
+  assert.deepEqual([s.step, s.round, s.faults, calls.length], ["read", 1, [why], 1], "one call, not three");
+  assert.equal(existsSync(join(root, MAPPING)), false, "an error text is not saved as the mapping");
+  // The person goes on when the model answers: the read step runs again, then the writer fails once the same way.
+  const again = await continueAdapt(root, d) as any;
+  assert.deepEqual([again.step, again.faults, calls.map((c) => c.label)], ["validate", [why], ["adapt-read", "adapt-read", "adapt-generate"]]);
+  assert.equal(readFileSync(join(root, MAPPING), "utf8"), MAPPING_OK);
+  assert.equal((await continueAdapt(root, d) as any).step, "approve");
 });

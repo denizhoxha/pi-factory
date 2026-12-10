@@ -5,6 +5,7 @@
 // is found in the prompt and that still has uses left decides:
 //   { "match": "Step M1/a", "times": 1, "write": { "a.js": "…" }, "text": "DONE", "tokens": 100, "exit": 0, "sleepMs": 0,
 //     "think": 0, "tool": "write", "stopReason": "stop", "cost": 0.01, "onTerm": 0 }
+// "error": the provider's error text: the model call fails, as pi reports it (an assistant message with stopReason "error"), and the fake exits with 1.
 // "onTerm": the exit code when the harness terminates it while it sleeps. pi itself exits with 0 then; without it the fake dies of the signal.
 // Uses are counted in FAKE_PI_SCRIPT + ".uses", so a rule with "times" applies to that many processes in a row.
 // Each run is appended to FAKE_PI_SCRIPT + ".log" (label, cwd, env flags), so a test can see who ran, where, and with what.
@@ -52,6 +53,12 @@ for (const [p, text] of Object.entries(rule.write || {})) {
   out({ type: "tool_execution_start", toolName: rule.tool || "write", args: { path: p } });
   mkdirSync(dirname(join(process.cwd(), p)), { recursive: true }); writeFileSync(join(process.cwd(), p), text);
   out({ type: "message_end", message: { role: "assistant", content: [{ type: "toolCall", name: "write" }], usage: { input: 10, output: 5 } } });
+}
+if (rule.error) {
+  const failed = { role: "assistant", content: [], stopReason: "error", errorMessage: rule.error, usage: { input: 0, output: 0 } };
+  out({ type: "message_end", message: failed });
+  if (sessionFile) appendFileSync(sessionFile, JSON.stringify({ type: "message", timestamp: new Date(started).toISOString(), message: failed }) + "\n");
+  process.exit(rule.exit ?? 1);
 }
 out({ type: "message_update", assistantMessageEvent: { type: "text_start" } });
 out({ type: "message_update", assistantMessageEvent: { type: "text_delta", delta: String(rule.text ?? "DONE") } });

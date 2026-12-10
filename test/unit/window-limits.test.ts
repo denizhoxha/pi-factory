@@ -36,3 +36,22 @@ test("#123 the Limits form says when the saved plan waits for an approval, and i
   assert.ok(run.find("#lSave")[0].disabled && run.find("#lCap")[0].disabled);
   assert.match(text(r), /Used so far: 74\.6k\./);
 });
+
+test("#119 a failed model call is shown with the provider's error, the model, and what Try again does", () => {
+  const err = (over: Record<string, unknown>) => ({ text: "LiteLLM: model group 'qwen4-35B' failed: 400 <memory guard>", model: "litellm/qwen4-35B", who: "main session", note: "", retry: "main", at: "2026-12-10T20:00:00.000Z", ...over });
+  const p = loadPage(state({ modelError: err({}) })); const h = p.show("modelErrorHtml()");
+  assert.equal(text(h), "The model did not answer: LiteLLM: model group 'qwen4-35B' failed: 400 &lt;memory guard&gt; litellm/qwen4-35B · main session. pi did not run, so nothing was tried and nothing was counted. Check the model server, or choose another model. Try again Try again asks pi to go on where the call failed.");
+  assert.equal(p.find("[data-modelretry]")[0].disabled, false);
+  p.run("retryModel()");
+  assert.deepEqual(p.sent, [{ type: "model-retry" }]);
+
+  const run = loadPage(state({ modelError: err({ who: "M1/review", retry: "run", note: "The automatic checks stopped here" }) }));
+  assert.match(text(run.show("modelErrorHtml()")), /litellm\/qwen4-35B · M1\/review\. pi did not run, so nothing was tried and nothing was counted\. The automatic checks stopped here\. Check the model server, or choose another model\. Try again Try again starts the run again where it stopped\.$/);
+  assert.match(text(loadPage(state({ modelError: err({ retry: "testcheck" }) })).show("modelErrorHtml()")), /Try again runs the test check again\.$/);
+  // A check the person started has no button: they start it again. While pi works the button is off.
+  const none = loadPage(state({ modelError: err({ who: "quick test check", retry: "", model: "" }) }));
+  assert.match(text(none.show("modelErrorHtml()")), /quick test check\. pi did not run.* Start it again when the model answers\.$/);
+  assert.equal(none.find("[data-modelretry]").length, 0);
+  assert.equal(loadPage(state({ modelError: err({}), working: true })).show("modelErrorHtml()").includes("disabled"), true);
+  assert.equal(loadPage(state()).show("modelErrorHtml()"), "");
+});

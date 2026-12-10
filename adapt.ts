@@ -304,7 +304,7 @@ export type AdaptState = {
 };
 export type AdaptDeps = {
   /** Runs one model session from the project root. `files`: what it may write (a folder ends with "/"); without, it is read-only. */
-  agent: (prompt: string, opts: { label: string; files?: string[]; hosts: string[] }) => Promise<{ code: number; text: string }>;
+  agent: (prompt: string, opts: { label: string; files?: string[]; hosts: string[] }) => Promise<{ code: number; text: string; /** Set when the model call itself failed (#119): nothing was answered, so there is nothing to check or to send back. */ why?: string }>;
   /** A prompt file (stages/adapt-*.md, or the project's copy) with its {vars} filled in. */
   prompt: (file: string, vars: Record<string, string>) => string;
   fetchText: (url: string) => Promise<string>;
@@ -531,6 +531,8 @@ async function readStep(root: string, s: AdaptState, deps: AdaptDeps) {
   for (let round = 1; round <= MAX_ROUNDS; round++) {
     s.step = "read"; s.round = round; delete s.questions; save(root, s, deps);
     const r = await deps.agent(deps.prompt("adapt-read.md", { id: s.id, sources: sourcesText(s), hosts: s.hosts.join(", ") || "none", rules: rulesText(), keys: keysText(), faults: answersText(root, asked) + faultsText(faults) }), { label: "adapt-read", hosts: s.hosts });
+    // A model that did not answer wrote no mapping (#119): no further round is spent on it, and what is on disk stays.
+    if (r.why) { s.faults = [r.why]; save(root, s, deps); return false; }
     // The answer is the mapping, and after it the questions the session has for the person (#109).
     const { mapping: text, questions } = splitQuestions(r.text.slice(Math.max(0, r.text.search(/^#/m))));
     writeFileSync(join(root, MAPPING), text.trim() + "\n");
@@ -558,6 +560,7 @@ async function buildStep(root: string, s: AdaptState, deps: AdaptDeps) {
     const r = await deps.agent(deps.prompt("adapt-generate.md", { id: s.id, version: versionOf(s), dir: draftDir(s.id), mapping, sources: sourcesText(s), rules: rulesText(), keys: keysText(), faults: faultsText(faults) }) + before,
       { label: "adapt-generate", files: [`${draftDir(s.id)}/`], hosts: [] });
     s.step = "validate"; save(root, s, deps);
+    if (r.why) { s.faults = [r.why]; save(root, s, deps); return false; }   // the model did not answer (#119): no further round
     const v = r.code === 0 ? await validateDraft(root, s.id, deps.exec, deps.git, versionOf(s)) : { faults: [`the generate session ended with exit ${r.code}`] };
     faults = v.faults;
     deps.log("adapt-validate", { round, ok: !faults.length, faults: faults.length ? faults : undefined });

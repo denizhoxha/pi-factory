@@ -188,6 +188,11 @@ export default async function (pi: any) {
   let ideaDraft = "";
   let session = { id: "", file: "" };   // the pi session driving this project, so the human can find and resume it
   // A question the model asked with the ask_human tool, waiting for a click or a typed answer in the window.
+  /** The last model call that failed (#119): shown in the window where the answer would be, with what Try again does. */
+  let modelError: { text: string; model: string; who: string; note: string; retry: "" | "run" | "main" | "testcheck"; at: string } | null = null;
+  let mainErr: { text: string; model: string } | null = null;   // the main session's last assistant message was a provider error
+  let autoFixOpen = false;                                      // the turn that runs now answers an automatic fix round
+  const firstLine = (s: unknown) => (String(s || "").split("\n").find((l) => l.trim()) || "the provider gave no error text").trim().slice(0, 300);
   let pending: { id: string; question: string; options: { label: string; description?: string }[]; recommended?: string; resolve: (a: string) => void } | null = null;   // /factory ui <idea> prefills the idea box
 
   // ---------- helpers ----------
@@ -382,7 +387,7 @@ export default async function (pi: any) {
     ...buildState(root, plan || EMPTY_PLAN, { running, scanning, current, approvals: plan ? checkApprovals() : { ok: false, problems: ["no plan yet"] } }),
     hasPlan: !!plan, planning, tcStamp: tcStamp(), tcRuns: planning?.active && planning.stage === "testcheck" ? readEvents(root).filter((e) => e.event === "testcheck" && e.ok !== undefined).slice(-12).map((e) => ({ at: e.at, ok: !!e.ok, rate: e.rate || 0, mutants: e.mutants || 0, failing: e.failing || 0 })) : [], revision: readEvents(root).filter((e) => e.event === "approved").length, ideaDraft, gateWatch, triage, light: lightView(),
     build: plan ? buildView(root, plan, { running, current, working, agents, branch, gateWatch, mainId: session.id, awaiting, cap: capNow(), inFlight: [...inFlight], flow: existsSync(abs(RESOLVED)) ? projectFlow(root, modeNow()) : null }) : null,
-    flowView: windowFlow(), flowRefused, adapt: adaptView(root), adapting, adaptSince, adaptSessions: adaptSessions(), signoffs: signoffView(),
+    modelError, flowView: windowFlow(), flowRefused, adapt: adaptView(root), adapting, adaptSince, adaptSessions: adaptSessions(), signoffs: signoffView(),
     // The flows this project can plan with, for the picker next to "Start planning" (#111), by planning mode.
     // The flows the person's settings name a source for are listed too, and their default flow is shown first (#110).
     flowPick: planning?.active ? null : (() => { const u = readUserConfig(); const user = { offers: userOffers(u), defaultFlow: u.defaultFlow };
@@ -580,7 +585,7 @@ export default async function (pi: any) {
       const b = await baseline(plan!.baseline.run);
       if (!b.pass) return ctx.ui.notify(`factory: cannot run. The existing suite (baseline \`${plan!.baseline.run}\`) is red before any change. Leave the known failures out of the baseline in the plan, or fix them first:\n${tail(b.output, 12)}`, "error");
     }
-    tryStop("a new run started");
+    tryStop("a new run started"); modelError = null;
     scanning = true; pushState(); ctx.ui.notify("factory: scanning gates… (a browser gate can take ~15 s)", "info");
     approvalsAtStart = readFileSync(abs(APPROVALS), "utf8"); signoffsSeen = signoffsRaw(); waiting.clear();
     // The cap covers all work under the plan as it is approved now, not one click of Run: stopping and running again does not refill it.
@@ -683,6 +688,16 @@ export default async function (pi: any) {
           const e = lastEvent((x) => x.event === "escalate"); const idea = planning?.idea || plan?.name || "";
           if (!running && idea) { const dest = `factory/.archive/${new Date().toISOString().replace(/[:.]/g, "-")}`; for (const f of [PLAN, APPROVALS, "factory/evidence"]) if (existsSync(abs(f))) { mkdirSync(abs(dest), { recursive: true }); renameSync(abs(f), abs(join(dest, f.split("/").pop()!))); }
             loadPlanOnly(); startPlanning(`${idea}\n\n(A light attempt at this was stopped: ${(e?.reasons || []).map((x: any) => `${x.title} (${x.detail})`).join("; ")}. Plan it fully.)`, ctx); }
+        }
+        else if (msg.type === "model-retry") {
+          // Try again after a failed model call (#119): the run starts again, or pi is asked to go on where the call failed.
+          const e = modelError; modelError = null;
+          if (e && !running && !working) {
+            if (e.retry === "run") await doRun(ctx);
+            else if (e.retry === "testcheck") await runTestcheck(ctx);
+            else if (e.retry === "main" && !autoFix(ctx, true)) say("The model call before this message failed, so nothing was answered. Go on where you stopped.", ctx);
+          }
+          pushState();
         }
         else if (msg.type === "stage-check") { await refreshProblems(); pushState({ done: true }); }
         else if (msg.type === "stage-next") await nextStage(ctx, !!msg.skip);
@@ -989,7 +1004,7 @@ export default async function (pi: any) {
         o.label, 20, root, { role: o.files ? "worker" : "explorer", stage: o.label });
       const back = restoreOutside(root, snap, o.files || []);
       if (back.length) log("off-plan-reverted", { stage: o.label, paths: back });
-      return r;
+      return { code: r.code, text: r.text, ...(r.end === "model-error" ? { why: r.why } : {}) };
     },
     prompt: (file, vars) => stagePrompt(file, vars, root),
     fetchText: async (url) => { const r = await fetch(url, { signal: AbortSignal.timeout(30_000) }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.text(); },
@@ -1001,6 +1016,8 @@ export default async function (pi: any) {
     if (s.step === "approve") return `factory: the pack ${refOf(s)} passed the engine's checks and its self-test. ${read}It changes from standard:\n- ${(s.changes || []).join("\n- ") || "nothing"}\nSee factory/adapt/MAPPING.md, then approve it with /factory adapt approve${s.replaces && installedPack(root, s.id) ? `. Until then ${INSTALLED_FLOWS}/${s.id}/ stays at ${s.replaces}` : ""}`;
     if (s.step === "questions") return `factory: adapt has ${s.questions!.length === 1 ? "a question" : `${s.questions!.length} questions`} for you before the mapping is final:\n${questionsText(s.questions!)}${read}Answer each one: /factory adapt answer <question> <the number of an answer, or your own words>. Then /factory adapt next. Or /factory adapt skip, and the recommendations are used. In the window the questions are on the Start tab.`;
     if (!s.faults.length) return `factory: adapt was cut off at ${s.step}. ${read}Go on with /factory adapt next`;
+    // A model call that failed (#119) is not a fault of the mapping or the draft: there is nothing to fix in them.
+    if (/^the model did not answer/.test(s.faults[0])) return `factory: adapt stopped at ${s.step}: ${s.faults[0]}. Nothing is wrong with what was written so far. ${read}Go on with /factory adapt next when the model answers`;
     // A source that could not be read (#109): nothing was written yet, so there is no draft to fix. The faults name the source.
     if (s.step === "sources" || (s.step === "read" && !s.round)) return `factory: adapt could not read every source, so no model was called:\n- ${s.faults.join("\n- ")}\n${read}Name sources that can be read and start again: /factory adapt ${s.id} <link or file> [more…]. In the window: "Edit the sources".`;
     return `factory: adapt stopped at ${s.step}${s.round ? ` (round ${s.round})` : ""}:\n- ${s.faults.join("\n- ")}\n${read}Fix it (${s.step === "mapping" ? "factory/adapt/MAPPING.md" : `factory/adapt/pack/${s.id}/`}) and run /factory adapt next, or start again`;
@@ -1321,7 +1338,7 @@ export default async function (pi: any) {
     const clear = findings.length > 0 || lines.some((l) => /^NONE\.?$/i.test(l));
     if (!planning) return null;
     planning.quick = clear ? { state: "done", hash, findings, tokensOut: r.tokensOut, seconds: Math.round(r.ms / 1000) }
-      : { state: "failed", findings: ["The quick check gave no clear answer. Skip again to repeat it, or run the full check."], tokensOut: r.tokensOut, seconds: Math.round(r.ms / 1000) };
+      : { state: "failed", findings: [r.end === "model-error" ? `The quick check did not run: ${r.why}. Repeat it when the model answers.` : "The quick check gave no clear answer. Skip again to repeat it, or run the full check."], tokensOut: r.tokensOut, seconds: Math.round(r.ms / 1000) };
     log("quickcheck", { ok: clear && !findings.length, findings: findings.length, tokensOut: r.tokensOut, seconds: planning.quick.seconds }); savePlanning();
     return planning.quick;
   }
@@ -1340,6 +1357,11 @@ export default async function (pi: any) {
     planning.testcheck = { state: "building a reference", startedAt: tcStart, limitMin: tcLimit }; savePlanning(); log("testcheck", { phase: "reference" });
     modelArg = ctx.model?.provider && ctx.model?.id ? `${ctx.model.provider}/${ctx.model.id}` : "";
     const r = await runPi(stagePrompt("reference.md", {}, root), {}, "reference", tcLimit, tmp);
+    // No reference, no check (#119): the tests are not run on an empty folder and blamed for failing there.
+    if (r.end === "model-error") {
+      rmSync(tmp, { recursive: true, force: true }); checking--; if (planning) { planning.testcheck = undefined; savePlanning(); } log("testcheck", { phase: "model-error", why: r.why });
+      return ctx.ui.notify(`factory: the test check did not run: ${r.why}. No test was judged. Run it again when the model answers`, "warning");
+    }
     const res: any = { tokensOut: r.tokensOut, minutes: Math.round(r.ms / 6000) / 10, verdict: tail(r.text.trim(), 14).slice(0, 2000), failing: [], survivors: [], mutants: 0, killed: 0 };
     if (before !== files.map((f) => createHash("sha256").update(readFileSync(join(tmp, f))).digest("hex")).join()) res.failing.push("The reference worker changed the tests");
     planning.testcheck = { state: "running the tests on the reference", startedAt: tcStart, done: 0, total: files.length }; savePlanning();
@@ -1377,7 +1399,21 @@ export default async function (pi: any) {
   const killed = new WeakSet<any>();
   const kill = (p: any) => { killed.add(p); try { p.kill("SIGTERM"); } catch { /* gone */ } };
   /** How a session ended. Only "self" is an answer: the model ended its work by itself and pi exited with code 0. */
-  type End = "self" | "stopped" | "timeout" | "guard" | "budget" | "exit";
+  type End = "self" | "stopped" | "timeout" | "guard" | "budget" | "exit" | "model-error";
+  /**
+   * A model call failed (#119): the provider answered with an error, so nothing was answered and nothing can be judged.
+   * It is said where the answer would be (the window's Chat, the terminal), and a run stops at once: no attempt, rework
+   * round or fix cycle is spent on a model that does not answer.
+   */
+  function modelFailed(text: string, model: string, who: string, ctx?: any, note = "") {
+    const fresh = !modelError || modelError.text !== text || Date.now() - Date.parse(modelError.at) > 10_000; const wasRunning = running;
+    const by = [model, who].filter(Boolean).join(", ");
+    modelError = { text, model, who, note, retry: wasRunning ? "run" : who === "main session" ? "main" : who === "reference" ? "testcheck" : "", at: new Date().toISOString() };
+    if (fresh) addChat("error", `The model did not answer: ${text}\n${by}${note ? `\n${note}` : ""}`);
+    if (wasRunning) return stop(ctx || lastCtx, `the model did not answer (${by}): ${text}. Nothing was judged and no attempt was counted. Check the model server or choose another model, then Run`, "warning");
+    if (fresh) try { (ctx || lastCtx)?.ui.notify(`factory: the model did not answer (${by}): ${text}${note ? `. ${note}` : ""}`, "warning"); } catch { /* no terminal */ }
+    pushState();
+  }
   const procOf = new Map<any, string>();   // which milestone each process works on, so an early green stops only that milestone's workers
   // One shared limit on worker processes (workers, fixers, reviewers) across every milestone in flight: plan.parallel.
   let slots = limiter(3);
@@ -1416,7 +1452,7 @@ export default async function (pi: any) {
       procs.add(proc); procOf.set(proc, meta.milestone || "");
       let buf = "", text = "", err = "";
       // Guards against a worker that is alive but not working. Each one stops the worker and names the cause.
-      let thinkChars = 0, lastEvent = Date.now(), guard = "";
+      let thinkChars = 0, lastEvent = Date.now(), guard = "", lastErr = "";   // lastErr: the provider's error, when the last model call failed
       const stopFor = (verdict: string, why: string) => { if (guard || rec.verdict) return; guard = verdict; rec.verdict = verdict; rec.guard = why; note(`stopped: ${why}`); proc.kill("SIGTERM"); setTimeout(() => { try { proc.kill("SIGKILL"); } catch { /* gone */ } }, 5000); };
       const rec: Rec = { id, run: runNo, label, role: meta.role, milestone: meta.milestone || "", stage: meta.stage || "", step: meta.step, rework: meta.rework, model: model || "", started: t0, parent: session.id, allowed,
         turns: 0, tokensIn: 0, tokensOut: 0, cost: 0, worktree: meta.worktree ? relative(root, meta.worktree) : "", branch: meta.branch || branch, files: meta.files, task: prompt, lines: [], now: "starting…" };
@@ -1447,6 +1483,9 @@ export default async function (pi: any) {
           metricsChanged(); readLoaded();
           const u = msg.usage || {};
           rec.stream = undefined; thinkChars = 0;
+          // Every failed call is logged, so Metrics can count them per model (#119). pi may try again: only the last call decides how the session ended.
+          lastErr = msg.stopReason === "error" ? firstLine(msg.errorMessage) : "";
+          if (lastErr) log("model-error", { model: rec.model || (msg.model ? `${msg.provider ? msg.provider + "/" : ""}${msg.model}` : ""), role: meta.role, milestone: meta.milestone || undefined, stage: meta.stage || undefined, session: id, error: lastErr });
           if (msg.stopReason === "length" && !(msg.content || []).some((c: any) => c.type === "toolCall")) stopFor("thinking loop", "its reply reached the model's output limit before it did anything");
           rec.turns++; rec.tokensOut += u.output || 0; rec.tokensIn += u.input || 0; rec.cost += u.cost?.total || 0; if (!rec.model && msg.model) rec.model = `${msg.provider ? msg.provider + "/" : ""}${msg.model}`;
           const t = (msg.content || []).filter((c: any) => c.type === "text").map((c: any) => c.text).join("\n").trim();
@@ -1457,9 +1496,11 @@ export default async function (pi: any) {
       rec.cwd = relative(root, cwd) || ".";
       const readLoaded = () => { if (!rec.loaded) try { rec.loaded = JSON.parse(readFileSync(loadedFile, "utf8")); } catch { /* not written yet */ } };
       const finish = (code: number, last: string, end: End) => { rec.stream = undefined; rec.ended = Date.now(); readLoaded();
-        const why = end === "self" ? "" : end === "timeout" ? `it reached its time limit of ${timeoutMin} min` : end === "guard" ? `it was stopped: ${rec.guard}` : end === "stopped" ? "it was stopped before it finished"
+        if (end === "model-error") { rec.verdict = "model error"; rec.error = lastErr; }
+        const why = end === "self" ? "" : end === "model-error" ? `the model did not answer: ${lastErr}${rec.model ? ` (${rec.model})` : ""}` : end === "timeout" ? `it reached its time limit of ${timeoutMin} min` : end === "guard" ? `it was stopped: ${rec.guard}` : end === "stopped" ? "it was stopped before it finished"
           : end === "budget" ? "it went over its token budget" : `its session ended with exit ${code}`;
         try { const f = readdirSync(abs("factory/.sessions")).find((n) => n.endsWith(`_${id}.jsonl`)); if (f) rec.logFile = `factory/.sessions/${f}`; } catch { /* not saved */ } rec.now = last; rec.summary = tail(text || tail(err, 5), 4).slice(0, 500); saveRec(root, rec); pushAgents();
+        if (end === "model-error") modelFailed(lastErr, rec.model, label);
         done({ code, text: text || tail(err, 5), tokensOut: rec.tokensOut, turns: rec.turns, ms: Date.now() - t0, rec, end, why }); };
       proc.stdout.on("data", (d: Buffer) => { buf += d.toString(); const lines = buf.split("\n"); buf = lines.pop() || ""; lines.forEach(onLine); });
       proc.stderr.on("data", (d: Buffer) => { err += d.toString(); });
@@ -1468,8 +1509,8 @@ export default async function (pi: any) {
       const watch = setInterval(() => { const quiet = Date.now() - lastEvent; if (quiet > STALL_MS) stopFor("hung", `nothing came from it for ${Math.round(quiet / 60000)} min; the last thing it did: ${rec.now.slice(0, 120)}`); }, 10_000);
       const timer = setTimeout(() => { timedOut = true; if (!rec.verdict) rec.verdict = "timed out"; note(`stopped: reached its time limit of ${timeoutMin} min`); proc.kill("SIGTERM"); }, timeoutMin * 60_000);
       proc.on("close", (code: number) => { clearTimeout(timer); clearInterval(watch); procs.delete(proc); procOf.delete(proc); if (buf) onLine(buf); const c = timedOut ? 124 : guard ? 125 : code ?? 1;
-        const end: End = timedOut ? "timeout" : guard ? "guard" : killed.has(proc) ? "stopped" : rec.verdict === "over budget" ? "budget" : c !== 0 ? "exit" : "self";
-        finish(c, timedOut ? `stopped at its time limit of ${timeoutMin} min` : guard ? `stopped: ${rec.guard}` : end === "stopped" ? "stopped before it finished" : c === 0 ? "finished" : `ended with code ${c}`, end); });
+        const end: End = lastErr ? "model-error" : timedOut ? "timeout" : guard ? "guard" : killed.has(proc) ? "stopped" : rec.verdict === "over budget" ? "budget" : c !== 0 ? "exit" : "self";
+        finish(c, timedOut ? `stopped at its time limit of ${timeoutMin} min` : guard ? `stopped: ${rec.guard}` : end === "model-error" ? `the model did not answer: ${lastErr}` : end === "stopped" ? "stopped before it finished" : c === 0 ? "finished" : `ended with code ${c}`, end); });
       proc.on("error", (e: any) => { clearTimeout(timer); clearInterval(watch); procs.delete(proc); procOf.delete(proc); err += String(e?.message || e); finish(1, "could not start", "exit"); });
     });
   }
@@ -1641,7 +1682,7 @@ export default async function (pi: any) {
       if (merged) { const mr = await mergeWorktree(wt, `${rv()}${m.id}: fix ${st.title} findings (${cycle})`, files.length ? files : [], pl.dir); merged = mr.ok; r.rec.commit = mr.commit; r.rec.changed = mr.ok ? mr.changed : []; r.rec.offPlan = files.length ? mr.offPlan : []; if (!mr.ok) why = "the fix could not be merged"; }
       else { why = gateOut; await git(["worktree", "remove", "--force", wt.dir]); await git(["branch", "-D", wt.branch]); }
     } else if (!merged) why = gateOut;
-    r.rec.verdict = !merged ? "rejected: gate red" : /BLOCKED:/.test(r.text) ? "blocked" : /DEVIATION:/.test(r.text) ? "deviation" : "done"; saveRec(root, r.rec);
+    r.rec.verdict = r.end === "model-error" ? "model error" : !merged ? "rejected: gate red" : /BLOCKED:/.test(r.text) ? "blocked" : /DEVIATION:/.test(r.text) ? "deviation" : "done"; saveRec(root, r.rec);
     log("fix", { milestone: m.id, stage: st.id, cycle, merged, session: r.rec.id, ...(merged ? {} : { why: why.slice(0, 300) }) });
     return { merged, text: r.text, why };
   }
@@ -2037,7 +2078,7 @@ export default async function (pi: any) {
     const merged = wt ? await mergeWorktree(wt, `${rv()}${m.id}/${st.id}: ${st.goal}`.slice(0, 120), st.files, pl.dir) : { ok: true, commit: "", offPlan: [] as string[], changed: [] as string[] };
     const stoppedGreen = r.code !== 0 && !!gateWatches.get(m.id)?.pass;
     // "done" is something the worker has to say or the gate has to show. A worker that ended without a report did not finish.
-    const verdict = r.rec.verdict === "over budget" ? "over budget" : (r.rec.verdict === "thinking loop" || r.rec.verdict === "hung") && !stoppedGreen ? r.rec.verdict : r.rec.verdict === "timed out" && !stoppedGreen ? "timed out" : !merged.ok ? "merge-conflict" : /BLOCKED:/.test(r.text) ? "blocked" : /DEVIATION:/.test(r.text) ? "deviation"
+    const verdict = r.end === "model-error" ? "model error" : r.rec.verdict === "over budget" ? "over budget" : (r.rec.verdict === "thinking loop" || r.rec.verdict === "hung") && !stoppedGreen ? r.rec.verdict : r.rec.verdict === "timed out" && !stoppedGreen ? "timed out" : !merged.ok ? "merge-conflict" : /BLOCKED:/.test(r.text) ? "blocked" : /DEVIATION:/.test(r.text) ? "deviation"
       : stoppedGreen || (r.code === 0 && /\bDONE\b/.test(r.text)) ? "done" : r.code === 0 ? "no report" : "failed";
     tokensOut += r.tokensOut; sessionBudget(m.id); verdicts.set(`${m.id}/${st.id}`, verdict); lastGuard.set(`${m.id}/${st.id}`, r.rec.guard && verdict === r.rec.verdict ? r.rec.guard : verdict === "timed out" || verdict === "no report" ? `it ${verdict === "timed out" ? "ran out of time" : "ended"} without changing its files` : "");
     r.rec.verdict = verdict; r.rec.commit = merged.commit; r.rec.offPlan = merged.offPlan; r.rec.changed = merged.ok ? merged.changed : []; saveRec(root, r.rec);
@@ -2333,9 +2374,14 @@ export default async function (pi: any) {
   });
   // Chat feed for the window: what the human and the model said, and one line per tool call.
   const addChat = (role: string, text: string) => { if (!text.trim()) return; chat.push({ role, text: text.slice(0, 6000), at: new Date().toISOString() }); if (chat.length > 400) chat.shift(); pushState(); };
-  pi.on("message_end", async (event: any) => {
+  pi.on("message_end", async (event: any, ctx: any) => {
     metricsChanged();
     const m = event.message; if (!m || (m.role !== "assistant" && m.role !== "user")) return;
+    // A provider error ends a turn without an answer (#119). pi may try the call again, so only the last message of the run counts.
+    if (m.role === "assistant" && !SPAWNED && m.stopReason !== "aborted") {
+      mainErr = m.stopReason === "error" ? { text: firstLine(m.errorMessage), model: m.model ? `${m.provider ? m.provider + "/" : ""}${m.model}` : mainModel(ctx) } : null;
+      if (mainErr) log("model-error", { model: mainErr.model, role: "main", session: session.id, error: mainErr.text });
+    }
     const text = typeof m.content === "string" ? m.content : (m.content || []).filter((c: any) => c.type === "text").map((c: any) => c.text).join("\n");
     // A stage prompt is long and written by the harness: show one line for it, not the whole text.
     const stage = m.role === "user" && text.match(/^# (Planning stage [^\n]+)/);
@@ -2363,7 +2409,7 @@ export default async function (pi: any) {
     if (event.toolName === "ask_human") return;
     addChat("tool", `${event.toolName} ${String(a.path || a.command || a.name || "").split("\n")[0].slice(0, 110)}`);
   });
-  pi.on("agent_start", async () => { working = true; pushState(); });
+  pi.on("agent_start", async () => { working = true; modelError = null; pushState(); });
   // A session the factory started connects only the MCP servers the plan gave it, as defined in factory/mcp.json.
   // Values such as \${TOKEN} are filled in by pi from the environment when it connects; the factory never reads or logs them.
   if (SPAWNED && ALLOWED.mcp.length) {
@@ -2382,6 +2428,15 @@ export default async function (pi: any) {
   });
   pi.on("agent_settled", async (event: any, ctx: any) => {
     working = false; clearLive();
+    const fixRound = autoFixOpen; autoFixOpen = false;
+    if (mainErr && !event?.aborted) {
+      // The model never ran, so this was no try of pi's (#119): the round is not counted, and no further round is sent.
+      const e = mainErr; mainErr = null; let note = "";
+      if (fixRound && planning?.autoFix?.n) { planning.autoFix.n--; savePlanning(); log("auto-fix", { stage: planning.stage, stopped: "model-error" }); note = "The automatic checks stopped here, and this one was not counted as a try"; }
+      modelFailed(e.text, e.model, "main session", ctx, note);
+      if (planning?.active) await refreshProblems();
+      return pushState();
+    }
     if (!planning?.active) return pushState();
     await refreshProblems();
     if (!event?.aborted) autoFix(ctx);
@@ -2393,17 +2448,18 @@ export default async function (pi: any) {
   let lastAssistant = "";
   const AUTO_FIX_MAX = 3;
   const piAsksHuman = () => /\?\s*$/.test(lastAssistant.trim().slice(-400)) || /\b(should I|shall I|do you want|let me know|your call|which (one|option))\b/i.test(lastAssistant.slice(-400));
-  function autoFix(ctx: any, resume = false) {
-    if (!planning?.active || !planning.problems.length || pending || working) return;
-    const st = projectFlow(root, planning.mode || "new").stages.find((x) => x.id === planning!.stage); if (planning.stage !== "light" && (!st?.prompt || planning.stage === "interview")) return;
-    if (!resume && piAsksHuman()) return;   // pi asked the human something: that is the human's turn
+  function autoFix(ctx: any, resume = false): boolean {
+    if (!planning?.active || !planning.problems.length || pending || working) return false;
+    const st = projectFlow(root, planning.mode || "new").stages.find((x) => x.id === planning!.stage); if (planning.stage !== "light" && (!st?.prompt || planning.stage === "interview")) return false;
+    if (!resume && piAsksHuman()) return false;   // pi asked the human something: that is the human's turn
     const a = planning.autoFix?.stage === planning.stage ? planning.autoFix : { stage: planning.stage, n: 0 };
-    if (a.n >= AUTO_FIX_MAX) return;
-    a.n++; planning.autoFix = a; savePlanning(); log("auto-fix", { stage: planning.stage, try: a.n, problems: planning.problems.slice(0, 6) });
+    if (a.n >= AUTO_FIX_MAX) return false;
+    a.n++; planning.autoFix = a; autoFixOpen = true; savePlanning(); log("auto-fix", { stage: planning.stage, try: a.n, problems: planning.problems.slice(0, 6) });
     const unfinished = planning.problems.length === 1 && /has not finished this stage/.test(planning.problems[0]);
     say(resume || unfinished
       ? `This planning step is not finished (the harness check says: ${planning.problems.join("; ")}). Continue where you stopped and finish it.`
       : `The harness checked this planning step and it is not done (automatic check ${a.n} of ${AUTO_FIX_MAX}). Fix these, then stop:\n- ${planning.problems.join("\n- ")}`, ctx);
+    return true;
   }
 
   /** A tool that is neither pi's own nor pi-factory's: an MCP tool, or one an allowed extension registered. */
@@ -2624,6 +2680,8 @@ export default async function (pi: any) {
   pi.on("agent_before_settle", async (event: any, ctx: any) => {
     if (!running || !plan || WORKER_FILES || READ_ONLY) return;
     lastCtx = ctx; saveMain();
+    // The model did not answer (#119): there is no work to gate, and the gate would only count an attempt against the milestone.
+    if (mainErr) { const e = mainErr; mainErr = null; modelFailed(e.text, e.model, "main session", ctx); return; }
     const lock = checkApprovals();
     if (!lock.ok) {
       log("lock-violation", { problems: lock.problems });

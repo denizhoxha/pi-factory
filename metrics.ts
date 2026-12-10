@@ -43,7 +43,8 @@ export function analyze(entries: Entry[], events: any[] = [], contextPct = 0) {
   const open = (name: string, e: Entry) => { phase = { name, turns: 0, input: 0, output: 0, toolMs: 0, start: ts(e), end: ts(e), models: [] }; phases.push(phase); };
   // Per model: its turns and tokens, and its time. The time between two entries of a session belongs to the model that is
   // at work in it; what comes before a session's first turn belongs to the model of that turn.
-  const models = new Map<string, { model: string; sessions: number; turns: number; input: number; output: number; cost: number; wallMs: number }>();
+  // `failed`: model calls the provider answered with an error (#119), from the log's `model-error` events.
+  const models = new Map<string, { model: string; sessions: number; turns: number; input: number; output: number; cost: number; wallMs: number; failed: number }>();
   const walk = new Map<any, { model: string; last: number; waiting: number; seen: string[] }>();
 
   // Entries may come from several sessions (main sessions, workers, reviewers): `__s` names the session, `__label` its phase.
@@ -68,7 +69,7 @@ export function analyze(entries: Entry[], events: any[] = [], contextPct = 0) {
       turnNo++; const u = m.usage || {};
       T.input += u.input || 0; T.output += u.output || 0; T.reasoning += u.reasoning || 0; T.cacheRead += u.cacheRead || 0; T.cost += u.cost?.total || 0;
       phase!.turns++; phase!.input += (u.input || 0) + (u.cacheRead || 0); phase!.output += u.output || 0;
-      const name = modelOf(e); const x = models.get(name) || { model: name, sessions: 0, turns: 0, input: 0, output: 0, cost: 0, wallMs: 0 }; models.set(name, x);
+      const name = modelOf(e); const x = models.get(name) || { model: name, sessions: 0, turns: 0, input: 0, output: 0, cost: 0, wallMs: 0, failed: 0 }; models.set(name, x);
       if (!w.seen.includes(name)) { w.seen.push(name); x.sessions++; }
       if (!phase!.models.includes(name)) phase!.models.push(name);
       x.turns++; x.input += (u.input || 0) + (u.cacheRead || 0); x.output += u.output || 0; x.cost += u.cost?.total || 0; x.wallMs += gap + w.waiting; w.waiting = 0; w.model = name;
@@ -96,12 +97,13 @@ export function analyze(entries: Entry[], events: any[] = [], contextPct = 0) {
     }
   }
   for (const [a, b] of spanS.values()) T.wallMs += Math.max(0, b - a);
+  for (const e of events) if (e.event === "model-error") { const name = e.model || "unknown"; const x = models.get(name) || { model: name, sessions: 0, turns: 0, input: 0, output: 0, cost: 0, wallMs: 0, failed: 0 }; models.set(name, x); x.failed++; }
   const by = <X>(m: Map<string, X>, key: (x: X) => number) => [...m.values()].sort((a, b) => key(b) - key(a));
   const toolList = by(tools, (x) => x.carried + x.resultTokens); const famList = by(fams, (x) => x.calls * 1000 + x.resultTokens);
   const readList = by(reads, (x) => x.count * 1000 + x.tokens).filter((r) => r.count > 1);
   const ev = (name: string) => events.filter((e) => e.event === name).length;
   const H = { blocked: ev("blocked") + ev("regulated"), lint: ev("lint"), budget: ev("budget"), caps: ev("cap"), reworks: ev("rework"),
-    redGates: events.filter((e) => e.event === "gate" && e.by === "harness" && !e.pass).length, workers: ev("worker") };
+    redGates: events.filter((e) => e.event === "gate" && e.by === "harness" && !e.pass).length, workers: ev("worker"), modelErrors: ev("model-error") };
 
   // ---- signals: evidence that points at something code could do instead of the model
   const S: Signal[] = []; const k = (n: number) => (n >= 999950 ? `${(n / 1e6).toFixed(n >= 9995000 ? 1 : 2)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));

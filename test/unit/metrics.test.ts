@@ -61,7 +61,7 @@ test("analyze counts tokens, tools, phases and signals from session entries", ()
   assert.equal(a.totals.cacheRead, 50); assert.equal(a.totals.cost, 0.5);
   assert.equal(a.totals.compactions, 3); assert.equal(a.totals.toolCalls, 17); assert.equal(a.totals.toolErrors, 4);
   assert.equal(a.totals.humanMs, 5000); assert.equal(a.totals.toolMs, 510);
-  assert.deepEqual(a.harness, { blocked: 3, lint: 1, budget: 2, caps: 1, reworks: 1, redGates: 3, workers: 1 });
+  assert.deepEqual(a.harness, { blocked: 3, lint: 1, budget: 2, caps: 1, reworks: 1, redGates: 3, workers: 1, modelErrors: 0 });
   assert.deepEqual(a.phases.map((p) => p.name), ["Planning: Contract", "Build: M1", "Build: M2"]);
   assert.deepEqual(a.phases.map((p) => p.turns), [2, 1, 6]);
   assert.equal(a.phases[0].input, 150);
@@ -201,4 +201,12 @@ test("analyze splits turns, tokens, cost and time by model, and names the models
   assert.match(signalsText(a), /\nModels that did the work: acme\/big \(2 turns, 150 output tokens\), local\/qwen \(2 turns, 50 output tokens\), acme\/small \(1 turns, 7 output tokens\), unknown \(1 turns, 1 output tokens\)\.\n/);
   assert.match(signalsText(analyze([])), /Models that did the work: none recorded\./);
   assert.deepEqual(analyze([]).models, []);
+});
+
+test("#119 analyze counts the failed model calls of each model from the log, also for a model that never answered", () => {
+  const turn = (model: string, at: number) => ({ type: "message", timestamp: new Date(at).toISOString(), __s: "w:1", message: { role: "assistant", provider: "acme", model, content: [], usage: { input: 5, output: 7 } } });
+  const a = analyze([turn("big", 1000)], [{ event: "model-error", model: "acme/big" }, { event: "model-error", model: "local/qwen" }, { event: "model-error", model: "local/qwen" }, { event: "model-error" }, { event: "gate" }]);
+  assert.deepEqual(a.models.map((m) => [m.model, m.turns, m.output, m.failed]), [["acme/big", 1, 7, 1], ["local/qwen", 0, 0, 2], ["unknown", 0, 0, 1]]);
+  assert.equal(a.harness.modelErrors, 4);
+  assert.deepEqual([analyze([turn("big", 1000)]).models[0].failed, analyze([]).harness.modelErrors], [0, 0]);
 });
