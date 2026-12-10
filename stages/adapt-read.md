@@ -1,9 +1,14 @@
 You are mapping a way of working onto pi-factory. The person wants a flow pack called `{id}`, made from a framework and from how their company delivers software. You only read; you write nothing. Your answer is saved as the mapping, and code checks it.
 
-Read these, which the person named (copied into the project for you):
+Read these, which the person named. The harness read each one for you and copied it into the project; each line says what it was read as:
 {sources}
 
-You may fetch more pages with `curl -sL <url>` (to standard output only) from these hosts and no others: {hosts}.
+How to read each kind:
+- A repository (a path that ends with "/") is a copy of its files, without binary and very large files. Start with its README and its documentation folder, then read the files that say how the work is done (workflows, agents, templates, checklists). Do not fetch it again: every file is already here.
+- A file from a repository, a file or a folder is the copy of what the person pointed at.
+- A web page is the page's text, without its markup. Links are written as [text](url). One page is seldom the whole documentation: when it links to pages that describe steps, roles or rules, fetch those too.
+
+You may fetch more pages with `curl -sL <url>` (to standard output only) from these hosts and no others: {hosts}. They are the hosts of the web pages above; a repository needs no host.
 
 What pi-factory is, in short: a person approves a contract, acceptance tests and a plan; code then enforces the build. A flow pack may change how planning asks (stage prompts, extra ask, agent or command stages, skills), add checks that are commands with an exit code, add build stages to every milestone, and add hooks (before a delivery commit; on approved, delivered, stage-blocked, done). It extends a flow, in the end `standard@1.0.0`, and keeps its stages contract, tests, testcheck, plan, approve in that order.
 
