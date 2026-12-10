@@ -72,19 +72,19 @@
       "tests": [
         "test/unit/userconfig.test.ts"
       ],
-      "score": 80
+      "score": 100
     },
     "publish.ts": {
       "tests": [
         "test/unit/publish.test.ts"
       ],
-      "score": 80
+      "score": 100
     },
     "signoff.ts": {
       "tests": [
         "test/unit/signoff.test.ts"
       ],
-      "score": 80
+      "score": 93
     },
     "adapt.ts": {
       "tests": [
@@ -93,7 +93,7 @@
         "test/unit/adapt-version.test.ts",
         "test/unit/adapt-fetch.test.ts"
       ],
-      "score": 80
+      "score": 85
     },
     "downloads.ts": {
       "tests": [
