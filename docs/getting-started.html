@@ -67,7 +67,7 @@ pi "/factory ui"</code></pre>
 <h2 id="idea">Say what you want built</h2>
 <p>Describe the product in your own words. A sentence or two is enough, for example:</p>
 <pre><code>A 3D Rubik's cube in the browser: 12 move buttons, Shuffle, Auto Solve.</code></pre>
-<p>Then click <b>Full plan</b>. <b>Suggest a path</b> lets the harness propose one instead: a <i>light plan</i> for a change that fits in one sitting, a <i>full plan</i> for anything bigger. For a first run, take the full plan so you see every stage.</p>
+<p>Then click <b>Full plan</b>. <b>Suggest a path</b> lets the harness propose one instead: a <i>light plan</i> for a change that fits in one sitting, a <i>full plan</i> for anything bigger. For a first run, take the full plan so you see every stage. The <b>Flow</b> list above the buttons says which flow the full plan runs; leave it on <b>New product · standard@1.0.0</b>.</p>
 <div class="see"><b>You should see</b>"planning · step 1 of 6: Interview" at the top, and in the left column Interview as the current stage with a line <b>5 more steps</b> under it (<b>show</b> lists them). pi starts to work in the Chat tab.</div>
 <p>The window has changed a little since the pictures on this page were taken: the row of tabs now runs across the whole window above both columns, and the left column folds the stages that are done or still to come into one line each.</p>
 </section>
@@ -208,7 +208,7 @@ pi "/factory ui"</code></pre>
 <p>Everything above used pi-factory's standard flow. Two other ways to start:</p>
 <ul>
   <li><b>The BMad Method.</b> <code>/factory new --flow bmad@7.2.1 &lt;idea&gt;</code> plans the BMad way: BMad's analyst and product manager clarify the idea, its architect writes the architecture, its product owner writes the stories, and a script imports them into the contract and the plan. From the contract on, the factory's own checks, tests, test check and approval apply. <a href="writing-flows.html#bmad">More on the BMad pack</a></li>
-  <li><b>Your company's flow.</b> A project with a <code>factory/flow.json</code> plans with it: your checks, stages, hooks and build stages on top of a shipped flow or a pack fetched from a git tag. The planning panel shows the chain and every change it makes. <a href="writing-flows.html">Writing a flow</a></li>
+  <li><b>Your company's flow.</b> Pick it in the <b>Flow</b> list on the Start tab, or name it with <code>--flow</code>. The factory remembers the choice in <code>factory/flow.json</code>, and a project that holds a flow in <code>tools/flow/</code> is asked before it is planned with the standard flow. A project with a <code>factory/flow.json</code> plans with it: your checks, stages, hooks and build stages on top of a shipped flow or a pack fetched from a git tag. The planning panel shows the chain and every change it makes. <a href="writing-flows.html">Writing a flow</a></li>
 </ul>
 <figure>
   <img src="img/20-bmad-planning.png" alt="The planning panel under bmad@7.2.1 at the Stories stage: nine stages, the stage card with the product owner's skill and the import check, and a green box." width="2880" height="1800">

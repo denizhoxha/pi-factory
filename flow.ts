@@ -6,9 +6,11 @@
  * runs whatever flow a project uses; the rules that every flow must keep are in code, not here.
  *
  * `extends` names a parent flow. A child may change a stage's title, prompt or produces, add stages (before a named stage,
- * or at the end) and add checks to a stage. It cannot remove a stage or a check: what the parent checks, the child checks too.
+ * or at the end) and add checks to a stage. It cannot remove a check or a stage that holds a rule (`CORE_STAGES`): what the
+ * parent checks, the child checks too. A stage that holds no rule, such as the interview, it may leave out with
+ * `{ "id": "interview", "remove": true }` (#111).
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseRef } from "./bundles.ts";
@@ -33,8 +35,11 @@ export type FlowStage = {
   /** Hook 10: commands that must pass, after the engine's checks, before the human may leave the stage. */
   beforeAccept?: (string | Command)[];
 };
-/** A stage as a child flow writes it: only `id` is required; `before` places a new stage in front of a parent's stage. */
-export type StagePatch = Partial<FlowStage> & { id: string; before?: string };
+/**
+ * A stage as a child flow writes it: only `id` is required; `before` places a new stage in front of a parent's stage;
+ * `remove: true` leaves a parent's stage out (#111), which validateFlow allows only for a stage that holds no rule.
+ */
+export type StagePatch = Partial<FlowStage> & { id: string; before?: string; remove?: boolean };
 /** The events hook 12 may observe. */
 export const HOOK_EVENTS = ["approved", "delivered", "stage-blocked", "done"] as const;
 export type Hooks = {
@@ -52,6 +57,8 @@ export type Flow = {
   pipeline?: { add: any[] };
   /** Written by resolveFlow: this flow's reference, then its parent's, down to the flow it all extends. */
   chain?: string[];
+  /** Written by resolveFlow (#111): the ids of the stages this flow, or one it extends, removed from its parent. */
+  removed?: string[];
   /**
    * Written by resolveFlow (#96): what this flow, or one it extends, says that the engine cannot read as it is written: a key
    * it does not know, or a list that is not a list. flowFaults refuses each.
@@ -92,7 +99,7 @@ export function readFlow(ref: string, dir = FLOWS, compatible = false): Raw {
  */
 export const FLOW_KEYS = ["id", "version", "title", "description", "extends", "stages", "flowSources", "hooks", "pipeline"] as const;
 /** A planning stage, as a flow or a patch of one writes it. */
-export const STAGE_KEYS = ["id", "before", "title", "kind", "prompt", "run", "produces", "checks", "skills", "beforeAccept"] as const;
+export const STAGE_KEYS = ["id", "before", "remove", "title", "kind", "prompt", "run", "produces", "checks", "skills", "beforeAccept"] as const;
 /** A check or a hook written as an object. */
 export const COMMAND_KEYS = ["run", "about", "timeoutSec"] as const;
 export const HOOK_KEYS = ["beforeCommit", "on"] as const;
@@ -140,7 +147,9 @@ function readable(raw: Raw): { flow: Raw; faults: string[] } {
   };
   const flow = keep(raw, "", { stages: "stages" }, { hooks: "beforeCommit and on", pipeline: "add" });
   flow.stages = list(flow.stages).filter((st, i) => isObject(st) || (faults.push(`stages[${i}] must be a stage: an object with an id`), false))
-    .map((st: any) => keep(st, `stage "${st.id}": `, { checks: `check names or ${COMMANDS}`, beforeAccept: COMMANDS, skills: "paths" }));
+    .map((st: any) => keep(st, `stage "${st.id}": `, { checks: `check names or ${COMMANDS}`, beforeAccept: COMMANDS, skills: "paths" }))
+    .map((st: any) => { if (st.remove === undefined || typeof st.remove === "boolean") return st;
+      faults.push(`stage "${st.id}": remove must be true or false`); const { remove: _, ...rest } = st; return rest; });
   if (flow.hooks) {
     flow.hooks = keep(flow.hooks, "hooks.", { beforeCommit: COMMANDS }, { on: "a list of commands for each event" });
     if (flow.hooks.on) flow.hooks.on = keep(flow.hooks.on, "hooks.on.", Object.fromEntries(Object.keys(flow.hooks.on).map((e) => [e, COMMANDS])));
@@ -152,7 +161,7 @@ function readable(raw: Raw): { flow: Raw; faults: string[] } {
 export const writtenFaults = (raw: unknown): string[] => (isObject(raw) ? [...readable(raw as Raw).faults, ...unknownKeys(raw)] : []);
 
 const full = (s: StagePatch): FlowStage => {
-  const { before: _, ...rest } = s;
+  const { before: _, remove: __, ...rest } = s;
   return { ...rest, title: s.title ?? s.id, kind: s.kind ?? "ask", prompt: s.prompt ?? "", produces: s.produces ?? "", checks: [...(s.checks || [])] };
 };
 /** Commands may be written as a bare string. */
@@ -178,7 +187,8 @@ export function resolveFlow(written: Raw, load: Loader = (ref, compatible) => re
   const { stages: patches, ...head } = raw;
   // A flow further down the chain is named, so the fault says which file to change.
   const mine = writtenFaults(written).map((f) => (seen.length ? `in ${me}: ${f}` : f));
-  if (!raw.extends) return { ...head, chain: [me], ...(mine.length ? { shape: mine } : {}), stages: patches.map(full) };
+  // A flow that extends nothing has no parent's stage to remove: a stage it marks so is simply not there.
+  if (!raw.extends) return { ...head, chain: [me], ...(mine.length ? { shape: mine } : {}), stages: patches.filter((p) => !p.remove).map(full) };
   const parent = resolveFlow(load(raw.extends, true), load, [...seen, me]);
   head.chain = [me, ...parent.chain!];
   const shape = [...mine, ...(parent.shape || [])];
@@ -187,8 +197,15 @@ export function resolveFlow(written: Raw, load: Loader = (ref, compatible) => re
   const hooks = addHooks(parent.hooks, raw.hooks); const add = [...(parent.pipeline?.add || []), ...(raw.pipeline?.add || [])];
   Object.assign(head, { hooks, pipeline: add.length ? { add } : undefined });
   for (const k of ["hooks", "pipeline"] as const) if (!head[k]) delete head[k];
+  const removed = [...(parent.removed || [])];
   for (const p of patches) {
     const old = stages.find((s) => s.id === p.id);
+    if (p.remove) {
+      // Any stage can be taken out here; validateFlow then refuses a flow that took out one that holds a rule (#111).
+      if (!old) throw new Error(`stage "${p.id}" is removed, but ${parent.id} does not have it`);
+      stages.splice(stages.indexOf(old), 1); if (!removed.includes(p.id)) removed.push(p.id);
+      continue;
+    }
     if (old) {
       Object.assign(old, { title: p.title ?? old.title, kind: p.kind ?? old.kind, prompt: p.prompt ?? old.prompt, produces: p.produces ?? old.produces, checks: addChecks(old.checks, p.checks) });
       if (p.run !== undefined) old.run = p.run;
@@ -200,7 +217,7 @@ export function resolveFlow(written: Raw, load: Loader = (ref, compatible) => re
     if (at < 0) throw new Error(`stage "${p.id}" goes before "${p.before}", which ${parent.id} does not have`);
     stages.splice(at, 0, full(p));
   }
-  return { ...head, stages };
+  return { ...head, ...(removed.length ? { removed } : {}), stages };
 }
 
 /** The resolved flow of a planning mode. */
@@ -229,7 +246,10 @@ export function barePrompts<T extends { stages?: any[]; pipeline?: { add?: any[]
 /** Reads a flow for a project: its copy in tools/flow/<id>/ when there is one, else the shipped flow. */
 export const loaderFor = (root: string): Loader => (ref, compatible = false) => {
   const id = parseRef(ref)?.id;
-  return id && existsSync(join(root, INSTALLED_FLOWS, id, "flow.json")) ? barePrompts(packPaths(readFlow(ref, join(root, INSTALLED_FLOWS), compatible), id), id) : readFlow(ref, FLOWS, compatible);
+  if (!id || !existsSync(join(root, INSTALLED_FLOWS, id, "flow.json"))) return readFlow(ref, FLOWS, compatible);
+  // A copy that cannot be read, or is another version, stops the start, and the fault names its file (#111).
+  try { return barePrompts(packPaths(readFlow(ref, join(root, INSTALLED_FLOWS), compatible), id), id); }
+  catch (e: any) { throw new Error(`${INSTALLED_FLOWS}/${id}/flow.json: ${e.message}`); }
 };
 /** A flow reference resolved the way a project sees it. Throws as readFlow and resolveFlow do. */
 export const resolveFor = (root: string, ref: string): Flow => { const load = loaderFor(root); return resolveFlow(load(ref), load); };
@@ -334,7 +354,11 @@ const NEEDED: { stage: string; rule: string; any: string[][]; why: string }[] = 
 export function validateFlow(flow: Flow, checks: string[], promptExists: (file: string) => boolean, skillExists?: (path: string) => boolean): string[] {
   const out = flowFaults(flow, checks, promptExists, skillExists).map((f) => `shape: ${f}`);
   const ids = flow.stages.map((s) => s.id);
-  for (const c of CORE_STAGES) if (!ids.includes(c)) out.push(`${STAGE_RULE[c].rule}: this flow has no "${c}" stage, ${STAGE_RULE[c].why}`);
+  for (const c of CORE_STAGES) {
+    if (!ids.includes(c)) out.push(`${STAGE_RULE[c].rule}: this flow has no "${c}" stage, ${STAGE_RULE[c].why}`);
+    // Removing a stage and adding it again would drop the parent's checks of it (#111).
+    else if (flow.removed?.includes(c)) out.push(`${STAGE_RULE[c].rule}: this flow removes the "${c}" stage and puts its own in its place; only a stage that holds no rule can be removed (not ${CORE_STAGES.join(", ")})`);
+  }
   const at = CORE_STAGES.map((c) => ids.indexOf(c)).filter((i) => i >= 0);
   if (at.some((i, n) => n > 0 && i < at[n - 1])) out.push(`R8: the stages ${CORE_STAGES.join(", ")} must come in that order`);
   const last = flow.stages.at(-1);
@@ -346,4 +370,130 @@ export function validateFlow(flow: Flow, checks: string[], promptExists: (file: 
     if (!n.any.some((set) => set.every((c) => st.checks.includes(c)))) out.push(`${n.rule}: the "${n.stage}" stage needs the check ${n.any.map((x) => x.join(" + ")).join(" or ")}; without it ${n.why}`);
   }
   return out;
+}
+
+// ---------- Choosing the flow (#111): what a project can plan with, and what happens when nobody named a flow ----------
+/** A flow a project can plan with: one pi-factory ships, or one in the project's tools/flow/. */
+export type FlowChoice = {
+  /** `id@version`: what `--flow` and the window's picker name. */
+  ref: string; id: string; version: string; title: string;
+  /** `settings`: the person's settings name a source for it (#110); it is fetched only when it is chosen. */
+  where: "shipped" | "installed" | "settings";
+  /** A flow from the person's settings: where it would be fetched from. */
+  source?: string;
+  /** The flow this one extends, as it is written. */
+  extends?: string;
+  /** An installed flow that no other installed flow extends: the one a person means by "the project's flow". */
+  head: boolean;
+  /** Why it cannot be chosen: its flow.json cannot be read, or its id is not its folder's name. */
+  fault?: string;
+};
+/** A flow the person's settings name a source for (#110). It is not fetched yet: only its id and the version its tag names are known. */
+export type FlowOffer = { id: string; version: string | null; source: string };
+const readJson = (f: string): any => { try { return JSON.parse(readFileSync(f, "utf8")); } catch { return null; } };
+const folders = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith(".")).map((d) => d.name).sort() : []);
+/** The id of the flow a shipped flow extends in the end (itself when it extends nothing). */
+function shippedBase(id: string, dir: string): string {
+  const seen: string[] = [];
+  for (let up: string | undefined = id; up && !seen.includes(up); up = parseRef(readJson(join(dir, up, "flow.json"))?.extends)?.id) seen.push(up);
+  return seen.at(-1)!;
+}
+/**
+ * The flows a project can plan with in a mode (#111): the mode's shipped flow first, then the packs pi-factory ships on
+ * top of it (unless the project holds its own copy), then every flow in tools/flow/, by folder name, then the flows the
+ * person's settings name a source for (`offers`, #110) that the project does not hold at that version. It reads, and writes nothing.
+ */
+export function listFlows(root: string, mode: Mode, shippedDir = FLOWS, offers: FlowOffer[] = []): FlowChoice[] {
+  const at = join(root, INSTALLED_FLOWS); const mine = folders(at); const std = parseRef(MODE_FLOWS[mode])!.id;
+  const one = (dir: string, id: string, where: FlowChoice["where"]): FlowChoice => {
+    const f = readJson(join(dir, id, "flow.json")); const file = `${INSTALLED_FLOWS}/${id}/flow.json`;
+    const ok = !!f && !!parseRef(`${f.id}@${f.version}`);
+    const fault = !ok ? `${file} is missing, is not valid JSON, or has no id and version` : f.id !== id ? `${file} has the id "${f.id}", not its folder's name "${id}"` : "";
+    return { ref: ok ? `${f.id}@${f.version}` : id, id, version: ok ? f.version : "", title: String((ok && f.title) || id), where,
+      ...(ok && typeof f.extends === "string" ? { extends: f.extends } : {}), head: false, ...(fault ? { fault } : {}) };
+  };
+  const shipped = [std, ...folders(shippedDir).filter((id) => id !== std && !mine.includes(id) && existsSync(join(shippedDir, id, "pack.json")) && shippedBase(id, shippedDir) === std)]
+    .map((id) => one(shippedDir, id, "shipped"));
+  const installed = mine.map((id) => one(at, id, "installed"));
+  const extended = new Set(installed.map((f) => parseRef(f.extends)?.id));
+  const offered = offers.filter((o) => !shipped.some((f) => f.id === o.id) && !installed.some((f) => f.id === o.id && (!o.version || f.version === o.version)))
+    .map((o): FlowChoice => ({ ref: o.version ? `${o.id}@${o.version}` : o.id, id: o.id, version: o.version || "", title: o.id, where: "settings", source: o.source, head: false,
+      ...(o.version ? {} : { fault: `the tag of ${o.source} names no version, so name the flow yourself: /factory new --flow ${o.id}@<version> <idea>` }) }));
+  return [...shipped, ...installed.map((f) => ({ ...f, head: !extended.has(f.id) })), ...offered];
+}
+/**
+ * The id of the flow a reference's chain ends at, read from the project's tools/flow/ and pi-factory's flows only (#110).
+ * null when a flow of the chain is in neither place (it would have to be fetched first), or the chain goes in a circle.
+ */
+export function chainEnd(root: string, ref: string, shippedDir = FLOWS): string | null {
+  const seen: string[] = [];
+  for (let cur = parseRef(ref); cur; ) {
+    if (seen.includes(cur.id)) return null;
+    seen.push(cur.id);
+    const f: any = readJson(join(root, INSTALLED_FLOWS, cur.id, "flow.json")) || readJson(join(shippedDir, cur.id, "flow.json"));
+    if (!f) return null;
+    if (!f.extends) return cur.id;
+    cur = parseRef(f.extends);
+  }
+  return null;
+}
+/**
+ * What the start of planning does about the flow when nobody named one (#111). `ask`: the project holds a flow of its own
+ * (a head in tools/flow/), has no factory/flow.json, and nobody chose the standard flow for it, so planning must not start
+ * on the standard flow without a word. `preselect` is what the window's picker shows first: "" stands for the project's
+ * own flow file when there is one (`own`), and for "choose one" when several heads are installed.
+ *
+ * `user` is what the person's settings say (#110): the flows they name a source for are listed too, and `defaultFlow` is
+ * shown first when nothing of the project decides and the flow can be for this mode (its chain ends at the mode's
+ * shipped flow, or is not known before it is fetched and the mode is a new product). `default` is that setting, or "".
+ */
+export function flowPick(root: string, mode: Mode, standardChosen = false, shippedDir = FLOWS, user: { offers?: FlowOffer[]; defaultFlow?: string } = {}):
+  { flows: FlowChoice[]; standard: string; own: boolean; ask: boolean; preselect: string; default: string } {
+  const flows = listFlows(root, mode, shippedDir, user.offers); const heads = flows.filter((f) => f.where === "installed" && f.head);
+  const own = existsSync(join(root, PROJECT_FLOW)); const standard = MODE_FLOWS[mode];
+  const ask = !own && !standardChosen && heads.length > 0;
+  const def = user.defaultFlow || ""; const end = def ? chainEnd(root, def, shippedDir) : null;
+  const fits = flows.some((f) => f.ref === def && !f.fault) && (end === parseRef(standard)!.id || (end === null && mode === "new"));
+  return { flows, standard, own, ask, default: def, preselect: own ? "" : ask ? (heads.length === 1 && !heads[0].fault ? heads[0].ref : "") : !standardChosen && fits ? def : standard };
+}
+/** What the terminal says instead of starting on the standard flow: the installed flows, and the exact command for each choice. */
+export function askFlowText(pick: Pick<ReturnType<typeof flowPick>, "flows" | "standard">, idea = "<idea>"): string {
+  const heads = pick.flows.filter((f) => f.where === "installed" && f.head); const good = heads.filter((f) => !f.fault);
+  return [
+    `factory: planning did not start. This project holds ${good.length === 1 ? "the flow" : "flows"} ${good.map((f) => `${f.ref} (${INSTALLED_FLOWS}/${f.id}/)`).join(", ") || `in ${INSTALLED_FLOWS}/ that cannot be read`}, and no flow was named. Say which flow to plan with:`,
+    ...good.map((f) => `  /factory new --flow ${f.ref} ${idea}`),
+    `  /factory new --flow ${pick.standard} ${idea}   (the standard flow)`,
+    ...heads.filter((f) => f.fault).map((f) => `Not usable: ${f.fault}.`),
+    `The choice is remembered for this project, so you are asked once. In the window, pick the flow next to "Start planning".`,
+  ].join("\n");
+}
+/** The file a resolved flow was written in: the project's own flow file, its copy in tools/flow/, or "" for a flow pi-factory ships. */
+export function flowFileOf(root: string, flow: Pick<Flow, "id">): string {
+  return flow.id === "project" ? PROJECT_FLOW : existsSync(join(root, INSTALLED_FLOWS, flow.id, "flow.json")) ? `${INSTALLED_FLOWS}/${flow.id}/flow.json` : "";
+}
+/**
+ * A refused flow's faults with the file each missing prompt was expected in (#111): "stage "design" sends the prompt
+ * design.md, which does not exist" also names tools/flow/<id>/stages/design.md, the stages/ folder of the flow's nearest pack.
+ */
+export function faultsWithFiles(root: string, flow: Pick<Flow, "chain">, faults: string[]): string[] {
+  const pack = (flow.chain || []).map((ref) => ref.split("@")[0]).find((id) => existsSync(join(root, INSTALLED_FLOWS, id)));
+  return faults.map((f) => { const m = /sends the prompt ([^\s/]+), which does not exist$/.exec(f); return m ? `${f}: ${pack ? `${INSTALLED_FLOWS}/${pack}/stages/${m[1]}` : `factory/stages/${m[1]}`} is not there` : f; });
+}
+/**
+ * What a stage's brief says about the flow it belongs to (#111): its reference, its stages, where this stage stands, and
+ * that tools/flow/ is the flow's machinery, not instructions. A `# Planning stage N of M: Title` heading gets the flow's
+ * own numbers. A shipped flow run as it is keeps its brief unchanged.
+ */
+export function flowBrief(text: string, flow: Flow, stageId: string): string {
+  const chain = (flow.chain || [`${flow.id}@${flow.version}`]).map((ref) => (ref.startsWith("project@") ? PROJECT_FLOW : ref));
+  const work = flow.stages.filter((s) => s.id !== "approve"); const i = work.findIndex((s) => s.id === stageId);
+  if (i < 0 || (chain.length < 2 && Object.values(MODE_FLOWS).includes(chain[0]))) return text;
+  const wrote = work.slice(0, i).map((s) => s.produces).filter(Boolean);
+  const note = [
+    `## The flow this stage belongs to`,
+    `Planning runs the flow ${chain.join(" → ")}. Its stages, in order: ${work.map((s, k) => `${k + 1}. ${s.title}`).join(", ")}; then the human approves. This is stage ${i + 1} of ${work.length}: ${work[i].title}.`,
+    `The files under ${INSTALLED_FLOWS}/ are the flow's own machinery. The factory reads them, and this brief already holds what they say for this stage. Do not look there for more instructions, do not follow them on your own, and do not change them.`,
+    ...(flow.stages.some((s) => s.id === "interview") ? [] : [`This flow has no Interview stage, so there is no factory/draft/DECISIONS.md. Do not write it and do not interview the human for it. Where this brief names that file, use the human's request${wrote.length ? ` and what the earlier stages of this flow wrote (${wrote.join(", ")})` : ""} instead.`]),
+  ].join("\n\n");
+  return `${text.replace(/^# Planning stage \d+ of \d+: [^\n]*/, `# Planning stage ${i + 1} of ${work.length}: ${work[i].title}`).trimEnd()}\n\n${note}\n`;
 }

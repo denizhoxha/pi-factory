@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 
 const F = join(dirname(fileURLToPath(import.meta.url)), '..');
 process.env.PI_FACTORY_DB = join(mkdtempSync(join(tmpdir(), 'pf-db-')), 'metrics.db');   // never the machine's own metrics store
+process.env.PI_FACTORY_HOME = mkdtempSync(join(tmpdir(), 'pf-home-'));   // nor the person's own settings (#110)
 const { project, write, starter, CONTRACT } = await import(`${F}/test/helpers.ts`);
 const { loadHarness, useFakeWorker } = await import(`${F}/test/harness/fake-pi.ts`);
 const { startFlow, RESOLVED } = await import(`${F}/flow.ts`);

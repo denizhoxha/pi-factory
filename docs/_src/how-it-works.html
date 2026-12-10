@@ -81,6 +81,7 @@
   <li>Every acceptance test runs on the reference. A test that fails on a correct-looking product is probably wrong, or the contract can be read two ways. Either way you hear about it now.</li>
   <li>The harness plants small bugs in the reference, one at a time: a flipped comparison, an off-by-one, a swapped constant. This is known as mutation testing. For each bug the tests run again. At least 80% of the planted bugs must make some test fail.</li>
 </ol>
+<p>Bugs are planted only in the product's own code. Folders that hold other people's code or built output are left out: <code>node_modules</code>, <code>vendor</code>, <code>third_party</code>, <code>bower_components</code>, <code>dist</code>, <code>build</code> and files named <code>*.min.js</code>. A line longer than 2,000 characters or a file larger than 1 MB is not read either, and the result names what was left out. If pi ends while the check runs, the next start says the check was interrupted, and you run it again.</p>
 <p>The reference is thrown away afterwards. The workers who later build the real product never see it.</p>
 <p>In the example project this stage took five rounds. It found three wrong tests, and a group of tests that would have let a product with a broken "is it solved?" check pass. One round was lost to a fault in the harness itself, since fixed.</p>
 

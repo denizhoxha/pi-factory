@@ -81,6 +81,43 @@ export function parseSource(src: unknown, root: string): { url: string; tag: str
   return { url, tag: m[2] };
 }
 
+/** The <where> of a source when it is a folder on this machine (not a URL, an ssh address or a host), else "". */
+export function sourceFolder(src: unknown): string {
+  const where = /^git:([^#\s]+)#[^#\s]+$/.exec(String(src))?.[1] || "";
+  return /^[a-z][a-z0-9+.-]*:\/\//i.test(where) || /^git@/.test(where) || /^[a-z0-9.-]+\.[a-z]{2,}\//i.test(where) ? "" : where;
+}
+
+/** The tag `/factory adapt publish` gives a pack (#110): the id and the version, so one repository can hold several packs. */
+export const packTag = (id: string, version: string) => `${id}-v${version}`;
+/**
+ * The version a tag names for the pack `id` (#110): `acme-v1.1.0` (as publish writes it), `v1.1.0` or `1.1.0`. A tag
+ * that names another pack, or no version, gives null. Read from the text alone: nothing is fetched.
+ */
+export function tagVersion(tag: string, id: string): string | null {
+  const m = /^(?:(.+)-)?v?(\d+\.\d+\.\d+)$/.exec(tag);
+  return m && (m[1] === undefined || m[1] === id) ? m[2] : null;
+}
+/** The version a source's tag names for `id`, or null. */
+export const sourceVersion = (src: unknown, id: string): string | null => { const s = parseSource(src, "/"); return s ? tagVersion(s.tag, id) : null; };
+/** Is version `a` higher than `b`? Both x.y.z. */
+export function newerThan(a: string, b: string): boolean {
+  const [x, y] = [a, b].map((v) => v.split(".").map(Number));
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
+  return false;
+}
+/**
+ * The packs of a flow's chain for which a known source points at a higher version (#110). Only the sources' own text is
+ * compared, so planning can say "acme 1.1.0 is available" without a network call.
+ */
+export function newerPacks(chain: string[], sources: Record<string, string>): { id: string; have: string; version: string; source: string }[] {
+  const out: { id: string; have: string; version: string; source: string }[] = [];
+  for (const ref of chain) {
+    const r = parseRef(ref); const v = r && sources[r.id] ? sourceVersion(sources[r.id], r.id) : null;
+    if (r && v && newerThan(v, r.version)) out.push({ id: r.id, have: r.version, version: v, source: sources[r.id] });
+  }
+  return out;
+}
+
 /** Faults of a pack folder: its manifest, its agreement with its flow.json, the files it names. */
 export function packFaults(dir: string): string[] {
   const m = readJson(join(dir, PACK)); const f = readJson(join(dir, "flow.json"));
@@ -177,6 +214,30 @@ export function installPacks(root: string, ref: string, sources: Record<string, 
     cur = now.m.extends; compatible = true;
   }
   return { faults, installed };
+}
+
+/**
+ * Installs the chain of `ref` only when it ends at the flow `base` (#110): the person's default flow is made for new
+ * products or for changes, and it must not land in a project it does not fit. The chain is put together in a scratch
+ * folder first; its packs are copied into the project only when it fits. `end` is the id of the flow the chain ends at.
+ */
+export function installIfEndsAt(root: string, ref: string, base: string, sources: Record<string, string> = {}, git: Git = runGit, shippedDir = FLOWS): { faults: string[]; installed: string[]; end: string } {
+  const scratch = mkdtempSync(join(tmpdir(), "pf-default-"));
+  try {
+    if (existsSync(join(root, INSTALLED_FLOWS))) cpSync(join(root, INSTALLED_FLOWS), join(scratch, INSTALLED_FLOWS), { recursive: true });
+    const got = installPacks(scratch, ref, sources, git, shippedDir);
+    let end = ""; const seen = new Set<string>();
+    for (let cur = parseRef(ref); cur && !seen.has(cur.id); ) {
+      seen.add(cur.id);
+      const f: any = readJson(join(scratch, INSTALLED_FLOWS, cur.id, "flow.json")) || readJson(join(shippedDir, cur.id, "flow.json"));
+      if (!f) break;
+      end = cur.id; cur = parseRef(f.extends);
+    }
+    if (got.faults.length || end !== base) return { faults: got.faults, installed: [], end };
+    mkdirSync(join(root, INSTALLED_FLOWS), { recursive: true });
+    for (const id of got.installed) { rmSync(join(root, INSTALLED_FLOWS, id), { recursive: true, force: true }); cpSync(join(scratch, INSTALLED_FLOWS, id), join(root, INSTALLED_FLOWS, id), { recursive: true }); }
+    return { faults: [], installed: got.installed, end };
+  } finally { rmSync(scratch, { recursive: true, force: true }); }
 }
 
 const minor = (v: string) => String(v).split(".").slice(0, 2).join(".");
