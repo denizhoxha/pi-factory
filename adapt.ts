@@ -14,6 +14,12 @@
  * copied in, a web page is saved as readable text, a file or folder is copied. A source that gave next to nothing stops
  * the run before any model is called.
  *
+ * The read session may ask the person (#109). It runs headless, so it cannot wait for an answer: it ends its answer with
+ * a `## Questions` section, the harness stops at the step "questions", the person answers in the window or with
+ * `/factory adapt answer`, the harness keeps the answers in factory/adapt/answers.json, and the read session runs again
+ * with the answers in its prompt. The person can also change the mapping themselves (editMapping): the harness writes
+ * their lines to MAPPING.md and checks them as it checks the model's.
+ *
  * Adapt is not a planning flow: it makes a pack, not a product, so the core stages that every planning flow must keep
  * (contract, tests, test check, plan, approve) do not apply to it. Its steps are fixed in code, here and in index.ts.
  */
@@ -31,6 +37,8 @@ import { RULES } from "./rules.ts";
 export const ADAPT_DIR = "factory/adapt";
 export const MAPPING = `${ADAPT_DIR}/MAPPING.md`;
 export const SOURCES = `${ADAPT_DIR}/sources`;
+/** What the person answered to the read session's questions (#109). Written by the harness only. */
+export const ANSWERS = `${ADAPT_DIR}/answers.json`;
 export const ADAPT_STATE = `${ADAPT_DIR}/state.json`;
 /** Where the generated pack is drafted, before the person approves it. */
 export const draftDir = (id: string) => `${ADAPT_DIR}/pack/${id}`;
@@ -38,7 +46,7 @@ export const draftDir = (id: string) => `${ADAPT_DIR}/pack/${id}`;
 export const ADAPT_VERSION = "1.0.0";
 /** Rounds of fixes the generator gets before the person is asked. */
 export const MAX_ROUNDS = 3;
-export const STEPS = ["read", "mapping", "generate", "validate", "approve", "pinned"] as const;
+export const STEPS = ["sources", "read", "questions", "mapping", "generate", "validate", "approve", "pinned"] as const;
 export type Step = (typeof STEPS)[number];
 
 /** `/factory adapt <id> <link…>`: the new pack's id, and where to read. Returns why not, when it cannot be. */
@@ -46,10 +54,28 @@ export function parseAdapt(args: string, shipped = FLOWS): { id: string; links: 
   const [id, ...links] = args.trim().split(/\s+/).filter(Boolean);
   const usage = "use /factory adapt <pack id> <link or file> [more links…], for example /factory adapt acme-bmad https://docs.bmad-method.org/ docs/how-we-ship.md";
   if (!id || !links.length) return { error: usage };
-  if (!parseRef(`${id}@${ADAPT_VERSION}`) || /[./:]/.test(id)) return { error: `"${id}" is not a pack id: lower-case letters, digits and dashes. ${usage}` };
-  // A pack must not share an id with one pi-factory ships: it would be confused with it (bug #70).
-  if (existsSync(join(shipped, id))) return { error: `"${id}" is a flow pi-factory ships. Give the adapted pack an id of its own, for example acme-${id}` };
+  const no = idFault(id, shipped);
+  if (no) return { error: no === notAnId(id) ? `${no} ${usage}` : no };
   return { id, links };
+}
+const notAnId = (id: string) => `"${id}" is not a pack id: lower-case letters, digits and dashes.`;
+/** Why this cannot be the id of an adapted pack, or "". The terminal and the window's form use the same check (#109). */
+export function idFault(id: string, shipped = FLOWS): string {
+  if (!parseRef(`${id}@${ADAPT_VERSION}`) || /[./:]/.test(id)) return notAnId(id);
+  // A pack must not share an id with one pi-factory ships: it would be confused with it (bug #70).
+  if (existsSync(join(shipped, id))) return `"${id}" is a flow pi-factory ships. Give the adapted pack an id of its own, for example acme-${id}`;
+  return "";
+}
+/** The kinds of source adapt understands, in one line, for the window's form. */
+export const SOURCE_KINDS = "a link to a git repository (GitHub, GitLab, Bitbucket or any link that ends with .git; also a branch, folder or file in it), a link to a web page, or a file or folder of this project";
+/**
+ * The window's start form (#109): the pack id and one source per row. Empty rows are left out and a source named twice
+ * is read once. `faults` says what is wrong, by field; empty: the run can start.
+ */
+export function adaptForm(id: string, links: string[], shipped = FLOWS): { id: string; links: string[]; faults: { id?: string; links?: string } } {
+  const name = id.trim(); const rows = [...new Set(links.map((l) => l.trim()).filter(Boolean))];
+  const no = name ? idFault(name, shipped) : "Give the pack an id: lower-case letters, digits and dashes, for example acme-bmad.";
+  return { id: name, links: rows, faults: { ...(no ? { id: no } : {}), ...(rows.length ? {} : { links: `Name at least one source: ${SOURCE_KINDS}.` }) } };
 }
 
 /** What a link is, decided from its text alone, before anything is read (#108). */
@@ -128,6 +154,41 @@ export function mappingFaults(text: string): string[] {
   }
   return p;
 }
+/** MAPPING.md from its three lists (#109): what the person edited in the window, written by the harness. A line is one line. */
+export function mappingText(id: string, m: { covered?: unknown; notCovered?: unknown; refused?: unknown }): string {
+  const lines = (x: unknown) => (Array.isArray(x) ? x : []).map((l) => String(l).replace(/\s+/g, " ").trim().replace(/^[-*]\s+/, "")).filter(Boolean).map((l) => `- ${l}\n`).join("");
+  return `# Mapping for ${id}\n\n## Covered\n${lines(m.covered)}\n## Not covered\n${lines(m.notCovered)}\n## Refused\n${lines(m.refused)}`;
+}
+
+/** One question of the read session to the person (#109): the answers to choose from, the one the model recommends, and what the person said. */
+export type Question = { question: string; options: string[]; recommended: string; answer?: string; by?: "person" | "recommendation" };
+/** Rounds of questions the read session gets, and questions in one round. After that it decides and says what it assumed. */
+export const QUESTION_ROUNDS = 2;
+export const MAX_QUESTIONS = 5;
+/**
+ * Splits the read session's answer into the mapping and its `## Questions` section. A question is a `### …` heading or
+ * a numbered line; the bullet lines under it are its answers (four at most), and the one marked "(recommended)", or
+ * else the first, is the model's recommendation. A question without answers can still be answered in the person's words.
+ */
+export function splitQuestions(text: string): { mapping: string; questions: Question[] } {
+  const m = /^##\s+Questions\s*$/im.exec(text);
+  if (!m) return { mapping: text, questions: [] };
+  const rest = text.slice(m.index + m[0].length); const end = rest.search(/^##\s/m);
+  const questions: Question[] = [];
+  for (const raw of (end < 0 ? rest : rest.slice(0, end)).split("\n")) {
+    const l = raw.trim().replace(/\*\*/g, ""); const q = /^(?:###\s+|\d+[.)]\s+)(\S.*)$/.exec(l); const o = /^[-*]\s+(\S.*)$/.exec(l); const last = questions.at(-1);
+    if (q) questions.push({ question: q[1], options: [], recommended: "" });
+    else if (o && last && last.options.length < 4) {
+      const label = o[1].replace(/\s*\(recommended\)\s*$/i, "");
+      last.options.push(label); if (label !== o[1] && !last.recommended) last.recommended = label;
+    }
+  }
+  for (const q of questions) q.recommended ||= q.options[0] || "";
+  return { mapping: text.slice(0, m.index) + (end < 0 ? "" : rest.slice(end)), questions: questions.slice(0, MAX_QUESTIONS) };
+}
+/** The questions as text, for the terminal: each with its number, its answers by number, the recommendation marked, and the answer given. */
+export const questionsText = (qs: Question[]) => qs.map((q, i) => `${i + 1}. ${q.question}\n${q.options.map((o, n) => `   ${n + 1}) ${o}${o === q.recommended ? " (recommended)" : ""}\n`).join("")}${q.answer === undefined ? "" : `   answered: ${q.answer}\n`}`).join("");
+
 /** The refused steps, for the approval view: what was asked, the rule, and what the pack does instead. */
 export function refusedItems(text: string): { step: string; rule: string; title: string; instead: string }[] {
   return section(text, "Refused").map((e) => {
@@ -158,6 +219,10 @@ export type AdaptSource = {
 export type AdaptState = {
   id: string; links: string[]; hosts: string[]; step: Step; round: number; faults: string[];
   sources: AdaptSource[];
+  /** The questions of the read session that wait for the person (step "questions"), and how many rounds of questions were asked (#109). */
+  questions?: Question[]; asked?: number;
+  /** When this run was started: its sessions are the adapt sessions since then. */
+  started?: string;
   /** Set once the draft passed: what it changes from standard, the flows it is made of, and the hash of what passed. */
   changes?: string[]; chain?: string[]; sha256?: string; at: string;
 };
@@ -345,15 +410,55 @@ export const keysText = () => [
 const sourcesText = (s: AdaptState) => s.sources.map((x) => `- ${x.file} (${[sourceLabel(x), `from ${x.link}`].filter(Boolean).join(", ")})${x.hint ? `. ${x.hint}` : ""}`).join("\n");
 const faultsText = (f: string[]) => (f.length ? `\n\nYour last answer was refused by the engine. Fix exactly this:\n- ${f.join("\n- ")}\n` : "");
 
+const readAnswers = (root: string): (Question & { round: number })[] => readJson(join(root, ANSWERS)) || [];
+/** Keeps the answers of this round of questions in answers.json, after those of the rounds before. */
+function saveAnswers(root: string, s: AdaptState) {
+  const now = s.questions!.filter((q) => q.answer !== undefined).map((q) => ({ round: s.asked!, ...q }));
+  writeFileSync(join(root, ANSWERS), JSON.stringify([...readAnswers(root).filter((a) => a.round !== s.asked), ...now], null, 1) + "\n");
+}
+/** The person's answers for the read session's prompt, and, once the rounds of questions are used up, that it may ask no more. */
+const answersText = (root: string, asked: number) => {
+  const a = readAnswers(root).map((x) => `- ${x.question} — ${x.answer}${x.by === "recommendation" ? " (your recommendation: the person left it to you)" : ""}`);
+  return (a.length ? `\n\nYou asked the person, and these are the answers. They decide: write the mapping by them, and do not ask the same thing again.\n${a.join("\n")}\n` : "")
+    + (asked < QUESTION_ROUNDS ? "" : "\n\nYou may not ask more questions now: leave out the Questions section. Where something is still unclear, decide, and say in that line what you assumed.\n");
+};
+/**
+ * `/factory adapt answer <n> <choice or text>`, or a click in the window: the person's answer to question `n` (from 1).
+ * A number picks that answer of the question; anything else is the answer in the person's own words.
+ */
+export function answerAdapt(root: string, n: number, text: string): AdaptState | { error: string } {
+  const s = readAdapt(root); const qs = (s?.step === "questions" && s.questions) || [];
+  if (!s || !qs.length) return { error: "adapt has no question waiting for an answer" };
+  const q = qs[n - 1]; const t = text.trim();
+  if (!q || !t) return { error: `use /factory adapt answer <question 1 to ${qs.length}> <the number of an answer, or your own words>` };
+  q.answer = (/^[1-4]$/.test(t) && q.options[+t - 1]) || t; q.by = "person";
+  saveAnswers(root, s); save(root, s);
+  return s;
+}
+/** `/factory adapt skip`: every question without an answer gets the model's own recommendation, and is recorded as that. */
+export function skipQuestions(root: string): AdaptState | { error: string } {
+  const s = readAdapt(root);
+  if (s?.step !== "questions") return { error: "adapt has no question waiting for an answer" };
+  for (const q of s.questions!) if (q.answer === undefined) Object.assign(q, { answer: q.recommended || "decide yourself, and say what you assumed", by: "recommendation" });
+  saveAnswers(root, s); save(root, s);
+  return s;
+}
+
 /** The read step: a read-only session writes the mapping as its answer; the harness saves it and the engine checks it. */
 async function readStep(root: string, s: AdaptState, deps: AdaptDeps) {
-  let faults: string[] = [];
+  let faults: string[] = []; const asked = s.asked || 0;
   for (let round = 1; round <= MAX_ROUNDS; round++) {
-    s.step = "read"; s.round = round; save(root, s, deps);
-    const r = await deps.agent(deps.prompt("adapt-read.md", { id: s.id, sources: sourcesText(s), hosts: s.hosts.join(", ") || "none", rules: rulesText(), keys: keysText(), faults: faultsText(faults) }), { label: "adapt-read", hosts: s.hosts });
-    const text = r.text.slice(Math.max(0, r.text.search(/^#/m)));
+    s.step = "read"; s.round = round; delete s.questions; save(root, s, deps);
+    const r = await deps.agent(deps.prompt("adapt-read.md", { id: s.id, sources: sourcesText(s), hosts: s.hosts.join(", ") || "none", rules: rulesText(), keys: keysText(), faults: answersText(root, asked) + faultsText(faults) }), { label: "adapt-read", hosts: s.hosts });
+    // The answer is the mapping, and after it the questions the session has for the person (#109).
+    const { mapping: text, questions } = splitQuestions(r.text.slice(Math.max(0, r.text.search(/^#/m))));
     writeFileSync(join(root, MAPPING), text.trim() + "\n");
-    faults = r.code === 0 ? mappingFaults(text) : [`the read session ended with exit ${r.code}`];
+    if (r.code === 0 && questions.length && asked < QUESTION_ROUNDS) {
+      Object.assign(s, { step: "questions", questions, asked: asked + 1, faults: [] }); save(root, s, deps);
+      deps.log("adapt-questions", { round: asked + 1, questions: questions.map((q) => q.question) });
+      return false;
+    }
+    faults =r.code === 0 ? mappingFaults(text) : [`the read session ended with exit ${r.code}`];
     deps.log("adapt-mapping", { round, ok: !faults.length, faults: faults.length ? faults : undefined });
     if (!faults.length) return true;
   }
@@ -381,9 +486,9 @@ async function buildStep(root: string, s: AdaptState, deps: AdaptDeps) {
 
 /** `/factory adapt <id> <links…>`: collect the sources, read, then generate and validate. Ends at "approve" or with faults. */
 export async function runAdapt(root: string, id: string, links: string[], deps: AdaptDeps): Promise<AdaptState> {
-  const s: AdaptState = { id, links, hosts: hostsOf(links), step: "read", round: 0, faults: [], sources: [], at: "" };
+  const s: AdaptState = { id, links, hosts: hostsOf(links), step: "sources", round: 0, faults: [], sources: [], started: new Date().toISOString(), at: "" };
   rmSync(join(root, ADAPT_DIR), { recursive: true, force: true });
-  deps.log("adapt-start", { id, links, hosts: s.hosts });
+  deps.log("adapt-start", { id, links, hosts: s.hosts }); save(root, s, deps);
   const c = await collectSources(root, links, deps.fetchText, deps.git); s.sources = c.sources;
   if (c.faults.length) { s.faults = c.faults; save(root, s, deps); return s; }
   return (await readStep(root, s, deps)) ? (await buildStep(root, s, deps), s) : s;
@@ -396,7 +501,16 @@ export async function runAdapt(root: string, id: string, links: string[], deps: 
 export async function continueAdapt(root: string, deps: AdaptDeps): Promise<AdaptState | { error: string }> {
   const s = readAdapt(root);
   if (!s) return { error: "nothing to continue: start with /factory adapt <pack id> <links…>" };
-  if (s.step === "read") return runAdapt(root, s.id, s.links, deps);   // the sources could not be read, or the session was cut off
+  if (s.step === "sources" || s.step === "read") return runAdapt(root, s.id, s.links, deps);   // the sources could not be read, or the session was cut off
+  if (s.step === "questions") {
+    const open = s.questions!.filter((q) => q.answer === undefined).length;
+    if (open) return { error: `${open} question${open === 1 ? " has" : "s have"} no answer yet: /factory adapt answer <question> <the number of an answer, or your own words>, or /factory adapt skip to use the recommendations` };
+    // The mapping was written as if the recommendations were chosen. When the person chose nothing else and it passes, it
+    // stands; otherwise the read session writes it again, with the answers.
+    const stands = s.questions!.every((q) => q.by === "recommendation") && !mappingFaults(readFileSync(join(root, MAPPING), "utf8")).length;
+    if (!stands) return (await readStep(root, s, deps)) ? (await buildStep(root, s, deps), s) : s;
+    s.step = "mapping"; delete s.questions;
+  }
   if (s.step === "mapping") {
     const faults = existsSync(join(root, MAPPING)) ? mappingFaults(readFileSync(join(root, MAPPING), "utf8")) : [`${MAPPING} is missing`];
     if (faults.length) { s.faults = faults; save(root, s, deps); return s; }
@@ -407,6 +521,22 @@ export async function continueAdapt(root: string, deps: AdaptDeps): Promise<Adap
     s.faults = v.faults;
   } else return { error: s.step === "approve" ? "the pack is ready: approve it with /factory adapt approve" : `nothing to continue (${s.step})` };
   await buildStep(root, s, deps); return s;
+}
+
+/**
+ * The person changed the mapping in the window (#109): the harness writes their three lists to MAPPING.md and checks
+ * them as it checks the model's. A mapping that passes goes on to the pack: after a change the pack is written again
+ * from the new mapping, because the pack that was there carries the old one. Nothing changed at approval: the pack stands.
+ */
+export async function editMapping(root: string, m: { covered?: unknown; notCovered?: unknown; refused?: unknown }, deps: AdaptDeps): Promise<AdaptState | { error: string }> {
+  const s = readAdapt(root);
+  if (!s || !["mapping", "validate", "approve"].includes(s.step)) return { error: "the mapping can be changed once adapt stopped at the mapping, at the pack's check or at approval" };
+  const file = join(root, MAPPING); const text = mappingText(s.id, m); const old = existsSync(file) ? readFileSync(file, "utf8") : "";
+  if (s.step !== "mapping" && SECTIONS.every((x) => section(old, x).join("\n") === section(text, x).join("\n"))) return s.step === "approve" ? s : continueAdapt(root, deps);
+  writeFileSync(file, text);
+  deps.log("adapt-mapping-edited", { by: "human", covered: section(text, "Covered").length, notCovered: section(text, "Not covered").length, refused: section(text, "Refused").length });
+  Object.assign(s, { step: "mapping", faults: [], changes: undefined, chain: undefined, sha256: undefined }); save(root, s, deps);
+  return continueAdapt(root, deps);
 }
 
 /**
@@ -464,7 +594,11 @@ export function pinAdapted(root: string): string {
 export function adaptView(root: string) {
   const s = readAdapt(root); if (!s) return null;
   const text = existsSync(join(root, MAPPING)) ? readFileSync(join(root, MAPPING), "utf8") : "";
-  return { ...s, sources: (s.sources || []).map((x) => ({ ...x, read: sourceLabel(x) })), ref: `${s.id}@${ADAPT_VERSION}`, covered: section(text, "Covered"), notCovered: section(text, "Not covered"), refused: refusedItems(text) };
+  // A run older than #109 kept a source that could not be read under "read", before any round.
+  const step: Step = s.step === "read" && !s.round && s.faults.length ? "sources" : s.step;
+  return { ...s, step, sources: (s.sources || []).map((x) => ({ ...x, read: sourceLabel(x) })), ref: `${s.id}@${ADAPT_VERSION}`, covered: section(text, "Covered"), notCovered: section(text, "Not covered"), refused: refusedItems(text),
+    // The Refused lines as they are written, for the window's editor; and where the run waits for the person ("" while it has nothing to decide).
+    refusedLines: section(text, "Refused"), stop: s.faults.length || step === "questions" || step === "approve" || step === "pinned" ? step : "" };
 }
 
 const NETWORK = /^(?:sudo\s+|env\s+|command\s+|exec\s+)*(wget|nc|ncat|netcat|ssh|scp|sftp|rsync|ftp|telnet|socat|http|https|xh|aria2c|lynx|w3m|links)\b/;
