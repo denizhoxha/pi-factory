@@ -4,6 +4,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tryoutFaults } from "./tryout.ts";
+import { downloadFaults } from "./downloads.ts";
 import { pipelineOf } from "./build.ts";
 import { milestoneGraph, stageGraph } from "./graph.ts";
 import { type Flow, INSTALLED_FLOWS, RESOLVED, cmd, flowFor, flowPipeline, projectFlow } from "./flow.ts";
@@ -227,7 +228,7 @@ export const CHECKS: Record<string, Check> = {
   } },
   // The plan's bundles are copied into tools/bundle/ now, so what the human approves is what the run will use.
   "plan-bundles": { about: "The plan's bundles exist and are copied into tools/bundle/", run: ({ root }) => installBundles(root, planJson(root), catalog()) },
-  "plan-valid": { about: "plan.json is valid: milestones, gates, steps, files, pipeline, capabilities", run: ({ root }) => validatePlan(root) },
+  "plan-valid": { about: "plan.json is valid: milestones, gates, steps, files, pipeline, capabilities, downloads", run: ({ root }) => validatePlan(root) },
   // A built-in bundle is tested in pi-factory's CI; a bundle from elsewhere proves its examples here, before approval.
   "bundle-self-test": { about: "Every bundle from outside pi-factory passes its own examples", ifClean: true, run: async ({ root, exec }) => {
     const p: string[] = [];
@@ -315,6 +316,7 @@ export function validatePlan(root: string): string[] {
   }
   p.push(...capabilityFaults(plan, root));
   p.push(...worktreeLinkFaults(plan));
+  p.push(...downloadFaults(plan));
   if (plan.tryout !== undefined) p.push(...tryoutFaults(plan.tryout));
   for (const c of ["lint", "gates"]) if (!plan.commands?.[c]) p.push(`plan.json "commands" lost the starter command "${c}"`);
   if (existsSync(join(root, "tools"))) for (const k of ["approved", "locked"]) if (!(plan[k] || []).includes("tools/**")) p.push(`"${k}" must include tools/** (the linter and command scripts are part of what you approve)`);

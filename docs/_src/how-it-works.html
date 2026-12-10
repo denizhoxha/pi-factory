@@ -137,6 +137,22 @@ Allowed directions: ui → api, api → data. Go through the api layer instead.<
   <li><b>Commands.</b> A worker may run only what is on an allow-list: basic shell commands, read-only git, <code>npm test</code> and <code>npm run</code>, and whatever your plan's gates and named commands use. Everything else is refused, with a reason that tells the worker to report the problem instead of trying another way.</li>
   <li><b>Rules of the plan.</b> For example "no network, no new dependencies", each with a sentence that says what to do instead.</li>
 </ul>
+<h3 id="downloads">A file from outside: declared in the plan, fetched by the harness</h3>
+<p>Sometimes the contract names a file that somebody else wrote: a library kept in the repository, a font, a data file. No session has a network, so no model can fetch it. The plan declares it instead:</p>
+<pre>"downloads": [
+  { "url": "https://registry.npmjs.org/three/-/three-0.150.1.tgz",
+    "unpack": "package/build/three.module.js",
+    "to": "vendor/three.module.js" }
+]</pre>
+<ul>
+  <li><b>You approve it.</b> The Approval tab lists every download: the address, and where the file goes. The plan check refuses an address that is not https, and a place outside the project or under <code>factory/</code>, <code>tools/</code> or <code>.git</code>.</li>
+  <li><b>The harness fetches it.</b> At the start of a run, before any worker starts, code fetches every declared file that is missing. A file may be 50 MB at most. With <code>unpack</code> it takes that one file out of a <code>.tgz</code> archive. The files are part of the first commit of the run, so every worktree has them.</li>
+  <li><b>The hash is checked.</b> If the plan gives a <code>sha256</code>, the file must have it. If it gives none, the harness records the hash at the first fetch in <code>factory/downloads.json</code>. A later fetch of the same address that gives another file stops the run.</li>
+  <li><b>Nothing is half done.</b> If one fetch fails or one hash is wrong, the run does not start and no file is written. The message names the address and the reason.</li>
+  <li><b>Nobody changes it.</b> A downloaded file is other people's code. No session can write it, and no session can write <code>factory/downloads.json</code>. The test check plants no bugs in it.</li>
+</ul>
+<p>The test check's reference worker gets the same files in its temporary folder, when the plan is already written. In the standard flow the test check comes before the plan, so on the first pass the plan declares no downloads yet.</p>
+<p>The starter rule <code>no-network</code> refuses the commands that reach the network or add a dependency: <code>curl</code>, <code>wget</code>, <code>git clone</code>, <code>npm install</code>, <code>npm pack</code>, <code>npx</code>, <code>pip install</code> and others like them. Its reason tells the model to declare the file in the plan's downloads.</p>
 <div class="warn"><b>Not a sandbox</b>These checks stop honest mistakes. They are not a security boundary against a model that is trying to get out. If you need isolation, run pi inside a container.</div>
 <p><b>What else a worker has.</b> Nothing you installed in pi. Every session the factory starts (workers, reviewers, fixers, the checker) runs with pi's <code>--no-extensions --no-skills --no-prompt-templates</code>, so it has pi's built-in tools and pi-factory, and the same plan behaves the same on another machine. To give a session more, name it in the plan's <code>capabilities</code>, by role or by pipeline stage: a skill or extension by its path in the project, an MCP server by its name in <code>factory/mcp.json</code>. You approve that list with the plan, and the files it names are locked with it.</p>
 <pre>"capabilities": {

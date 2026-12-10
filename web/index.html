@@ -1552,7 +1552,10 @@ function renderViewNow() {
           Click a document's name to read it first.</div>`
       : `<div class="now-box you"><b>Revision ${(S.revision || 1) + 1}: changed since revision ${S.revision || 1}, which you approved</b>A run cannot start until you approve this revision. The exact lines are below.<ul>${S.approvals.problems.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>`;
     const how = `<div class="bcard" style="margin-top:10px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px"><span class="note" style="margin:0">Pipeline</span><span>${pipelineLine()}</span>
-      <span class="note" style="margin:0">Limits</span><span>${limitsLine()}</span>${flowLine()}<span></span><span><a class="open" data-planctl="pipeline">Pipeline tab →</a> · <a class="open" data-planctl="limits">Limits in the plan →</a></span></div>`;
+      <span class="note" style="margin:0">Limits</span><span>${limitsLine()}</span>${flowLine()}<span></span><span><a class="open" data-planctl="pipeline">Pipeline tab →</a> · <a class="open" data-planctl="limits">Limits in the plan →</a></span></div>` +
+      // The plan's downloads (downloads.ts): the harness fetches exactly these at the start of a run, no session does.
+      ((V.downloads || []).length ? `<div class="bcard" style="margin-top:10px"><span class="note" style="margin:0">Downloads · ${V.downloads.length}. The harness fetches these at the start of a run, at most 50 MB each. No session downloads anything, and none can change these files.</span>
+        ${V.downloads.map((x) => `<div style="margin-top:4px"><code>${esc(x.url)}</code>${x.unpack ? ` <span class="note" style="margin:0">(only <code>${esc(x.unpack)}</code>)</span>` : ''} <span style="opacity:.5">→</span> <code>${esc(x.to)}</code> <span class="pill ${x.pinned ? 'green' : 'grey'}" title="${esc(x.sha256)}">${x.pinned ? 'sha256 pinned' : x.sha256 ? `hash recorded at first fetch: ${esc(x.sha256.slice(0, 12))}` : 'hash recorded at first fetch'}</span></div>`).join('')}</div>` : '');
     // The flow's planning sign-offs (#113) come before the approval: each is a card here, and the answers given are listed.
     const soDue = SO().filter((x) => x.when === 'planning'), soGiven = ((S.signoffs && S.signoffs.given) || []).filter((x) => x.when === 'planning');
     const soHtml = soDue.map(signoffCard).join('') + (soGiven.length ? `<div class="bcard"><span class="note" style="margin:0">Sign-offs on record</span>${soGiven.map((x) => `<div><span class="pill ${x.decision === 'approve' ? 'green' : 'red'}">${esc(x.title)}</span> ${esc(x.line)}</div>`).join('')}</div>` : '');
@@ -1575,7 +1578,7 @@ function renderViewNow() {
     document.querySelectorAll('[data-cmd]').forEach((b) => (b.onclick = () => { const name = b.dataset.cmd; busy = 'cmd:' + name; renderView(); send({ type: 'command', name, args: cache['args:' + name] || '' }); }));
   } else {
     v.innerHTML = `<table>${S.events.slice().reverse().map((e) => {
-      const cls = e.event === 'gate' ? (e.pass ? 'green' : 'red') : /blocked|regulated|lock|budget|lint|fault|refused|hook-failed/.test(e.event) ? 'amber' : e.event === 'worker' ? (e.verdict === 'done' ? 'green' : 'amber') : /approved|run|fanout|checker/.test(e.event) ? 'blue' : 'grey';
+      const cls = e.event === 'gate' ? (e.pass ? 'green' : 'red') : /blocked|regulated|lock|budget|lint|fault|refused|hook-failed|download-failed/.test(e.event) ? 'amber' : e.event === 'worker' ? (e.verdict === 'done' ? 'green' : 'amber') : /approved|run|fanout|checker/.test(e.event) ? 'blue' : 'grey';
       const what = e.event === 'worker' ? `worker ${e.milestone}/${e.step}: ${e.verdict}` : e.event === 'gate' ? `${e.pass ? '✓' : '✗'} gate ${e.milestone}${e.attempt ? ` (attempt ${e.attempt})` : e.by === 'harness-scan' ? ' (scan)' : ''}` : `${e.event}${e.milestone ? ' ' + e.milestone : ''}`;
       return `<tr><td class="t">${esc(e.at.slice(11, 19))}</td><td><span class="pill ${cls}">${esc(what)}</span></td><td>${esc(e.text)}</td></tr>`;
     }).join('')}</table>`;
