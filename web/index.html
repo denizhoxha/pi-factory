@@ -476,7 +476,7 @@ function renderNow() {
 
   // Before there is a plan, the build tabs have nothing to show: leave them out.
   const lightNow = S.planning && S.planning.active && S.planning.light;
-  const tabs = [['start', S.hasPlan || (S.planning && S.planning.active) ? 'New task' : 'Start'], ...(lightNow ? [['light', 'Light plan']] : []), ...(S.planning && S.planning.active && S.planning.stage === 'testcheck' ? [['testcheck', 'Test check']] : []), ['chat', 'Chat'], ['docs', 'Documents'], ['flow', 'Flow'],
+  const tabs = [['start', S.hasPlan || (S.planning && S.planning.active) ? 'New task' : 'Start'], ...(lightNow ? [['light', 'Light plan']] : []), ...(S.planning && S.planning.active && (S.planning.stage === 'testcheck' || (S.planning.testcheck && S.planning.testcheck.accepted)) ? [['testcheck', 'Test check']] : []), ['chat', 'Chat'], ['docs', 'Documents'], ['flow', 'Flow'],
     ...(S.hasPlan ? [['build', 'Build'], ...(S.tryout ? [['try', 'Try it']] : []), ['gate', 'Gate output'], ['diff', 'Code diff'], ['approval', 'Approval'], ['commands', 'Commands']] : []),
     ['metrics', 'Metrics'], ['pipeline', 'Pipeline'], ['prompts', 'Prompts'], ['log', 'Log']];
   if (!tabs.some(([k]) => k === tab)) tab = lightNow ? 'light' : 'chat';
@@ -822,7 +822,7 @@ function renderPlanning() {
   const FV = S.flowView || { stages: [], changes: [], chain: [] };
   const KIND = { ask: 'pi asks you', agent: 'an agent works', command: 'a command runs', human: 'you decide' };
   const sv = (id) => FV.stages.find((x) => x.id === id);
-  const stageRow = (s, k) => { const v = sv(s.id); return `<div class="stage ${k < i || !P.active ? 'done' : k === i ? 'now' : ''}" title="${v ? esc(stageTip(v)) : ''}"><span>${k < i || !P.active ? '✓' : k + 1}</span><span>${esc(s.title)}${v ? `<span class="kind">${KIND[v.kind] || v.kind}${v.from ? ' · added by ' + esc(v.from) : ''}</span>` : ''}</span></div>`; };
+  const stageRow = (s, k) => { const v = sv(s.id); return `<div class="stage ${k < i || !P.active ? 'done' : k === i ? 'now' : ''}" title="${v ? esc(stageTip(v)) : ''}"><span>${k < i || !P.active ? '✓' : k + 1}</span><span>${esc(s.title)}${s.id === 'testcheck' ? tcTag(tc) : ''}${v ? `<span class="kind">${KIND[v.kind] || v.kind}${v.from ? ' · added by ' + esc(v.from) : ''}</span>` : ''}</span></div>`; };
   // The stages already accepted fold into one line, so the current stage and what it needs stay near the top (#91). A click unfolds them.
   // The steps to come fold the same way when there are more than two.
   const nDone = P.active ? Math.max(0, i) : S.stages.length, nNext = P.active ? S.stages.length - i - 1 : 0;
@@ -836,7 +836,7 @@ function renderPlanning() {
   if (P.active && P.stage === 'testcheck') {
     { const V = tcVerdict();
       body = `<div class="now-box ${V.cls}" style="margin-top:6px"><b>${V.title}</b><div class="note" style="margin:2px 0 0">${V.short}</div></div>`;
-      act = `<div class="row">${V.act ? `<button class="primary" data-tc="${V.act}" ${V.busy ? 'disabled' : ''}>${V.label}</button>` : ''}<button data-tc="open">${V.kind === 'running' ? 'Show progress' : 'Show the result'}</button>
+      act = `<div class="row">${V.act ? `<button class="primary" data-tc="${V.act}" ${V.busy ? 'disabled' : ''}>${V.label}</button>` : ''}<button data-tc="open">${V.kind === 'running' ? 'Show progress' : 'Show the result'}</button>${tcCanAccept() ? `<button data-tc="accept" ${V.busy ? 'disabled' : ''}>Accept ${tc.rate}% and go on</button>` : ''}
         <button data-tc="skip" ${(P.quick && P.quick.state === 'running') || V.kind === 'running' ? 'disabled' : ''}>Skip this check</button></div>`; }
     const q = P.quick;
     if (q && q.state === 'running') body = `<p class="note">⟳ Quick check: reading the tests for any that cannot pass…</p>` + body;
@@ -992,10 +992,11 @@ function updateChat() {
 // ---------- Test the tests: one verdict, one next step, shown in the left column (short) and on its own page (full) ----------
 function tcLiveView(tc) {
       const a = (S.agents || []).filter((x) => x.label === 'reference' && !x.ended).pop();
-      const step = /^building/.test(tc.state) ? 0 : /tests/.test(tc.state) ? 1 : 2;
+      const step = /^building/.test(tc.state) ? 0 : /slow tests/.test(tc.state) ? 3 : /tests/.test(tc.state) ? 1 : 2;
       const secs = tc.startedAt ? Math.max(0, Math.round((Date.now() - tc.startedAt) / 1000)) : a ? a.seconds : 0;
       const dur = (s) => (s >= 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${s} s`);
-      const names = ['A fresh worker builds a reference from the contract alone, in a temp folder', 'Every test runs against the reference', 'Small bugs are planted in the reference; the tests must catch each one'];
+      const names = [tc.kept ? 'The reference of the round before is used again: the contract has not changed' : 'A fresh worker builds a reference from the contract alone, outside the project', 'Every fast test runs against the reference', 'Small bugs are planted in the lines the fast tests run; the tests must catch each one',
+        ...(step === 3 ? ['A few bugs are planted in the other lines; the slow tests run for them (not counted in the rate)'] : [])];
       const detail = step === 0 ? (a ? `Now: ${esc(a.now || 'starting')} · ${a.turns || 0} turn${a.turns === 1 ? '' : 's'}, ${fmtTok(a.tokensOut || 0)} tokens` : 'Starting the worker') + ` · stops after ${tc.limitMin || 20} min at the latest`
         : step === 1 ? (tc.total ? `${tc.done} of ${tc.total} test files run` : '') : tc.total !== undefined ? `${tc.done} of ${tc.total} bugs tried, ${tc.killed} caught` : '';
       const recent = step === 0 && a && (a.lines || []).length ? `<pre class="note" style="margin:4px 0 0;white-space:pre-wrap">${esc(a.lines.slice(-4).join('\n'))}</pre>` : '';
@@ -1007,6 +1008,9 @@ function tcVerdict() {
   const P = S.planning || {}, tc = P.testcheck, st = S.tcStamp, busy = !!S.working;
   const hm = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const wait = busy ? ' pi is working right now (see Chat); the button unlocks when it has finished.' : '';
+  const need = (tc && tc.required) || 80;
+  if (tc && tc.accepted) { const a = tc.accepted; return { kind: 'accepted', cls: 'wait', title: `Accepted at ${a.rate}%: ${a.killed} of ${a.mutants} planted bugs caught`, short: `Accepted by ${esc(a.user)} on ${esc(a.at.slice(0, 10))}.`,
+    long: `The tests caught ${a.rate}% of the planted bugs; ${need}% was needed. ${esc(a.user)} read the result and accepted it on ${esc(a.at.slice(0, 10))}${a.note ? `, with the note: “${esc(a.note)}”` : ''}. This is recorded, and the approval shows it with the bugs no test noticed.`, act: '', label: '', busy }; }
   if (tc && tc.state) return { kind: 'running', cls: 'wait', title: '⟳ The test check is running', short: 'Nothing needs you until it ends.', long: '', act: '', label: '', busy };
   if (!tc || tc.mutants === undefined) return { kind: 'none', cls: 'you', title: 'The tests have not been checked yet', short: 'Next: run the check. It takes a few minutes.',
     long: 'A fresh worker builds the product from the contract alone. Then small bugs are planted in that version, and your tests must notice them. This is the only place where the tests themselves get tested.' + wait, act: 'run', label: 'Run test check', busy };
@@ -1014,29 +1018,57 @@ function tcVerdict() {
     long: `The check was measured at ${hm(st.at)}. <code>${esc(st.file.replace('factory/', ''))}</code> changed at ${hm(st.changed)}, after it. The numbers below describe the old version. <b>Your next step: run the check again</b> to measure the new one.` + wait, act: 'run', label: 'Run again', busy };
   const n = (tc.failing || []).length;
   if (n) return { kind: 'failing', cls: 'you', title: `${n} test${n === 1 ? '' : 's'} fail${n === 1 ? 's' : ''} on a correct-looking product`, short: 'Probably the test is wrong. Next: let pi look at it.',
-    long: `A worker built the product from the contract alone, and ${n === 1 ? 'this test still fails' : 'these tests still fail'} on it. That almost always means the test is wrong; sometimes the contract can be read two ways. Nothing is broken in your project. <b>Your next step: hand it to pi.</b> pi must say which one is wrong, fix it, and ask you before it changes the contract. Afterwards this page tells you to run the check again.` + wait, act: 'fix', label: n === 1 ? 'Ask pi to fix this test' : 'Ask pi to fix these tests', busy };
-  if (!tc.mutants) return { kind: 'empty', cls: 'you', title: 'No bugs could be planted', short: 'No product script was found in the reference. Next: run again.', long: 'All tests passed on the reference, but the check found no product script to plant bugs in. <b>Your next step: run the check again.</b>' + wait, act: 'run', label: 'Run again', busy };
+    long: (tc.reference && tc.reference.kept ? `This round used the reference of round ${tc.reference.round} again. If you think the reference is wrong and not the test, click <b>New reference</b>. ` : '') + `A worker built the product from the contract alone, and ${n === 1 ? 'this test still fails' : 'these tests still fail'} on it. That almost always means the test is wrong; sometimes the contract can be read two ways. Nothing is broken in your project. <b>Your next step: hand it to pi.</b> pi must say which one is wrong, fix it, and ask you before it changes the contract. Afterwards this page tells you to run the check again.` + wait, act: 'fix', label: n === 1 ? 'Ask pi to fix this test' : 'Ask pi to fix these tests', busy };
+  if (!tc.mutants) return { kind: 'empty', cls: 'you', title: 'No bugs could be planted', short: 'The fast tests run no code a bug could be planted in. Next: run again.', long: 'All tests passed on the reference, but the check found no line that the fast tests run and that it could change. <b>Your next step: run the check again.</b>' + wait, act: 'run', label: 'Run again', busy };
   const missed = tc.mutants - tc.killed;
-  if (!tc.ok) return { kind: 'gaps', cls: 'you', title: `The tests miss ${missed} of ${tc.mutants} planted bugs`, short: `${tc.rate}% caught, 80% needed. Next: ask pi for sharper tests.`,
-    long: `All tests pass on the reference. Then ${tc.mutants} small bugs were planted in it, one at a time, and ${missed} of them went unnoticed: ${tc.rate}% caught, 80% needed. A product with such a bug would pass your tests. <b>Your next step: ask pi for tests that catch them.</b> Afterwards this page tells you to run the check again.` + wait, act: 'surv', label: 'Ask pi to close the gaps', busy };
-  return { kind: 'ok', cls: 'wait', title: `✓ The tests hold: ${tc.killed} of ${tc.mutants} planted bugs caught`, short: `${tc.rate}% caught, 80% needed. Next: go on to the plan.`,
-    long: `All tests pass on the reference, and ${tc.rate}% of the planted bugs were noticed (80% needed). <b>Your next step: go on to the plan.</b>` + wait, act: 'next', label: 'Next stage: Plan', busy };
+  if (!tc.ok) return { kind: 'gaps', cls: 'you', title: `The tests miss ${missed} of ${tc.mutants} planted bugs`, short: `${tc.rate}% caught, ${need}% needed. Next: ask pi for sharper tests${tcCanAccept() ? ', or accept this rate' : ''}.`,
+    long: `All tests pass on the reference. Then ${tc.mutants} small bugs were planted in it, one at a time, and ${missed} of them went unnoticed: ${tc.rate}% caught, ${need}% needed. A product with such a bug would pass your tests. <b>Your next step: ask pi for tests that catch them.</b> Afterwards this page tells you to run the check again.${tcCanAccept() ? ' If you have read the bugs below and this is enough for this product, you can accept the rate instead; the approval will show it.' : ''}` + wait, act: 'surv', label: 'Ask pi to close the gaps', busy };
+  return { kind: 'ok', cls: 'wait', title: `✓ The tests hold: ${tc.killed} of ${tc.mutants} planted bugs caught`, short: `${tc.rate}% caught, ${need}% needed. Next: go on to the plan.`,
+    long: `All tests pass on the reference, and ${tc.rate}% of the planted bugs were noticed (${need}% needed). <b>Your next step: go on to the plan.</b>` + wait, act: 'next', label: 'Next stage: Plan', busy };
 }
 const tcDo = {
   open: () => { tab = 'testcheck'; render(); },
   run: () => { tab = 'testcheck'; send({ type: 'testcheck' }); render(); },
   next: () => { tab = 'chat'; send({ type: 'stage-next' }); },
   skip: () => { cache.skipAsk = true; render(); },
+  fresh: () => { tab = 'testcheck'; send({ type: 'testcheck', fresh: true }); render(); },
+  accept: () => { cache.acceptAsk = true; cache.acceptFault = ''; tab = 'testcheck'; render(); },
+  acceptNo: () => { cache.acceptAsk = false; render(); },
+  acceptYes: () => { cache.acceptAsk = false; tab = 'chat'; send({ type: 'testcheck-accept', note: cache.acceptNote || '' }); cache.acceptNote = ''; render(); },
   fix: () => { const tc = S.planning.testcheck; tab = 'chat'; send({ type: 'chat', text: 'The test check had a fresh worker build the product from the contract alone, and these acceptance tests fail on that reference:\n- ' + tc.failing.join('\n- ') + (tc.verdict ? '\n\nWhat the worker reported:\n' + tc.verdict.trim() : '') + '\n\nFor each one, say in one or two lines whether the test or the contract is wrong, then fix it with the smallest change. Do not weaken a test that is right. Do not write analysis scripts for this. Where the contract must change, ask me first with ask_human.' }); render(); },
   surv: () => { const tc = S.planning.testcheck; tab = 'chat'; send({ type: 'chat', text: 'The mutation check planted these small bugs in a reference implementation and no acceptance test failed. Add or sharpen tests so each one is caught. Do not weaken any test.\n- ' + tc.survivors.join('\n- ') }); render(); },
 };
-const bindTc = () => document.querySelectorAll('[data-tc]').forEach((b) => (b.onclick = () => { const f = tcDo[b.dataset.tc]; if (f) f(); }));
-function renderTestcheck(v) {
-  const P = S.planning || {}, tc = P.testcheck, V = tcVerdict(), st = S.tcStamp;
+const bindTc = () => { document.querySelectorAll('[data-tc]').forEach((b) => (b.onclick = () => { const f = tcDo[b.dataset.tc]; if (f) f(); })); const n = document.getElementById('tcNote'); if (n) n.oninput = () => (cache.acceptNote = n.value); };
+/** Whether the person may accept the rate of the last round (#121): a finished round with a rate, under the required one and not under the floor, and not out of date. */
+function tcCanAccept() {
+  const P = S.planning || {}, tc = P.testcheck, st = S.tcStamp, floor = (S.tcSettings || {}).acceptFloor;
+  return !!(P.active && P.stage === 'testcheck' && tc && !tc.state && !tc.interrupted && !tc.accepted && tc.mutants && !(tc.failing || []).length && !tc.ok && tc.rate >= (floor === undefined ? 30 : floor) && !(st && st.at && st.changed > st.at + 2000));
+}
+/** How the test check ended, next to its name in the stage list: accepted at a rate, or skipped. A check that passed says nothing. */
+const tcTag = (tc) => (tc && tc.accepted ? `<span class="kind warn">accepted at ${tc.accepted.rate}%</span>` : tc && tc.skipped ? '<span class="kind">skipped</span>' : '');
+const tcSurvivor = (x) => { const m = /^(\S+?):(\d+) (.+?) — (.*)$/.exec(x); return m ? { file: m[1], line: m[2], change: m[3], code: m[4] } : { file: '', line: '', change: '', code: x }; };
+/** The accepted rate with the bugs no test noticed, for the Approval tab (#121). */
+function tcAcceptedCard() {
+  const a = S.planning && S.planning.testcheck && S.planning.testcheck.accepted; if (!a) return '';
+  const slow = (a.slow && a.slow.survivors) || [];
+  return `<div class="bcard" style="margin-top:10px"><b>Test check: ${a.rate}% of ${a.mutants} planted bugs caught, accepted by ${esc(a.user)} on ${esc(a.at.slice(0, 10))}</b>
+    <div class="note" style="margin:2px 0 4px">The tests did not reach the required rate. A person read the result and accepted it${a.note ? `, with the note: “${esc(a.note)}”` : ''}. No test noticed these planted bugs:</div>
+    <ul style="margin:0 0 0 18px">${a.survivors.map((x) => `<li><code>${esc(x)}</code></li>`).join('')}${slow.map((x) => `<li><code>${esc(x)}</code> <span class="note">in code only the slow tests reach</span></li>`).join('')}</ul></div>`;
+}
+function testcheckHtml() {
+  const P = S.planning || {}, tc = P.testcheck, V = tcVerdict(), st = S.tcStamp, need = (tc && tc.required) || (S.tcSettings || {}).required || 80, here = P.stage === 'testcheck';
   const hm = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const btn = (act, label, primary) => `<button ${primary ? 'class="primary"' : ''} data-tc="${act}" ${V.busy || V.kind === 'running' ? 'disabled' : ''}>${label}</button>`;
   let html = `<div class="now-box ${V.cls}" style="margin-top:0"><b style="font-size:15px">${V.title}</b>${V.kind === 'running' ? tcLiveView(tc) : `<div style="margin-top:4px;max-width:760px">${V.long}</div>`}
-    <div class="row" style="margin-top:10px">${V.act ? btn(V.act, V.label, true) : ''}${V.kind !== 'running' && V.kind !== 'none' && V.act !== 'run' ? btn('run', 'Run the check again') : ''}</div></div>`;
+    <div class="row" style="margin-top:10px">${V.act ? btn(V.act, V.label, true) : ''}${here && V.kind !== 'running' && V.kind !== 'none' && V.act !== 'run' ? btn('run', 'Run the check again') : ''}${tcCanAccept() ? btn('accept', `Accept ${tc.rate}% and go on`) : ''}${here && tc && !tc.state && tc.reference ? `<button data-tc="fresh" ${V.busy ? 'disabled' : ''} title="Builds a new reference and plants new bugs. The rate then does not compare with the rounds before.">New reference</button>` : ''}</div>
+    ${cache.acceptFault ? `<p class="warn" style="margin:8px 0 0">Not accepted: ${esc(cache.acceptFault)}</p>` : ''}</div>`;
+  if (cache.acceptAsk && tcCanAccept()) { const sv = tc.survivors || [], sl = (tc.slow && tc.slow.survivors) || [];
+    html += `<div class="now-box you" style="margin-top:10px"><b>Accept ${tc.rate}% and go on?</b>
+      <div style="margin-top:4px;max-width:760px">The tests caught ${tc.killed} of ${tc.mutants} planted bugs: ${tc.rate}%, and ${need}% is needed. No test noticed ${sv.length === 1 ? 'this bug' : `these ${sv.length} bugs`}:</div>
+      <ul style="margin:4px 0 0 18px">${sv.map((x) => `<li><code>${esc(x)}</code></li>`).join('')}${sl.map((x) => `<li><code>${esc(x)}</code> <span class="note">in code only the slow tests reach</span></li>`).join('')}</ul>
+      <div class="note" style="margin:6px 0">Your acceptance is recorded with your user name, and the approval shows it with these bugs. Nothing more is asked of pi; the Plan stage starts.</div>
+      <textarea id="tcNote" rows="2" style="width:100%;max-width:760px" placeholder="Why this is enough (optional)">${esc(cache.acceptNote || '')}</textarea>
+      <div class="row" style="margin-top:8px"><button class="primary" data-tc="acceptYes" ${V.busy ? 'disabled' : ''}>Accept ${tc.rate}% and go on</button><button data-tc="acceptNo">Cancel</button></div></div>`; }
   if (tc && !tc.state && tc.mutants !== undefined) {
     const fails = (tc.failing || []).map((x) => { const i = x.indexOf(': '); const file = i > 0 ? x.slice(0, i).replace(/ fails on the reference$/, '') : ''; const rest = i > 0 ? x.slice(i + 2) : x;
       return { file, items: rest.split(' | ').map((t) => { const m = /^\s*(?:FAIL|not ok|✗)\s*(.*?)(?:\s--\s(.*))?$/.exec(t); return m ? { name: m[1], msg: m[2] || '' } : { name: t, msg: '' }; }) }; });
@@ -1045,19 +1077,28 @@ function renderTestcheck(v) {
     if (fails.length && tc.verdict && tc.verdict.trim()) { const rep = tc.verdict.trim(); const blocked = rep.split('\n').filter((l) => /^\s*BLOCKED:/.test(l)).map((l) => l.replace(/^\s*BLOCKED:\s*/, ''));
       html += `<h2 style="margin-top:16px">Why, according to the worker that built the reference</h2><div class="now-box" style="margin-top:6px;max-width:820px">${blocked.length ? `<ul style="margin:0 0 0 18px">${blocked.map((l) => `<li style="margin-bottom:6px">${md(l)}</li>`).join('')}</ul>` : ''}
         ${blocked.length ? `<details style="margin-top:6px"><summary class="note" style="cursor:pointer">The worker's full report</summary><div style="white-space:pre-wrap;margin-top:6px">${esc(rep)}</div></details>` : `<div style="white-space:pre-wrap">${esc(rep)}</div>`}</div>`; }
-    const surv = (tc.survivors || []).map((x) => { const m = /^(\S+?):(\d+) (.+?) — (.*)$/.exec(x); return m ? { file: m[1], line: m[2], change: m[3], code: m[4] } : { file: '', line: '', change: '', code: x }; });
-    if (surv.length) html += `<h2 style="margin-top:16px">Planted bugs no test noticed</h2><div class="note" style="margin:0 0 6px">Each row is one small change made to the reference. Every test still passed with it. The reference is thrown away, so the line numbers are only there to explain the kind of bug.</div>
-      <table class="mt"><thead><tr><th>Where</th><th>What was changed</th><th>The line</th></tr></thead><tbody>${surv.map((s) => `<tr><td>${esc(s.file)}${s.line ? ':' + s.line : ''}</td><td><code>${esc(s.change)}</code></td><td><code>${esc(s.code)}</code></td></tr>`).join('')}</tbody></table>`;
+    // Two kinds (#120): bugs in lines the fast tests run count for the rate; bugs only the slow tests could reach do not.
+    const surv = [...(tc.survivors || []).map((x) => ({ ...tcSurvivor(x), kind: tc.reach === 'all' ? 'counts' : 'the fast tests run this line: counts' })), ...((tc.slow && tc.slow.survivors) || []).map((x) => ({ ...tcSurvivor(x), kind: 'only slow tests reach this line: not counted' }))];
+    if (surv.length) html += `<h2 style="margin-top:16px">Planted bugs no test noticed</h2><div class="note" style="margin:0 0 6px">Each row is one small change made to the reference. Every test still passed with it. You never see the reference, so the line numbers are only there to explain the kind of bug.</div>
+      <table class="mt"><thead><tr><th>Where</th><th>What was changed</th><th>The line</th><th>Kind</th></tr></thead><tbody>${surv.map((s) => `<tr><td>${esc(s.file)}${s.line ? ':' + s.line : ''}</td><td><code>${esc(s.change)}</code></td><td><code>${esc(s.code)}</code></td><td>${s.kind}</td></tr>`).join('')}</tbody></table>`;
+    const unr = tc.unreached || [];
+    if (unr.length) html += `<h2 style="margin-top:16px">Not checked by planted bugs</h2><div class="note" style="margin:0 0 6px">Reached only by slow tests or by no test: no fast test runs these lines, so no bug planted there counts for the rate.</div>
+      <table class="mt"><thead><tr><th>File</th><th>Code lines no fast test runs</th></tr></thead><tbody>${unr.map((u) => `<tr><td>${esc(u.file)}</td><td>${u.missed === u.lines ? `all ${u.lines}` : `${u.missed} of ${u.lines}`}</td></tr>`).join('')}</tbody></table>`;
     html += `<h2 style="margin-top:16px">This round in numbers</h2><table class="mt"><tbody>
       <tr><td style="width:220px">Measured</td><td>${st && st.at ? `${hm(st.at)}${st.changed > st.at + 2000 ? ' · <span class="warn">out of date</span>' : ' · the contract and the tests have not changed since'}` : 'unknown'}</td></tr>
-      <tr><td>Reference build</td><td>${tc.failing.length ? '<span class="warn">tests fail on it</span>' : 'all tests pass on it'} · ${fmtTok(tc.tokensOut || 0)} tokens · ${tc.minutes || 0} min</td></tr>
-      <tr><td>Planted bugs caught</td><td>${tc.failing.length ? 'not run: every test must pass on the reference first' : !tc.mutants ? 'none could be planted' : `<b>${tc.killed} of ${tc.mutants}</b> (${tc.rate}%, needs 80%)`}</td></tr></tbody></table>`;
+      <tr><td>Reference</td><td>${tc.failing.length ? '<span class="warn">tests fail on it</span>' : 'all fast tests pass on it'} · ${tc.reference && tc.reference.kept ? `the same as in round ${tc.reference.round}: the same bugs were planted, so the rates compare` : `built in this round · ${fmtTok(tc.tokensOut || 0)} tokens · ${tc.minutes || 0} min`}</td></tr>
+      <tr><td>Planted bugs caught</td><td>${tc.failing.length ? 'not run: every test must pass on the reference first' : !tc.mutants ? 'none could be planted' : `<b>${tc.killed} of ${tc.mutants}</b> (${tc.rate}%, needs ${need}%)${tc.reach === 'coverage' ? ' · planted in lines the fast tests run' : tc.reach === 'all' ? ' · planted in every file: no product file was seen running in the fast tests' : ''}`}</td></tr>
+      ${tc.slow ? `<tr><td>Slow tests</td><td>${tc.slow.mutants ? `caught ${tc.slow.killed} of ${tc.slow.mutants} bugs planted in lines the fast tests do not run` : ''}${tc.slow.note ? `${tc.slow.mutants ? ' · ' : ''}${esc(tc.slow.note)}` : ''} · not counted in the rate</td></tr>` : ''}
+      ${tc.accepted ? `<tr><td>Accepted</td><td>${tc.accepted.rate}% accepted by ${esc(tc.accepted.user)} on ${esc(tc.accepted.at.slice(0, 10))}${tc.accepted.note ? ` · “${esc(tc.accepted.note)}”` : ''}</td></tr>` : ''}</tbody></table>`;
   }
   const runs = S.tcRuns || [];
-  if (runs.length) html += `<h2 style="margin-top:16px">Rounds so far</h2><div class="note" style="margin:0 0 6px">Several rounds are normal: each one builds a new reference and finds what the last one could not.</div>
-    <table class="mt"><thead><tr><th>Round</th><th>Ended</th><th>Result</th></tr></thead><tbody>${runs.map((r, i) => `<tr><td>${i + 1}</td><td>${hm(Date.parse(r.at))}</td><td>${r.ok ? `✓ passed: ${r.rate}% of ${r.mutants} planted bugs caught` : r.failing ? `<span class="warn">${r.failing} test${r.failing === 1 ? '' : 's'} failed on the reference</span>` : !r.mutants ? 'no bugs could be planted' : `<span class="warn">${r.rate}% of ${r.mutants} planted bugs caught, 80% needed</span>`}</td></tr>`).join('')}</tbody></table>`;
-  html += `<h2 style="margin-top:16px">How this check works</h2><ol style="margin:4px 0 0 18px;max-width:760px"><li>A fresh worker builds a reference version of the product from the contract alone, in a temp folder.</li><li>Every acceptance test runs against that reference. A test that fails here is suspect.</li><li>Small bugs are planted in the reference, one at a time. The tests must notice at least 80% of them.</li></ol><p class="note">The reference is thrown away afterwards; the builder never sees it.</p>`;
-  v.innerHTML = `<div style="flex:0 0 auto">${html}</div>`; linkDocs(v); bindTc();
+  if (runs.length) html += `<h2 style="margin-top:16px">Rounds so far</h2><div class="note" style="margin:0 0 6px">Several rounds are normal. While the contract is the same, a round uses the reference of the round before and plants the same bugs, so its rate compares with that round. A new reference means other bugs: that rate does not compare.</div>
+    <table class="mt"><thead><tr><th>Round</th><th>Ended</th><th>Reference</th><th>Result</th></tr></thead><tbody>${runs.map((r, i) => `<tr><td>${r.round || i + 1}</td><td>${hm(Date.parse(r.at))}</td><td>${r.reference === 'same' ? `same as round ${r.refRound}` : 'new'}</td><td>${r.ok ? `✓ passed: ${r.rate}% of ${r.mutants} planted bugs caught` : r.failing ? `<span class="warn">${r.failing} test${r.failing === 1 ? '' : 's'} failed on the reference</span>` : !r.mutants ? 'no bugs could be planted' : `<span class="warn">${r.rate}% of ${r.mutants} planted bugs caught, ${r.required || 80}% needed</span>`}${r.slow && r.slow.mutants ? ` · slow tests: ${r.slow.killed} of ${r.slow.mutants}` : ''}</td></tr>`).join('')}</tbody></table>`;
+  html += `<h2 style="margin-top:16px">How this check works</h2><ol style="margin:4px 0 0 18px;max-width:760px"><li>A fresh worker builds a reference version of the product from the contract alone, outside the project.</li><li>Every fast acceptance test runs against that reference. A test that fails here is suspect.</li><li>Small bugs are planted in the reference, one at a time, in lines the fast tests run. The tests must notice at least ${need}% of them.</li><li>Tests marked <code>// @slow</code> get up to ${(S.tcSettings || {}).slowBugs === undefined ? 6 : S.tcSettings.slowBugs} bugs of their own, in the lines no fast test runs. That result is shown apart and does not change the rate.</li></ol><p class="note">The reference is kept outside the project for the next round while the contract stays the same, and deleted when you leave this stage; the builder never sees it.</p>`;
+  return html;
+}
+function renderTestcheck(v) {
+  v.innerHTML = `<div style="flex:0 0 auto">${testcheckHtml()}</div>`; linkDocs(v); bindTc();
 }
 // ---------- Try it: the harness starts the built product; you or an agent check it before anything is merged ----------
 /** What the state of the try-out means and what to do next. One place decides it. */
@@ -1556,7 +1597,7 @@ function renderViewNow() {
     // The flow's planning sign-offs (#113) come before the approval: each is a card here, and the answers given are listed.
     const soDue = SO().filter((x) => x.when === 'planning'), soGiven = ((S.signoffs && S.signoffs.given) || []).filter((x) => x.when === 'planning');
     const soHtml = soDue.map(signoffCard).join('') + (soGiven.length ? `<div class="bcard"><span class="note" style="margin:0">Sign-offs on record</span>${soGiven.map((x) => `<div><span class="pill ${x.decision === 'approve' ? 'green' : 'red'}">${esc(x.title)}</span> ${esc(x.line)}</div>`).join('')}</div>` : '');
-    v.innerHTML = head + (soHtml ? `<div style="margin-top:10px">${soHtml}</div>` : '') + (S.approvals.ok ? '' : `<div class="row" style="margin:10px 0"><button class="primary" id="bConfirm" ${d && !soDue.length ? '' : 'disabled'}>${first ? `Approve and lock ${nDocs}` : `Approve revision ${(S.revision || 1) + 1}`}</button>${confirming ? '<button id="bCancel">Not now</button>' : ''}${soDue.length ? '<span class="note" style="margin:0">Answer the sign-off above first.</span>' : ''}</div>`) +
+    v.innerHTML = head + tcAcceptedCard() + (soHtml ? `<div style="margin-top:10px">${soHtml}</div>` : '') + (S.approvals.ok ? '' : `<div class="row" style="margin:10px 0"><button class="primary" id="bConfirm" ${d && !soDue.length ? '' : 'disabled'}>${first ? `Approve and lock ${nDocs}` : `Approve revision ${(S.revision || 1) + 1}`}</button>${confirming ? '<button id="bCancel">Not now</button>' : ''}${soDue.length ? '<span class="note" style="margin:0">Answer the sign-off above first.</span>' : ''}</div>`) +
       (d ? `<div style="margin-top:6px">${table}${!first && d.text.trim() ? `<p class="note"><b>What changed since your approval</b></p>${diffHtml(d.text)}` : ''}</div>` : '<p class="note">Loading…</p>') +
       `<h2 style="margin-top:14px">How it will be built</h2><p class="note">Two parts of the plan that are easy to overlook: what each milestone must pass, and what the build may spend.</p>` + how;
     linkDocs(v); wireSignoffs();
@@ -2217,6 +2258,7 @@ window.__factory = (msg) => {
   if (msg.planFault !== undefined) cache.planFault = msg.planFault;
   // A sign-off that was recorded takes what was typed with it; one that was refused keeps it, with the reason.
   if (msg.signoffFault !== undefined) { cache.signoffFault = msg.signoffFault; if (!msg.signoffFault) for (const k of Object.keys(cache)) if (k.startsWith('so:')) delete cache[k]; }
+  if (msg.acceptFault !== undefined) cache.acceptFault = msg.acceptFault;
   if (msg.adaptPublish) cache.adaptPublish = msg.adaptPublish;
   if (msg.done) busy = '';
   if (msg.done && cache.checking) { cache.checking = false; cache.checkedAt = new Date().toLocaleTimeString(); }

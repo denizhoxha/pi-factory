@@ -44,6 +44,8 @@ export function loadPage(state: Record<string, unknown>) {
   const one = (sel: string, n = 0) => { const e = find(sel)[n]; if (!e) throw new Error(`loadPage: nothing drawn matches ${sel}`); return e; };
   return {
     sent, run, draw, find,
+    /** Draws another part of the page: `expr` is an expression of the page's script that gives HTML, `wire` wires it. Until the next draw, `text()` and the clicks are about it. */
+    view: (expr: string, wire = "") => { drawn = run(expr); parse(drawn); if (wire) run(wire); return drawn; },
     /** The card as it was drawn last, without the left panel's pointer; `mini()` is that pointer. */
     html: () => drawn.split("<!-- left panel -->")[0], mini: () => drawn.split("<!-- left panel -->")[1],
     /** The same without tags, for reading what the person reads. */

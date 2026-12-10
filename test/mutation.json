@@ -16,7 +16,8 @@
     "planning.ts": {
       "tests": [
         "test/unit/planning.test.ts",
-        "test/unit/flows.test.ts"
+        "test/unit/flows.test.ts",
+        "test/unit/testcheck.test.ts"
       ],
       "score": 91
     },
