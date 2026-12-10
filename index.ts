@@ -16,7 +16,7 @@ import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { APPROVED_COPY, SNAPSHOTS, approvalView, buildHtml, buildState, docsFor, projectStageDocs, readDoc, runAlive, snapshot, snapshotNames } from "./ui.ts";
-import { CHECKS, PLANNING, STAGES, type StageId, packPrompt, promptPath, checkLight, checkStage, deriveWaves, nextRequirement, flowPreview, isSlow, listMutants, promptList, PROMPTS, reviewRounds, TOOLS, sourceFiles, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinks } from "./planning.ts";
+import { CHECKS, PLANNING, STAGES, type StageId, packPrompt, promptPath, checkLight, checkStage, deriveWaves, nextRequirement, flowPreview, isSlow, listMutants, clearStaleChecks, promptList, PROMPTS, reviewRounds, TOOLS, sourceFiles, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinks } from "./planning.ts";
 import { mkdtempSync, renameSync } from "node:fs";
 import { analyze, signalsText } from "./metrics.ts";
 import { families, fileHistory, forgetProject, snapshotDb, stats, syncDb, trend, whereSession } from "./db.ts";
@@ -33,10 +33,12 @@ import { BASE, BUILTIN, bundleView, catalogText, parseRef, starterKeys, withBund
 import { type Rec, type StageDef, STAGE_TEMPLATES, buildView, gatePassCount, healthSignals, pipelineOf, readRecs, saveRec } from "./build.ts";
 import { flowView, layersFor, refusalView } from "./flowview.ts";
 import { mayWrite, restoreOutside, snapshot as guardTree } from "./treeguard.ts";
-import { adaptView, continueAdapt, fetchBlock, parseAdapt, pinAdapted, readAdapt, runAdapt, type AdaptDeps, type AdaptState } from "./adapt.ts";
-import { type Command, type Flow, type FlowStage, HOOK_EVENTS, INSTALLED_FLOWS, MODE_FLOWS, PROJECT_FLOW, RESOLVED, type Signoff, type SignoffField, cmd as asCommand, flowPipeline, projectFlow, projectRaw, startFlow, validateFlow } from "./flow.ts";
+import { adaptView, continueAdapt, fetchBlock, nextVersion, parseAdapt, pinAdapted, readAdapt, refOf, runAdapt, sourcesRead, type AdaptDeps, type AdaptState } from "./adapt.ts";
+import { type Command, type Flow, type FlowStage, HOOK_EVENTS, INSTALLED_FLOWS, MODE_FLOWS, PROJECT_FLOW, RESOLVED, type Signoff, type SignoffField, askFlowText, cmd as asCommand, faultsWithFiles, flowBrief, flowFileOf, flowPick, flowPipeline, projectFlow, projectRaw, startFlow, validateFlow } from "./flow.ts";
+import { installIfEndsAt, installPacks, installedPack, newerPacks, newerThan, sourceVersion, testPacks } from "./packs.ts";
+import { adaptedPacks, publish, publishPlan, publishPreview, publishedText } from "./publish.ts";
+import { addUserSource, flowOrigin, knownSources, readUserConfig, setUserDefault, sourcesText, userConfigFile, userOffers } from "./userconfig.ts";
 import { SIGNOFFS, type Shown, type SignoffRecord, answerFaults, answerLine, cleanFields, diffStat, isSignoffFile, lastAnswer, osUser, parseAnswer, readSignoffs, recordSignoff, sha256, signoffsAt, splitWords, stands, writeJson } from "./signoff.ts";
-import { installPacks, testPacks } from "./packs.ts";
 import { type StageState, blockedBy, limiter, milestoneGraph, nextInLine, readyToStart, stageGraph, stagesReady } from "./graph.ts";
 
 /** `needs`: steps of the same milestone that must finish first. `check`: a command that tells whether this step alone is done. */
@@ -369,6 +371,10 @@ export default async function (pi: any) {
     hasPlan: !!plan, planning, tcStamp: tcStamp(), tcRuns: planning?.active && planning.stage === "testcheck" ? readEvents(root).filter((e) => e.event === "testcheck" && e.ok !== undefined).slice(-12).map((e) => ({ at: e.at, ok: !!e.ok, rate: e.rate || 0, mutants: e.mutants || 0, failing: e.failing || 0 })) : [], revision: readEvents(root).filter((e) => e.event === "approved").length, ideaDraft, gateWatch, triage, light: lightView(),
     build: plan ? buildView(root, plan, { running, current, working, agents, branch, gateWatch, mainId: session.id, awaiting, cap: capNow(), inFlight: [...inFlight], flow: existsSync(abs(RESOLVED)) ? projectFlow(root, modeNow()) : null }) : null,
     flowView: windowFlow(), flowRefused, adapt: adaptView(root), adapting, signoffs: signoffView(),
+    // The flows this project can plan with, for the picker next to "Start planning" (#111), by planning mode.
+    // The flows the person's settings name a source for are listed too, and their default flow is shown first (#110).
+    flowPick: planning?.active ? null : (() => { const u = readUserConfig(); const user = { offers: userOffers(u), defaultFlow: u.defaultFlow };
+      return { new: flowPick(root, "new", standardChosen(), undefined, user), change: flowPick(root, "change", standardChosen(), undefined, user) }; })(),
     pipelineEditable: !running, stageTemplates: Object.values(STAGE_TEMPLATES).map((t) => { const sc = t.kind === "command" ? (String(t.run || "").match(/\btools\/[\w./-]+/) || [])[0] : ""; return sc && !existsSync(abs(sc)) ? { ...t, missing: sc } : t; }), pipeline: plan ? pipelineNow() : [],
     agents: agents.filter((a) => a.role !== "main").slice(-12).map((a) => ({ ...a, task: undefined, seconds: Math.round(((a.ended || Date.now()) - a.started) / 1000) })), changed: changedSinceAccepted(), tests: testFiles(root), product: productFiles(),
     exists: Object.fromEntries(["factory/draft/DECISIONS.md", "factory/CONTRACT.md", "factory/plan.json", "factory/IMPROVEMENTS.md", DISCOVERY, TESTS, CHANGE].map((f) => [f, existsSync(abs(f))])), session, sessions: sessionList(), question: pending ? { id: pending.id, question: pending.question, options: pending.options, recommended: pending.recommended } : null, flow: plan ? flowPreview(plan) : null, bundles: plan ? bundleView(root, plan) : [], stages: projectFlow(root, modeNow()).stages.map((st) => ({ id: st.id, title: st.title, prompt: st.prompt })), flowRef: planning?.flow || plan?.flow || MODE_FLOWS[modeNow()], mode: modeNow(), repo: repoInfo ? { ...repoInfo, tracked: repoInfo.tracked.length } : null, chat: chat.slice(-200), working, awaiting,
@@ -728,6 +734,8 @@ export default async function (pi: any) {
         else if (msg.type === "signoff") { const no = await answerSignoff(ctx, msg); if (no) ctx.ui.notify(`factory: ${no}`, "warning"); pushState({ done: true, signoffFault: no }); }
         else if (msg.type === "adapt-approve") { const no = pinCheck(); if (no) ctx.ui.notify(`factory: ${no}`, "error"); else approveAdapt(ctx); }
         else if (msg.type === "adapt-next") await adaptCommand("next", ctx);
+        // Publish (#110): the first message asks what would happen, the second (`go`) is the person's yes.
+        else if (msg.type === "adapt-publish") pushState({ adaptPublish: await publishFromWindow(String(msg.target || "").trim(), msg.go === true, msg.push === true, ctx) });
       } catch (e: any) { ctx.ui.notify(`factory window: ${e?.message || e}`, "error"); pushState({ done: true }); }
     });
     ctx.ui.notify("factory: window opened", "info");
@@ -737,10 +745,14 @@ export default async function (pi: any) {
     if (running && !WORKER_FILES && !READ_ONLY) { running = false; for (const p of procs) { try { p.kill("SIGTERM"); } catch { /* gone */ } } saveMain(); rmSync(abs("factory/.run.lock"), { force: true }); try { log("stop", { reason: "pi was closed", turns, tokensIn, tokensOut }); } catch { /* no folder */ } } clearInterval(winTimer); try { win?.close(); } catch { /* already closed */ } win = null; });
   const tail = (s: string, n = 40) => s.split("\n").slice(-n).join("\n");
 
+  /** How many test checks this process is running now: their "running" state on disk is real, not left over (#112). */
+  let checking = 0;
   function loadPlan(cwd: string) {
     root = cwd;
     try { plan = existsSync(join(root, PLAN)) ? wholePlan(withBundles(JSON.parse(readFileSync(join(root, PLAN), "utf8")), root)) : null; } catch { plan = null; }
     try { planning = existsSync(join(root, PLANNING)) ? JSON.parse(readFileSync(join(root, PLANNING), "utf8")) : null; } catch { planning = null; }
+    // A test check that was running when pi ended has no process behind it now: mark it interrupted (#112).
+    if (!WORKER_FILES && !READ_ONLY && !checking && clearStaleChecks(planning)) { savePlanning(); log("testcheck", { phase: "interrupted" }); }
     // A run whose pi was killed (terminal closed, crash) never logged its stop. Say so now, so no window waits for a run that is gone.
     if (!WORKER_FILES && !READ_ONLY && plan) { try {
       const ev = readEvents(root); const names = ev.map((e) => e.event);
@@ -895,7 +907,7 @@ export default async function (pi: any) {
       // R6 (bug #59): no worktree here, so the project is copied aside and whatever the session changed outside its
       // produces is put back afterwards, however it was written.
       const snap = guardTree(root);
-      const r = await runPi(stagePrompt(st.prompt, vars, root), st.produces ? { PI_FACTORY_WORKER_FILES: JSON.stringify([st.produces]) } : {}, `flow ${st.id}`, 20, root, { role: "worker", stage: st.id, skills: st.skills });
+      const r = await runPi(flowBrief(stagePrompt(st.prompt, vars, root), projectFlow(root, planning.mode || "new"), st.id), st.produces ? { PI_FACTORY_WORKER_FILES: JSON.stringify([st.produces]) } : {}, `flow ${st.id}`, 20, root, { role: "worker", stage: st.id, skills: st.skills });
       const back = restoreOutside(root, snap, st.produces ? [st.produces] : []);
       if (back.length) log("off-plan-reverted", { stage: st.id, paths: back });
       if (!planning?.active || planning.stage !== st.id) return;
@@ -903,7 +915,7 @@ export default async function (pi: any) {
       planning.ran = { stage: st.id, state: "done", why }; log("flow-stage", { stage: st.id, kind: "agent", ok: !why, why: why || undefined });
       return refreshProblems();
     }
-    if (st.kind === "ask" && st.prompt) say(stagePrompt(st.prompt, vars, root) + skillText(st), ctx);
+    if (st.kind === "ask" && st.prompt) say(flowBrief(stagePrompt(st.prompt, vars, root), projectFlow(root, planning.mode || "new"), st.id) + skillText(st), ctx);
     const hint = stageHint(st, planning.mode || "new"); if (hint) ctx.ui.notify(hint, "info");
   }
   /**
@@ -926,9 +938,9 @@ export default async function (pi: any) {
     fetchText: async (url) => { const r = await fetch(url, { signal: AbortSignal.timeout(30_000) }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.text(); },
     exec: shell, log: (e, d) => log(e, d), saved: () => pushState(),
   });
-  const adaptSummary = (s: AdaptState) => s.step === "pinned" ? `factory: ${s.id}@1.0.0 is pinned in ${INSTALLED_FLOWS}/${s.id}/. Plan with it: /factory new --flow ${s.id}@1.0.0 <idea>, or "extends": "${s.id}@1.0.0" in ${PROJECT_FLOW}`
-    : s.step === "approve" ? `factory: the pack ${s.id}@1.0.0 passed the engine's checks and its self-test. It changes from standard:\n- ${(s.changes || []).join("\n- ") || "nothing"}\nSee factory/adapt/MAPPING.md, then approve it with /factory adapt approve`
-    : `factory: adapt stopped at ${s.step}${s.round ? ` (round ${s.round})` : ""}:\n- ${s.faults.join("\n- ")}\nFix it (${s.step === "mapping" ? "factory/adapt/MAPPING.md" : `factory/adapt/pack/${s.id}/`}) and run /factory adapt next, or start again`;
+  const adaptSummary = (s: AdaptState) => s.step === "pinned" ? `factory: ${refOf(s)} is pinned in ${INSTALLED_FLOWS}/${s.id}/. Plan with it: /factory new --flow ${refOf(s)} <idea>, or "extends": "${refOf(s)}" in ${PROJECT_FLOW}. For your other projects, publish it once: /factory adapt publish <git repository or folder>`
+    : s.step === "approve" ? `factory: the pack ${refOf(s)} passed the engine's checks and its self-test. ${sourcesRead(s)}It changes from standard:\n- ${(s.changes || []).join("\n- ") || "nothing"}\nSee factory/adapt/MAPPING.md, then approve it with /factory adapt approve${s.replaces && installedPack(root, s.id) ? `. Until then ${INSTALLED_FLOWS}/${s.id}/ stays at ${s.replaces}` : ""}`
+    : `factory: adapt stopped at ${s.step}${s.round ? ` (round ${s.round})` : ""}:\n- ${s.faults.join("\n- ")}\n${sourcesRead(s)}Fix it (${s.step === "mapping" ? "factory/adapt/MAPPING.md" : `factory/adapt/pack/${s.id}/`}) and run /factory adapt next, or start again`;
   async function adaptCommand(rest: string, ctx: any) {
     if (holdsSelf(root, SELF)) return ctx.ui.notify(SELF_REFUSAL, "error");
     const s0 = readAdapt(root);
@@ -941,12 +953,22 @@ export default async function (pi: any) {
       if (!ok) return ctx.ui.notify("factory: not approved", "warning");
       return approveAdapt(ctx);
     }
+    if (/^publish(\s|$)/.test(rest)) return publishCommand(rest.slice(7), ctx);
     if (running || adapting || planning?.active) return ctx.ui.notify(`factory: ${adapting ? "adapt is already running" : "finish or stop the current run or planning first"}`, "warning");
     adapting = true;
     try {
       let s: AdaptState | { error: string };
       if (rest === "next") s = await continueAdapt(root, adaptDeps(ctx));
-      else { const a = parseAdapt(rest); s = "error" in a ? a : await runAdapt(root, a.id, a.links, adaptDeps(ctx)); }
+      else {
+        const a = parseAdapt(rest);
+        if ("error" in a) s = a;
+        else {
+          // An id that exists gets its next version (#110): the pinned copy is never written over without a word.
+          const known = knownPack(a.id); const v = nextVersion(known?.version || null, a.version);
+          if (known && !("error" in v)) ctx.ui.notify(`factory: ${a.id} ${known.version} exists already (${known.where}), so this run writes version ${v.version}. ${known.pinned ? `${INSTALLED_FLOWS}/${a.id}/ stays as it is until you approve the new version` : `To use ${known.version} here, install it instead: /factory new --flow ${a.id}@${known.version} <idea>`}`, "info");
+          s = "error" in v ? v : await runAdapt(root, a.id, a.links, adaptDeps(ctx), v.version, known?.version);
+        }
+      }
       if ("error" in s) return ctx.ui.notify(`factory: ${s.error}`, "warning");
       ctx.ui.notify(adaptSummary(s), s.step === "approve" ? "info" : "warning");
     } finally { adapting = false; pushState(); }
@@ -955,10 +977,102 @@ export default async function (pi: any) {
   function approveAdapt(ctx: any) {
     const no = pinAdapted(root);
     if (no) return ctx.ui.notify(`factory: ${no}`, "error");
-    const s = readAdapt(root)!; log("adapt-pinned", { pack: `${s.id}@1.0.0`, sha256: s.sha256 }); pushState();
+    const s = readAdapt(root)!; log("adapt-pinned", { pack: refOf(s), sha256: s.sha256 }); pushState();
     return ctx.ui.notify(adaptSummary(s), "info");
   }
+  /** The sources this project and the person's settings name, by id; the project's own win (#110). */
+  const sourcesHere = (planned: any = {}) => { let own: any = null; try { own = projectRaw(root); } catch { /* unreadable: no sources from it */ } return knownSources(readUserConfig().flowSources, planned.flowSources, own?.flowSources); };
+  /** The highest version of a pack that is known without fetching: the one pinned here, or the one a source's tag names. */
+  function knownPack(id: string): { version: string; where: string; pinned: boolean } | null {
+    const here = installedPack(root, id)?.m.version; const src = sourcesHere()[id]; const there = src ? sourceVersion(src, id) : null;
+    if (here && !(there && newerThan(there, here))) return { version: here, where: `pinned in ${INSTALLED_FLOWS}/${id}/`, pinned: true };
+    return there ? { version: there, where: `published: ${src}`, pinned: !!here } : null;
+  }
+  /** The pack `/factory adapt publish` means: the one named with --pack, else the only pack in tools/flow/ that adapt wrote. */
+  function publishArgs(args: string): { error: string } | { id: string; target: string; push: boolean } {
+    const words = args.split(/\s+/).filter(Boolean); const at = words.indexOf("--pack"); const named = at < 0 ? "" : words.splice(at, 2)[1] || "";
+    const push = words.includes("--push"); const target = words.find((w) => w !== "--push");
+    if (!target || (at >= 0 && !named)) return { error: "use /factory adapt publish <git repository or folder> [--push] [--pack <id>], for example /factory adapt publish github.com/acme/factory-packs --push" };
+    const ids = named ? [named] : adaptedPacks(root);
+    if (ids.length !== 1) return { error: ids.length ? `this project holds ${ids.length} adapted packs (${ids.join(", ")}). Say which: /factory adapt publish ${target} --pack <id>` : `no adapted pack is pinned in ${INSTALLED_FLOWS}/ yet. Approve one first: /factory adapt approve` };
+    return { id: ids[0], target, push };
+  }
+  /** Does the publishing a person agreed to, says what happened, and gives the lines the other projects need. */
+  function doPublish(p: Exclude<ReturnType<typeof publishPlan>, { error: string }>, push: boolean): { ok: boolean; text: string; source?: string } {
+    const r = publish(root, p, push);
+    if (r.faults.length) return { ok: false, text: `factory: not published:\n- ${r.faults.join("\n- ")}` };
+    log(p.kind === "remote" && !r.pushed ? "pack-publish-rehearsed" : "pack-published", { pack: `${p.id}@${p.version}`, tag: p.tag, target: p.target, commit: r.commit, pushed: !!r.pushed });
+    return { ok: true, text: publishedText(p, r), ...(r.pushed || p.kind === "folder" ? { source: `git:${r.where}#${p.tag}` } : {}) };
+  }
+  /**
+   * `/factory adapt publish <git repository or folder> [--push]` (#110): the pinned pack goes into a packs repository,
+   * committed and tagged <id>-v<version>. What it will do is shown first. Anything that writes outside this project (a
+   * commit in a folder, a push) needs a person at the keyboard who says yes; without --push a repository address is only rehearsed.
+   */
+  async function publishCommand(args: string, ctx: any) {
+    const a = publishArgs(args); if ("error" in a) return ctx.ui.notify(`factory: ${a.error}`, "warning");
+    const p = publishPlan(root, a.id, a.target); if ("error" in p) return ctx.ui.notify(`factory: ${p.error}`, "error");
+    const preview = publishPreview(p, a.push);
+    if (a.push || p.kind === "folder") {
+      if (!ctx.hasUI) return ctx.ui.notify(`${preview}\nfactory: nothing was done. This writes outside the project, so a person starts it at the keyboard (interactive pi, or the window)`, "error");
+      if (!(await ctx.ui.confirm(`Publish ${p.id} ${p.version}${a.push ? " and push it" : ""}?`, preview))) return ctx.ui.notify("factory: not published", "warning");
+    } else ctx.ui.notify(preview, "info");
+    const done = doPublish(p, a.push); ctx.ui.notify(done.text, done.ok ? "info" : "error");
+    // The person who published can plan with it in every folder at once: offered, never done unasked.
+    const u = readUserConfig();
+    if (done.source && ctx.hasUI && u.flowSources[p.id] !== done.source && await ctx.ui.confirm(`Add ${p.id} to your settings?`, `${u.file} gets "${p.id}": "${done.source}", so /factory new --flow ${p.id}@${p.version} <idea> works in every folder on this machine.`)) {
+      const added = addUserSource(p.id, done.source, root);
+      ctx.ui.notify("error" in added ? `factory: ${added.error}` : `factory: ${u.file} now names ${p.id}: ${added.source}`, "error" in added ? "error" : "info");
+    }
+  }
+  /** The window's Publish (#110): first what would happen, then, when the person pressed the button under it, the publishing itself. */
+  async function publishFromWindow(target: string, go: boolean, push: boolean, ctx: any): Promise<{ target: string; text: string; ok: boolean; kind?: string; tag?: string; done?: boolean }> {
+    const a = publishArgs(target); if ("error" in a) return { target, ok: false, text: a.error };
+    const p = publishPlan(root, a.id, a.target); if ("error" in p) return { target, ok: false, text: p.error };
+    if (!go) return { target, ok: true, kind: p.kind, tag: p.tag, text: publishPreview(p, p.kind === "remote") };
+    const done = doPublish(p, push); ctx.ui.notify(done.text, done.ok ? "info" : "error"); pushState();
+    return { target, ok: done.ok, done: true, text: done.text.replace(/^factory: /, "") };
+  }
+  /**
+   * `/factory flow sources | add <id> <git:…#tag> | default <id@version>|none` (#110): where flow packs come from for every
+   * project of this person, and the flow a new project starts with. The file is written by the harness, and only when a
+   * person asks at the keyboard.
+   */
+  function flowSettings(rest: string, ctx: any) {
+    const [sub, a, b] = rest.split(/\s+/); const u = readUserConfig();
+    if (sub === "sources") { let own: any = null; try { own = projectRaw(root); } catch { /* unreadable: shown as none */ } return ctx.ui.notify(sourcesText(own?.flowSources || {}, u), u.faults.length ? "warning" : "info"); }
+    if (!ctx.hasUI) return ctx.ui.notify(`factory: ${u.file} is changed by a person at the keyboard (interactive pi)`, "error");
+    if (sub === "add") {
+      if (!a || !b) return ctx.ui.notify("factory: use /factory flow add <id> git:<repo>#<tag>, for example /factory flow add acme git:github.com/acme/factory-packs#acme-v1.0.0", "warning");
+      const r = addUserSource(a, b, root);
+      if ("error" in r) return ctx.ui.notify(`factory: not added: ${r.error}`, "error");
+      const v = sourceVersion(r.source, a);
+      return ctx.ui.notify(`factory: ${u.file} now names ${a}: ${r.source}${r.replaced ? ` (it replaces ${r.replaced})` : ""}. In any folder: /factory new --flow ${a}@${v || "<version>"} <idea>${v ? `. To start every new project with it: /factory flow default ${a}@${v}` : ""}`, "info");
+    }
+    if (!a) return ctx.ui.notify("factory: use /factory flow default <id@version>, or /factory flow default none", "warning");
+    const no = setUserDefault(a);
+    if (no) return ctx.ui.notify(`factory: not changed: ${no}`, "error");
+    return ctx.ui.notify(a === "none" ? `factory: no default flow any more (${u.file}). A project starts on the flow pi-factory ships` : `factory: new projects now start with ${a} (${u.file}), unless the project or you name another flow`, "info");
+  }
   let installedNow: string[] = [];
+  /** The person chose the standard flow for this project although it holds flows of its own (#111): kept in factory/settings.json. */
+  const standardChosen = () => settings().flow === "standard";
+  /**
+   * The flow the person named is kept for the project (#111), so the next idea does not ask again: a flow of its own as
+   * "extends" in factory/flow.json, the standard flow as "flow": "standard" in factory/settings.json (which keeps a later
+   * change on the change flow). Only a project without factory/flow.json: a flow file a person wrote is never replaced.
+   */
+  function rememberFlow(named: string, asked: boolean, ctx: any) {
+    if (existsSync(abs(PROJECT_FLOW))) return;
+    const st = settings(); const standard = Object.values(MODE_FLOWS).includes(named);
+    if (standard && !asked) return;
+    mkdirSync(abs("factory"), { recursive: true });
+    if (standard) st.flow = "standard"; else { delete st.flow; writeFileSync(abs(PROJECT_FLOW), JSON.stringify({ extends: named }, null, 1) + "\n"); }
+    if (standard || existsSync(abs(SETTINGS))) writeFileSync(abs(SETTINGS), JSON.stringify(st, null, 1) + "\n");
+    log("flow-remembered", { flow: standard ? "standard" : named });
+    ctx.ui.notify(standard ? `factory: this project now plans with the standard flow (${SETTINGS} says "flow": "standard"), so the next idea does not ask. Remove that line to choose again`
+      : `factory: ${named} is now this project's flow (${PROJECT_FLOW} says "extends": "${named}"), so the next idea does not ask. Delete that file to choose again`, "info");
+  }
   async function startPlanning(idea: string, ctx: any, chosen?: Mode, flowRef?: string) {
     if (holdsSelf(root, SELF)) return ctx.ui.notify(SELF_REFUSAL, "error");
     if (!idea.trim()) return ctx.ui.notify("factory: describe what to build, e.g. /factory new a 3D Rubik's cube with shuffle and solve", "warning");
@@ -969,11 +1083,30 @@ export default async function (pi: any) {
     // Packs in the flow's chain are copied into tools/flow/ first, from pi-factory or their git source (#51).
     let own: any = null; try { own = projectRaw(root); } catch { /* unreadable: startFlow says so */ }
     const planned: any = (() => { try { return JSON.parse(readFileSync(abs(PLAN), "utf8")); } catch { return {}; } })();
-    // A plan may pin a pack (#51); a shipped mode flow it names is left to the mode, as before.
-    if (!flowRef && !own && parseRef(planned.flow) && !Object.values(MODE_FLOWS).includes(planned.flow)) flowRef = planned.flow;
-    const head = flowRef || own?.extends;
+    // The person's settings (#110): where packs come from for every project, and the flow a new project starts with.
+    const user = readUserConfig();
+    if (user.faults.length) ctx.ui.notify(`factory: your settings have ${user.faults.length === 1 ? "a fault" : "faults"}; what can be read is used:\n- ${user.faults.join("\n- ")}`, "warning");
+    const sources = knownSources(user.flowSources, planned.flowSources, own?.flowSources);
+    // A project that holds a flow of its own is not started on the standard flow without a word (#111): the person says which.
+    const pick = flowPick(root, mode, standardChosen());
+    // Which flow, highest first: named, the project's flow file, a pack its plan pins (#51; a shipped mode flow the plan
+    // names is left to the mode), the project's remembered choice, the person's default flow, the mode's shipped flow.
+    const named = flowRef;
+    const origin = flowOrigin({ named, own: !!own || existsSync(abs(PROJECT_FLOW)), planned: parseRef(planned.flow) && !Object.values(MODE_FLOWS).includes(planned.flow) ? planned.flow : undefined,
+      ask: pick.ask, standardChosen: standardChosen(), defaultFlow: user.defaultFlow, mode });
+    if (origin.from === "ask") { log("flow-asked", { flows: pick.flows.filter((x) => x.head).map((x) => x.ref) }); return ctx.ui.notify(askFlowText(pick, idea.trim()), "warning"); }
+    if (origin.from === "plan") flowRef = origin.ref;
+    let byDefault = false;
+    if (origin.from === "default") {
+      // The default flow is used only where it fits: its chain must end at the flow this kind of work ships with.
+      const base = parseRef(MODE_FLOWS[mode])!.id; const got = installIfEndsAt(root, origin.ref!, base, sources);
+      if (got.faults.length) { log("pack-refused", { flow: origin.ref, faults: got.faults }); return ctx.ui.notify(`factory: cannot get your default flow ${origin.ref} (${user.file}):\n- ${got.faults.join("\n- ")}\nTo go on without it, name a flow: /factory new --flow ${MODE_FLOWS[mode]} ${idea.trim()}; or take the default away: /factory flow default none`, "error"); }
+      if (got.end !== base) ctx.ui.notify(`factory: your default flow ${origin.ref} is not used here: it is built on ${got.end}, and ${mode === "change" ? "a change to an existing project" : "a new product"} needs a flow built on ${base}. Planning with ${MODE_FLOWS[mode]}. To choose another, name it with --flow`, "info");
+      else { flowRef = origin.ref; byDefault = true; installedNow = got.installed; if (got.installed.length) log("pack-installed", { packs: got.installed }); }
+    }
+    const head = byDefault ? undefined : flowRef || own?.extends;
     if (head) {
-      const got = installPacks(root, head, { ...(planned.flowSources || {}), ...(own?.flowSources || {}) });
+      const got = installPacks(root, head, sources);
       if (got.faults.length) { log("pack-refused", { flow: head, faults: got.faults }); return ctx.ui.notify(`factory: cannot get the packs of ${head}:\n- ${got.faults.join("\n- ")}`, "error"); }
       if (got.installed.length) log("pack-installed", { packs: got.installed });
       installedNow = got.installed;
@@ -981,12 +1114,17 @@ export default async function (pi: any) {
     // The flow is resolved and checked against the rules before anything is written; a refused flow starts nothing (#46).
     let ref = flowRef || MODE_FLOWS[mode]; let flow: Flow;
     try { ({ ref, flow } = startFlow(root, mode, flowRef)); } catch (e: any) { return ctx.ui.notify(`factory: cannot use the flow ${existsSync(abs(PROJECT_FLOW)) && !flowRef ? PROJECT_FLOW : ref}: ${e.message}`, "error"); }
-    const refused = flowRefusal(flow);
+    // A fault names the file it is about (#111): the flow's own file, and where a missing prompt was expected.
+    const refused = faultsWithFiles(root, flow, flowRefusal(flow)); const file = flowFileOf(root, flow);
     flowRefused = refused.length ? { flow: ref, faults: refusalView(refused) } : null;
-    if (refused.length) { log("flow-refused", { flow: ref, faults: refused }); return ctx.ui.notify(`factory: the flow ${ref} is refused, it would break the factory's rules:\n- ${refused.join("\n- ")}`, "error"); }
+    if (refused.length) { log("flow-refused", { flow: ref, faults: refused }); return ctx.ui.notify(`factory: the flow ${ref} is refused, it would break the factory's rules:\n- ${refused.join("\n- ")}${file && file !== ref ? `\nThe flow's file is ${file}` : ""}`, "error"); }
     // Each pack proves itself when it arrives and after every pi-factory minor update; a failure blocks planning (#51).
     const failed = await testPacks(root, flow.chain || [], installedNow, shell); installedNow = [];
     if (failed.length) { log("pack-refused", { flow: ref, faults: failed }); return ctx.ui.notify(`factory: the flow ${ref} is refused, a pack's self-test failed:\n- ${failed.join("\n- ")}`, "error"); }
+    if (named) rememberFlow(named, pick.ask, ctx);
+    else if (byDefault) { ctx.ui.notify(`factory: planning with your default flow ${flowRef} (${user.file})`, "info"); rememberFlow(flowRef!, false, ctx); }
+    // A source that points at a higher version of a pack in use is said in one line; only the sources' text is compared (#110).
+    for (const n of newerPacks(flow.chain || [], sources)) ctx.ui.notify(`factory: ${n.id} ${n.version} is available: ${n.source}. This project plans with ${n.have}. To move, name it once: /factory new --flow ${n.id}@${n.version} <idea>; ${INSTALLED_FLOWS}/${n.id}/ is then replaced and you approve again`, "info");
     if (flow.chain!.length > 1) ctx.ui.notify(`factory: planning with ${flow.chain!.join(" → ")} (${flowView(layersFor(root, flow), flowWhere(flow)).changes.length} changes from ${flow.chain!.at(-1)})`, "info");
     mkdirSync(abs("factory/draft"), { recursive: true }); writeFileSync(abs(RESOLVED), JSON.stringify(flow, null, 1) + "\n");
     const first = flow.stages[0];
@@ -1089,9 +1227,9 @@ export default async function (pi: any) {
     const files = [...testFiles(root), "factory/CONTRACT.md"].filter((f) => existsSync(abs(f)));
     const hash = createHash("sha256").update(files.map((f) => hashFile(f)).join()).digest("hex");
     if (planning.quick?.state === "done" && planning.quick.hash === hash) return planning.quick;
-    planning.quick = { state: "running" }; savePlanning(); log("quickcheck", { phase: "start" });
+    planning.quick = { state: "running" }; checking++; savePlanning(); log("quickcheck", { phase: "start" });
     modelArg = ctx.model?.provider && ctx.model?.id ? `${ctx.model.provider}/${ctx.model.id}` : "";
-    const r = await runPi(stagePrompt("testsanity.md", { tests: testList(root) }, root), { PI_FACTORY_READONLY: "1" }, "quick test check", 8, root, { role: "testsanity", stage: "triage" });
+    const r = await runPi(stagePrompt("testsanity.md", { tests: testList(root) }, root), { PI_FACTORY_READONLY: "1" }, "quick test check", 8, root, { role: "testsanity", stage: "triage" }).finally(() => { checking--; });
     const lines = String(r.text || "").split("\n").map((l) => l.replace(/^[\s>*`-]+/, "").replace(/[*`]+/g, "").trim());
     const findings = lines.filter((l) => /^CANNOT-PASS:/i.test(l)).map((l) => l.replace(/^CANNOT-PASS:\s*/i, "").slice(0, 400));
     const clear = findings.length > 0 || lines.some((l) => /^NONE\.?$/i.test(l));
@@ -1112,7 +1250,7 @@ export default async function (pi: any) {
     cpSync(abs("factory"), join(tmp, "factory"), { recursive: true });
     for (const f of ["plan.json", "approvals.json", "planning.json", "progress.jsonl"]) rmSync(join(tmp, "factory", f), { force: true });
     const before = files.map((f) => createHash("sha256").update(readFileSync(join(tmp, f))).digest("hex")).join();
-    const tcStart = Date.now(); const tcLimit = plan?.budget?.minutes ?? 20;
+    const tcStart = Date.now(); const tcLimit = plan?.budget?.minutes ?? 20; checking++;
     planning.testcheck = { state: "building a reference", startedAt: tcStart, limitMin: tcLimit }; savePlanning(); log("testcheck", { phase: "reference" });
     modelArg = ctx.model?.provider && ctx.model?.id ? `${ctx.model.provider}/${ctx.model.id}` : "";
     const r = await runPi(stagePrompt("reference.md", {}, root), {}, "reference", tcLimit, tmp);
@@ -1121,7 +1259,10 @@ export default async function (pi: any) {
     planning.testcheck = { state: "running the tests on the reference", startedAt: tcStart, done: 0, total: files.length }; savePlanning();
     for (const f of files) { const t = await shell(`node '${f}'`, tmp, 120_000); planning.testcheck.done++; pushState(); if (t.code !== 0) res.failing.push(`${f}: ${(t.out.split("\n").filter((l) => /^\s*(FAIL|not ok|✗)/.test(l)).slice(0, 3).join(" | ") || tail(t.out.trim(), 2)).slice(0, 400)}`); }
     if (!res.failing.length) {
-      const mus = listMutants(tmp, sourceFiles(tmp), 24);
+      // Listing is the harness's own code: say so first, and let the window draw it before the work starts (#112).
+      planning.testcheck = { state: "listing the bugs to plant", startedAt: tcStart }; savePlanning(); pushState(); await new Promise((r) => setImmediate(r));
+      const skipped: string[] = []; const mus = listMutants(tmp, sourceFiles(tmp), 24, 1, skipped);
+      if (skipped.length) { res.skipped = skipped; log("testcheck", { phase: "mutants", skipped }); }
       planning.testcheck = { state: "running mutants", startedAt: tcStart, done: 0, total: mus.length, killed: 0 }; savePlanning();
       for (const mu of mus) {
         const path = join(tmp, mu.file); const original = readFileSync(path, "utf8"); const lines = original.split("\n"); lines[mu.line - 1] = mu.after;
@@ -1138,7 +1279,7 @@ export default async function (pi: any) {
     rmSync(tmp, { recursive: true, force: true });   // the reference is never shown to the builder
     res.rate = res.mutants ? Math.round((100 * res.killed) / res.mutants) : 0;
     res.ok = !res.failing.length && res.mutants > 0 && res.rate >= 80; res.at = Date.now();
-    planning.testcheck = res; log("testcheck", { ok: res.ok, rate: res.rate, mutants: res.mutants, failing: res.failing.length, tokensOut: res.tokensOut });
+    checking--; planning.testcheck = res; log("testcheck", { ok: res.ok, rate: res.rate, mutants: res.mutants, failing: res.failing.length, tokensOut: res.tokensOut });
     await refreshProblems();
     const note = testcheckNote(planning?.mode || "new", null, res); ctx.ui.notify(note.text, note.level);
   }
@@ -1158,7 +1299,7 @@ export default async function (pi: any) {
   let modelArg = "";
   // Per-project choice of model for each kind of agent (factory/settings.json). Only the human sets it, in the window.
   const SETTINGS = "factory/settings.json";
-  const settings = (): { models?: Record<string, string> } => { try { return JSON.parse(readFileSync(abs(SETTINGS), "utf8")); } catch { return {}; } };
+  const settings = (): { models?: Record<string, string>; flow?: string } => { try { return JSON.parse(readFileSync(abs(SETTINGS), "utf8")); } catch { return {}; } };
   const roleOf = (label: string) => (label === "reference" || label === "checker" ? label : "worker");
   const modelRole = (role: string) => (role === "fixer" ? "worker" : role);
   type Meta = { role: string; milestone?: string; stage?: string; step?: string; rework?: number; files?: string[]; worktree?: string; branch?: string; tokenCap?: number; skills?: string[] };
@@ -2050,7 +2191,9 @@ export default async function (pi: any) {
     if (planning?.autostart && !WORKER_FILES && !READ_ONLY) {
       planning.autostart = false; savePlanning();
       if (ctx.hasUI) { try { await openWindow(ctx); } catch { /* no window */ } }
-      say(stagePrompt("1-interview.md", { idea: planning.idea }, root), ctx);
+      const st = projectFlow(root, planning.mode || "new").stages.find((x) => x.id === planning!.stage);
+      if (planning.stage === "interview" || !st) say(stagePrompt("1-interview.md", { idea: planning.idea }, root), ctx);
+      else await enterStage(st, ctx, { idea: planning.idea, summary: "" });
     }
   });
   // Chat feed for the window: what the human and the model said, and one line per tool call.
@@ -2156,6 +2299,9 @@ export default async function (pi: any) {
       log("blocked", { tool: event.toolName, path: early.path ? rel(early.path) : SIGNOFFS });
       return { block: true, reason: `${SIGNOFFS} records what a person signed. Only the harness writes it: you cannot give, change or remove a sign-off.` };
     }
+    // The person's settings say where every project's packs come from (#110): only a person changes them, with /factory flow.
+    if ((WRITE_TOOLS.has(event.toolName) && early.path && resolve(root, String(early.path)) === userConfigFile()) || (event.toolName === "bash" && typeof early.command === "string" && (early.command.includes(".pi-factory/config.json") || early.command.includes(userConfigFile())) && (BASH_WRITES.test(early.command) || />/.test(early.command.replace(/2>&1|2>\/dev\/null/g, "")))))
+      return { block: true, reason: `${userConfigFile()} holds the human's settings for every project. You cannot change it; the human does, with /factory flow add or /factory flow default.` };
     if (READ_ONLY && WRITE_TOOLS.has(event.toolName)) return { block: true, reason: "You read and report; you write nothing." };
     // An adapt session reads only from the hosts the person named, and saves nothing it fetched (#50).
     if (FETCH_HOSTS && event.toolName === "bash" && typeof early.command === "string") {
@@ -2421,7 +2567,9 @@ export default async function (pi: any) {
         // Nothing is deleted: the drafts move to factory/.archive/<time>/.
         const dest = `factory/.archive/${new Date().toISOString().replace(/[:.]/g, "-")}`;
         for (const f of ["factory/draft", "factory/CONTRACT.md", "factory/acceptance", "factory/plan.json"]) if (existsSync(abs(f))) { mkdirSync(abs(dest), { recursive: true }); renameSync(abs(f), abs(join(dest, f.split("/").pop()!))); }
-        planning = { active: true, idea: planning.idea, stage: "interview", problems: ["the interview has not finished yet"], autostart: true };
+        // A flow that left the interview out starts again at its own first stage (#111).
+        const again = projectFlow(root, planning.mode || "new"); const first = again.stages.some((x) => x.id === "interview") ? "interview" : again.stages[0].id;
+        planning = { active: true, idea: planning.idea, stage: first, problems: [`the ${first} has not finished yet`], autostart: true, ...(first === "interview" ? {} : { mode: planning.mode, flow: planning.flow }) };
         mkdirSync(abs("factory/draft"), { recursive: true }); savePlanning(); log("planning-restart", { archived: dest });
         chat.length = 0; clearInterval(winTimer); try { win?.close(); } catch { /* closed */ } win = null;
         await ctx.newSession({});
@@ -2432,6 +2580,7 @@ export default async function (pi: any) {
       if (cmd === "next") return nextStage(ctx, rest === "skip");
       if (cmd === "adapt") return adaptCommand(rest, ctx);
       if (cmd === "testcheck") return runTestcheck(ctx);
+      if (cmd === "flow" && /^(sources|add|default)(\s|$)/.test(rest)) return flowSettings(rest, ctx);
       if (cmd === "flow") { loadPlanOnly(); if (!plan) return ctx.ui.notify("factory: no plan yet", "warning"); const f = flowPreview(plan, existsSync(abs(RESOLVED)) ? projectFlow(root, modeNow()) : null); return ctx.ui.notify([...f.lines, ...f.faults.map((x) => `FAULT: ${x}`)].join("\n"), f.faults.length ? "warning" : "info"); }
       if (cmd === "db") {
         if (rest === "rebuild") { forgetProject(root); await fillChanged(); recordMetrics(ctx); }

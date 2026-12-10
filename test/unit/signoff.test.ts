@@ -52,6 +52,15 @@ describe("the flow key `signoffs`", () => {
     assert.equal("signoffs" in resolveFlow(raw("c", { extends: "p@1.0.0" }) as any, loader([raw("p")])), false);
     assert.deepEqual(resolveFlow(raw("c", { extends: "p@1.0.0", signoffs: [PO] }) as any, loader([raw("p")])).signoffs, [PO]);
   });
+  test("a flow that removes a stage of its parent (#111) and adds a sign-off does both", () => {
+    const base = raw("base", { stages: [{ id: "interview" }, { id: "contract" }], signoffs: [SEC] });
+    const f = resolveFlow(raw("top", { extends: "base@1.0.0", stages: [{ id: "interview", remove: true }], signoffs: [PO] }) as any, loader([base]));
+    assert.deepEqual([f.stages.map((s) => s.id), f.removed, f.signoffs, f.shape], [["contract"], ["interview"], [SEC, PO], undefined]);
+    assert.deepEqual(flowNames(f).signoffs, [" security ", " security review ", " product owner validation "], "an id of two letters (po) is too short to be named by; its title is");
+    assert.equal(flowNames(f).all.includes(" interview "), false, "a Covered line cannot be carried by a stage the flow removed");
+    assert.match(keysText(), /- a stage \(an entry of "stages"\): id, before, remove, title/);
+    assert.match(keysText(), /"signoffs" and a sign-off's "fields" and "only" are lists\. A stage with "remove": true leaves out that stage/);
+  });
   test("flowFaults: an id, a title, a moment the engine has, field ids, and `only` for milestones alone", () => {
     assert.deepEqual(faults([SEC, PO, { id: "plan-ok", title: "Plan", when: "planning", fields: [] }]), []);
     assert.deepEqual(faults(undefined), []);

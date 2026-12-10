@@ -17,7 +17,7 @@
 <div class="kicker">Writing a flow</div>
 <h1>Writing a flow</h1>
 <p class="lead">A flow is how a kind of work is planned: the stages in order, what each one asks, writes and checks, and what runs around the build. pi-factory ships one opinionated flow for each kind of work, <code>standard@1.0.0</code> for a new product and <code>standard-change@1.0.0</code> for a change, and one pack, <code>bmad@7.2.1</code>. A company adapts a flow in one file, <code>factory/flow.json</code>, without copying it, and shares the result across projects as a pack. Everything a flow adds can only make the factory stricter. This page uses ACME, a made-up company, as the example. Its files are in <code>scripts/sample-flow/</code> of pi-factory, and the pictures come from real runs of it.</p>
-<div class="toc"><b>On this page</b><a href="#file">The file</a> <a href="#stages">Stages</a> <a href="#checks">Checks</a> <a href="#converter">Converters</a> <a href="#hooks">Hooks</a> <a href="#build">Build stages</a> <a href="#refused">What is refused</a> <a href="#window">In the window</a> <a href="#packs">Packs</a> <a href="#bmad">BMad Method</a> <a href="#adapt">Adapt</a></div>
+<div class="toc"><b>On this page</b><a href="#file">The file</a> <a href="#choose">Choosing the flow</a> <a href="#stages">Stages</a> <a href="#checks">Checks</a> <a href="#converter">Converters</a> <a href="#hooks">Hooks</a> <a href="#build">Build stages</a> <a href="#refused">What is refused</a> <a href="#window">In the window</a> <a href="#packs">Packs</a> <a href="#bmad">BMad Method</a> <a href="#adapt">Adapt</a></div>
 
 <h2 id="file">The file</h2>
 <p><code>factory/flow.json</code> names the flow it <code>extends</code> and lists only what it changes. ACME's file is shown in full:</p>
@@ -34,14 +34,14 @@
   },
   "pipeline": { "add": [{ "id": "secrets", "title": "Secret scan", "kind": "command", "run": "! grep -rnE 'API_KEY|password=' src", "blocking": true, "fixCycles": 0 }] }
 }</code></pre>
-<p>Planning uses this file whenever it exists, unless <code>/factory new --flow &lt;id@version&gt;</code> names another flow. Only you write it: the model's write tools, shell writes and redirects to it are refused. When planning starts, the flow is resolved and checked against the rules, then written to <code>factory/flow.resolved.json</code>. Both files are approved with the contract, tests and plan.</p>
+<p>Planning uses this file whenever it exists, unless you name another flow (<a href="#choose">Choosing the flow</a>). Only you write it, with one exception: when you choose a flow for a project that has no such file, the factory writes it with that one <code>extends</code> line. For the model it is locked: the model's write tools, shell writes and redirects to it are refused. When planning starts, the flow is resolved and checked against the rules, then written to <code>factory/flow.resolved.json</code>. Both files are approved with the contract, tests and plan.</p>
 
 <h3 id="keys">Every key of a flow file</h3>
-<p>A flow file, in a project or in a pack, may have these keys and no others. A key the engine does not know would do nothing, so the flow is refused and the message names the key and what is allowed in its place, for example <code>stage "plan" has the key "extraAsk", which the engine does not know; a stage's keys are id, before, title, …</code>. A list written as a single object is refused the same way: <code>hooks.beforeCommit must be a list of commands, each a string or { run, about, timeoutSec }</code>.</p>
+<p>A flow file, in a project or in a pack, may have these keys and no others. A key the engine does not know would do nothing, so the flow is refused and the message names the key and what is allowed in its place, for example <code>stage "plan" has the key "extraAsk", which the engine does not know; a stage's keys are id, before, remove, title, …</code>. A list written as a single object is refused the same way: <code>hooks.beforeCommit must be a list of commands, each a string or { run, about, timeoutSec }</code>.</p>
 <table class="wrapfirst">
   <tr><th>Where</th><th>Keys</th><th>Lists</th></tr>
   <tr><td>The flow</td><td><code>id</code>, <code>version</code>, <code>title</code>, <code>description</code>, <code>extends</code>, <code>stages</code>, <code>flowSources</code>, <code>hooks</code>, <code>pipeline</code>, <code>signoffs</code></td><td><code>stages</code>, <code>signoffs</code></td></tr>
-  <tr><td>A stage</td><td><code>id</code>, <code>before</code>, <code>title</code>, <code>kind</code>, <code>prompt</code>, <code>run</code>, <code>produces</code>, <code>checks</code>, <code>skills</code>, <code>beforeAccept</code></td><td><code>checks</code>, <code>skills</code>, <code>beforeAccept</code></td></tr>
+  <tr><td>A stage</td><td><code>id</code>, <code>before</code>, <code>remove</code>, <code>title</code>, <code>kind</code>, <code>prompt</code>, <code>run</code>, <code>produces</code>, <code>checks</code>, <code>skills</code>, <code>beforeAccept</code></td><td><code>checks</code>, <code>skills</code>, <code>beforeAccept</code></td></tr>
   <tr><td>A check or a hook</td><td>The command as a string, or <code>run</code>, <code>about</code>, <code>timeoutSec</code></td><td></td></tr>
   <tr><td><code>hooks</code></td><td><code>beforeCommit</code>, <code>on</code> (an object: one list of commands per event)</td><td><code>beforeCommit</code>, each <code>on.&lt;event&gt;</code></td></tr>
   <tr><td><code>pipeline</code></td><td><code>add</code></td><td><code>add</code></td></tr>
@@ -49,6 +49,37 @@
   <tr><td>A sign-off</td><td><code>id</code>, <code>title</code>, <code>when</code>, <code>role</code>, <code>fields</code>, <code>only</code></td><td><code>fields</code>, <code>only</code></td></tr>
   <tr><td>A field of a sign-off</td><td><code>id</code>, <code>label</code>, <code>required</code></td><td></td></tr>
 </table>
+
+<h2 id="choose">Choosing the flow</h2>
+<p>When planning starts, the factory takes the first of these:</p>
+<ol>
+  <li>The flow you name: <code>/factory new --flow &lt;id@version&gt; &lt;idea&gt;</code>, or the <b>Flow</b> list next to <b>Start planning</b> in the window.</li>
+  <li>The project's own file, <code>factory/flow.json</code>.</li>
+  <li>The pack an earlier plan of this project was made with (<code>"flow"</code> in <code>factory/plan.json</code>).</li>
+  <li>The standard flow, when you chose it for this project (<code>"flow": "standard"</code> in <code>factory/settings.json</code>).</li>
+  <li>Your default flow: <code>"defaultFlow"</code> in <a href="#user">your settings</a>, <code>~/.pi-factory/config.json</code>.</li>
+  <li>The standard flow: <code>standard@1.0.0</code> for a new product, <code>standard-change@1.0.0</code> for a change.</li>
+</ol>
+<p>The <b>Flow</b> list shows the flows pi-factory ships, every flow in the project's <code>tools/flow/</code>, and the flows your settings name a source for, each with its id and version. A flow from your settings is marked <i>from your settings</i>. It is fetched only when you choose it. A flow in <code>tools/flow/</code> that no other flow there extends is the project's own flow. A pack that <code>/factory adapt</code> pinned is one, and so is a pack you copied in.</p>
+<p><b>A project that holds a flow of its own is never planned with the standard flow without a word.</b> When you name no flow, there is no <code>factory/flow.json</code>, and <code>tools/flow/</code> holds such a flow, the factory asks:</p>
+<ul>
+  <li>In the window, the list has the project's flow selected and says so: <i>This project holds the flow sdlc@1.0.0. Plan with it, or with the standard flow?</i> With several flows nothing is selected, and <b>Start planning</b> waits until you choose.</li>
+  <li>In the terminal, planning does not start. The message names the flow and the two commands:</li>
+</ul>
+<pre><code>factory: planning did not start. This project holds the flow sdlc@1.0.0 (tools/flow/sdlc/), and no flow was named. Say which flow to plan with:
+  /factory new --flow sdlc@1.0.0 a tip calculator
+  /factory new --flow standard@1.0.0 a tip calculator   (the standard flow)</code></pre>
+<p>You are asked once. The factory remembers what you chose and says so:</p>
+<table>
+  <tr><th>You chose</th><th>The factory writes</th><th>To choose again</th></tr>
+  <tr><td>A flow of the project, or a pack</td><td><code>factory/flow.json</code> with <code>{ "extends": "sdlc@1.0.0" }</code>. It writes this file only when the project has none; a file you wrote is never replaced.</td><td>Delete the file, or change its <code>extends</code>.</td></tr>
+  <tr><td>The standard flow</td><td><code>"flow": "standard"</code> in <code>factory/settings.json</code>. It is not written into <code>factory/flow.json</code>, so a later change still gets the change flow.</td><td>Remove that line.</td></tr>
+</table>
+<p>The chosen flow is what runs. <code>factory/flow.resolved.json</code> holds its stages, the first stage is its first stage, and the count in a brief (<i>Planning stage 2 of 7</i>) is its count. Every brief of such a flow ends with a short note for the model: the flow's id, its stages in order, and that the files in <code>tools/flow/</code> are the flow's machinery, not instructions to read and follow.</p>
+<p>A chosen flow that cannot run stops the start. The message names the file and the problem, and the factory does not fall back to the standard flow:</p>
+<pre><code>factory: the flow sdlc@1.0.0 is refused, it would break the factory's rules:
+- shape: stage "design" sends the prompt design.md, which does not exist: tools/flow/sdlc/stages/design.md is not there
+The flow's file is tools/flow/sdlc/flow.json</code></pre>
 
 <h2 id="stages">Stages: how the factory asks</h2>
 <p>A stage that is already in the parent flow keeps its place and its checks. You can change how it asks:</p>
@@ -64,6 +95,17 @@
   <tr><td><code>command</code></td><td>The command runs when the stage starts, and must exit 0.</td><td><code>run</code></td></tr>
   <tr><td><code>human</code></td><td>You decide, with the button.</td><td></td></tr></table>
 <p>The test check and the approval are the engine's own stages; a flow cannot change their kind. Approval is always last.</p>
+<h3 id="remove">Leaving out the interview</h3>
+<p>A flow can leave out a stage of the flow it extends with <code>"remove": true</code>. This works only for a stage that holds no rule, such as the interview. A flow that plans from a PRD instead of an interview writes:</p>
+<pre><code>{ "extends": "standard@1.0.0", "title": "From a PRD",
+  "stages": [
+    { "id": "interview", "remove": true },
+    { "id": "prd", "before": "contract", "title": "PRD", "kind": "ask", "prompt": "prd.md", "produces": "docs/PRD.md",
+      "checks": [{ "run": "test -s docs/PRD.md", "about": "docs/PRD.md is written" }] }
+  ]
+}</code></pre>
+<p>Planning then starts with the PRD stage. Nothing asks for <code>factory/draft/DECISIONS.md</code>: the check that wants it belongs to the interview and leaves with it. The briefs of the later stages tell the model that the file does not exist, and to use your request and what the earlier stages wrote. To keep the interview's place but not its check, remove it and add a stage with the same id after it in the list.</p>
+<p>The contract, tests, test check, plan and approval cannot be removed. A flow that removes one is refused with the rule it would break, also when it adds a stage of its own under the same id.</p>
 
 <h2 id="checks">Checks</h2>
 <p>A stage can be left only when its checks pass. The engine's named checks (<code>CHECKS</code> in <code>planning.ts</code>) stay; a flow appends its own as commands: <code>{"run": "…", "about": "…", "timeoutSec": 120}</code>. A command check runs in the project folder after the engine's checks. Exit 0 passes. Anything else keeps the stage open, and the problem list shows the <code>about</code> text and the last lines the command printed:</p>
@@ -117,7 +159,7 @@
 <p><code>pipeline.add</code> takes build stages in the same format as <code>pipeline</code> in the plan (<a href="reference.html">reference</a>). They run for every milestone after the plan's own stages. A plan stage with the same id gives way to the flow's, so a plan cannot drop or weaken a stage the company requires.</p>
 
 <h2 id="refused">What is refused</h2>
-<p>A flow may add anything above. It may not take away what holds the factory's rules. Before planning starts, and again at approval, the flow is checked:</p>
+<p>A flow may add anything above. It may leave out a stage that holds no rule (<a href="#remove">the interview</a>). It may not take away what holds the factory's rules. Before planning starts, and again at approval, the flow is checked:</p>
 <ul>
   <li>The contract, tests, test check, plan and approval stages are there, in that order. Approval is last and is a human stage.</li>
   <li>The contract keeps <code>requirements-numbered</code> (R2), the tests keep coverage of every requirement (R2) and fail first (R3), and the plan keeps <code>plan-valid</code> (R1).</li>
@@ -140,10 +182,10 @@
   "extends": "bmad@7.2.1",
   "selfTest": "node {pack}/self-test.mjs"
 }</code></pre>
-<p>A project names the pack in <code>factory/flow.json</code> (<code>"extends": "acme-bmad@1.0.0"</code>) or in the plan (<code>"flow": "acme-bmad@1.0.0"</code>), and says where it comes from:</p>
+<p>A project names the pack in <code>factory/flow.json</code> (<code>"extends": "acme-bmad@1.0.0"</code>; choosing the pack in the window's <b>Flow</b> list or with <code>--flow</code> writes that line for you) or in the plan (<code>"flow": "acme-bmad@1.0.0"</code>), and says where it comes from:</p>
 <pre><code>{ "extends": "acme-bmad@1.0.0",
   "flowSources": { "acme-bmad": "git:github.com/acme/factory-packs#v1.0.0" } }</code></pre>
-<p>A source is <code>git:</code>, then a GitHub path, a URL or a folder, then <code>#</code> and a tag; the tag is required. The pack sits at the repository's root or in a folder named after its id. When planning starts, the factory:</p>
+<p>A source is <code>git:</code>, then a GitHub path, a URL or a folder, then <code>#</code> and a tag; the tag is required. The pack sits at the repository's root or in a folder named after its id. <code>/factory adapt publish</code> writes the folder and the tag <code>&lt;id&gt;-v&lt;version&gt;</code> for you (<a href="adapt.html#publish">Publish the pack</a>). When planning starts, the factory:</p>
 <ul>
   <li><b>copies</b> every pack of the chain into <code>tools/flow/&lt;id&gt;/</code>, from the tag named in <code>flowSources</code> (by the project or by a pack), else from pi-factory's own <code>flows/</code>. A source you name wins over a pack pi-factory ships under the same id. A copy at the right version is kept as it is, even if the tag moves upstream; <code>.origin.json</code> next to it records where it came from and the commit.</li>
   <li><b>shows the chain</b>, for example <em>planning with project@1.0.0 → acme-bmad@1.0.0 → bmad@7.2.1 → standard@1.0.0 (17 changes from standard@1.0.0)</em>, and checks the whole chain against the rules.</li>
@@ -151,6 +193,28 @@
 </ul>
 <p>In a pack, <code>{pack}</code> in any string stands for its folder in the project (<code>"run": "node {pack}/convert.mjs"</code>), and a prompt file in its <code>stages/</code> folder replaces pi-factory's prompt of the same name. A flow names a prompt by its file name; a pack may also write it as <code>{pack}/stages/&lt;file&gt;</code>. The model cannot write to <code>tools/flow/</code>, and the copies are approved and locked with the rest of <code>tools/</code>. An <code>extends</code> takes the parent with the same major version at that version or later (<code>standard@1.0.0</code> also accepts <code>1.4.2</code>). The pin a project names is exact. The full list of <code>pack.json</code> keys is in the <a href="reference.html#files">reference</a>.</p>
 <figure><img src="img/21-pack-chain.png" alt="The planning panel of a project whose factory/flow.json extends acme-bmad@1.0.0: the chain factory/flow.json, acme-bmad@1.0.0, bmad@7.2.1, standard@1.0.0, and the list of 17 changes from standard, among them BMad's skills, ACME's own analyst skill, BMad's stages and checks, and ACME's check before each delivery commit." width="2880" height="1800"><figcaption><b>A pack fetched from a git tag.</b> Notice the chain at the top: the project's file, ACME's pack, the BMad pack it extends, and the standard flow under all of them. Every change from standard is listed with the pack that made it. Rendered from a real harness run on <code>scripts/sample-flow/pack</code>, with the pack fetched from a local git repository.</figcaption></figure>
+
+<h3 id="user">Sources and a default flow for every project</h3>
+<p>Writing <code>flowSources</code> into each project is work, and a fresh folder has no <code>factory/flow.json</code> yet. So there is one more place: your own settings, <code>~/.pi-factory/config.json</code>. They hold for every project on your machine:</p>
+<pre><code>{ "flowSources": { "acme-bmad": "git:github.com/acme/factory-packs#acme-bmad-v1.0.0" },
+  "defaultFlow": "acme-bmad@1.0.0" }</code></pre>
+<table>
+  <tr><th>Command</th><th>What it does</th></tr>
+  <tr><td><code>/factory flow sources</code></td><td>Lists the project's sources, yours, and the default flow, and says which one wins.</td></tr>
+  <tr><td><code>/factory flow add &lt;id&gt; git:&lt;repo&gt;#&lt;tag&gt;</code></td><td>Adds or replaces a source in your settings. A folder is written as a full path.</td></tr>
+  <tr><td><code>/factory flow default &lt;id@version&gt;</code><br><code>/factory flow default none</code></td><td>Sets or removes the flow a new project starts with.</td></tr>
+</table>
+<p>The harness writes the file, and only when you give one of these commands in interactive pi. No model can change it. You can also write it by hand, or get it from your company.</p>
+<p><b>Which source wins.</b> For one pack id, the first of these: the project's <code>factory/flow.json</code>, the project's plan, your settings, the pack that extends it. Run <code>/factory flow sources</code> to see it.</p>
+<p><b>The default flow.</b> It is used when you name no flow and the project says nothing itself (see <a href="#choose">Choosing the flow</a>).</p>
+<ul>
+  <li>It must fit the kind of work. A flow built on <code>standard</code> is for new products; a flow built on <code>standard-change</code> is for changes. When the default does not fit, the factory says so and plans with the shipped flow. It does not copy the pack into the project.</li>
+  <li>A project that starts with it remembers it in <code>factory/flow.json</code>, like a flow you named. A default you change later does not move that project.</li>
+  <li>A default that cannot be fetched stops the start. The message says how to go on without it.</li>
+</ul>
+<p><b>Tags and versions.</b> The factory reads the version from the tag: <code>acme-bmad-v1.1.0</code>, <code>v1.1.0</code> or <code>1.1.0</code>. This is how the <b>Flow</b> list knows the version of a pack it has not fetched, and how planning can say that a newer version is available. It compares the tags it knows. It makes no network call for this. A tag without a version, such as <code>stable</code>, still works as a source; the list then asks you to name the version yourself.</p>
+<p><b>New versions.</b> A version that is published is never changed: it gets a new tag. A project moves to it when a person names it (<code>/factory new --flow acme-bmad@1.1.0 &lt;idea&gt;</code>). The copy in <code>tools/flow/</code> is then replaced, and you approve again. Until then the project keeps its version. <a href="adapt.html#versions">A new version of an adapted pack</a></p>
+<p><b>The copy per project stays.</b> Your settings say where a pack comes from. They are not read during a run. Each project has its own copy in <code>tools/flow/</code>, approved and locked. That is what makes an approved run repeatable on any machine, with or without your settings file.</p>
 
 <h2 id="bmad">BMad Method: the bmad pack</h2>
 <p>pi-factory ships a flow for teams that plan with the <a href="https://github.com/bmad-code-org/BMAD-METHOD">BMad Method</a>: <code>bmad@7.2.1</code>, in <code>flows/bmad/</code>. It is compatible with BMad Method 7.2.1 and is not an official BMad product. Start it with <code>/factory new --flow bmad@7.2.1 &lt;idea&gt;</code>, or extend it in <code>factory/flow.json</code> with <code>"extends": "bmad@7.2.1"</code>. The pack is copied into <code>tools/flow/bmad/</code>, locked, and approved with the rest.</p>

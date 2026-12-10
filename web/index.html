@@ -584,6 +584,39 @@ function stageCard(v) {
   if (!rows.length && !checks) return '';
   return `<details class="bcard" style="margin:6px 0 0" ${cache.stageCard ? 'open' : ''} id="dStage"><summary style="cursor:pointer" class="note">This stage in the flow</summary>${rows.map((r) => `<div style="font-size:12px;margin:2px 0">${r}</div>`).join('')}${checks ? `<div style="margin-top:4px">${checks}</div>` : ''}</details>`;
 }
+/**
+ * The flow a new idea is planned with (#111): the flows pi-factory ships and the ones in this project's tools/flow/.
+ * A project that holds a flow of its own and has not chosen yet is asked here; the choice is remembered by the factory.
+ */
+const pickMode = () => cache.mode || (S.repo && S.repo.existing ? 'change' : 'new');
+const flowPickNow = () => (S.flowPick || {})[pickMode()] || null;
+function flowChosen() {
+  const P = flowPickNow(); if (!P) return '';
+  const c = cache.flow;
+  const valid = c === undefined ? false : c === '' ? P.own || (P.ask && !P.preselect) : P.flows.some((f) => f.ref === c && !f.fault);
+  return valid ? c : P.preselect;
+}
+function flowPicker() {
+  const P = flowPickNow(); if (!P) return '';
+  const sel = flowChosen(); const attr = (x) => esc(x).replace(/"/g, '&quot;');
+  const heads = P.flows.filter((f) => f.where === 'installed' && f.head);
+  const opt = (f) => `<option value="${attr(f.ref)}" ${f.ref === sel ? 'selected' : ''} ${f.fault ? 'disabled' : ''}>${esc(f.title)} · ${esc(f.ref)}${f.where === 'installed' ? ' · this project (tools/flow/)' : f.where === 'settings' ? ' · from your settings' : ''}${f.fault ? (f.where === 'settings' ? ' · its tag names no version' : ' · cannot be read') : ''}</option>`;
+  const first = P.own ? `<option value="" ${sel === '' ? 'selected' : ''}>This project's flow · factory/flow.json</option>` : P.ask && !P.preselect ? `<option value="" selected>Choose a flow…</option>` : '';
+  const ask = !P.ask ? '' : heads.length === 1 && P.preselect
+    ? `<p class="note" style="margin:6px 0 0">This project holds the flow <code>${esc(P.preselect)}</code> in <code>tools/flow/</code>. Plan with it, or with the standard flow? It is selected; change it here if you want the standard flow. Your choice is remembered for this project.</p>`
+    : `<p class="note" style="margin:6px 0 0">This project holds flows of its own in <code>tools/flow/</code>. Choose the one to plan with, or the standard flow. Your choice is remembered for this project.</p>`;
+  const bad = heads.filter((f) => f.fault).map((f) => `<p class="warn" style="margin:6px 0 0">${esc(f.fault)}.</p>`).join('');
+  return `<div class="row" style="margin:8px 0 0"><span class="note" style="margin:0">Flow</span><select data-flowpick style="font:inherit;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text);max-width:100%;flex:1;min-width:0">${first}${P.flows.map(opt).join('')}</select></div>${ask}${bad}<p class="warn flowErr" style="display:none;margin:6px 0 0">Choose a flow first.</p>`;
+}
+function wireFlowPick() { document.querySelectorAll('[data-flowpick]').forEach((s) => (s.onchange = () => { cache.flow = s.value; document.querySelectorAll('[data-flowpick]').forEach((o) => (o.value = s.value)); document.querySelectorAll('.flowErr').forEach((e) => (e.style.display = 'none')); })); }
+/** What "Start planning" sends about the flow: nothing when the factory's own choice stands, null when the person must choose first. */
+function flowToSend() {
+  const P = flowPickNow(); if (!P) return {};
+  const flow = flowChosen();
+  if (P.ask && !flow) { document.querySelectorAll('.flowErr').forEach((e) => (e.style.display = '')); return null; }
+  // With a default flow in the person's settings (#110) the choice is always sent, so choosing the standard flow here is honoured.
+  return flow && (flow !== P.standard || P.ask || P.own || P.default) ? { flow } : {};
+}
 /** A flow the factory refused (#46): each broken rule in plain words, as the factory's rule list says it. */
 function refusedBox() {
   const R = S.flowRefused; if (!R) return '';
@@ -605,11 +638,24 @@ function adaptBox() {
   // The decision comes first, the reasons under it: the button is in view however long the mapping is (#91).
   const ask = A.step === 'approve' ? `<div class="row" style="margin:6px 0 2px"><button class="primary" id="bAdaptApprove" data-adapt="approve">Approve and pin ${esc(A.ref)}</button><span class="note" style="margin:0;flex:1;min-width:200px">✓ The flow keeps every rule and the pack's self-test passed. Approving copies it to <code>tools/flow/${esc(A.id)}/</code>; planning with it then calls no model to decide the flow. What it covers and changes is below.</span></div>` : '';
   const tail = A.step === 'pinned' ? `<p class="note" style="margin:6px 0 0">Plan with it: <code>/factory new --flow ${esc(A.ref)} &lt;idea&gt;</code>, or <code>"extends": "${esc(A.ref)}"</code> in <code>factory/flow.json</code>.</p>` : '';
-  return `<div class="now-box ${A.step === 'approve' || A.faults.length ? 'you' : ''}" id="adaptBox">${head}${ask}${faults}${mapping}${tail}</div>`;
+  // What each source was read as, and how much (#108): "repository, 214 files", "web page, 12 kB of text".
+  const read = list('Read', (A.sources || []).map((x) => `${esc(x.link)}${x.read ? `: ${esc(x.read)}` : ''}`));
+  return `<div class="now-box ${A.step === 'approve' || A.faults.length ? 'you' : ''}" id="adaptBox">${head}${ask}${faults}${read}${mapping}${tail}${A.step === 'pinned' ? publishBox() : ''}</div>`;
+}
+/** Publish a pinned pack to a packs repository (#110): name it, read what will happen, then say yes. Nothing is pushed before that. */
+function publishBox() {
+  const P = cache.adaptPublish; const q = (x) => esc(x).replace(/"/g, '&quot;');
+  const go = !P || !P.ok || P.done ? '' : `<div class="row" style="margin-top:6px">${P.kind === 'folder' ? '<button data-publish="go">Commit and tag</button><button class="primary" data-publish="push">Commit, tag and push</button>' : `<button class="primary" data-publish="push">Push ${esc(P.tag)}</button>`}</div>`;
+  return `<p class="note" style="margin:8px 0 0">For your other projects, publish it once to a packs repository; they then install it instead of adapting again.</p>
+    <div class="row" style="margin-top:4px"><input id="pubRepo" data-pubrepo placeholder="git repository or folder, for example github.com/acme/factory-packs" value="${q(cache.pubTarget || '')}" style="font:inherit;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text);flex:1;min-width:200px"><button data-publish="ask">Publish…</button></div>
+    ${P ? `<pre class="${P.ok ? 'note' : 'warn'}" style="white-space:pre-wrap;margin:6px 0 0">${esc(P.text)}</pre>${go}` : ''}`;
 }
 function wireAdapt() {
   // The box is drawn twice, in the left panel and on the Start tab: every copy of a button is wired, not the first in the page (#91).
   document.querySelectorAll('[data-adapt]').forEach((b) => (b.onclick = () => send({ type: 'adapt-' + b.dataset.adapt })));
+  document.querySelectorAll('[data-pubrepo]').forEach((i) => (i.oninput = () => { cache.pubTarget = i.value; }));
+  document.querySelectorAll('[data-publish]').forEach((b) => (b.onclick = () => { const k = b.dataset.publish; const target = k === 'ask' ? (cache.pubTarget || '').trim() : cache.adaptPublish.target;
+    if (target) send({ type: 'adapt-publish', target, go: k !== 'ask', push: k === 'push' }); }));
 }
 function renderPlanning() {
   const P = S.planning; const el = $('planning');
@@ -626,10 +672,11 @@ function renderPlanning() {
       <div class="row" style="margin-top:8px"><button id="bReplan" ${S.running ? 'disabled' : ''}>Reopen planning</button></div>`
       : `<p class="note" style="margin:0 0 6px">What do you want to build? pi interviews you, then writes the contract, the tests and the plan. You approve each step.</p>
       <textarea id="idea" rows="5" placeholder="e.g. A 3D Rubik's cube in the browser with shuffle and auto solve">${esc(cache.idea ?? S.ideaDraft ?? '')}</textarea>
+      ${flowPicker()}
       <div class="row" style="margin-top:8px"><button class="primary" id="bNew">Start planning</button></div>${refusedBox()}${adaptBox()}`;
-    wireAdapt();
+    wireAdapt(); wireFlowPick();
     if ($('idea')) $('idea').oninput = () => (cache.idea = $('idea').value);
-    if ($('bNew')) $('bNew').onclick = () => { const idea = $('idea').value.trim(); if (idea) { tab = 'chat'; send({ type: 'new', idea }); } };
+    if ($('bNew')) $('bNew').onclick = () => { const idea = $('idea').value.trim(); const fl = idea ? flowToSend() : null; if (fl) { tab = 'chat'; send({ type: 'new', idea, mode: cache.mode, ...fl }); } };
     if ($('bReplan')) $('bReplan').onclick = () => send({ type: 'replan', stage: 'contract' });
     if ($('bPlanTry')) $('bPlanTry').onclick = () => { tab = 'try'; render(); };
     return;
@@ -1413,6 +1460,7 @@ function renderStart(v) {
       <textarea id="ideaBox" rows="5" placeholder="A 3D Rubik's cube in the browser with shuffle and auto solve">${esc(idea)}</textarea>
       <p id="ideaErr" class="warn" style="display:none;margin:6px 0 0">Describe what you want first.</p>
       ${blocked ? `<p class="warn" style="margin:8px 0 0">${esc(blocked)}</p>` : ''}
+      ${flowPicker()}
       <div class="row" style="margin:10px 0 0"><button class="primary" id="tSuggest" ${busy || blocked ? 'disabled' : ''}>${busy ? 'Looking…' : T && T.state === 'done' ? 'Suggest again' : 'Suggest a path'}</button>
         <span class="spacer"></span><span class="note" style="margin:0">Or choose yourself:</span><button data-go="light" ${blocked ? 'disabled' : ''} title="${esc(PATHS.light[1])}">Light plan</button><button data-go="full" ${blocked ? 'disabled' : ''} title="${esc(PATHS.full[1])}">Full plan</button></div></div>
     ${card}
@@ -1421,10 +1469,12 @@ function renderStart(v) {
       <tr><td style="white-space:nowrap"><b>Both</b></td><td>End in a locked plan with a gate, and go through the same build pipeline: build, gate, review, commit.</td></tr></table></div></div>`;
   const box = $('ideaBox'); box.oninput = () => { cache.idea = box.value; $('ideaErr').style.display = 'none'; };
   const need = () => { if (box.value.trim()) return true; $('ideaErr').style.display = ''; box.focus(); return false; };
-  wireAdapt();
+  wireAdapt(); wireFlowPick();
   $('tSuggest').onclick = () => { if (need()) send({ type: 'triage', idea: box.value.trim() }); };
-  v.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => { if (!need()) return; const path = b.dataset.go; cache.idea = '';
-    if (path === 'light') { send({ type: 'start-light', idea: box.value.trim() }); tab = 'light'; } else { send({ type: 'new', idea: box.value.trim(), mode: cache.mode }); tab = 'chat'; } render(); }));
+  v.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => { if (!need()) return; const path = b.dataset.go;
+    // The full plan runs the chosen flow (#111); the light plan has no flow.
+    const fl = path === 'light' ? {} : flowToSend(); if (!fl) return; cache.idea = '';
+    if (path === 'light') { send({ type: 'start-light', idea: box.value.trim() }); tab = 'light'; } else { send({ type: 'new', idea: box.value.trim(), mode: cache.mode, ...fl }); tab = 'chat'; } render(); }));
   v.querySelectorAll('[data-mode]').forEach((b) => (b.onclick = () => { cache.mode = b.dataset.mode; render(); }));
   if ($('tTalk')) $('tTalk').onclick = () => { if (!need()) return; send({ type: 'triage-clear' }); send({ type: 'chat', text: `I am thinking about this, and it is not ready to plan yet: ${box.value.trim()}\n\nDo not write files. Ask me what you need to know to make it concrete, one question at a time.` }); tab = 'chat'; render(); };
 }
@@ -2011,11 +2061,12 @@ window.__factory = (msg) => {
   if (msg.planFault !== undefined) cache.planFault = msg.planFault;
   // A sign-off that was recorded takes what was typed with it; one that was refused keeps it, with the reason.
   if (msg.signoffFault !== undefined) { cache.signoffFault = msg.signoffFault; if (!msg.signoffFault) for (const k of Object.keys(cache)) if (k.startsWith('so:')) delete cache[k]; }
+  if (msg.adaptPublish) cache.adaptPublish = msg.adaptPublish;
   if (msg.done) busy = '';
   if (msg.done && cache.checking) { cache.checking = false; cache.checkedAt = new Date().toLocaleTimeString(); }
   if (msg.metrics && msg.metrics.pushed && (tab !== 'metrics' || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || ''))) return;   // pushed numbers never redraw under someone typing, or another tab
   if (tab === 'commands' && document.activeElement?.dataset?.args && Object.keys(msg).length === 1) return;
-  if (document.activeElement && ['idea', 'ideaBox', 'pText', 'qOther', 'cmText', 'pIn', 'pOut', 'flowQ'].includes(document.activeElement.id) && Object.keys(msg).length === 1) return;
+  if (document.activeElement && ['idea', 'ideaBox', 'pText', 'qOther', 'cmText', 'pIn', 'pOut', 'flowQ', 'pubRepo'].includes(document.activeElement.id) && Object.keys(msg).length === 1) return;
   render();
 };
 toQuestion(null);

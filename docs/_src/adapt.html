@@ -8,6 +8,9 @@
 <div class="see"><b>What you will have at the end</b>
 A folder <code>tools/flow/&lt;id&gt;/</code> in your project with the pack, the mapping that explains it, and a record of its self-test. Planning with it calls no model to decide the flow.</div>
 
+<div class="see"><b>Who runs adapt, and who only installs</b>
+One person runs adapt, once per company. A model writes the pack, so two runs from the same description give two different packs. Run it in one project, approve it, and <a href="#publish">publish</a> it to a packs repository. Everyone else <a href="#install">installs</a> that pack. They do not run adapt, and they need no model for it.</div>
+
 <p><b>The example.</b> ACME is a made-up company. Its description of how it ships, the mapping, the pack and the logs are from a real run of <code>/factory adapt</code> on a Mac with a local model. It took about twelve minutes. The run was made before pi-factory refused keys it does not know in a flow file (<a href="https://github.com/denizhoxha/pi-factory/issues/96">issue #96</a>); where today's pi-factory would have acted differently, the page says so. The files of that run are in <code>scripts/sample-adapt/</code> of pi-factory, and the pictures are rendered from them. The run did not go smoothly, and the pack was not perfect. Both are shown, because yours may go the same way.</p>
 
 <h2 id="when">When to use it</h2>
@@ -66,15 +69,31 @@ Rules we follow:
 pi "/factory ui"
 
 /factory adapt acme-bmad docs/how-we-ship.md</code></pre>
-<p>The id is lower-case letters, digits and dashes. It cannot be the id of a flow pi-factory ships, such as <code>bmad</code> or <code>standard</code>. You can name several sources, for example a framework's documentation and your own file:</p>
+<p>The id is lower-case letters, digits and dashes. It cannot be the id of a flow pi-factory ships, such as <code>bmad</code> or <code>standard</code>. An id that exists already gets its <a href="#versions">next version</a>. You can name several sources, for example a framework's documentation and your own file:</p>
 <pre><code>/factory adapt acme-bmad https://docs.bmad-method.org/ docs/how-we-ship.md</code></pre>
-<p><b>What the harness does.</b> It copies each file or folder, and saves each page, into <code>factory/adapt/sources/</code>. The model reads these copies, and the run keeps them. Starting adapt again deletes <code>factory/adapt/</code> and begins from nothing.</p>
-<div class="see"><b>You should see</b>a card <b>Adapt: acme-bmad@1.0.0</b> on the Start tab that says "Reading the sources and writing the mapping …", and the file <code>factory/adapt/sources/01-how-we-ship.md</code>.</div>
+<p>A source can also be a git repository, for example the repository a framework is written in:</p>
+<pre><code>/factory adapt acme-bmad https://github.com/bmad-code-org/BMAD-METHOD docs/how-we-ship.md</code></pre>
+<p><b>What the harness does.</b> It looks at each source and decides what it is. It copies each file or folder, fetches each repository and copies its files, and saves each web page as text, all into <code>factory/adapt/sources/</code>. The model reads these copies, and the run keeps them. Starting adapt again deletes <code>factory/adapt/</code> and begins from nothing.</p>
+
+<h3 id="sources">What a source can be</h3>
+<table class="wrapfirst">
+  <tr><th>You name</th><th>It is read as</th><th>What is copied</th></tr>
+  <tr><td><code>docs/how-we-ship.md</code><br><code>docs/process/</code></td><td>A file or a folder in your project, or anywhere on this machine.</td><td>The file, or every text file in the folder.</td></tr>
+  <tr><td><code>https://github.com/acme/ways</code><br><code>github.com/acme/ways</code><br><code>https://gitlab.com/acme/team/ways</code><br><code>https://bitbucket.org/acme/ways</code></td><td>A git repository on GitHub, GitLab or Bitbucket. A GitLab server of your own is known by its name, <code>gitlab.acme.com</code>.</td><td>Every text file of the repository, as it is on its main branch.</td></tr>
+  <tr><td><code>https://github.com/acme/ways/tree/v2/docs</code><br><code>https://gitlab.com/acme/ways/-/tree/main/docs</code><br><code>https://bitbucket.org/acme/ways/src/main/docs</code></td><td>A branch, a tag or a commit of a repository, and a folder in it. Copy the link from the browser while you look at the folder.</td><td>The text files of that folder, at that branch or tag.</td></tr>
+  <tr><td><code>https://github.com/acme/ways/blob/main/docs/process.md</code><br><code>https://gitlab.com/acme/ways/-/blob/main/process.md</code></td><td>One file in a repository.</td><td>That file.</td></tr>
+  <tr><td><code>git@github.com:acme/ways.git</code><br><code>https://git.acme.com/team/ways.git</code><br><code>git:github.com/acme/ways#v2</code></td><td>A repository on any server: a link that starts with <code>git@</code> or <code>ssh://</code>, or ends with <code>.git</code>. The last form is the one <code>flowSources</code> uses, with the tag after <code>#</code>.</td><td>Every text file of the repository, at the tag when you gave one.</td></tr>
+  <tr><td><code>https://docs.bmad-method.org/</code></td><td>A web page: every other link that starts with <code>https://</code> or <code>http://</code>.</td><td>The text of that one page, without its markup, scripts and menus. Links stay in the text, so the model can ask for the pages behind them.</td></tr>
+</table>
+<p>A repository is fetched with your own <code>git</code>, so a private repository works when <code>git clone</code> works for you in a terminal without asking for a password. Only the newest commit is fetched. The <code>.git</code> folder, <code>node_modules</code>, files that are not text (pictures, archives), files over 1 MB and links that point somewhere else are left out. A source stops at 20 MB.</p>
+<p>A web page is one page, not a whole site. When the documentation has a repository, name the repository: the model then has every page as a file. A page on GitHub that is not a repository, a folder or a file, such as an issue or a wiki page, is read as a web page.</p>
+<p>A source that gives next to nothing stops the run before any model is called, and the message names the link. This happens with a page that a script draws in the browser, because the server sends no text for it, and with a repository or folder that holds no text file.</p>
+<div class="see"><b>You should see</b>a card <b>Adapt: acme-bmad@1.0.0</b> on the Start tab that says "Reading the sources and writing the mapping …", and the file <code>factory/adapt/sources/01-how-we-ship.md</code>. Under <b>Read</b> the card lists each source with what it was read as and how much there is, for example "repository, 214 files, 1.2 MB", "web page, 12 kB of text" or "file, 3 kB". <code>/factory adapt status</code> shows the same list. Check it: a repository that shows as a web page was not read as a repository.</div>
 </section>
 
 <section class="step">
 <h2 id="read">The model writes the mapping</h2>
-<p><b>What the harness does.</b> It starts a read-only session. The session reads the sources and the eight rules, and answers with a mapping: every step of your process, sorted into what the factory can do, what it cannot reach, and what it refuses. With links, the session may fetch more pages with <code>curl</code>, but only from the hosts of the links you gave. The answer is saved as <code>factory/adapt/MAPPING.md</code>.</p>
+<p><b>What the harness does.</b> It starts a read-only session. The session reads the sources and the eight rules, and answers with a mapping: every step of your process, sorted into what the factory can do, what it cannot reach, and what it refuses. The prompt tells the session what each source was read as. With web pages, the session may fetch more pages with <code>curl</code>, but only from the hosts of the pages you gave. A repository needs no host, because its files are already copied. The answer is saved as <code>factory/adapt/MAPPING.md</code>.</p>
 <p>Then code checks the mapping. It must have the three sections <i>Covered</i>, <i>Not covered</i> and <i>Refused</i>. Every refused step must name the rule it would break and say what the pack does instead. A covered step where a person decides ("security sign-off by the security engineer", "validated by the product owner") must be given to a sign-off, not to a stage, a model session or a command. The model gets three tries.</p>
 <p><b>What you do.</b> Nothing yet. In the example this took 21 seconds and passed on the first try.</p>
 <div class="see"><b>You should see</b>the card change to "Writing the pack …". <code>factory/adapt/MAPPING.md</code> exists now, and you can read it while the model goes on. <a href="#mapping">How to read it</a> is further down.</div>
@@ -209,9 +228,9 @@ acme-bmad: flow.json: pipeline.add stage "licence-header" has the key "checks", 
 
 <section class="step">
 <h2 id="plan">Plan with the pack</h2>
-<p>Start planning and name the pack:</p>
+<p>Start planning and name the pack. In the window, the <b>Flow</b> list next to <b>Start planning</b> has the pinned pack selected already. In the terminal:</p>
 <pre><code>/factory new --flow acme-bmad@1.0.0 A command-line unit converter in Node.js: km to miles and back, kg to pounds and back, with clear errors for bad input</code></pre>
-<p>The factory copies the BMad pack that ACME's pack extends into <code>tools/flow/bmad/</code>, resolves the chain, checks it against the rules again, and starts the first stage.</p>
+<p>The factory copies the BMad pack that ACME's pack extends into <code>tools/flow/bmad/</code>, resolves the chain, checks it against the rules again, and starts the first stage. It also writes <code>{ "extends": "acme-bmad@1.0.0" }</code> to <code>factory/flow.json</code> and says so, so the next idea in this project runs the pack without <code>--flow</code>. If you start without naming a flow, planning does not begin on the standard flow: the factory names the pinned pack and asks which flow you want (<a href="writing-flows.html#choose">Choosing the flow</a>).</p>
 <figure>
   <img src="img/25-adapt-planning.png" alt="The window with the tab bar above both columns and, on the left, the planning panel at step 1 of 10, Clarify (analyst, PM), with all steps shown. Under the idea: Flow acme-bmad@1.0.0, bmad@7.2.1, standard@1.0.0, 17 changes from standard@1.0.0. The stages: Clarify, then Architecture, Stories and Import the stories added by bmad@7.2.1, then Contract, Acceptance tests, Test the tests, Plan, Security sign-off by the security engineer added by acme-bmad@1.0.0, and Approve." width="2880" height="1800">
   <figcaption><b>You should see</b> "planning · step 1 of 10" at the top, the chain <code>acme-bmad@1.0.0 → bmad@7.2.1 → standard@1.0.0</code> under the idea, and the current stage with a line <b>9 more steps</b>. Click <b>show</b> on that line to see all ten, as in this picture. Each added stage names the pack that added it: three from BMad, and ACME's security sign-off as step 9. Click <b>17 changes from standard@1.0.0</b> to list them again.</figcaption>
@@ -311,11 +330,13 @@ acme-bmad: flow.json: pipeline.add stage "licence-header" has the key "checks", 
 <table class="wrapfirst">
   <tr><th>Where</th><th>Keys</th></tr>
   <tr><td>The flow</td><td><code>id</code>, <code>version</code>, <code>title</code>, <code>description</code>, <code>extends</code>, <code>stages</code>, <code>flowSources</code>, <code>hooks</code>, <code>pipeline</code>, <code>signoffs</code></td></tr>
-  <tr><td>A stage, in <code>stages</code></td><td><code>id</code>, <code>before</code>, <code>title</code>, <code>kind</code>, <code>prompt</code>, <code>run</code>, <code>produces</code>, <code>checks</code>, <code>skills</code>, <code>beforeAccept</code></td></tr>
+  <tr><td>A stage, in <code>stages</code></td><td><code>id</code>, <code>before</code>, <code>remove</code>, <code>title</code>, <code>kind</code>, <code>prompt</code>, <code>run</code>, <code>produces</code>, <code>checks</code>, <code>skills</code>, <code>beforeAccept</code></td></tr>
   <tr><td>A check or a hook written as an object</td><td><code>run</code>, <code>about</code>, <code>timeoutSec</code></td></tr>
   <tr><td><code>hooks</code></td><td><code>beforeCommit</code>, <code>on</code></td></tr>
   <tr><td><code>pipeline</code></td><td><code>add</code></td></tr>
   <tr><td>A build stage, in <code>pipeline.add</code></td><td><code>id</code>, <code>title</code>, <code>kind</code>, <code>prompt</code>, <code>run</code>, <code>skills</code>, <code>blocking</code>, <code>only</code>, <code>needs</code>, <code>rounds</code>, <code>fixCycles</code></td></tr>
+  <tr><td>A sign-off, in <code>signoffs</code></td><td><code>id</code>, <code>title</code>, <code>when</code>, <code>role</code>, <code>fields</code>, <code>only</code></td></tr>
+  <tr><td>A field of a sign-off</td><td><code>id</code>, <code>label</code>, <code>required</code></td></tr>
 </table>
 <h3>stages/</h3>
 <p>One prompt file for each stage the pack adds or asks differently. A flow names a prompt by its file name; <code>{pack}/stages/</code> in front of it is accepted too. ACME's sign-off stage sends this:</p>
@@ -363,22 +384,77 @@ ok("author reviewing own change exits 1", run("check-review.mjs", [join(rev, "se
   "run": "grep -rqs '^## Data protection' _bmad-output/",
   "about": "the architecture note has a Data protection section" }] }</code></pre>
 <p>This is an illustration, not part of the real run. After such an edit, "Changes from standard" must show a human stage before the stories and a new check on Architecture. If it does not, the edit did nothing.</p>
-<p>Two limits. A draft that changed after it passed cannot be approved: the harness says <code>the draft changed after it passed: check it again with /factory adapt next</code>. And once a pack is pinned, <code>tools/flow/&lt;id&gt;/</code> is the copy that counts. To change it later, change it as you would a pack written by hand (<a href="writing-flows.html#packs">Packs</a>), or run adapt again under a new id.</p>
+<p>Two limits. A draft that changed after it passed cannot be approved: the harness says <code>the draft changed after it passed: check it again with /factory adapt next</code>. And once a pack is pinned, <code>tools/flow/&lt;id&gt;/</code> is the copy that counts. To change it later, change it as you would a pack written by hand (<a href="writing-flows.html#packs">Packs</a>), or run adapt again under the same id: that writes the <a href="#versions">next version</a>.</p>
 
 <h2 id="use">Using and sharing it</h2>
-<p><b>In this project</b>, either name the pack when you start planning, or make it the project's flow in <code>factory/flow.json</code>, so that every planning run uses it:</p>
+<p><b>In this project</b>, name the pack once when you start planning, with <code>--flow</code> or in the window's <b>Flow</b> list. The factory then writes it into <code>factory/flow.json</code>, so that every planning run uses it. You can also write that file yourself:</p>
 <pre><code>/factory new --flow acme-bmad@1.0.0 &lt;idea&gt;</code></pre>
 <pre><code>{ "extends": "acme-bmad@1.0.0" }</code></pre>
 <p>With <code>factory/flow.json</code> you can also add a project's own checks on top of the pack, as <a href="writing-flows.html#file">Writing a flow</a> describes.</p>
-<p><b>In other projects</b>, share the folder through git. Put the pack at the root of a repository, or in a folder named after its id, commit it and tag it:</p>
-<pre><code>cd factory-packs            # a repository of its own
-cp -R ../your-project/tools/flow/acme-bmad .
-git add acme-bmad && git commit -m "acme-bmad 1.0.0" && git tag v1.0.0
-git push && git push --tags</code></pre>
-<p>Another project then names the pack and where it comes from, in its <code>factory/flow.json</code>:</p>
+<p><b>In other projects</b>, the pack is installed, not adapted again. Three roles:</p>
+<table class="wrapfirst">
+  <tr><th>Who</th><th>Does what</th><th>How often</th></tr>
+  <tr><td>One person</td><td>Runs <code>/factory adapt</code>, approves the pack, and publishes it.</td><td>Once per company, and once more for each new version.</td></tr>
+  <tr><td>Every other person</td><td>Tells pi-factory where the pack is: one command, or one file the company hands out.</td><td>Once per machine.</td></tr>
+  <tr><td>Every project</td><td>Gets its own pinned copy in <code>tools/flow/</code> when planning starts.</td><td>By itself.</td></tr>
+</table>
+
+<h3 id="publish">Publish the pack</h3>
+<p>You need a git repository for packs. An empty one is fine. In the project where the pack is pinned:</p>
+<pre><code>/factory adapt publish github.com/acme/factory-packs</code></pre>
+<p>Without <code>--push</code> this is a rehearsal. The harness clones the repository into a scratch folder and says what it would do. Nothing reaches the repository:</p>
+<pre><code>Publish acme-bmad 1.0.0 to github.com/acme/factory-packs:
+  1. clone https://github.com/acme/factory-packs.git into a scratch folder
+  2. copy tools/flow/acme-bmad/ into its folder acme-bmad/ (12 files: acme-bmad/MAPPING.md, acme-bmad/flow.json, …)
+  3. commit "acme-bmad 1.0.0" and tag it acme-bmad-v1.0.0
+  4. push nothing and delete the scratch folder: this is a rehearsal. Run it again with --push to publish</code></pre>
+<p>To publish, add <code>--push</code>. pi shows the same list and asks you to confirm. Only then is anything pushed:</p>
+<pre><code>/factory adapt publish github.com/acme/factory-packs --push</code></pre>
+<ul>
+  <li>The pack goes into a folder named after its id. One repository can hold many packs and many versions.</li>
+  <li>The commit message is <code>acme-bmad 1.0.0</code>. The tag is <code>acme-bmad-v1.0.0</code>: the id, <code>-v</code>, the version.</li>
+  <li><code>MAPPING.md</code> goes with the pack, so the next team can read why it looks the way it does.</li>
+  <li>A tag that exists is never moved. Publishing the same version twice is refused.</li>
+  <li>The target can also be a folder that is a git repository. Then the commit and the tag are made in that folder, after you confirm. They are pushed to its <code>origin</code> only with <code>--push</code>.</li>
+  <li>A push, and a commit in a folder, need a person at the keyboard. A session without one only gets the list.</li>
+  <li>The project's own copy in <code>tools/flow/</code> is not changed.</li>
+</ul>
+<p>In the window, the pinned adapt card has a field for the repository and a <b>Publish…</b> button. It shows the same list first, and pushes when you press the button under it.</p>
+<p>When it is done, the harness prints the two lines the other projects need, and offers to add the pack to your own settings:</p>
+<pre><code>factory: acme-bmad 1.0.0 is committed in github.com/acme/factory-packs (3f2a91c, branch main) and tagged acme-bmad-v1.0.0. Both were pushed.
+Other projects get it with:
+  in a project's factory/flow.json:  { "extends": "acme-bmad@1.0.0", "flowSources": { "acme-bmad": "git:github.com/acme/factory-packs#acme-bmad-v1.0.0" } }
+  or once per person:                /factory flow add acme-bmad git:github.com/acme/factory-packs#acme-bmad-v1.0.0   then /factory new --flow acme-bmad@1.0.0 &lt;idea&gt; in any folder</code></pre>
+
+<h3 id="install">Install it everywhere else</h3>
+<p>There are two ways. Both end the same: the pack is copied into the project's <code>tools/flow/acme-bmad/</code> and pinned there.</p>
+<p><b>Once per person.</b> Your settings file, <code>~/.pi-factory/config.json</code>, says where packs come from for every project on your machine. One command writes it:</p>
+<pre><code>/factory flow add acme-bmad git:github.com/acme/factory-packs#acme-bmad-v1.0.0
+/factory flow default acme-bmad@1.0.0</code></pre>
+<p>After the first line, <code>/factory new --flow acme-bmad@1.0.0 &lt;idea&gt;</code> works in any folder, and the window's <b>Flow</b> list offers the pack, marked <i>from your settings</i>. After the second line, a new product starts with the pack without being told. A company can also hand out the file itself:</p>
+<pre><code>{ "flowSources": { "acme-bmad": "git:github.com/acme/factory-packs#acme-bmad-v1.0.0" },
+  "defaultFlow": "acme-bmad@1.0.0" }</code></pre>
+<p><b>Once per project.</b> The project names the pack and where it comes from, in its <code>factory/flow.json</code>. Use this when the project must say it by itself, for example for a build server:</p>
 <pre><code>{ "extends": "acme-bmad@1.0.0",
-  "flowSources": { "acme-bmad": "git:github.com/acme/factory-packs#v1.0.0" } }</code></pre>
-<p>When planning starts there, the factory fetches the tag, copies the pack into that project's <code>tools/flow/acme-bmad/</code>, runs its self-test and shows the chain. The tag is required, and a copy at the right version is kept even if the tag moves. <code>MAPPING.md</code> travels with the pack, so the next team can read why it looks the way it does. <a href="writing-flows.html#packs">More on packs</a></p>
+  "flowSources": { "acme-bmad": "git:github.com/acme/factory-packs#acme-bmad-v1.0.0" } }</code></pre>
+<p>A project's own <code>factory/flow.json</code> wins over your settings: its flow, and its sources. <code>/factory flow sources</code> lists both.</p>
+<p>When planning starts, the factory fetches the tag, copies the pack into the project's <code>tools/flow/acme-bmad/</code>, runs its self-test and shows the chain. <b>The copy in the project is what counts from then on.</b> It is approved and locked with the rest of <code>tools/</code>, and a run reads only that copy. Your settings only say where to fetch from. This is what makes an approved run repeatable: a new tag, a moved tag or a changed settings file cannot change a project that is already approved. <a href="writing-flows.html#packs">More on packs</a></p>
+
+<h3 id="versions">A new version</h3>
+<p>When the way you ship changes, the same person runs adapt again with the same id:</p>
+<pre><code>/factory adapt acme-bmad docs/how-we-ship.md</code></pre>
+<p>The harness sees that <code>acme-bmad</code> exists. It does not write over <code>1.0.0</code>. It says so and prepares the next version:</p>
+<pre><code>factory: acme-bmad 1.0.0 exists already (pinned in tools/flow/acme-bmad/), so this run writes version 1.1.0. tools/flow/acme-bmad/ stays as it is until you approve the new version</code></pre>
+<ul>
+  <li>The next version is the next minor one: <code>1.0.0</code> becomes <code>1.1.0</code>. Name another with <code>--version</code>, for example <code>/factory adapt acme-bmad --version 2.0.0 docs/how-we-ship.md</code>. It must be higher than the one that exists.</li>
+  <li>The model is told that <code>tools/flow/acme-bmad/</code> holds the old version and may read it.</li>
+  <li>The pinned copy stays until you approve. Approving replaces it with the new version.</li>
+  <li>The harness also knows a pack from your sources. In a folder that does not hold <code>acme-bmad</code>, but whose settings name it, adapt says that it is published and how to install it, and writes the version after that one.</li>
+</ul>
+<p>Publish the new version the same way. It gets its own tag, <code>acme-bmad-v1.1.0</code>, and <code>1.0.0</code> stays where it is.</p>
+<p>The others move when they want to. They point their source at the new tag (<code>/factory flow add acme-bmad git:github.com/acme/factory-packs#acme-bmad-v1.1.0</code>, or the new file from the company). A project that still plans with the old version is then told so in one line when planning starts. The factory compares the versions in the tags it already knows. It does not go to the network for this:</p>
+<pre><code>factory: acme-bmad 1.1.0 is available: git:github.com/acme/factory-packs#acme-bmad-v1.1.0. This project plans with 1.0.0. To move, name it once: /factory new --flow acme-bmad@1.1.0 &lt;idea&gt;; tools/flow/acme-bmad/ is then replaced and you approve again</code></pre>
+<p>Until someone does that, the project keeps the version it has.</p>
 
 <h2 id="guard">What adapt does not guard</h2>
 <ul>
@@ -393,7 +469,11 @@ git push && git push --tags</code></pre>
   <tr><th>You see</th><th>What it means, and what to do</th></tr>
   <tr><td><code>use /factory adapt &lt;pack id&gt; &lt;link or file&gt; …</code></td><td>The id or the sources are missing. The id comes first.</td></tr>
   <tr><td><code>"bmad" is a flow pi-factory ships. Give the adapted pack an id of its own</code></td><td>Pick another id, for example <code>acme-bmad</code>.</td></tr>
-  <tr><td><code>… is neither a URL nor a file or folder here</code>, or <code>cannot fetch …</code></td><td>A source could not be read. Fix the path or the link and start again.</td></tr>
+  <tr><td><code>… is neither a URL nor a file or folder here</code>, or <code>cannot fetch …</code></td><td>A source could not be read. Fix the path or the link and start again. A web page needs <code>https://</code> in front. <a href="#sources">What a source can be</a></td></tr>
+  <tr><td><code>cannot read the repository …</code>, followed by what git said</td><td>git could not fetch the repository: the name is wrong, the branch or tag does not exist, or the repository is private and git has no access. Try <code>git clone</code> with the same link in a terminal.</td></tr>
+  <tr><td><code>…: the repository has no docs/guide at main</code></td><td>The link names a folder or file that the branch or tag does not have. Open the link in the browser and copy it again.</td></tr>
+  <tr><td><code>… gave almost no text (0 characters)</code></td><td>The server sent a page with no text in it, because a script draws the page in the browser. Name a page that holds the text itself, or the repository the documentation is written in.</td></tr>
+  <tr><td><code>… gave nothing to read: it holds no text file under 1.0 MB</code>, or <code>it is not a text file under 1.0 MB</code></td><td>The folder, repository or file has no text the model could read: only pictures, archives or very large files. Name the folder that holds the documentation.</td></tr>
   <tr><td><code>finish or stop the current run or planning first</code></td><td>Adapt does not start while planning or a build is active in the project.</td></tr>
   <tr><td>"The mapping was refused": <code>MAPPING.md has no "## Refused" section</code>, <code>Refused: "…" names no rule of the factory</code>, or <code>gives no nearest allowed alternative ("instead: …")</code></td><td>The model did not keep the mapping's form in three tries. Edit <code>factory/adapt/MAPPING.md</code> yourself, then <code>/factory adapt next</code>. If nothing in your process is refused, the section stays, empty.</td></tr>
   <tr><td><code>stage "…" sends the prompt …, which does not exist</code>, sometimes followed by <code>write the prompt as the bare file name …</code></td><td>The flow names a prompt file that is not in the pack's <code>stages/</code> folder, or names it with a path. Use the file name alone: <code>"prompt": "security-signoff.md"</code>. <code>{pack}/stages/security-signoff.md</code> is read the same way.</td></tr>

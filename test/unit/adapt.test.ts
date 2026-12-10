@@ -2,11 +2,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ADAPT_STATE, type AdaptDeps, MAPPING, MAX_ROUNDS, SOURCES, adaptView, collectSources, continueAdapt, draftDir, draftFaults, fetchBlock, hostsOf, keysText, mappingFaults, onHosts,
-  parseAdapt, pinAdapted, readAdapt, refusedItems, runAdapt, section, sourceName, validateDraft } from "../../adapt.ts";
-import { TESTED } from "../../packs.ts";
+import { pathToFileURL } from "node:url";
+import { ADAPT_STATE, type AdaptDeps, LIMITS, MAPPING, MAX_ROUNDS, SOURCES, adaptView, collectSources, continueAdapt, draftDir, draftFaults, fetchBlock, hostsOf, htmlToText, isHtml, keysText, mappingFaults, onHosts,
+  parseAdapt, pinAdapted, readAdapt, refusedItems, runAdapt, section, sourceKind, sourceLabel, sourceName, sourcesRead, validateDraft } from "../../adapt.ts";
+import { type Git, TESTED, runGit } from "../../packs.ts";
 import { resolveFor } from "../../flow.ts";
 import { project, read, write } from "../helpers.ts";
 import { MAPPING_OK, packFiles, under } from "../fixtures/adapt/sample.ts";
@@ -14,7 +15,7 @@ import { MAPPING_OK, packFiles, under } from "../fixtures/adapt/sample.ts";
 const exec = async (cmd: string, cwd: string) => { try { return { code: 0, out: execFileSync("bash", ["-c", cmd], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }) }; } catch (e: any) { return { code: e.status ?? 1, out: `${e.stdout || ""}${e.stderr || ""}` }; } };
 
 /** Deps whose model answers from a script: each call takes the next answer for its label; an answer may write files. */
-function deps(root: string, script: Record<string, { code?: number; text?: string; write?: Record<string, string> }[]>, fetchText: AdaptDeps["fetchText"] = async (u) => `page ${u}`) {
+function deps(root: string, script: Record<string, { code?: number; text?: string; write?: Record<string, string> }[]>, fetchText: AdaptDeps["fetchText"] = async (u) => { if (u.endsWith("/llms.txt")) throw new Error("HTTP 404"); return `page ${u}\n${WORDS}`; }) {
   const calls: { label: string; prompt: string; files?: string[]; hosts: string[] }[] = []; const events: string[] = []; let saved = 0;
   const d: AdaptDeps = {
     agent: async (prompt, o) => { calls.push({ ...o, prompt }); const list = script[o.label]; const a = list.length > 1 ? list.shift()! : list[0]; if (a.write) write(root, a.write); return { code: a.code ?? 0, text: a.text ?? "DONE" }; },
@@ -23,6 +24,8 @@ function deps(root: string, script: Record<string, { code?: number; text?: strin
   };
   return { d, calls, events, saved: () => saved };
 }
+/** Enough text for a page to count as read (LIMITS.text). */
+const WORDS = "We plan, build, review and ship. ".repeat(10);
 const good = (id = "acme") => ({ write: under(draftDir(id), packFiles(id)) });
 
 test("parseAdapt: an id of its own and at least one link", () => {
@@ -36,6 +39,9 @@ test("parseAdapt: an id of its own and at least one link", () => {
 
 test("hostsOf and onHosts: the read session may fetch from the named hosts only", () => {
   assert.deepEqual(hostsOf(["https://b.example/x", "http://a.example:8080/y", "docs/how.md", "ftp://c.example/z", "https://b.example/other"]), ["a.example:8080", "b.example"]);
+  // #108: a repository is cloned by the harness and read from its copy, so its host is not one the session may fetch from.
+  assert.deepEqual(hostsOf(["https://github.com/acme/ways", "git@github.com:acme/ways.git", "https://github.com/acme/ways/blob/main/a.md", "https://github.com/acme/ways/issues/3"]), ["github.com"]);
+  assert.deepEqual(hostsOf(["https://github.com/acme/ways/tree/main/docs", "github.com/acme/ways", "git:github.com/acme/ways#v1"]), []);
   assert.ok(onHosts("https://b.example/deeper/page", ["b.example"]));
   assert.equal(onHosts("https://evil.example/", ["b.example"]), false);
   assert.equal(onHosts("not a url", ["b.example"]), false);
@@ -67,18 +73,223 @@ test("draftFaults: the asked id at 1.0.0, a flow to extend, and a way to prove i
     "the pack needs a selfTest or examples: a pack proves itself before it is used"]);
 });
 
+test("sourceKind: a link is a repository, a file in one, a web page, or a file or folder here (#108)", () => {
+  const repo = (url: string, rest: object = {}) => ({ kind: "repository", url, ...rest });
+  const page = (url: string) => ({ kind: "web page", url });
+  const local = (path: string) => ({ kind: "local", path });
+  const gh = "https://github.com/acme/ways";
+  for (const [link, want] of [
+    // GitHub: the repository, with or without .git, a slash, www or a query
+    [gh, repo(`${gh}.git`)], [`${gh}/`, repo(`${gh}.git`)], [`${gh}.git`, repo(`${gh}.git`)],
+    ["http://www.github.com/acme/ways.git?tab=readme#top", repo("http://www.github.com/acme/ways.git")],
+    ["github.com/acme/ways", repo(`${gh}.git`)],
+    // a branch or tag, and a folder of it
+    [`${gh}/tree`, repo(`${gh}.git`)], [`${gh}/tree/main`, repo(`${gh}.git`, { ref: "main" })],
+    [`${gh}/tree/main/docs/guides`, repo(`${gh}.git`, { ref: "main", path: "docs/guides" })],
+    [`${gh}/tree/100%zz/x`, repo(`${gh}.git`, { ref: "100%zz", path: "x" })],
+    // one file
+    [`${gh}/blob/main/docs/how%20we%20ship.md`, { kind: "repository file", url: `${gh}.git`, ref: "main", path: "docs/how we ship.md" }],
+    [`${gh}/raw/v1/README.md`, { kind: "repository file", url: `${gh}.git`, ref: "v1", path: "README.md" }],
+    // the other pages of the host are web pages
+    [`${gh}/blob/main`, page(`${gh}/blob/main`)], [`${gh}/issues/3`, page(`${gh}/issues/3`)], ["https://github.com/acme", page("https://github.com/acme")], ["https://github.com/", page("https://github.com/")],
+    // GitLab: groups in the path, the rest after /-/; also self-hosted as gitlab.<company>
+    ["https://gitlab.com/group/sub/repo", repo("https://gitlab.com/group/sub/repo.git")],
+    ["https://gitlab.com/group/sub/repo/-/tree/main/docs", repo("https://gitlab.com/group/sub/repo.git", { ref: "main", path: "docs" })],
+    ["https://gitlab.acme.example/team/ways/-/blob/v1/README.md", { kind: "repository file", url: "https://gitlab.acme.example/team/ways.git", ref: "v1", path: "README.md" }],
+    ["https://gitlab.com/group/repo/-/", repo("https://gitlab.com/group/repo.git")],
+    ["https://gitlab.com/group/repo/-/issues/1", page("https://gitlab.com/group/repo/-/issues/1")], ["https://gitlab.com/group", page("https://gitlab.com/group")],
+    // Bitbucket
+    ["https://bitbucket.org/acme/ways", repo("https://bitbucket.org/acme/ways.git")],
+    ["https://bitbucket.org/acme/ways/src/main/docs", repo("https://bitbucket.org/acme/ways.git", { ref: "main", path: "docs" })],
+    // git's own forms, and the form flowSources uses
+    ["git@github.com:acme/ways.git", repo("git@github.com:acme/ways.git")], ["git@github.com:acme/ways.git#v2", repo("git@github.com:acme/ways.git", { ref: "v2" })],
+    ["ssh://git@git.acme.example/team/ways.git", repo("ssh://git@git.acme.example/team/ways.git")], ["git://git.acme.example/ways.git", repo("git://git.acme.example/ways.git")],
+    ["git:github.com/acme/ways#v1", repo(`${gh}.git`, { ref: "v1" })], ["git:github.com/acme/ways", repo(`${gh}.git`)],
+    ["git:../packs#v1", repo("file:///p/packs", { ref: "v1" })],
+    // any other host: a repository when the link ends with .git, else a web page
+    ["https://git.acme.example/team/ways.git", repo("https://git.acme.example/team/ways.git")], ["git.acme.example/team/ways.git", repo("https://git.acme.example/team/ways.git")],
+    ["https://docs.example/guide/", page("https://docs.example/guide/")], ["http://docs.example:8080/a?b=1", page("http://docs.example:8080/a?b=1")],
+    // everything else is a file or folder here; without https:// only a repository is a link
+    ["docs/how.md", local("docs/how.md")], ["how.md", local("how.md")], ["docs.example/guide", local("docs.example/guide")], ["github.com/acme/ways/issues", local("github.com/acme/ways/issues")],
+    ["ftp://c.example/z", local("ftp://c.example/z")], ["https://", local("https://")],
+  ] as [string, object][]) assert.deepEqual(sourceKind(link, "/p/q"), want, link);
+  assert.match((sourceKind("git:packs#v1") as any).url, /^file:\/\/.*\/packs$/, "a path is taken from the folder pi runs in");
+});
+
+test("htmlToText: a page as text, with headings, lists, links and code, without scripts, styles and navigation (#108)", () => {
+  const html = `<!DOCTYPE html>
+<html><head><title>The  Way &amp; the method</title><style>p { color: red }</style><script>var a = "<p>no</p>";</script></head>
+<body>
+<!-- a comment <p>hidden</p> -->
+<nav><a href="/">Home</a><a href="/docs">Docs</a></nav>
+<header><h1 class="t">How   we
+ship</h1></header>
+<main>
+<p>We ship in <b>four</b> steps&nbsp;&mdash; see <a href="/guide/steps.html">the steps</a>, <a href='https://other.example/x?a=1&amp;b=2'>elsewhere</a>, <a href=#top>top</a>, <a href="mailto:a@b.c">mail</a> and <a href="/img"><img src="x.png"></a>.</p>
+<h2 id="roles">Roles</h2>
+<ul><li>Analyst: writes the <code>brief</code></li><li>Developer &#8212; builds &#x2014; it&#160;&#99999999; &#0; &unknown; &Amp; 1 &lt; 2</li></ul>
+<pre class="x"><code>
+if (a &lt; b) {
+    ship();
+}
+</code></pre>
+<table><tr><th>Step</th><th>Owner</th></tr><tr><td>PRD</td><td>PM</td></tr></table>
+<svg><path d="M0 0"/></svg><noscript>Turn on scripts</noscript>
+line one<br>line two<br/>
+</main>
+</body></html>`;
+  assert.equal(htmlToText(html, "https://docs.example/guide/"), [
+    "The Way & the method", "", "# How we ship", "",
+    "We ship in four steps — see [the steps](https://docs.example/guide/steps.html), [elsewhere](https://other.example/x?a=1&b=2), top, mail and .", "",
+    "## Roles", "", "- Analyst: writes the `brief`", "- Developer — builds — it &#99999999; &#0; &unknown; & 1 < 2", "",
+    "```", "if (a < b) {", "    ship();", "}", "```", "", "Step | Owner |", "PRD | PM |", "", "line one", "line two", ""].join("\n"));
+  // Without a base a relative link stays as written; a link that is no URL too. No title: the text alone.
+  assert.equal(htmlToText(`<body><a href="/x">rel</a> <a href="http://[bad">odd</a><p>plain</p>`), "[rel](/x) [odd](http://[bad)\n\nplain\n");
+  assert.equal(htmlToText(`<a href="http://[bad">odd</a>`, "https://docs.example/"), "[odd](http://[bad)\n");
+  assert.ok(isHtml(html) && isHtml("<html lang=en><body>x") && isHtml("  <body>\nx"));
+  assert.ok(!isHtml("# Roles\n\n<details>kept</details>\n") && !isHtml('{"a": 1}'));
+});
+
 test("collectSources: files and folders are copied, pages saved as text; what cannot be read is named", async () => {
-  const root = project({ "docs/how.md": "we ship", "fw/a.md": "a", "fw/.git/HEAD": "x" });
+  const root = project({ "docs/how.md": "we ship", "fw/a.md": "a", "fw/.git/HEAD": "x", "fw/sub/b.md": "bb", "fw/node_modules/x/i.js": "x", "my notes.md": "n" });
+  mkdirSync(join(root, "empty")); writeFileSync(join(root, "shot.png"), Buffer.from([137, 80, 0, 71]));
   const elsewhere = project({ "sdlc.md": "abs" });
-  const r = await collectSources(root, ["https://docs.example/guide/", "docs/how.md", "fw", join(elsewhere, "sdlc.md"), "missing.md", "https://down.example/", "https://odd.example/"],
-    async (u) => { if (u.includes("down")) throw new Error("HTTP 404"); if (u.includes("odd")) throw "socket closed"; return "<p>guide</p>"; });
+  const r = await collectSources(root, ["https://docs.example/guide/", "docs/how.md", "fw", join(elsewhere, "sdlc.md"), "missing.md", "https://down.example/", "https://odd.example/", "my notes.md", "empty", "shot.png"],
+    async (u) => { if (u.includes("down") || u.endsWith("/llms.txt")) throw new Error("HTTP 404"); if (u.includes("odd")) throw "socket closed"; return WORDS; });
   assert.deepEqual(r.sources, [
-    { link: "https://docs.example/guide/", file: `${SOURCES}/01-docs-example-guide.txt` }, { link: "docs/how.md", file: `${SOURCES}/02-how.md` },
-    { link: "fw", file: `${SOURCES}/03-fw/` }, { link: join(elsewhere, "sdlc.md"), file: `${SOURCES}/04-sdlc.md` }]);
-  assert.deepEqual(r.faults, ["missing.md is neither a URL nor a file or folder here", "cannot fetch https://down.example/: HTTP 404", "cannot fetch https://odd.example/: socket closed"]);
-  assert.equal(read(root, `${SOURCES}/01-docs-example-guide.txt`), "<p>guide</p>");
-  assert.ok(existsSync(join(root, SOURCES, "03-fw/a.md")) && !existsSync(join(root, SOURCES, "03-fw/.git")));
+    { link: "https://docs.example/guide/", file: `${SOURCES}/01-docs-example-guide.txt`, kind: "web page", bytes: 330 }, { link: "docs/how.md", file: `${SOURCES}/02-how.md`, kind: "file", bytes: 7 },
+    { link: "fw", file: `${SOURCES}/03-fw/`, kind: "folder", files: 2, bytes: 3 }, { link: join(elsewhere, "sdlc.md"), file: `${SOURCES}/04-sdlc.md`, kind: "file", bytes: 3 },
+    { link: "my notes.md", file: `${SOURCES}/08-my-notes.md`, kind: "file", bytes: 1 }]);
+  assert.deepEqual(r.faults, ["missing.md is neither a URL nor a file or folder here", "cannot fetch https://down.example/: HTTP 404", "cannot fetch https://odd.example/: socket closed",
+    "empty gave nothing to read: it holds no text file under 1.0 MB", "shot.png gave nothing to read: it is not a text file under 1.0 MB"]);
+  assert.equal(read(root, `${SOURCES}/01-docs-example-guide.txt`), WORDS);
+  assert.deepEqual(readdirSync(join(root, SOURCES, "03-fw")).sort(), ["a.md", "sub"]);
   assert.equal(sourceName(0, "https://"), "01-page.txt");
+});
+
+/** A git repository with a tag v1 and a branch feature/x, and a git that reads https://<forge>/acme/ways.git from it. */
+function ways() {
+  const dir = project({ "README.md": `# Ways\n${WORDS}`, "docs/how.md": "we ship on Fridays\n", "docs/roles/analyst.md": "writes the brief\n", "node_modules/x/index.js": "x\n", "src/a.js": "a\n" });
+  writeFileSync(join(dir, "logo.png"), Buffer.from([137, 80, 78, 71, 0, 1, 2])); write(dir, { "img/pic.bin": "\0\0" });
+  symlinkSync("/etc/hosts", join(dir, "hosts"));
+  const g = (...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", ...a], { cwd: dir, encoding: "utf8", stdio: "pipe" });
+  g("init", "-q", "-b", "main"); g("config", "uploadpack.allowAnySHA1InWant", "true"); g("add", "-A"); g("commit", "-q", "-m", "first"); g("tag", "v1"); g("tag", "feature");   // a tag "feature" and a branch "feature/x": the longest name a link starts with is its ref
+  g("checkout", "-q", "-b", "feature/x"); write(dir, { "docs/new.md": "only on the branch\n" }); g("add", "-A"); g("commit", "-q", "-m", "second"); g("checkout", "-q", "main");
+  const calls: string[][] = [];
+  const git: Git = (args, cwd) => { calls.push(args); return runGit(args.map((a) => a.replace(/^https:\/\/(github\.com|gitlab\.com|bitbucket\.org)\/acme\/ways\.git$/, pathToFileURL(dir).href)), cwd); };
+  return { dir, git, calls, sha: g("rev-parse", "v1").trim() };
+}
+const noFetch = async () => { throw new Error("a repository is not fetched as a page"); };
+
+test("collectSources: a repository is fetched by the harness and its text files are copied; the link's branch, tag, folder or file is kept (#108)", async () => {
+  const { dir, git, calls, sha } = ways(); const root = project(); const gh = "https://github.com/acme/ways";
+  const r = await collectSources(root, [gh, `${gh}/tree/v1`, `${gh}/tree/feature/x/docs`, `${gh}/tree/feature/x`, `${gh}/blob/main/docs/how.md`, "https://gitlab.com/acme/ways/-/blob/v1/README.md",
+    "https://bitbucket.org/acme/ways/src/main/docs/roles", `git:${dir}#v1`, "github.com/acme/ways", `${gh}/tree/${sha}/docs`, "https://bitbucket.org/acme/ways/src/main/docs/how.md"], noFetch, git);
+  assert.deepEqual(r.faults, []);
+  assert.deepEqual(r.sources.map((x) => [x.file.replace(/pf-test-\w+/, "DIR"), x.kind, x.ref, x.files, x.left]), [
+    [`${SOURCES}/01-ways/`, "repository", undefined, 4, 3], [`${SOURCES}/02-ways/`, "repository", "v1", 4, 3],
+    [`${SOURCES}/03-docs/`, "repository", "feature/x", 3, undefined], [`${SOURCES}/04-ways/`, "repository", "feature/x", 5, 3],
+    [`${SOURCES}/05-how.md`, "repository file", "main", undefined, undefined], [`${SOURCES}/06-README.md`, "repository file", "v1", undefined, undefined],
+    [`${SOURCES}/07-roles/`, "repository", "main", 1, undefined], [`${SOURCES}/08-DIR/`, "repository", "v1", 4, 3], [`${SOURCES}/09-ways/`, "repository", undefined, 4, 3],
+    [`${SOURCES}/10-docs/`, "repository", sha, 2, undefined], [`${SOURCES}/11-how.md`, "repository file", "main", undefined, undefined]]);
+  assert.deepEqual(r.sources.map((x) => x.link), [gh, `${gh}/tree/v1`, `${gh}/tree/feature/x/docs`, `${gh}/tree/feature/x`, `${gh}/blob/main/docs/how.md`, "https://gitlab.com/acme/ways/-/blob/v1/README.md",
+    "https://bitbucket.org/acme/ways/src/main/docs/roles", `git:${dir}#v1`, "github.com/acme/ways", `${gh}/tree/${sha}/docs`, "https://bitbucket.org/acme/ways/src/main/docs/how.md"]);
+  // Text files only: no .git, no node_modules, no binary file, no link out of the repository.
+  assert.deepEqual(readdirSync(join(root, SOURCES, "01-ways")).sort(), ["README.md", "docs", "src"]);
+  assert.equal(read(root, `${SOURCES}/01-ways/docs/roles/analyst.md`), "writes the brief\n");
+  assert.equal(read(root, `${SOURCES}/03-docs/new.md`), "only on the branch\n");
+  assert.ok(!existsSync(join(root, SOURCES, "02-ways/docs/new.md")), "the tag, not the branch");
+  assert.equal(read(root, `${SOURCES}/05-how.md`), "we ship on Fridays\n");
+  assert.equal(r.sources[4].bytes, 19); assert.equal(r.sources[0].bytes, 337 + 19 + 17 + 2);
+  assert.equal(sourceLabel(r.sources[0]), "repository, 4 files, 375 bytes, 3 left out (not text, or too large)");
+  // One commit is fetched, at the ref; the repository is asked for its branches only when the link has a path after the ref.
+  assert.deepEqual(calls.slice(0, 3), [["init", "--quiet", "repo"], ["fetch", "--quiet", "--depth", "1", "--", `${gh}.git`, "HEAD"], ["-c", "advice.detachedHead=false", "checkout", "--quiet", "FETCH_HEAD"]]);
+  assert.deepEqual(calls[4], ["fetch", "--quiet", "--depth", "1", "--", `${gh}.git`, "v1"]);
+  assert.equal(calls.filter((c) => c[0] === "ls-remote").length, 7);
+  // The limits: a file over the limit, and what would take the source over its total, are left out and counted.
+  const small = await collectSources(root, [gh, gh], noFetch, git, { ...LIMITS, file: 18 });
+  assert.deepEqual(small.sources.map(sourceLabel), Array(2).fill("repository, 2 files, 19 bytes, 5 left out (not text, or too large)"));
+  const capped = await collectSources(root, [gh], noFetch, git, { ...LIMITS, total: 40 });
+  assert.deepEqual([capped.sources[0].files, capped.sources[0].bytes, capped.sources[0].left], [3, 38, 4]);
+});
+
+test("collectSources: a repository that cannot be read, a path it does not have, and one with nothing to read are faults that name the link (#108)", async () => {
+  const { git } = ways(); const root = project(); const gh = "https://github.com/acme/ways";
+  const down: Git = (args, cwd) => {
+    if (args.includes("https://github.com/acme/gone.git")) throw Object.assign(new Error("Command failed: git fetch"), { stderr: "remote: Repository not found.\nfatal: repository 'https://github.com/acme/gone.git/' not found\n" });
+    if (args.includes("git@github.com:acme/odd.git")) throw new Error("spawn git ENOENT");
+    return git(args, cwd);
+  };
+  const r = await collectSources(root, ["https://github.com/acme/gone", "git@github.com:acme/odd.git", `${gh}/tree/main/nothing/here`, `${gh}/tree/main/..%2F..%2Fetc`, `${gh}/blob/main/logo.png`, `${gh}/tree/main/img`, `${gh}/tree/nobranch`], noFetch, down);
+  assert.deepEqual(r.sources, []);
+  assert.deepEqual(r.faults.slice(0, 6), [
+    "cannot read the repository https://github.com/acme/gone: remote: Repository not found. fatal: repository 'https://github.com/acme/gone.git/' not found",
+    "cannot read the repository git@github.com:acme/odd.git: spawn git ENOENT",
+    `${gh}/tree/main/nothing/here: the repository has no nothing/here at main`,
+    `${gh}/tree/main/..%2F..%2Fetc: the repository has no ../../etc at main`,
+    `${gh}/blob/main/logo.png gave nothing to read: it is not a text file under 1.0 MB`,
+    `${gh}/tree/main/img gave nothing to read: it holds no text file under 1.0 MB`]);
+  assert.match(r.faults[6], /^cannot read the repository https:\/\/github\.com\/acme\/ways\/tree\/nobranch: .*nobranch/);
+  assert.deepEqual(readdirSync(join(root, SOURCES)), []);
+});
+
+test("collectSources: a web page is saved as its text; almost no text is a fault; a site's llms.txt is named (#108)", async () => {
+  const root = project(); const asked: string[] = [];
+  const page = (body: string) => `<!doctype html><html><head><title>Guide</title><script>x()</script></head><body><nav><a href="/">Home</a></nav><h1>How we ship</h1><p>${body}</p><a href="roles.html">Roles</a></body></html>`;
+  const fetchText = async (u: string) => {
+    asked.push(u);
+    if (u === "https://docs.example/llms.txt") return "# Docs\n- [Roles](https://docs.example/roles.md)\n";
+    if (u === "https://md.example/llms.txt") return " \n";
+    if (u.startsWith("https://app.example/")) return `<!doctype html><html><head><script src="app.js"></script></head><body><div id="root"></div></body></html>`;
+    if (u.endsWith(".md")) return `# Roles\n\n<details>kept as written</details>\n${WORDS}`;
+    return page(WORDS);   // soft.example answers every address with a page, also /llms.txt
+  };
+  const r = await collectSources(root, ["https://docs.example/guide/", "https://docs.example/guide/more", "https://app.example/start", "https://md.example/roles.md", "https://soft.example/x"], fetchText);
+  const text = `Guide\n\n# How we ship\n\n${WORDS.trim()}\n\n[Roles](https://docs.example/guide/roles.html)\n`; const hint = "https://docs.example/llms.txt lists the pages of this site";
+  assert.deepEqual(r.sources, [
+    { link: "https://docs.example/guide/", file: `${SOURCES}/01-docs-example-guide.txt`, kind: "web page", bytes: text.length, hint },
+    { link: "https://docs.example/guide/more", file: `${SOURCES}/02-docs-example-guide-more.txt`, kind: "web page", bytes: text.length, hint },
+    { link: "https://md.example/roles.md", file: `${SOURCES}/04-md-example-roles-md.txt`, kind: "web page", bytes: 374 },
+    { link: "https://soft.example/x", file: `${SOURCES}/05-soft-example-x.txt`, kind: "web page", bytes: text.length - 6 }]);
+  assert.equal(read(root, `${SOURCES}/01-docs-example-guide.txt`), text);
+  assert.equal(read(root, `${SOURCES}/04-md-example-roles-md.txt`), `# Roles\n\n<details>kept as written</details>\n${WORDS}`, "Markdown is saved as it came");
+  assert.deepEqual(r.faults, ["https://app.example/start gave almost no text (0 characters). A page that a script draws in the browser has none: name a page that holds the text itself, or the repository the documentation is written in"]);
+  assert.equal(asked.filter((u) => u === "https://docs.example/llms.txt").length, 1, "asked once for a site");
+  assert.ok(!asked.includes("https://app.example/llms.txt"));
+});
+
+test("sourceLabel and sourcesRead: what each source was read as, and how much (#108)", () => {
+  assert.equal(sourceLabel({ link: "l", file: "f", kind: "web page", bytes: 12_345 }), "web page, 12 kB of text");
+  assert.equal(sourceLabel({ link: "l", file: "f", kind: "repository", files: 214, bytes: 1_234_567 }), "repository, 214 files, 1.2 MB");
+  assert.equal(sourceLabel({ link: "l", file: "f", kind: "repository", ref: "v1", files: 1, bytes: 10, left: 3 }), "repository at v1, 1 file, 10 bytes, 3 left out (not text, or too large)");
+  assert.equal(sourceLabel({ link: "l", file: "f", kind: "folder", files: 2, bytes: 2000 }), "folder, 2 files, 2 kB");
+  assert.equal(sourceLabel({ link: "l", file: "f", kind: "repository file", ref: "main", bytes: 999 }), "file from a repository at main, 999 bytes");
+  assert.equal(sourceLabel({ link: "l", file: "f", kind: "file", bytes: 7 }), "file, 7 bytes");
+  assert.equal(sourceLabel({ link: "l", file: "f" }), "", "a run older than #108");
+  assert.equal(sourcesRead({ sources: [] } as any), "");
+  assert.equal(sourcesRead({ sources: [{ link: "https://github.com/acme/ways", file: "f/", kind: "repository", files: 214, bytes: 1_234_567 }, { link: "old.md", file: "factory/adapt/sources/01-old.md" }] } as any),
+    "Read:\n- https://github.com/acme/ways: repository, 214 files, 1.2 MB\n- old.md: factory/adapt/sources/01-old.md\n");
+});
+
+test("runAdapt: a repository is read from its copy, and the prompt says what each source was read as (#108)", async () => {
+  const { git } = ways(); const root = project();
+  const { d, calls } = deps(root, { "adapt-read": [{ text: MAPPING_OK }], "adapt-generate": [good()] }, async (u) => (u.endsWith("/llms.txt") ? "# Pages\n" : `<html><body><h1>Guide</h1><p>${WORDS}</p></body></html>`));
+  const s = await runAdapt(root, "acme", ["https://github.com/acme/ways/tree/v1", "https://docs.example/guide"], { ...d, git });
+  assert.equal(s.step, "approve", s.faults.join("\n"));
+  assert.deepEqual([s.hosts, calls[0].hosts], [["docs.example"], ["docs.example"]], "the repository's host is not needed: its files are here");
+  assert.match(calls[0].prompt, /\nsources=- factory\/adapt\/sources\/01-ways\/ \(repository at v1, 4 files, 375 bytes, 3 left out \(not text, or too large\), from https:\/\/github\.com\/acme\/ways\/tree\/v1\)\n- factory\/adapt\/sources\/02-docs-example-guide\.txt \(web page, 339 bytes of text, from https:\/\/docs\.example\/guide\)\. https:\/\/docs\.example\/llms\.txt lists the pages of this site\n/);
+  assert.deepEqual(adaptView(root)!.sources.map((x) => x.read), ["repository at v1, 4 files, 375 bytes, 3 left out (not text, or too large)", "web page, 339 bytes of text"]);
+  const prompt = readFileSync(join(import.meta.dirname, "../../stages/adapt-read.md"), "utf8");
+  assert.match(prompt, /each line says what it was read as:\n\{sources\}\n/); assert.match(prompt, /A repository \(a path that ends with "\/"\) is a copy of its files/);
+});
+
+test("runAdapt: a page with almost no text, or a repository git cannot read, stops it before any model runs (#108)", async () => {
+  const root = project();
+  const { d, calls } = deps(root, { "adapt-read": [{}] }, async () => "<html><body><div id=app></div></body></html>");
+  const s = await runAdapt(root, "acme", ["https://app.example/", "https://github.com/acme/ways"], { ...d, git: () => { throw new Error("fatal: unable to access 'https://github.com/acme/ways.git/'"); } });
+  assert.deepEqual([s.step, calls.length, s.sources], ["read", 0, []]);
+  assert.match(s.faults[0], /^https:\/\/app\.example\/ gave almost no text \(0 characters\)/);
+  assert.equal(s.faults[1], "cannot read the repository https://github.com/acme/ways: fatal: unable to access 'https://github.com/acme/ways.git/'");
 });
 
 test("runAdapt: mapping, pack, engine check and self-test, then it waits for a person", async () => {
@@ -88,10 +299,10 @@ test("runAdapt: mapping, pack, engine check and self-test, then it waits for a p
   assert.equal(s.step, "approve", s.faults.join("\n"));
   assert.ok(read(root, MAPPING).startsWith("# Mapping for acme"), "only the mapping is kept, from its heading on");
   assert.deepEqual(calls.map((c) => [c.label, c.files, c.hosts]), [["adapt-read", undefined, ["docs.example"]], ["adapt-generate", [`${draftDir("acme")}/`], []]]);
-  assert.match(calls[0].prompt, /^adapt-read\.md\nid=acme\nsources=- factory\/adapt\/sources\/01-docs-example.txt \(from https:\/\/docs.example\/\)/);
+  assert.match(calls[0].prompt, /^adapt-read\.md\nid=acme\nsources=- factory\/adapt\/sources\/01-docs-example.txt \(web page, 357 bytes of text, from https:\/\/docs.example\/\)\n- factory\/adapt\/sources\/02-how\.md \(file, 25 bytes, from docs\/how\.md\)\n/);
   assert.match(calls[1].prompt, /dir=factory\/adapt\/pack\/acme/);
   // #96: the generator is told every key there is, so it does not invent one.
-  assert.match(calls[1].prompt, /\nkeys=These are all the keys flow\.json may have\. The engine refuses any other key[^\n]*\n- the flow: id, version, title, description, extends, stages, flowSources, hooks, pipeline, signoffs\n- a stage \(an entry of "stages"\): id, before, title, kind, prompt, run, produces, checks, skills, beforeAccept\n/);
+  assert.match(calls[1].prompt, /\nkeys=These are all the keys flow\.json may have\. The engine refuses any other key[^\n]*\n- the flow: id, version, title, description, extends, stages, flowSources, hooks, pipeline, signoffs\n- a stage \(an entry of "stages"\): id, before, remove, title, kind, prompt, run, produces, checks, skills, beforeAccept\n/);
   assert.match(keysText(), /- a build stage \(an entry of "pipeline\.add"\): id, title, kind, prompt, run, skills, blocking, only, needs, rounds, fixCycles\n/);
   assert.match(readFileSync(join(import.meta.dirname, "../../stages/adapt-generate.md"), "utf8"), /^\{keys\}$/m);
   assert.deepEqual(s.chain, ["acme@1.0.0", "standard@1.0.0"]);
@@ -178,7 +389,7 @@ test("validateDraft: the pack, its flow against the rules, its self-test", async
   assert.deepEqual((await validateDraft(root, "acme", exec)).faults, [
     "acme: flow.json: hooks.beforeCommit must be a list of commands, each a string or { run, about, timeoutSec }",
     'acme: flow.json: the flow has the key "skills", which the engine does not know; a flow\'s keys are id, version, title, description, extends, stages, flowSources, hooks, pipeline, signoffs',
-    'acme: flow.json: stage "contract" has the key "extraAsk", which the engine does not know; a stage\'s keys are id, before, title, kind, prompt, run, produces, checks, skills, beforeAccept']);
+    'acme: flow.json: stage "contract" has the key "extraAsk", which the engine does not know; a stage\'s keys are id, before, remove, title, kind, prompt, run, produces, checks, skills, beforeAccept']);
   // A prompt written as {pack}/stages/<file> is the pack's own prompt.
   draft(packFiles("acme", "standard@1.0.0", { flow: { stages: [{ id: "interview", prompt: "{pack}/stages/acme-interview.md" }] } }));
   assert.deepEqual((await validateDraft(root, "acme", exec)).faults, []);

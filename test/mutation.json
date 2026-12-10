@@ -61,7 +61,9 @@
       "tests": [
         "test/unit/flows.test.ts",
         "test/unit/flow-keys.test.ts",
+        "test/unit/flow-choice.test.ts",
         "test/unit/packs.test.ts",
+        "test/unit/publish.test.ts",
         "test/unit/signoff.test.ts"
       ],
       "score": 100

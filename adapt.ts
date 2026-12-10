@@ -10,16 +10,23 @@
  *   approve   the person sees the mapping, the changes from standard, the refused steps and the self-test
  *   pin       the pack is copied to tools/flow/<id>/ as <id>@1.0.0, a plain folder usable with no model at all
  *
+ * Adapting an id that already exists prepares its next version (#110): 1.0.0 becomes 1.1.0, or the version the person
+ * names with `--version`. The copy that is pinned stays as it is until the new version is approved.
+ *
+ * Before the read step the harness decides what each source is (#108): a git repository is cloned and its files are
+ * copied in, a web page is saved as readable text, a file or folder is copied. A source that gave next to nothing stops
+ * the run before any model is called.
+ *
  * Adapt is not a planning flow: it makes a pack, not a product, so the core stages that every planning flow must keep
  * (contract, tests, test check, plan, approve) do not apply to it. Its steps are fixed in code, here and in index.ts.
  */
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { parseRef } from "./bundles.ts";
 import { BUILD_STAGE_KEYS, COMMAND_KEYS, type Flow, FLOWS, FLOW_KEYS, HOOK_KEYS, INSTALLED_FLOWS, SIGNOFF_FIELD_KEYS, SIGNOFF_KEYS, SIGNOFF_WHEN, STAGE_KEYS, cmd, resolveFor, validateFlow } from "./flow.ts";
 import { flowChanges } from "./flowview.ts";
-import { type Exec, FACTORY_VERSION, ORIGIN, PACK, TESTED, type Git, installPacks, packFaults, packHash, runGit, testPack } from "./packs.ts";
+import { type Exec, FACTORY_VERSION, ORIGIN, PACK, TESTED, type Git, installPacks, newerThan, packFaults, packHash, parseSource, runGit, testPack } from "./packs.ts";
 import { CHECKS, packPrompt, promptPath } from "./planning.ts";
 import { segments } from "./regulator.ts";
 import { RULES } from "./rules.ts";
@@ -30,28 +37,85 @@ export const SOURCES = `${ADAPT_DIR}/sources`;
 export const ADAPT_STATE = `${ADAPT_DIR}/state.json`;
 /** Where the generated pack is drafted, before the person approves it. */
 export const draftDir = (id: string) => `${ADAPT_DIR}/pack/${id}`;
-/** Every adapted pack starts at this version. */
+/** The version of an adapted pack whose id is new. */
 export const ADAPT_VERSION = "1.0.0";
 /** Rounds of fixes the generator gets before the person is asked. */
 export const MAX_ROUNDS = 3;
 export const STEPS = ["read", "mapping", "generate", "validate", "approve", "pinned"] as const;
 export type Step = (typeof STEPS)[number];
 
-/** `/factory adapt <id> <link…>`: the new pack's id, and where to read. Returns why not, when it cannot be. */
-export function parseAdapt(args: string, shipped = FLOWS): { id: string; links: string[] } | { error: string } {
-  const [id, ...links] = args.trim().split(/\s+/).filter(Boolean);
-  const usage = "use /factory adapt <pack id> <link or file> [more links…], for example /factory adapt acme-bmad https://docs.bmad-method.org/ docs/how-we-ship.md";
+/** `/factory adapt <id> [--version x.y.z] <link…>`: the pack's id, where to read, and the version when the person names one. Returns why not, when it cannot be. */
+export function parseAdapt(args: string, shipped = FLOWS): { id: string; links: string[]; version?: string } | { error: string } {
+  const words = args.trim().split(/\s+/).filter(Boolean);
+  const usage = "use /factory adapt <pack id> [--version x.y.z] <link or file> [more links…], for example /factory adapt acme-bmad https://docs.bmad-method.org/ docs/how-we-ship.md";
+  const at = words.indexOf("--version"); const version = at < 0 ? undefined : words.splice(at, 2)[1];
+  const [id, ...links] = words;
   if (!id || !links.length) return { error: usage };
+  if (at >= 0 && !parseRef(`x@${version}`)) return { error: `--version needs a version like 1.1.0, not ${version ?? "nothing"}. ${usage}` };
   if (!parseRef(`${id}@${ADAPT_VERSION}`) || /[./:]/.test(id)) return { error: `"${id}" is not a pack id: lower-case letters, digits and dashes. ${usage}` };
   // A pack must not share an id with one pi-factory ships: it would be confused with it (bug #70).
   if (existsSync(join(shipped, id))) return { error: `"${id}" is a flow pi-factory ships. Give the adapted pack an id of its own, for example acme-${id}` };
-  return { id, links };
+  return { id, links, ...(version ? { version } : {}) };
+}
+/**
+ * The version a run of adapt prepares (#110). `have` is the highest version of this id that is already known: the pack
+ * pinned in the project, or the one a source points at. Nothing known: 1.0.0. Else the next minor version, or the one
+ * the person asked for, which must be higher: a version that exists is never written again.
+ */
+export function nextVersion(have: string | null, asked?: string): { version: string } | { error: string } {
+  if (!have) return { version: asked || ADAPT_VERSION };
+  const [major, minor] = have.split(".").map(Number);
+  if (!asked) return { version: `${major}.${minor + 1}.0` };
+  return newerThan(asked, have) ? { version: asked } : { error: `version ${have} of this pack exists already, so ${asked} cannot be written again. Leave --version out for ${major}.${minor + 1}.0, or name a higher one` };
 }
 
-/** The hosts of the links that are URLs. The read session may fetch from these and no others. */
+/** What a link is, decided from its text alone, before anything is read (#108). */
+export type Source =
+  | { kind: "repository" | "repository file"; url: string; ref?: string; path?: string }
+  | { kind: "web page"; url: string }
+  | { kind: "local"; path: string };
+const dec = (s: string) => { try { return decodeURIComponent(s); } catch { return s; } };
+/** The hosts whose links are read as repositories: GitHub, GitLab (also self-hosted, as gitlab.<company>) and Bitbucket. */
+const FORGE = /^(?:www\.)?(github\.com|gitlab\.[a-z0-9.-]+|bitbucket\.org)$/i;
+/**
+ * Classifies one source of `/factory adapt`:
+ * - a git repository: `https://github.com/owner/repo`, the same on GitLab and Bitbucket, any `https://….git`,
+ *   `git@host:owner/repo.git`, `ssh://…`, bare `github.com/owner/repo`, and `git:<where>#<tag>` as in flowSources.
+ *   A link to a branch, tag or folder keeps them: `/tree/<ref>/<path>` (GitHub), `/-/tree/<ref>/<path>` (GitLab),
+ *   `/src/<ref>/<path>` (Bitbucket);
+ * - one file in a repository: `/blob/<ref>/<path>` (GitHub), `/-/blob/<ref>/<path>` (GitLab), also `/raw/`;
+ * - a web page: every other http(s) link, also the other pages of those hosts (issues, a wiki, a user's page);
+ * - a local file or folder: everything else.
+ * `ref` is the first part after `/tree/`; a branch name with a slash in it is told apart once the repository answers.
+ */
+export function sourceKind(link: string, root = "."): Source {
+  if (/^(git@|ssh:\/\/|git:\/\/)/i.test(link)) { const [url, ref] = link.split("#"); return { kind: "repository", url, ...(ref ? { ref } : {}) }; }
+  const g = /^git:([^#\s]+)(?:#([^#\s]+))?$/.exec(link);
+  if (g) return { kind: "repository", url: parseSource(`git:${g[1]}#${g[2] || "HEAD"}`, root)!.url, ...(g[2] ? { ref: g[2] } : {}) };
+  const local: Source = { kind: "local", path: link };
+  const bare = !/^https?:\/\//i.test(link);
+  if (bare && !/^[a-z0-9.-]+\.[a-z]{2,}\/\S/i.test(link)) return local;
+  let u: URL; try { u = new URL(bare ? `https://${link}` : link); } catch { return local; }
+  // Without http(s):// only a repository is understood: docs/how.md must stay a file, also when it is missing.
+  const page: Source = bare ? local : { kind: "web page", url: link };
+  const at = `${u.protocol}//${u.host}`; const segs = u.pathname.split("/").filter(Boolean);
+  if (!FORGE.test(u.hostname)) return /\.git$/.test(u.pathname) ? { kind: "repository", url: at + u.pathname } : page;
+  // GitLab keeps groups in the path and marks the rest with "/-/"; GitHub and Bitbucket have owner/repo, then the rest.
+  const lab = /^(www\.)?gitlab\./i.test(u.hostname); const mark = segs.indexOf("-");
+  const cut = !lab ? 2 : mark < 0 ? segs.length : mark;
+  const repo = segs.slice(0, cut); const [verb, ref, ...path] = segs.slice(lab ? cut + 1 : cut).map(dec);
+  if (repo.length < 2) return page;
+  const url = `${at}/${repo.join("/").replace(/\.git$/, "")}.git`;
+  if (!verb) return { kind: "repository", url };
+  if (verb === "tree" || verb === "src") return { kind: "repository", url, ...(ref ? { ref } : {}), ...(path.length ? { path: path.join("/") } : {}) };
+  if ((verb === "blob" || verb === "raw") && path.length) return { kind: "repository file", url, ref, path: path.join("/") };
+  return page;
+}
+
+/** The hosts of the links that are web pages. The read session may fetch from these and no others; a repository is read from its copy. */
 export function hostsOf(links: string[]): string[] {
   const out = new Set<string>();
-  for (const l of links) { try { const u = new URL(l); if (u.protocol === "https:" || u.protocol === "http:") out.add(u.host); } catch { /* a file, not a URL */ } }
+  for (const l of links) { const k = sourceKind(l); if (k.kind === "web page") out.add(new URL(k.url).host); }
   return [...out].sort();
 }
 /** Is this URL on one of the hosts? */
@@ -105,10 +169,10 @@ export function refusedItems(text: string): { step: string; rule: string; title:
 }
 
 /** Faults of a generated pack that are specific to adapting: its id and version are the ones asked for. */
-export function draftFaults(m: any, flow: any, id: string): string[] {
+export function draftFaults(m: any, flow: any, id: string, version = ADAPT_VERSION): string[] {
   const p: string[] = [];
   if (m?.id !== id || flow?.id !== id) p.push(`the pack's id must be ${id} in pack.json and flow.json`);
-  if (m?.version !== ADAPT_VERSION || flow?.version !== ADAPT_VERSION) p.push(`an adapted pack starts at version ${ADAPT_VERSION} in pack.json and flow.json`);
+  if (m?.version !== version || flow?.version !== version) p.push(version === ADAPT_VERSION ? `an adapted pack starts at version ${ADAPT_VERSION} in pack.json and flow.json` : `this run writes version ${version}: pack.json and flow.json must both say so`);
   if (!m?.extends) p.push("the pack must extend a flow (standard@1.0.0, or a pack such as bmad@7.2.1)");
   if (!m?.selfTest && !(m?.examples || []).length) p.push("the pack needs a selfTest or examples: a pack proves itself before it is used");
   return p;
@@ -156,10 +220,20 @@ export function coveredFaults(mapping: string, flow: Flow): string[] {
   return p;
 }
 
+/**
+ * One source as it was read (#108): its copy under factory/adapt/sources/, what it was read as, and how much there is.
+ * `left` counts what was not copied (not text, too large, a link); `hint` is a line for the read session.
+ */
+export type AdaptSource = {
+  link: string; file: string; kind?: "repository" | "repository file" | "web page" | "folder" | "file";
+  ref?: string; files?: number; bytes?: number; left?: number; hint?: string;
+};
 /** Where a run of adapt stands, in factory/adapt/state.json. Written by the harness only. */
 export type AdaptState = {
   id: string; links: string[]; hosts: string[]; step: Step; round: number; faults: string[];
-  sources: { link: string; file: string }[];
+  /** The version this run writes (#110); a run older than that has none and wrote 1.0.0. `replaces`: the version that was known before. */
+  version?: string; replaces?: string;
+  sources: AdaptSource[];
   /** Set once the draft passed: what it changes from standard, the flows it is made of, and the hash of what passed. */
   changes?: string[]; chain?: string[]; sha256?: string; at: string;
 };
@@ -178,6 +252,9 @@ export type AdaptDeps = {
 
 const readJson = (f: string): any => { try { return JSON.parse(readFileSync(f, "utf8")); } catch { return null; } };
 export const readAdapt = (root: string): AdaptState | null => readJson(join(root, ADAPT_STATE));
+/** The version a run writes, and its pack as `id@version`. */
+export const versionOf = (s: Pick<AdaptState, "version">): string => s.version || ADAPT_VERSION;
+export const refOf = (s: Pick<AdaptState, "id" | "version">): string => `${s.id}@${versionOf(s)}`;
 function save(root: string, s: AdaptState, deps?: Pick<AdaptDeps, "saved">) {
   s.at = new Date().toISOString(); mkdirSync(join(root, ADAPT_DIR), { recursive: true });
   writeFileSync(join(root, ADAPT_STATE), JSON.stringify(s, null, 1) + "\n"); deps?.saved?.(s);
@@ -185,25 +262,148 @@ function save(root: string, s: AdaptState, deps?: Pick<AdaptDeps, "saved">) {
 
 /** A file name for a fetched page: its number, host and path, letters and digits only. */
 export const sourceName = (n: number, link: string) => `${String(n + 1).padStart(2, "0")}-${link.replace(/^https?:\/\//, "").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "page"}.txt`;
+
+const ENTITIES = new Map(Object.entries({ amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", mdash: "—", ndash: "–", hellip: "…", copy: "©", reg: "®", trade: "™",
+  laquo: "«", raquo: "»", lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”", middot: "·", bull: "•", rarr: "→", larr: "←", times: "×" }));
+/** `&amp;`, `&#8212;` and `&#x2014;` as the characters they stand for; a name this does not know stays as it is. */
+const entities = (s: string) => s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+\d*);/gi, (m, e: string) => {
+  if (e[0] !== "#") return ENTITIES.get(e.toLowerCase()) ?? m;
+  const n = /^#x/i.test(e) ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+  return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : m;
+});
+/** The marks that hold the line breaks and spaces of a <pre> block while the rest of the page is tidied. */
+const NL = "\u0001", SP = "\u0002";
+/** Is this text an HTML page (and not Markdown, plain text or JSON)? */
+export const isHtml = (text: string) => /<(!doctype html|html|head|body)[\s>]/i.test(text.slice(0, 5000));
 /**
- * Copies what the person named into factory/adapt/sources/: a file or folder as it is, a URL as the text it returned.
- * The harness does this, not the model, so the model reads what the person pointed at and the run keeps a copy of it.
+ * A web page as text a model can read (#108): no scripts, styles, navigation or pictures, no tags. Headings become
+ * `# …`, list items `- …`, links `[text](url)` (made absolute with `base`), code blocks stay as they are written.
+ * It reads what the server sent: a page that a script draws in the browser has almost no text here.
  */
-export async function collectSources(root: string, links: string[], fetchText: AdaptDeps["fetchText"]): Promise<{ sources: AdaptState["sources"]; faults: string[] }> {
-  const dir = join(root, SOURCES); rmSync(dir, { recursive: true, force: true }); mkdirSync(dir, { recursive: true });
-  const sources: AdaptState["sources"] = []; const faults: string[] = [];
-  for (const [n, link] of links.entries()) {
-    if (/^https?:\/\//i.test(link)) {
-      const file = sourceName(n, link);
-      try { writeFileSync(join(dir, file), await fetchText(link)); sources.push({ link, file: `${SOURCES}/${file}` }); }
-      catch (e: any) { faults.push(`cannot fetch ${link}: ${String(e?.message || e).slice(0, 200)}`); }
-      continue;
+export function htmlToText(html: string, base = ""): string {
+  const title = entities((/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] || "").replace(/\s+/g, " ").trim());
+  const link = (inner: string, href: string) => {
+    const text = inner.replace(/<[^>]+>/g, "").trim();
+    if (!text || /^(#|javascript:|mailto:)/i.test(href)) return inner;
+    let url = href; try { url = new URL(href, base || undefined).href; } catch { /* a relative link and no base: kept as written */ }
+    return `[${text}](${url})`;
+  };
+  const body = entities(html.replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<(script|style|noscript|svg|nav|head|template|iframe)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
+    .replace(/<pre\b[^>]*>([\s\S]*?)<\/pre\s*>/gi, (_m, c: string) => `<p>\`\`\`\n${c.replace(/<[^>]+>/g, "").replace(/^\n|\n$/g, "")}\n\`\`\`<p>`.replace(/\n/g, NL).replace(/[ \t]/g, SP))
+    .replace(/\s+/g, " ")
+    .replace(/<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>([\s\S]*?)<\/a\s*>/gi, (_m, a, b, c, inner) => link(inner, a ?? b ?? c))
+    .replace(/<h([1-6])\b[^>]*>/gi, (_m, n) => `\n\n${"#".repeat(+n)} `)
+    .replace(/<li\b[^>]*>/gi, "\n- ")
+    .replace(/<br\b[^>]*>|<\/tr\s*>/gi, "\n")
+    .replace(/<\/t[dh]\s*>/gi, " | ")
+    .replace(/<\/?(p|div|section|article|main|header|footer|aside|ul|ol|dl|dt|dd|table|blockquote|h[1-6]|hr|figure|figcaption|details|summary)\b[^>]*>/gi, "\n\n")
+    .replace(/<\/?code\b[^>]*>/gi, "`")
+    .replace(/<[\/!]?[a-z][^>]*>/gi, ""))
+    .replace(/\u00a0/g, " ").split("\n").map((l) => l.replace(/ +/g, " ").trim()).join("\n").replace(/\n{3,}/g, "\n\n").trim()
+    .replaceAll(NL, "\n").replaceAll(SP, " ");
+  return title ? `${title}\n\n${body}\n` : `${body}\n`;
+}
+
+/** What is copied of a source: a file up to `file` bytes, a source up to `total` bytes; a page must give `text` characters. */
+export const LIMITS = { file: 1_000_000, total: 20_000_000, text: 200 };
+const size = (n: number) => (n < 1000 ? `${n} bytes` : n < 1e6 ? `${Math.round(n / 1000)} kB` : `${(n / 1e6).toFixed(1)} MB`);
+/** The last lines of what git or fetch said when it failed. */
+const why = (e: any) => String(e?.stderr || e?.message || e).trim().split("\n").slice(-2).join(" ").slice(0, 300);
+/**
+ * Copies a file or a folder's files to `to`, without .git and node_modules. Left out and counted: a file that is not
+ * text (it has a zero byte), one over `lim.file`, what would take the source over `lim.total`, and links, which are
+ * not followed (a repository could point one outside itself).
+ */
+function copyText(from: string, to: string, lim: typeof LIMITS, n = { files: 0, bytes: 0, left: 0 }) {
+  const st = statSync(from);
+  if (st.isDirectory()) {
+    for (const e of readdirSync(from, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (e.name === ".git" || e.name === "node_modules") continue;
+      if (e.isDirectory() || e.isFile()) copyText(join(from, e.name), join(to, e.name), lim, n); else n.left++;
     }
+    return n;
+  }
+  const bytes = st.size > lim.file || n.bytes + st.size > lim.total ? null : readFileSync(from);
+  if (!bytes || bytes.subarray(0, 8000).includes(0)) { n.left++; return n; }
+  mkdirSync(dirname(to), { recursive: true }); writeFileSync(to, bytes); n.files++; n.bytes += st.size;
+  return n;
+}
+/**
+ * Fetches a repository into `tmp`/repo: one commit, at the link's branch, tag or commit when it names one. Returns the
+ * ref and the path in the repository the link points at. A branch name may hold a slash, so `/tree/feature/x/docs` is
+ * split by asking the repository for its branches and tags: the longest one the link starts with is the ref.
+ */
+function fetchRepo(k: Extract<Source, { kind: "repository" | "repository file" }>, tmp: string, git: Git): { ref?: string; path: string } {
+  let ref = k.ref; let path = k.path || "";
+  if (ref && path) {
+    const all = `${ref}/${path}`;
+    const name = git(["ls-remote", "--heads", "--tags", "--", k.url], tmp).split("\n").map((l) => /^\S+\s+refs\/(?:heads|tags)\/(.+?)(?:\^\{\})?$/.exec(l)?.[1] || "")
+      .filter((x) => x && (all === x || all.startsWith(`${x}/`))).sort((a, b) => b.length - a.length)[0];
+    if (name) { ref = name; path = all.slice(name.length + 1); }
+  }
+  git(["init", "--quiet", "repo"], tmp);
+  git(["fetch", "--quiet", "--depth", "1", "--", k.url, ref || "HEAD"], join(tmp, "repo"));
+  git(["-c", "advice.detachedHead=false", "checkout", "--quiet", "FETCH_HEAD"], join(tmp, "repo"));
+  return { ref, path };
+}
+/** What a source was read as, for the person: "repository at v1, 214 files, 1.2 MB", "web page, 12 kB of text". */
+export function sourceLabel(x: AdaptSource): string {
+  if (!x.kind) return "";   // a run older than #108
+  const at = x.ref ? ` at ${x.ref}` : ""; const much = size(x.bytes!);
+  const files = `${x.files} file${x.files === 1 ? "" : "s"}, ${much}${x.left ? `, ${x.left} left out (not text, or too large)` : ""}`;
+  return x.kind === "web page" ? `web page, ${much} of text` : x.kind === "repository" ? `repository${at}, ${files}` : x.kind === "folder" ? `folder, ${files}`
+    : x.kind === "repository file" ? `file from a repository${at}, ${much}` : `file, ${much}`;
+}
+/** The sources of a run with what each was read as, one line each, for the status message. Empty when nothing was read. */
+export const sourcesRead = (s: AdaptState) => (s.sources.length ? `Read:\n${s.sources.map((x) => `- ${x.link}: ${sourceLabel(x) || x.file}`).join("\n")}\n` : "");
+
+/**
+ * Reads what the person named into factory/adapt/sources/ (#108). Each source is classified first (sourceKind):
+ * - a git repository is fetched by the harness (one commit, at the link's branch or tag) and its files, or the folder
+ *   or file the link points at, are copied in;
+ * - a web page is saved as readable text (htmlToText); Markdown and plain text are saved as they came;
+ * - a file or folder is copied.
+ * The harness does this, not the model, so the model reads what the person pointed at and the run keeps a copy of it.
+ * A source that cannot be read, or that gave next to nothing, is a fault that names the link and why.
+ */
+export async function collectSources(root: string, links: string[], fetchText: AdaptDeps["fetchText"], git: Git = runGit, lim = LIMITS): Promise<{ sources: AdaptSource[]; faults: string[] }> {
+  const dir = join(root, SOURCES); rmSync(dir, { recursive: true, force: true }); mkdirSync(dir, { recursive: true });
+  const sources: AdaptSource[] = []; const faults: string[] = []; const llms = new Map<string, boolean>();
+  /** Copies a file or folder in as source `n` and records it, or says that it gave nothing. */
+  const put = (n: number, link: string, from: string, name: string, repo?: { ref?: string }) => {
+    const folder = statSync(from).isDirectory(); const file = `${String(n + 1).padStart(2, "0")}-${name.replace(/[^a-zA-Z0-9._-]+/g, "-")}`;
+    const c = copyText(from, join(dir, file), lim);
+    if (!c.files) return void faults.push(`${link} gave nothing to read: ${folder ? "it holds no text file" : "it is not a text file"} under ${size(lim.file)}`);
+    sources.push({ link, file: `${SOURCES}/${file}${folder ? "/" : ""}`, kind: repo ? (folder ? "repository" : "repository file") : folder ? "folder" : "file",
+      ...(repo?.ref ? { ref: repo.ref } : {}), ...(folder ? { files: c.files } : {}), bytes: c.bytes, ...(c.left ? { left: c.left } : {}) });
+  };
+  for (const [n, link] of links.entries()) {
     const at = isAbsolute(link) ? link : resolve(root, link);
-    if (!existsSync(at)) { faults.push(`${link} is neither a URL nor a file or folder here`); continue; }
-    const file = `${String(n + 1).padStart(2, "0")}-${basename(at)}`;
-    cpSync(at, join(dir, file), { recursive: true, filter: (x) => !/[\\/](\.git|node_modules)([\\/]|$)/.test(x) });
-    sources.push({ link, file: `${SOURCES}/${file}${statSync(at).isDirectory() ? "/" : ""}` });
+    const k: Source = existsSync(at) ? { kind: "local", path: link } : sourceKind(link, root);
+    if (k.kind === "local") {
+      if (existsSync(at)) put(n, link, at, basename(at));
+      else faults.push(`${link} is neither a URL nor a file or folder here`);
+    } else if (k.kind === "web page") {
+      let text: string;
+      try { const got = await fetchText(link); text = isHtml(got) ? htmlToText(got, link) : got; } catch (e) { faults.push(`cannot fetch ${link}: ${why(e)}`); continue; }
+      const chars = text.trim().length;
+      if (chars < lim.text) { faults.push(`${link} gave almost no text (${chars} characters). A page that a script draws in the browser has none: name a page that holds the text itself, or the repository the documentation is written in`); continue; }
+      const file = sourceName(n, link); writeFileSync(join(dir, file), text);
+      // A site may list its pages for models in /llms.txt: the read session is told, once the harness saw it is there.
+      const site = new URL(link).origin;
+      if (!llms.has(site)) llms.set(site, await fetchText(`${site}/llms.txt`).then((t) => !!t.trim() && !isHtml(t), () => false));
+      sources.push({ link, file: `${SOURCES}/${file}`, kind: "web page", bytes: Buffer.byteLength(text), ...(llms.get(site) ? { hint: `${site}/llms.txt lists the pages of this site` } : {}) });
+    } else {
+      const tmp = mkdtempSync(join(tmpdir(), "pf-adapt-src-"));
+      try {
+        let got: { ref?: string; path: string };
+        try { got = fetchRepo(k, tmp, git); } catch (e) { faults.push(`cannot read the repository ${link}: ${why(e)}`); continue; }
+        const repo = join(tmp, "repo"); const from = resolve(repo, got.path);
+        if (relative(repo, from).startsWith("..") || !existsSync(from)) { faults.push(`${link}: the repository has no ${got.path} at ${got.ref}`); continue; }
+        put(n, link, from, got.path ? basename(from) : basename(k.url).replace(/\.git$/, ""), got);
+      } finally { rmSync(tmp, { recursive: true, force: true }); }
+    }
   }
   return { sources, faults };
 }
@@ -218,11 +418,12 @@ export const keysText = () => [
   `- "hooks": ${HOOK_KEYS.join(", ")}; "pipeline": add`,
   `- a build stage (an entry of "pipeline.add"): ${BUILD_STAGE_KEYS.join(", ")}`,
   `- a sign-off (an entry of "signoffs"): ${SIGNOFF_KEYS.join(", ")}; "when" is ${SIGNOFF_WHEN.join(", ")}; a field (an entry of its "fields"): ${SIGNOFF_FIELD_KEYS.join(", ")}`,
-  `"stages", "checks", "skills", "beforeAccept", "hooks.beforeCommit", every "hooks.on.<event>", "pipeline.add", "signoffs" and a sign-off's "fields" and "only" are lists.`,
+  `"stages", "checks", "skills", "beforeAccept", "hooks.beforeCommit", every "hooks.on.<event>", "pipeline.add", "signoffs" and a sign-off's "fields" and "only" are lists. A stage with "remove": true leaves out that stage of the flow it extends; only a stage that holds no rule can be left out, such as interview.`,
   "Every step the mapping lists under Covered must be carried by one of these: a stage, a check, a skill, a hook, a build stage or a sign-off. There is no other place to put it, and the engine checks that each Covered line names the id or title of what carries it.",
   "A step where a person decides (a security review, a product owner's validation, a QA sign-off) is a sign-off and nothing else: the window asks that person and the harness records the answer. Never an ask or agent stage, a beforeAccept hook or a command that looks for a file.",
 ].join("\n");
-const sourcesText = (s: AdaptState) => s.sources.map((x) => `- ${x.file} (from ${x.link})`).join("\n");
+/** The sources for a prompt: where each copy is, what it was read as (#108), and where it came from. */
+const sourcesText = (s: AdaptState) => s.sources.map((x) => `- ${x.file} (${[sourceLabel(x), `from ${x.link}`].filter(Boolean).join(", ")})${x.hint ? `. ${x.hint}` : ""}`).join("\n");
 const faultsText = (f: string[]) => (f.length ? `\n\nYour last answer was refused by the engine. Fix exactly this:\n- ${f.join("\n- ")}\n` : "");
 
 /** The read step: a read-only session writes the mapping as its answer; the harness saves it and the engine checks it. */
@@ -247,10 +448,12 @@ async function buildStep(root: string, s: AdaptState, deps: AdaptDeps) {
   if (!faults.length) rmSync(join(root, draftDir(s.id)), { recursive: true, force: true });
   for (let round = 1; round <= MAX_ROUNDS; round++) {
     s.step = "generate"; s.round = round; s.faults = []; save(root, s, deps);
-    const r = await deps.agent(deps.prompt("adapt-generate.md", { id: s.id, version: ADAPT_VERSION, dir: draftDir(s.id), mapping, sources: sourcesText(s), rules: rulesText(), keys: keysText(), faults: faultsText(faults) }),
+    // A next version starts from what is pinned: the writer may read it, and is told so (#110).
+    const before = s.replaces && existsSync(join(root, INSTALLED_FLOWS, s.id, PACK)) ? `\n\nThis is version ${versionOf(s)} of a pack that exists: ${INSTALLED_FLOWS}/${s.id}/ holds version ${s.replaces}. Read it, keep what still fits the mapping, and write the whole new pack under ${draftDir(s.id)}/. Do not change ${INSTALLED_FLOWS}/.\n` : "";
+    const r = await deps.agent(deps.prompt("adapt-generate.md", { id: s.id, version: versionOf(s), dir: draftDir(s.id), mapping, sources: sourcesText(s), rules: rulesText(), keys: keysText(), faults: faultsText(faults) }) + before,
       { label: "adapt-generate", files: [`${draftDir(s.id)}/`], hosts: [] });
     s.step = "validate"; save(root, s, deps);
-    const v = r.code === 0 ? await validateDraft(root, s.id, deps.exec, deps.git) : { faults: [`the generate session ended with exit ${r.code}`] };
+    const v = r.code === 0 ? await validateDraft(root, s.id, deps.exec, deps.git, versionOf(s)) : { faults: [`the generate session ended with exit ${r.code}`] };
     faults = v.faults;
     deps.log("adapt-validate", { round, ok: !faults.length, faults: faults.length ? faults : undefined });
     if (!faults.length) { Object.assign(s, { step: "approve", faults: [], changes: v.changes, chain: v.chain, sha256: packHash(join(root, draftDir(s.id))) }); save(root, s, deps); return true; }
@@ -259,12 +462,15 @@ async function buildStep(root: string, s: AdaptState, deps: AdaptDeps) {
   return false;
 }
 
-/** `/factory adapt <id> <links…>`: collect the sources, read, then generate and validate. Ends at "approve" or with faults. */
-export async function runAdapt(root: string, id: string, links: string[], deps: AdaptDeps): Promise<AdaptState> {
-  const s: AdaptState = { id, links, hosts: hostsOf(links), step: "read", round: 0, faults: [], sources: [], at: "" };
+/**
+ * `/factory adapt <id> <links…>`: collect the sources, read, then generate and validate. Ends at "approve" or with faults.
+ * `version` is what the run writes and `replaces` the version known before it (nextVersion); tools/flow/<id>/ is not touched.
+ */
+export async function runAdapt(root: string, id: string, links: string[], deps: AdaptDeps, version = ADAPT_VERSION, replaces?: string): Promise<AdaptState> {
+  const s: AdaptState = { id, version, ...(replaces ? { replaces } : {}), links, hosts: hostsOf(links), step: "read", round: 0, faults: [], sources: [], at: "" };
   rmSync(join(root, ADAPT_DIR), { recursive: true, force: true });
-  deps.log("adapt-start", { id, links, hosts: s.hosts });
-  const c = await collectSources(root, links, deps.fetchText); s.sources = c.sources;
+  deps.log("adapt-start", { id, version, links, hosts: s.hosts });
+  const c = await collectSources(root, links, deps.fetchText, deps.git); s.sources = c.sources;
   if (c.faults.length) { s.faults = c.faults; save(root, s, deps); return s; }
   return (await readStep(root, s, deps)) ? (await buildStep(root, s, deps), s) : s;
 }
@@ -276,13 +482,13 @@ export async function runAdapt(root: string, id: string, links: string[], deps: 
 export async function continueAdapt(root: string, deps: AdaptDeps): Promise<AdaptState | { error: string }> {
   const s = readAdapt(root);
   if (!s) return { error: "nothing to continue: start with /factory adapt <pack id> <links…>" };
-  if (s.step === "read") return runAdapt(root, s.id, s.links, deps);   // the sources could not be read, or the session was cut off
+  if (s.step === "read") return runAdapt(root, s.id, s.links, deps, versionOf(s), s.replaces);   // the sources could not be read, or the session was cut off
   if (s.step === "mapping") {
     const faults = existsSync(join(root, MAPPING)) ? mappingFaults(readFileSync(join(root, MAPPING), "utf8")) : [`${MAPPING} is missing`];
     if (faults.length) { s.faults = faults; save(root, s, deps); return s; }
     s.faults = [];
   } else if (s.step === "validate" || s.step === "generate") {
-    const v = await validateDraft(root, s.id, deps.exec, deps.git);
+    const v = await validateDraft(root, s.id, deps.exec, deps.git, versionOf(s));
     if (!v.faults.length) { Object.assign(s, { step: "approve", faults: [], changes: v.changes, chain: v.chain, sha256: packHash(join(root, draftDir(s.id))) }); save(root, s, deps); return s; }
     s.faults = v.faults;
   } else return { error: s.step === "approve" ? "the pack is ready: approve it with /factory adapt approve" : `nothing to continue (${s.step})` };
@@ -294,17 +500,17 @@ export async function continueAdapt(root: string, deps: AdaptDeps): Promise<Adap
  * version, its flow resolved with every flow it extends, that flow against the rules (validateFlow), and its self-test
  * and examples. Faults name the rule they break where there is one.
  */
-export async function validateDraft(root: string, id: string, exec: Exec, git: Git = runGit): Promise<{ faults: string[]; changes?: string[]; chain?: string[] }> {
+export async function validateDraft(root: string, id: string, exec: Exec, git: Git = runGit, version = ADAPT_VERSION): Promise<{ faults: string[]; changes?: string[]; chain?: string[] }> {
   const dir = join(root, draftDir(id));
   if (!existsSync(join(dir, PACK))) return { faults: [`the draft has no ${PACK} in ${draftDir(id)}/`] };
-  const own = [...packFaults(dir), ...draftFaults(readJson(join(dir, PACK)), readJson(join(dir, "flow.json")), id)];
+  const own = [...packFaults(dir), ...draftFaults(readJson(join(dir, PACK)), readJson(join(dir, "flow.json")), id, version)];
   if (own.length) return { faults: own };
   const scratch = mkdtempSync(join(tmpdir(), `pf-adapt-${id}-`));
   try {
     if (existsSync(join(root, INSTALLED_FLOWS))) cpSync(join(root, INSTALLED_FLOWS), join(scratch, INSTALLED_FLOWS), { recursive: true });
     rmSync(join(scratch, INSTALLED_FLOWS, id), { recursive: true, force: true });
     cpSync(dir, join(scratch, INSTALLED_FLOWS, id), { recursive: true });
-    const ref = `${id}@${ADAPT_VERSION}`;
+    const ref = `${id}@${version}`;
     const inst = installPacks(scratch, ref, {}, git);
     if (inst.faults.length) return { faults: inst.faults };
     let flow;
@@ -325,7 +531,7 @@ export async function validateDraft(root: string, id: string, exec: Exec, git: G
 /**
  * `/factory adapt approve`, after a person said yes: the draft that passed is copied to tools/flow/<id>/ with its mapping,
  * where it came from, and its self-test on record. From then on it is a plain pack: planning with it calls no model to
- * decide the flow. Returns why not, or "".
+ * decide the flow. A version that was pinned before is replaced only now (#110). Returns why not, or "".
  */
 export function pinAdapted(root: string): string {
   const s = readAdapt(root);
@@ -335,9 +541,9 @@ export function pinAdapted(root: string): string {
   const dest = join(root, INSTALLED_FLOWS, s.id);
   rmSync(dest, { recursive: true, force: true }); mkdirSync(join(root, INSTALLED_FLOWS), { recursive: true });
   cpSync(dir, dest, { recursive: true }); cpSync(join(root, MAPPING), join(dest, "MAPPING.md"));
-  writeFileSync(join(dest, ORIGIN), JSON.stringify({ source: "adapted", from: s.links, mapping: "MAPPING.md", approved: new Date().toISOString() }, null, 1) + "\n");
+  writeFileSync(join(dest, ORIGIN), JSON.stringify({ source: "adapted", version: versionOf(s), ...(s.replaces ? { replaces: s.replaces } : {}), from: s.links, mapping: "MAPPING.md", approved: new Date().toISOString() }, null, 1) + "\n");
   const rec = readJson(join(root, TESTED)) || {};
-  rec[`${s.id}@${ADAPT_VERSION}`] = { piFactory: FACTORY_VERSION, sha256: packHash(dest) };
+  rec[refOf(s)] = { piFactory: FACTORY_VERSION, sha256: packHash(dest) };
   writeFileSync(join(root, TESTED), JSON.stringify(rec, null, 1) + "\n");
   s.step = "pinned"; save(root, s);
   return "";
@@ -347,7 +553,7 @@ export function pinAdapted(root: string): string {
 export function adaptView(root: string) {
   const s = readAdapt(root); if (!s) return null;
   const text = existsSync(join(root, MAPPING)) ? readFileSync(join(root, MAPPING), "utf8") : "";
-  return { ...s, ref: `${s.id}@${ADAPT_VERSION}`, covered: section(text, "Covered"), notCovered: section(text, "Not covered"), refused: refusedItems(text) };
+  return { ...s, sources: (s.sources || []).map((x) => ({ ...x, read: sourceLabel(x) })), version: versionOf(s), ref: refOf(s), covered: section(text, "Covered"), notCovered: section(text, "Not covered"), refused: refusedItems(text) };
 }
 
 const NETWORK = /^(?:sudo\s+|env\s+|command\s+|exec\s+)*(wget|nc|ncat|netcat|ssh|scp|sftp|rsync|ftp|telnet|socat|http|https|xh|aria2c|lynx|w3m|links)\b/;
