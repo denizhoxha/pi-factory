@@ -33,7 +33,7 @@ import { BASE, BUILTIN, bundleView, catalogText, parseRef, starterKeys, withBund
 import { type Rec, type StageDef, STAGE_TEMPLATES, buildView, gatePassCount, healthSignals, pipelineOf, readRecs, saveRec } from "./build.ts";
 import { flowView, layersFor, refusalView } from "./flowview.ts";
 import { mayWrite, restoreOutside, snapshot as guardTree } from "./treeguard.ts";
-import { adaptView, continueAdapt, fetchBlock, parseAdapt, pinAdapted, readAdapt, runAdapt, type AdaptDeps, type AdaptState } from "./adapt.ts";
+import { adaptView, continueAdapt, fetchBlock, parseAdapt, pinAdapted, readAdapt, runAdapt, sourcesRead, type AdaptDeps, type AdaptState } from "./adapt.ts";
 import { type Command, type Flow, type FlowStage, HOOK_EVENTS, INSTALLED_FLOWS, MODE_FLOWS, PROJECT_FLOW, RESOLVED, cmd as asCommand, flowPipeline, projectFlow, projectRaw, startFlow, validateFlow } from "./flow.ts";
 import { installPacks, testPacks } from "./packs.ts";
 import { type StageState, blockedBy, limiter, milestoneGraph, nextInLine, readyToStart, stageGraph, stagesReady } from "./graph.ts";
@@ -918,8 +918,8 @@ export default async function (pi: any) {
     exec: shell, log: (e, d) => log(e, d), saved: () => pushState(),
   });
   const adaptSummary = (s: AdaptState) => s.step === "pinned" ? `factory: ${s.id}@1.0.0 is pinned in ${INSTALLED_FLOWS}/${s.id}/. Plan with it: /factory new --flow ${s.id}@1.0.0 <idea>, or "extends": "${s.id}@1.0.0" in ${PROJECT_FLOW}`
-    : s.step === "approve" ? `factory: the pack ${s.id}@1.0.0 passed the engine's checks and its self-test. It changes from standard:\n- ${(s.changes || []).join("\n- ") || "nothing"}\nSee factory/adapt/MAPPING.md, then approve it with /factory adapt approve`
-    : `factory: adapt stopped at ${s.step}${s.round ? ` (round ${s.round})` : ""}:\n- ${s.faults.join("\n- ")}\nFix it (${s.step === "mapping" ? "factory/adapt/MAPPING.md" : `factory/adapt/pack/${s.id}/`}) and run /factory adapt next, or start again`;
+    : s.step === "approve" ? `factory: the pack ${s.id}@1.0.0 passed the engine's checks and its self-test. ${sourcesRead(s)}It changes from standard:\n- ${(s.changes || []).join("\n- ") || "nothing"}\nSee factory/adapt/MAPPING.md, then approve it with /factory adapt approve`
+    : `factory: adapt stopped at ${s.step}${s.round ? ` (round ${s.round})` : ""}:\n- ${s.faults.join("\n- ")}\n${sourcesRead(s)}Fix it (${s.step === "mapping" ? "factory/adapt/MAPPING.md" : `factory/adapt/pack/${s.id}/`}) and run /factory adapt next, or start again`;
   async function adaptCommand(rest: string, ctx: any) {
     if (holdsSelf(root, SELF)) return ctx.ui.notify(SELF_REFUSAL, "error");
     const s0 = readAdapt(root);
