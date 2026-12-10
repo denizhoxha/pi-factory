@@ -30,4 +30,13 @@ Write the mapping in Markdown, with exactly these three sections and nothing els
 - one line per step that would break a rule: "<their step> — R<n>: <why it breaks the rule> — instead: <the nearest thing the pack can do that keeps the rule>"
 
 Every Refused line must name one rule (R1 … R8) and give an "instead:". Nothing that breaks a rule may go under Covered: for example "skip review for hotfixes" or "commit and fix the tests later" breaks R7; "the model decides when it is done" breaks R4; "approve the plan in chat" or "the agent signs off for QA" breaks R8.
+
+When the sources do not say how a step of their way of working is done, and the answer would change a line of the mapping, ask the person instead of guessing. Write the mapping as if the person chose what you recommend, then end your answer with this section. Leave it out when you have nothing to ask.
+
+## Questions
+### <one question, in one or two sentences>
+- <an answer, in a few words> (recommended)
+- <another answer>
+
+At most 5 questions, each with 2 to 4 answers, and "(recommended)" after the one you recommend. The person picks an answer or writes their own. Ask only what a person of their team knows and the sources leave open: what a word of theirs means, who signs what off, where a document goes. Do not ask what the sources say, and do not ask whether a rule may be broken.
 {faults}

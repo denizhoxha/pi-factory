@@ -33,7 +33,7 @@ import { BASE, BUILTIN, bundleView, catalogText, parseRef, starterKeys, withBund
 import { type Rec, type StageDef, STAGE_TEMPLATES, buildResult, buildView, gatePassCount, healthSignals, pipelineOf, readRecs, saveRec } from "./build.ts";
 import { flowView, layersFor, refusalView } from "./flowview.ts";
 import { mayWrite, restoreOutside, snapshot as guardTree } from "./treeguard.ts";
-import { adaptView, continueAdapt, fetchBlock, nextVersion, parseAdapt, pinAdapted, readAdapt, refOf, runAdapt, sourcesRead, type AdaptDeps, type AdaptState } from "./adapt.ts";
+import { adaptForm, adaptView, answerAdapt, continueAdapt, editMapping, fetchBlock, nextVersion, parseAdapt, pinAdapted, questionsText, readAdapt, refOf, runAdapt, skipQuestions, sourcesRead, type AdaptDeps, type AdaptState } from "./adapt.ts";
 import { type Command, type Flow, type FlowStage, HOOK_EVENTS, INSTALLED_FLOWS, MODE_FLOWS, PROJECT_FLOW, RESOLVED, type Signoff, type SignoffField, askFlowText, cmd as asCommand, faultsWithFiles, flowBrief, flowFileOf, flowPick, flowPipeline, projectFlow, projectRaw, startFlow, validateFlow } from "./flow.ts";
 import { installIfEndsAt, installPacks, installedPack, newerPacks, newerThan, sourceVersion, testPacks } from "./packs.ts";
 import { adaptedPacks, publish, publishPlan, publishPreview, publishedText } from "./publish.ts";
@@ -382,7 +382,7 @@ export default async function (pi: any) {
     ...buildState(root, plan || EMPTY_PLAN, { running, scanning, current, approvals: plan ? checkApprovals() : { ok: false, problems: ["no plan yet"] } }),
     hasPlan: !!plan, planning, tcStamp: tcStamp(), tcRuns: planning?.active && planning.stage === "testcheck" ? readEvents(root).filter((e) => e.event === "testcheck" && e.ok !== undefined).slice(-12).map((e) => ({ at: e.at, ok: !!e.ok, rate: e.rate || 0, mutants: e.mutants || 0, failing: e.failing || 0 })) : [], revision: readEvents(root).filter((e) => e.event === "approved").length, ideaDraft, gateWatch, triage, light: lightView(),
     build: plan ? buildView(root, plan, { running, current, working, agents, branch, gateWatch, mainId: session.id, awaiting, cap: capNow(), inFlight: [...inFlight], flow: existsSync(abs(RESOLVED)) ? projectFlow(root, modeNow()) : null }) : null,
-    flowView: windowFlow(), flowRefused, adapt: adaptView(root), adapting, signoffs: signoffView(),
+    flowView: windowFlow(), flowRefused, adapt: adaptView(root), adapting, adaptSince, adaptSessions: adaptSessions(), signoffs: signoffView(),
     // The flows this project can plan with, for the picker next to "Start planning" (#111), by planning mode.
     // The flows the person's settings name a source for are listed too, and their default flow is shown first (#110).
     flowPick: planning?.active ? null : (() => { const u = readUserConfig(); const user = { offers: userOffers(u), defaultFlow: u.defaultFlow };
@@ -417,7 +417,8 @@ export default async function (pi: any) {
     try { win.send(`window.__factory(${JSON.stringify({ state: liveState(), ...extra }).replace(/</g, "\\u003c")});`); } catch { /* window closed */ }
   }
   async function loadGlimpse(): Promise<any> {
-    try { return { mod: await import("glimpseui"), entry: createRequire(import.meta.url).resolve("glimpseui") }; } catch { /* not installed here: borrow pi-diff-review's copy */ }
+    // PI_FACTORY_GLIMPSE names the package.json of a package that has glimpseui: when it is set, that copy is the one used.
+    if (!process.env.PI_FACTORY_GLIMPSE) try { return { mod: await import("glimpseui"), entry: createRequire(import.meta.url).resolve("glimpseui") }; } catch { /* not installed here: borrow pi-diff-review's copy */ }
     const home = process.env.PI_FACTORY_GLIMPSE || join(process.env.HOME || "", ".pi/agent/git/github.com/badlogic/pi-diff-review/package.json");
     const entry = createRequire(home).resolve("glimpseui");
     return { mod: await import(entry), entry };
@@ -757,7 +758,20 @@ export default async function (pi: any) {
         else if (msg.type === "approval") pushState({ approval: await approvalDiff() });
         else if (msg.type === "signoff") { const no = await answerSignoff(ctx, msg); if (no) ctx.ui.notify(`factory: ${no}`, "warning"); pushState({ done: true, signoffFault: no }); }
         else if (msg.type === "adapt-approve") { const no = pinCheck(); if (no) ctx.ui.notify(`factory: ${no}`, "error"); else approveAdapt(ctx); }
-        else if (msg.type === "adapt-next") await adaptCommand("next", ctx);
+        else if (msg.type === "adapt-next" || msg.type === "adapt-skip") await adaptCommand(msg.type.slice(6), ctx);
+        else if (msg.type === "adapt-start") {
+          // The window's form (#109): what is wrong is shown in the form, by field. A run that starts closes the form.
+          const a = adaptForm(String(msg.id ?? ""), Array.isArray(msg.links) ? msg.links.map(String) : []); const busy = adaptRefusal();
+          const faults = busy ? { form: busy.replace(/^factory: /, "") } : a.faults;
+          // An id that exists gets its next version (#110), as from the terminal.
+          const v = Object.keys(faults).length ? null : adaptVersion(ctx, a.id);
+          pushState({ adaptForm: { faults: v && "error" in v ? { form: v.error } : faults } });
+          if (v && !("error" in v)) await adaptWork(ctx, (d) => runAdapt(root, a.id, a.links, d, v.version, v.replaces));
+        }
+        // A click on an answer sends its number, the text box the person's own words: both are what the terminal command takes.
+        else if (msg.type === "adapt-answer") await adaptCommand(`answer ${Number(msg.n)} ${String(msg.text ?? "").replace(/\s+/g, " ")}`, ctx);
+        // The mapping as the person edited it: the harness writes it and checks it again.
+        else if (msg.type === "adapt-mapping") { const no = adaptRefusal(); if (no) ctx.ui.notify(no, "warning"); else await adaptWork(ctx, (d) => editMapping(root, msg, d)); }
         // Publish (#110): the first message asks what would happen, the second (`go`) is the person's yes.
         else if (msg.type === "adapt-publish") pushState({ adaptPublish: await publishFromWindow(String(msg.target || "").trim(), msg.go === true, msg.push === true, ctx) });
       } catch (e: any) { ctx.ui.notify(`factory window: ${e?.message || e}`, "error"); pushState({ done: true }); }
@@ -946,7 +960,14 @@ export default async function (pi: any) {
    * AI adapt (#50): a model reads a framework and the person's way of working and writes a flow pack; code checks the
    * mapping and the pack, a person approves, and the pack is pinned in tools/flow/<id>/. See adapt.ts.
    */
-  let adapting = false;
+  let adapting = false; let adaptSince = 0;
+  /** The model sessions of this run of adapt (#109), oldest first: the window shows the one that runs with what it is doing. */
+  const adaptSessions = () => {
+    const s = readAdapt(root); if (!s) return [];
+    const since = Date.parse(s.started || "") || 0; const live = agents.filter((a) => !a.ended);
+    return [...readRecs(root).filter((r) => !live.some((a) => a.id === r.id)), ...live].filter((r) => /^adapt-/.test(r.stage) && r.started >= since).slice(-8)
+      .map((r) => ({ id: r.id, label: r.label, model: r.model, started: r.started, ended: r.ended, turns: r.turns, tokensOut: r.tokensOut, now: r.now, verdict: r.verdict, saved: !!r.logFile, ...(r.ended ? {} : { lines: r.lines, stream: r.stream }) }));
+  };
   const adaptDeps = (ctx: any): AdaptDeps => ({
     agent: async (prompt, o) => {
       modelArg = ctx.model?.provider && ctx.model?.id ? `${ctx.model.provider}/${ctx.model.id}` : modelArg;
@@ -962,9 +983,37 @@ export default async function (pi: any) {
     fetchText: async (url) => { const r = await fetch(url, { signal: AbortSignal.timeout(30_000) }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.text(); },
     exec: shell, log: (e, d) => log(e, d), saved: () => pushState(),
   });
-  const adaptSummary = (s: AdaptState) => s.step === "pinned" ? `factory: ${refOf(s)} is pinned in ${INSTALLED_FLOWS}/${s.id}/. Plan with it: /factory new --flow ${refOf(s)} <idea>, or "extends": "${refOf(s)}" in ${PROJECT_FLOW}. For your other projects, publish it once: /factory adapt publish <git repository or folder>`
-    : s.step === "approve" ? `factory: the pack ${refOf(s)} passed the engine's checks and its self-test. ${sourcesRead(s)}It changes from standard:\n- ${(s.changes || []).join("\n- ") || "nothing"}\nSee factory/adapt/MAPPING.md, then approve it with /factory adapt approve${s.replaces && installedPack(root, s.id) ? `. Until then ${INSTALLED_FLOWS}/${s.id}/ stays at ${s.replaces}` : ""}`
-    : `factory: adapt stopped at ${s.step}${s.round ? ` (round ${s.round})` : ""}:\n- ${s.faults.join("\n- ")}\n${sourcesRead(s)}Fix it (${s.step === "mapping" ? "factory/adapt/MAPPING.md" : `factory/adapt/pack/${s.id}/`}) and run /factory adapt next, or start again`;
+  const adaptSummary = (s: AdaptState) => {
+    const read = sourcesRead(s);
+    if (s.step === "pinned") return `factory: ${refOf(s)} is pinned in ${INSTALLED_FLOWS}/${s.id}/. Plan with it: /factory new --flow ${refOf(s)} <idea>, or "extends": "${refOf(s)}" in ${PROJECT_FLOW}. For your other projects, publish it once: /factory adapt publish <git repository or folder>${read && `\n${read.trimEnd()}`}`;
+    if (s.step === "approve") return `factory: the pack ${refOf(s)} passed the engine's checks and its self-test. ${read}It changes from standard:\n- ${(s.changes || []).join("\n- ") || "nothing"}\nSee factory/adapt/MAPPING.md, then approve it with /factory adapt approve${s.replaces && installedPack(root, s.id) ? `. Until then ${INSTALLED_FLOWS}/${s.id}/ stays at ${s.replaces}` : ""}`;
+    if (s.step === "questions") return `factory: adapt has ${s.questions!.length === 1 ? "a question" : `${s.questions!.length} questions`} for you before the mapping is final:\n${questionsText(s.questions!)}${read}Answer each one: /factory adapt answer <question> <the number of an answer, or your own words>. Then /factory adapt next. Or /factory adapt skip, and the recommendations are used. In the window the questions are on the Start tab.`;
+    if (!s.faults.length) return `factory: adapt was cut off at ${s.step}. ${read}Go on with /factory adapt next`;
+    // A source that could not be read (#109): nothing was written yet, so there is no draft to fix. The faults name the source.
+    if (s.step === "sources" || (s.step === "read" && !s.round)) return `factory: adapt could not read every source, so no model was called:\n- ${s.faults.join("\n- ")}\n${read}Name sources that can be read and start again: /factory adapt ${s.id} <link or file> [more…]. In the window: "Edit the sources".`;
+    return `factory: adapt stopped at ${s.step}${s.round ? ` (round ${s.round})` : ""}:\n- ${s.faults.join("\n- ")}\n${read}Fix it (${s.step === "mapping" ? "factory/adapt/MAPPING.md" : `factory/adapt/pack/${s.id}/`}) and run /factory adapt next, or start again`;
+  };
+  /** Why adapt cannot work now, or "". */
+  const adaptRefusal = () => holdsSelf(root, SELF) ? SELF_REFUSAL : adapting ? "factory: adapt is already running" : running || planning?.active ? "factory: finish or stop the current run or planning first" : "";
+  /** One piece of adapt's work, from the terminal or the window: the window follows it, and its end is said in the terminal. */
+  async function adaptWork(ctx: any, work: (d: AdaptDeps) => Promise<AdaptState | { error: string }>) {
+    adapting = true; adaptSince = Date.now(); pushState();
+    try {
+      const s = await work(adaptDeps(ctx));
+      if ("error" in s) return ctx.ui.notify(`factory: ${s.error}`, "warning");
+      ctx.ui.notify(adaptSummary(s), s.step === "approve" ? "info" : "warning");
+    } finally { adapting = false; pushState(); }
+  }
+  /**
+   * The version a new run writes. An id that exists gets its next version (#110): the pinned copy is never written over
+   * without a word. Returns why not, when the version the person asked for exists already.
+   */
+  function adaptVersion(ctx: any, id: string, asked?: string): { version: string; replaces?: string } | { error: string } {
+    const known = knownPack(id); const v = nextVersion(known?.version || null, asked);
+    if ("error" in v) return v;
+    if (known) ctx.ui.notify(`factory: ${id} ${known.version} exists already (${known.where}), so this run writes version ${v.version}. ${known.pinned ? `${INSTALLED_FLOWS}/${id}/ stays as it is until you approve the new version` : `To use ${known.version} here, install it instead: /factory new --flow ${id}@${known.version} <idea>`}`, "info");
+    return { version: v.version, replaces: known?.version };
+  }
   async function adaptCommand(rest: string, ctx: any) {
     if (holdsSelf(root, SELF)) return ctx.ui.notify(SELF_REFUSAL, "error");
     const s0 = readAdapt(root);
@@ -978,24 +1027,23 @@ export default async function (pi: any) {
       return approveAdapt(ctx);
     }
     if (/^publish(\s|$)/.test(rest)) return publishCommand(rest.slice(7), ctx);
-    if (running || adapting || planning?.active) return ctx.ui.notify(`factory: ${adapting ? "adapt is already running" : "finish or stop the current run or planning first"}`, "warning");
-    adapting = true;
-    try {
-      let s: AdaptState | { error: string };
-      if (rest === "next") s = await continueAdapt(root, adaptDeps(ctx));
-      else {
-        const a = parseAdapt(rest);
-        if ("error" in a) s = a;
-        else {
-          // An id that exists gets its next version (#110): the pinned copy is never written over without a word.
-          const known = knownPack(a.id); const v = nextVersion(known?.version || null, a.version);
-          if (known && !("error" in v)) ctx.ui.notify(`factory: ${a.id} ${known.version} exists already (${known.where}), so this run writes version ${v.version}. ${known.pinned ? `${INSTALLED_FLOWS}/${a.id}/ stays as it is until you approve the new version` : `To use ${known.version} here, install it instead: /factory new --flow ${a.id}@${known.version} <idea>`}`, "info");
-          s = "error" in v ? v : await runAdapt(root, a.id, a.links, adaptDeps(ctx), v.version, known?.version);
-        }
-      }
+    const no = adaptRefusal(); if (no) return ctx.ui.notify(no, "warning");
+    const [verb, n, ...words] = rest.split(/\s+/);
+    if (verb === "answer") {
+      // The person's answer to one question of the read session (#109). Only the harness writes it down.
+      const s = answerAdapt(root, Number(n), words.join(" ")); pushState();
       if ("error" in s) return ctx.ui.notify(`factory: ${s.error}`, "warning");
-      ctx.ui.notify(adaptSummary(s), s.step === "approve" ? "info" : "warning");
-    } finally { adapting = false; pushState(); }
+      const open = s.questions!.filter((q) => q.answer === undefined).length;
+      return ctx.ui.notify(`factory: question ${n} is answered: ${s.questions![Number(n) - 1].answer}. ${open ? `${open} more to answer` : "Every question has an answer: go on with /factory adapt next"}`, "info");
+    }
+    if (rest === "next" || rest === "skip") {
+      const skipped = rest === "skip" ? skipQuestions(root) : null;
+      if (skipped && "error" in skipped) return ctx.ui.notify(`factory: ${skipped.error}`, "warning");
+      return adaptWork(ctx, (d) => continueAdapt(root, d));
+    }
+    const a = parseAdapt(rest); const v = "error" in a ? a : adaptVersion(ctx, a.id, a.version);
+    if ("error" in a || "error" in v) return ctx.ui.notify(`factory: ${(v as { error: string }).error}`, "warning");
+    return adaptWork(ctx, (d) => runAdapt(root, a.id, a.links, d, v.version, v.replaces));
   }
   const pinCheck = () => { const s = readAdapt(root); return !s || s.step !== "approve" ? "there is no adapted pack waiting for approval" : adapting ? "adapt is still running" : ""; };
   function approveAdapt(ctx: any) {

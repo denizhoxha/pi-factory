@@ -287,7 +287,7 @@ test("runAdapt: a page with almost no text, or a repository git cannot read, sto
   const root = project();
   const { d, calls } = deps(root, { "adapt-read": [{}] }, async () => "<html><body><div id=app></div></body></html>");
   const s = await runAdapt(root, "acme", ["https://app.example/", "https://github.com/acme/ways"], { ...d, git: () => { throw new Error("fatal: unable to access 'https://github.com/acme/ways.git/'"); } });
-  assert.deepEqual([s.step, calls.length, s.sources], ["read", 0, []]);
+  assert.deepEqual([s.step, calls.length, s.sources], ["sources", 0, []]);
   assert.match(s.faults[0], /^https:\/\/app\.example\/ gave almost no text \(0 characters\)/);
   assert.equal(s.faults[1], "cannot read the repository https://github.com/acme/ways: fatal: unable to access 'https://github.com/acme/ways.git/'");
 });
@@ -318,7 +318,7 @@ test("runAdapt: sources that cannot be read stop it before any model runs", asyn
   const root = project();
   const { d, calls } = deps(root, { "adapt-read": [{}] });
   const s = await runAdapt(root, "acme", ["nothing.md"], d);
-  assert.deepEqual([s.step, s.faults, calls.length], ["read", ["nothing.md is neither a URL nor a file or folder here"], 0]);
+  assert.deepEqual([s.step, s.faults, calls.length], ["sources", ["nothing.md is neither a URL nor a file or folder here"], 0]);
 });
 
 test("runAdapt: a mapping refused three times waits for the person; next checks it again", async () => {

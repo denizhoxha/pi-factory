@@ -53,7 +53,7 @@ test("J: adapt once, publish, and another folder installs it through the person'
 
   await f.factory("adapt acme how.md", c);
   await f.factory("adapt approve", person);
-  assert.match(lastNote(f), /^factory: acme@1\.0\.0 is pinned in tools\/flow\/acme\/\. .* For your other projects, publish it once: \/factory adapt publish <git repository or folder>$/);
+  assert.match(lastNote(f), /^factory: acme@1\.0\.0 is pinned in tools\/flow\/acme\/\. .* For your other projects, publish it once: \/factory adapt publish <git repository or folder>\nRead:\n- how\.md: file, 330 bytes$/);
 
   // Without --push a repository is only rehearsed: what would happen is shown, and nothing reaches it.
   await f.factory(`adapt publish ${packs}`, c);
