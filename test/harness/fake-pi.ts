@@ -9,6 +9,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { REPO } from "../helpers.ts";
 
+// A person's own ~/.pi-factory/config.json (#110) never decides a test: every process that loads the harness reads an empty
+// settings folder. A test that needs settings points PI_FACTORY_HOME at its own folder; it is read at each use.
+process.env.PI_FACTORY_HOME = mkdtempSync(join(tmpdir(), "pf-home-"));
+
 export const FAKE_WORKER = join(REPO, "test/fixtures/fake-pi.mjs");
 
 /** The harness starts workers as `<node> <process.argv[1]> …`: point argv[1] at the fake worker. */

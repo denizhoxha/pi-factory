@@ -60,6 +60,10 @@ test("#109: the window's form starts adapt; what is wrong is said in the form; e
     assert.equal(win.state().adapt.stop, "pinned");
     await f.factory("adapt status", win.ctx);
     assert.match(lastNote(f), /Read:\n- how\.md: file, 20 bytes$/, "status lists the sources with what they were read as");
+    // "Adapt again" from the window: the id exists, so the run writes the next version (#110), as from the terminal.
+    await win.msg({ type: "adapt-start", id: "acme", links: ["how.md"] });
+    assert.ok(f.notes.some((n) => /^factory: acme 1\.0\.0 exists already .*so this run writes version 1\.1\.0\./.test(n.text)));
+    assert.deepEqual([win.state().adapt.ref, win.state().adapt.replaces, state(dir).step], ["acme@1.1.0", "1.0.0", "validate"]);
   } finally { win.close(); }
 });
 

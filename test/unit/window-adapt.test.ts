@@ -163,9 +163,12 @@ test("#109 a refused pack, approval and a pinned pack each have their own action
   assert.deepEqual([labels(a), a.run("cache.adaptEdit")], [[], null]);
 
   const n = loadPage(at({ step: "pinned", changes: [], chain: ["acme@1.0.0", "standard@1.0.0"] })); n.draw();
-  assert.deepEqual(labels(n), ["*Plan with acme@1.0.0", "Adapt again…"]);
+  assert.deepEqual(labels(n), ["*Plan with acme@1.0.0", "Adapt again…", "Publish…"]);
   assert.match(n.text(), /^Adapt: acme@1\.0\.0 Pinned ✓ Sources › ✓ Read › ✓ Mapping › ✓ Write the pack › ✓ Check the pack › ✓ Approve › ✓ Pinned Plan with acme@1\.0\.0 Adapt again… The pack is in tools\/flow\/acme\/ \./);
   assert.match(n.mini(), /class="now-box ok".*Pinned.*<button class="" data-adaptgo="card">Open</);
+  // Publishing (#110) is on the pinned card: the first click asks what would happen.
+  n.type("#pubRepo", " github.com/acme/factory-packs "); n.click('[data-publish="ask"]');
+  assert.deepEqual(n.sent, [{ type: "adapt-publish", target: "github.com/acme/factory-packs", go: false, push: false }]);
   n.click("#adaptPlan"); assert.deepEqual([n.run("cache.flow"), n.run("tab")], ["acme@1.0.0", "start"]);
   n.click('[data-adaptgo="edit"]'); assert.match(n.text(), /The pinned pack in tools\/flow\/ stays until a new one is approved\./);
 

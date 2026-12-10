@@ -560,7 +560,7 @@ function flowPicker() {
   const P = flowPickNow(); if (!P) return '';
   const sel = flowChosen(); const attr = (x) => esc(x).replace(/"/g, '&quot;');
   const heads = P.flows.filter((f) => f.where === 'installed' && f.head);
-  const opt = (f) => `<option value="${attr(f.ref)}" ${f.ref === sel ? 'selected' : ''} ${f.fault ? 'disabled' : ''}>${esc(f.title)} · ${esc(f.ref)}${f.where === 'installed' ? ' · this project (tools/flow/)' : ''}${f.fault ? ' · cannot be read' : ''}</option>`;
+  const opt = (f) => `<option value="${attr(f.ref)}" ${f.ref === sel ? 'selected' : ''} ${f.fault ? 'disabled' : ''}>${esc(f.title)} · ${esc(f.ref)}${f.where === 'installed' ? ' · this project (tools/flow/)' : f.where === 'settings' ? ' · from your settings' : ''}${f.fault ? (f.where === 'settings' ? ' · its tag names no version' : ' · cannot be read') : ''}</option>`;
   const first = P.own ? `<option value="" ${sel === '' ? 'selected' : ''}>This project's flow · factory/flow.json</option>` : P.ask && !P.preselect ? `<option value="" selected>Choose a flow…</option>` : '';
   const ask = !P.ask ? '' : heads.length === 1 && P.preselect
     ? `<p class="note" style="margin:6px 0 0">This project holds the flow <code>${esc(P.preselect)}</code> in <code>tools/flow/</code>. Plan with it, or with the standard flow? It is selected; change it here if you want the standard flow. Your choice is remembered for this project.</p>`
@@ -574,7 +574,8 @@ function flowToSend() {
   const P = flowPickNow(); if (!P) return {};
   const flow = flowChosen();
   if (P.ask && !flow) { document.querySelectorAll('.flowErr').forEach((e) => (e.style.display = '')); return null; }
-  return flow && (flow !== P.standard || P.ask || P.own) ? { flow } : {};
+  // With a default flow in the person's settings (#110) the choice is always sent, so choosing the standard flow here is honoured.
+  return flow && (flow !== P.standard || P.ask || P.own || P.default) ? { flow } : {};
 }
 /** A flow the factory refused (#46): each broken rule in plain words, as the factory's rule list says it. */
 function refusedBox() {
@@ -690,9 +691,17 @@ function adaptBox() {
     ${editing ? adaptEditorHtml(rewrite, true) : `<div class="row" style="margin:8px 0 0"><button class="primary" data-adapt="next">Let the model try three more rounds</button><button id="adaptEditOpen">Edit the mapping</button>${startAgain}</div>${lists}`}${read}`;
   else if (stop === 'approve') body = editing ? adaptEditorHtml(rewrite, true) + read
     : `<div class="row" style="margin:8px 0 2px"><button class="primary" id="bAdaptApprove" data-adapt="approve">Approve and pin ${esc(A.ref)}</button><button id="adaptEditOpen" title="Change a line, move it between Covered and Not covered, delete it or add one">Edit the mapping</button><span class="note" style="margin:0;flex:1;min-width:200px">✓ The flow keeps every rule and the pack's self-test passed. Approving copies it to <code>tools/flow/${esc(A.id)}/</code>; planning with it then calls no model to decide the flow. What it covers and changes is below.</span></div>${read}${lists}${changes}`;
-  else if (stop === 'pinned') body = `<div class="row" style="margin:8px 0 2px"><button class="primary" id="adaptPlan" title="Selects this flow for the idea you describe on this tab">Plan with ${esc(A.ref)}</button><button data-adaptgo="edit" title="Opens the form with this id and these sources">Adapt again…</button><span class="note" style="margin:0;flex:1;min-width:200px">The pack is in <code>tools/flow/${esc(A.id)}/</code>. From the terminal: <code>/factory new --flow ${esc(A.ref)} &lt;idea&gt;</code>, or <code>"extends": "${esc(A.ref)}"</code> in <code>factory/flow.json</code>.</span></div>${read}${lists}${changes}`;
+  else if (stop === 'pinned') body = `<div class="row" style="margin:8px 0 2px"><button class="primary" id="adaptPlan" title="Selects this flow for the idea you describe on this tab">Plan with ${esc(A.ref)}</button><button data-adaptgo="edit" title="Opens the form with this id and these sources">Adapt again…</button><span class="note" style="margin:0;flex:1;min-width:200px">The pack is in <code>tools/flow/${esc(A.id)}/</code>. From the terminal: <code>/factory new --flow ${esc(A.ref)} &lt;idea&gt;</code>, or <code>"extends": "${esc(A.ref)}"</code> in <code>factory/flow.json</code>.</span></div>${publishBox()}${read}${lists}${changes}`;
   else body = `<p class="note" style="margin:6px 0 0">The run ended before this step was done: pi was closed, or the session was stopped.</p><div class="row" style="margin:8px 0 0"><button class="primary" data-adapt="next">Continue</button>${startAgain}</div>${read}`;
   return `<div class="now-box ${busy ? 'wait' : stop === 'pinned' ? 'ok' : 'you'}" id="adaptBox" style="margin:0 0 10px">${head}${body}${sessions}</div>`;
+}
+/** Publish a pinned pack to a packs repository (#110): name it, read what will happen, then say yes. Nothing is pushed before that. */
+function publishBox() {
+  const P = cache.adaptPublish; const q = (x) => esc(x).replace(/"/g, '&quot;');
+  const go = !P || !P.ok || P.done ? '' : `<div class="row" style="margin-top:6px">${P.kind === 'folder' ? '<button data-publish="go">Commit and tag</button><button class="primary" data-publish="push">Commit, tag and push</button>' : `<button class="primary" data-publish="push">Push ${esc(P.tag)}</button>`}</div>`;
+  return `<p class="note" style="margin:8px 0 0">For your other projects, publish it once to a packs repository; they then install it instead of adapting again.</p>
+    <div class="row" style="margin-top:4px"><input id="pubRepo" data-pubrepo placeholder="git repository or folder, for example github.com/acme/factory-packs" value="${q(cache.pubTarget || '')}" style="font:inherit;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text);flex:1;min-width:200px"><button data-publish="ask">Publish…</button></div>
+    ${P ? `<pre class="${P.ok ? 'note' : 'warn'}" style="white-space:pre-wrap;margin:6px 0 0">${esc(P.text)}</pre>${go}` : ''}`;
 }
 /** The left panel's pointer to the card: where the run stands, and a way to it. */
 function adaptMini() {
@@ -708,6 +717,9 @@ function wireAdapt() {
   all('[data-adapt]', (b) => (b.onclick = () => { cache.adaptQOpen = {}; send({ type: 'adapt-' + b.dataset.adapt }); }));
   all('[data-adaptgo]', (b) => (b.onclick = () => { if (b.dataset.adaptgo === 'card') { tab = 'start'; render(); } else adaptOpenForm(b.dataset.adaptgo === 'edit'); }));
   all('[data-asess]', (b) => (b.onclick = () => send({ type: 'session-open', id: b.dataset.asess })));
+  all('[data-pubrepo]', (i) => (i.oninput = () => { cache.pubTarget = i.value; }));
+  all('[data-publish]', (b) => (b.onclick = () => { const k = b.dataset.publish; const target = k === 'ask' ? (cache.pubTarget || '').trim() : cache.adaptPublish.target;
+    if (target) send({ type: 'adapt-publish', target, go: k !== 'ask', push: k === 'push' }); }));
   // The start form.
   const F = cache.adaptForm;
   if (F && $('adaptForm')) {
@@ -2139,11 +2151,12 @@ window.__factory = (msg) => {
   if (msg.command) { cache.command = msg.command; busy = ''; }
   if (msg.approval) { cache.approval = msg.approval; busy = ''; }
   if (msg.planFault !== undefined) cache.planFault = msg.planFault;
+  if (msg.adaptPublish) cache.adaptPublish = msg.adaptPublish;
   if (msg.done) busy = '';
   if (msg.done && cache.checking) { cache.checking = false; cache.checkedAt = new Date().toLocaleTimeString(); }
   if (msg.metrics && msg.metrics.pushed && (tab !== 'metrics' || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || ''))) return;   // pushed numbers never redraw under someone typing, or another tab
   if (tab === 'commands' && document.activeElement?.dataset?.args && Object.keys(msg).length === 1) return;
-  if (document.activeElement && ['idea', 'ideaBox', 'pText', 'qOther', 'cmText', 'pIn', 'pOut', 'flowQ'].includes(document.activeElement.id) && Object.keys(msg).length === 1) return;
+  if (document.activeElement && ['idea', 'ideaBox', 'pText', 'qOther', 'cmText', 'pIn', 'pOut', 'flowQ', 'pubRepo'].includes(document.activeElement.id) && Object.keys(msg).length === 1) return;
   // Nor under someone typing in the adapt card, as long as the run stands where it stood.
   if (document.activeElement?.dataset?.ain !== undefined && Object.keys(msg).length === 1 && adaptWas === adaptSig(S)) return;
   render();

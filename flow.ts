@@ -376,7 +376,11 @@ export function validateFlow(flow: Flow, checks: string[], promptExists: (file: 
 /** A flow a project can plan with: one pi-factory ships, or one in the project's tools/flow/. */
 export type FlowChoice = {
   /** `id@version`: what `--flow` and the window's picker name. */
-  ref: string; id: string; version: string; title: string; where: "shipped" | "installed";
+  ref: string; id: string; version: string; title: string;
+  /** `settings`: the person's settings name a source for it (#110); it is fetched only when it is chosen. */
+  where: "shipped" | "installed" | "settings";
+  /** A flow from the person's settings: where it would be fetched from. */
+  source?: string;
   /** The flow this one extends, as it is written. */
   extends?: string;
   /** An installed flow that no other installed flow extends: the one a person means by "the project's flow". */
@@ -384,6 +388,8 @@ export type FlowChoice = {
   /** Why it cannot be chosen: its flow.json cannot be read, or its id is not its folder's name. */
   fault?: string;
 };
+/** A flow the person's settings name a source for (#110). It is not fetched yet: only its id and the version its tag names are known. */
+export type FlowOffer = { id: string; version: string | null; source: string };
 const readJson = (f: string): any => { try { return JSON.parse(readFileSync(f, "utf8")); } catch { return null; } };
 const folders = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith(".")).map((d) => d.name).sort() : []);
 /** The id of the flow a shipped flow extends in the end (itself when it extends nothing). */
@@ -394,9 +400,10 @@ function shippedBase(id: string, dir: string): string {
 }
 /**
  * The flows a project can plan with in a mode (#111): the mode's shipped flow first, then the packs pi-factory ships on
- * top of it (unless the project holds its own copy), then every flow in tools/flow/, by folder name. It reads, and writes nothing.
+ * top of it (unless the project holds its own copy), then every flow in tools/flow/, by folder name, then the flows the
+ * person's settings name a source for (`offers`, #110) that the project does not hold at that version. It reads, and writes nothing.
  */
-export function listFlows(root: string, mode: Mode, shippedDir = FLOWS): FlowChoice[] {
+export function listFlows(root: string, mode: Mode, shippedDir = FLOWS, offers: FlowOffer[] = []): FlowChoice[] {
   const at = join(root, INSTALLED_FLOWS); const mine = folders(at); const std = parseRef(MODE_FLOWS[mode])!.id;
   const one = (dir: string, id: string, where: FlowChoice["where"]): FlowChoice => {
     const f = readJson(join(dir, id, "flow.json")); const file = `${INSTALLED_FLOWS}/${id}/flow.json`;
@@ -409,19 +416,45 @@ export function listFlows(root: string, mode: Mode, shippedDir = FLOWS): FlowCho
     .map((id) => one(shippedDir, id, "shipped"));
   const installed = mine.map((id) => one(at, id, "installed"));
   const extended = new Set(installed.map((f) => parseRef(f.extends)?.id));
-  return [...shipped, ...installed.map((f) => ({ ...f, head: !extended.has(f.id) }))];
+  const offered = offers.filter((o) => !shipped.some((f) => f.id === o.id) && !installed.some((f) => f.id === o.id && (!o.version || f.version === o.version)))
+    .map((o): FlowChoice => ({ ref: o.version ? `${o.id}@${o.version}` : o.id, id: o.id, version: o.version || "", title: o.id, where: "settings", source: o.source, head: false,
+      ...(o.version ? {} : { fault: `the tag of ${o.source} names no version, so name the flow yourself: /factory new --flow ${o.id}@<version> <idea>` }) }));
+  return [...shipped, ...installed.map((f) => ({ ...f, head: !extended.has(f.id) })), ...offered];
+}
+/**
+ * The id of the flow a reference's chain ends at, read from the project's tools/flow/ and pi-factory's flows only (#110).
+ * null when a flow of the chain is in neither place (it would have to be fetched first), or the chain goes in a circle.
+ */
+export function chainEnd(root: string, ref: string, shippedDir = FLOWS): string | null {
+  const seen: string[] = [];
+  for (let cur = parseRef(ref); cur; ) {
+    if (seen.includes(cur.id)) return null;
+    seen.push(cur.id);
+    const f: any = readJson(join(root, INSTALLED_FLOWS, cur.id, "flow.json")) || readJson(join(shippedDir, cur.id, "flow.json"));
+    if (!f) return null;
+    if (!f.extends) return cur.id;
+    cur = parseRef(f.extends);
+  }
+  return null;
 }
 /**
  * What the start of planning does about the flow when nobody named one (#111). `ask`: the project holds a flow of its own
  * (a head in tools/flow/), has no factory/flow.json, and nobody chose the standard flow for it, so planning must not start
  * on the standard flow without a word. `preselect` is what the window's picker shows first: "" stands for the project's
  * own flow file when there is one (`own`), and for "choose one" when several heads are installed.
+ *
+ * `user` is what the person's settings say (#110): the flows they name a source for are listed too, and `defaultFlow` is
+ * shown first when nothing of the project decides and the flow can be for this mode (its chain ends at the mode's
+ * shipped flow, or is not known before it is fetched and the mode is a new product). `default` is that setting, or "".
  */
-export function flowPick(root: string, mode: Mode, standardChosen = false, shippedDir = FLOWS): { flows: FlowChoice[]; standard: string; own: boolean; ask: boolean; preselect: string } {
-  const flows = listFlows(root, mode, shippedDir); const heads = flows.filter((f) => f.where === "installed" && f.head);
+export function flowPick(root: string, mode: Mode, standardChosen = false, shippedDir = FLOWS, user: { offers?: FlowOffer[]; defaultFlow?: string } = {}):
+  { flows: FlowChoice[]; standard: string; own: boolean; ask: boolean; preselect: string; default: string } {
+  const flows = listFlows(root, mode, shippedDir, user.offers); const heads = flows.filter((f) => f.where === "installed" && f.head);
   const own = existsSync(join(root, PROJECT_FLOW)); const standard = MODE_FLOWS[mode];
   const ask = !own && !standardChosen && heads.length > 0;
-  return { flows, standard, own, ask, preselect: own ? "" : !ask ? standard : heads.length === 1 && !heads[0].fault ? heads[0].ref : "" };
+  const def = user.defaultFlow || ""; const end = def ? chainEnd(root, def, shippedDir) : null;
+  const fits = flows.some((f) => f.ref === def && !f.fault) && (end === parseRef(standard)!.id || (end === null && mode === "new"));
+  return { flows, standard, own, ask, default: def, preselect: own ? "" : ask ? (heads.length === 1 && !heads[0].fault ? heads[0].ref : "") : !standardChosen && fits ? def : standard };
 }
 /** What the terminal says instead of starting on the standard flow: the installed flows, and the exact command for each choice. */
 export function askFlowText(pick: Pick<ReturnType<typeof flowPick>, "flows" | "standard">, idea = "<idea>"): string {
