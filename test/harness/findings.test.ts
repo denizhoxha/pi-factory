@@ -201,4 +201,21 @@ test("#95: a light plan in a project planned with a flow keeps the flow, and num
   const g = await loadHarness();
   await g.factory("light add a --json flag", g.ctx(plain));
   assert.equal(json(plain, "factory/plan.json").flow, undefined);
+  assert.equal(events(plain, "planning").at(-1).behind, undefined);
+});
+
+test("#95 part 3: a light plan in a project whose flow wrote planning documents says they will fall behind", async () => {
+  const STANDARD = json(join(import.meta.dirname, "../.."), "flows/standard/flow.json");
+  const stories = { id: "stories", title: "Stories", kind: "ask", prompt: "", produces: "_bmad-output/", checks: [] };
+  const flow = { ...STANDARD, id: "acme", chain: ["acme@1.0.0", "standard@1.0.0"], stages: [STANDARD.stages[0], stories, ...STANDARD.stages.slice(1)] };
+  const dir = makeProject(plan({ flow: "acme@1.0.0" }), { [RESOLVED]: JSON.stringify(flow), "_bmad-output/epic/story-a.md": "# Story" });
+  const f = await loadHarness(); const c = f.ctx(dir);
+  await f.factory("light add a --json flag", c);
+  assert.deepEqual(events(dir, "planning").at(-1).behind, ["_bmad-output/"]);
+  assert.match(f.notes.at(-1)!.text, /a light plan adds its requirements to the contract only\. _bmad-output\/ \(written by this project's flow while planning\) will not be updated/);
+  // The same flow before any such document exists: there is nothing to fall behind.
+  const bare = makeProject(plan({ flow: "acme@1.0.0" }), { [RESOLVED]: JSON.stringify(flow) });
+  const g = await loadHarness();
+  await g.factory("light add a --json flag", g.ctx(bare));
+  assert.equal(events(bare, "planning").at(-1).behind, undefined);
 });

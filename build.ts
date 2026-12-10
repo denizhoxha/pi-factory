@@ -74,6 +74,16 @@ type Live = { running: boolean; current: number; working: boolean; agents: Rec[]
 const passCount = (out: string) => (out.match(/^\s*(?:(?:PASS|ok)\b|✓)/gm) || []).length;
 const failCount = (out: string) => (out.match(/^\s*(?:(?:FAIL|not ok)\b|✗)/gm) || []).length;
 
+/**
+ * What the Build stage of a milestone left behind, for the window's Result pane: what each of its sessions reported. Only the
+ * sessions of the approval that is in force (`since`, its time) are this milestone's (#94): a new task's M1 is not the M1 of
+ * the task before it.
+ */
+export function buildResult(recs: Rec[], id: string, since: number): string {
+  return [...new Map(recs.map((r) => [r.id, r])).values()].filter((r) => r.milestone === id && r.stage === "build" && r.started >= since)
+    .map((r) => `${r.step || r.label}${r.rework ? ` · rework ${r.rework}` : ""}: ${r.verdict || (r.ended ? "ended" : "running")}\n${(r.summary || "").trim()}`).join("\n\n") || "No session has worked on this milestone yet.";
+}
+
 export function buildView(root: string, plan: any, live: Live) {
   const all = readEvents(root);
   // Only what happened under the plan as it is approved now. Earlier attempts under the same approval stay visible.

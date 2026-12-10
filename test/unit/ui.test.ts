@@ -200,13 +200,21 @@ const filesUnderAll = (dir: string, d: string): string[] => readdirSync(join(dir
 test("#89 projectStageDocs: a folder two stages write is split by the stage that was running when each file was made", () => {
   const { dir, flow } = bmadProject();
   const d = projectStageDocs(dir, flow.stages, { plan: ["tools/lint.mjs"] });
-  assert.deepEqual(d.interview, ["factory/draft/DECISIONS.md"]);
+  assert.deepEqual(d.interview, [], "nothing was made in _bmad-output/ while Clarify ran");
   assert.deepEqual(d.architecture, [], "nothing was made while Architecture ran");
   assert.deepEqual(d.stories, ["_bmad-output/epic/arch.md", "_bmad-output/epic/brief.md", "_bmad-output/epic/tickets/story-a.md", "_bmad-output/epic/tickets/tickets.toml"], "the log's last stage is Stories, and the files are made now");
   assert.deepEqual([d.import, d.contract, d.tests, d.plan], [["factory/CONTRACT.md"], ["factory/CONTRACT.md"], ["factory/acceptance/m1-a.test.mjs"], ["factory/plan.json", "tools/lint.mjs"]]);
   // Without a log nothing says when a file was made: the first stage that writes the folder lists it. A file that is not there is asked about, and is nobody's.
   const bare = bmadProject({ "factory/progress.jsonl": "" });
-  assert.equal(projectStageDocs(bare.dir, bare.flow.stages).architecture.length, 4); assert.deepEqual(projectStageDocs(bare.dir, bare.flow.stages).stories, []);
+  assert.equal(projectStageDocs(bare.dir, bare.flow.stages).interview.length, 4); assert.deepEqual(projectStageDocs(bare.dir, bare.flow.stages).stories, []);
+  // #107: the pack names _bmad-output/ for Clarify too, so the brief and the PRD it writes are listed with Clarify, not with Architecture.
+  const early = bmadProject({ "factory/progress.jsonl": JSON.stringify({ at: new Date(Date.now() - 3_600_000).toISOString(), event: "planning", stage: "interview" }) + "\n" });
+  const e = projectStageDocs(early.dir, early.flow.stages);
+  assert.ok(e.interview.includes("_bmad-output/epic/brief.md")); assert.deepEqual(e.architecture, []);
+  const shown = docsFor(early.dir, early.o({ planning: { active: true, stage: "interview", problems: [] } })).stages[0];
+  assert.deepEqual(shown.docs.map((x) => x.name), ["arch.md", "brief.md", "story-a.md", "tickets.toml", "Decisions"], "with the decisions the engine asks of every interview");
+  rmSync(join(early.dir, "factory/draft/DECISIONS.md"));
+  assert.ok(!docsFor(early.dir, early.o()).stages[0].docs.some((x) => x.name === "Decisions"), "which are listed once they are written");
   rmSync(join(bare.dir, "factory/plan.json")); assert.deepEqual(projectStageDocs(bare.dir, bare.flow.stages).plan, ["factory/plan.json"]);
 });
 
@@ -238,7 +246,10 @@ test("#89 docsFor: after approval the approved documents are locked, and what ch
   const done = docsFor(dir, o({ planning: { active: false, stage: "approve" }, approvals: { ok: true, problems: [] } }));
   assert.ok(done.stages.every((g) => g.status === "done" && g.checks.every((c) => c.pass === true)));
   const locked = done.stages.flatMap((g) => g.docs).filter((d) => d.locked).map((d) => d.path);
-  assert.deepEqual([...new Set(locked)].sort(), ["factory/CONTRACT.md", "factory/acceptance/m1-a.test.mjs", "factory/plan.json", "tools/lint-rules.mjs", "tools/lint.mjs"], "BMad's documents and the decisions are not in the plan's approved list");
+  assert.deepEqual([...new Set(locked)].sort(), ["factory/CONTRACT.md", "factory/acceptance/m1-a.test.mjs", "factory/plan.json", "tools/lint-rules.mjs", "tools/lint.mjs"], "an approval given before the flow's documents were covered: BMad's documents and the decisions are not in the plan's approved list");
+  // #107: an approval covers the documents the flow's stages write outside factory/, so they are locked like the contract.
+  const covered = docsFor(dir, o({ planning: { active: false, stage: "approve" }, approvals: { ok: true, problems: [] }, docs: ["_bmad-output/**"] }));
+  assert.deepEqual(covered.stages.flatMap((g) => g.docs).filter((d) => d.path.startsWith("_bmad-output/")).map((d) => d.locked), [true, true, true, true]);
   const again = docsFor(dir, o({ planning: null, approvals: { ok: false, problems: ["factory/CONTRACT.md: changed after approval", "factory/acceptance/m1-a.test.mjs: added after approval", "factory/plan.json: missing", "odd"] } }));
   assert.deepEqual(again.stages.flatMap((g) => g.docs).filter((d) => d.since).map((d) => `${d.name} ${d.since}`), ["Contract changed", "Contract changed", "m1-a.test.mjs new", "Plan deleted"]);
   assert.ok(again.stages.every((g) => g.status === "done" && g.docs.every((d) => !d.locked)), "a plan without a planning record: planning is over; not approved, so nothing is locked");
@@ -274,6 +285,10 @@ test("#90 #97 approvalView: the person approves documents, by stage; a pack is o
     { title: "Flow", files: ["factory/flow.resolved.json"], open: [] },
   ], "the contract and plan rows hold the project's own files only, each once");
   assert.equal(v.documents, 6);
+  // #107: index.ts hashes the documents the flow's stages write outside factory/ as well; they are then among the documents to approve, not "to read".
+  const bmadDocs = ["_bmad-output/epic/arch.md", "_bmad-output/epic/brief.md", "_bmad-output/epic/tickets/story-a.md", "_bmad-output/epic/tickets/tickets.toml"];
+  const all = approvalView(dir, [...files, ...bmadDocs], docs.stages);
+  assert.deepEqual(all.groups[1], { title: "3 · Stories (product owner)", files: bmadDocs, open: [] }); assert.equal(all.documents, 10);
   assert.equal(v.pinned.length, 1);
   const p = v.pinned[0];
   assert.deepEqual([p.kind, p.id, p.ref, p.dir, p.tested], ["flow", "bmad", "bmad@7.2.1", "tools/flow/bmad", "self-test passed"]);
