@@ -48,8 +48,28 @@ export type Hooks = {
   /** Hook 12: commands told about an event. They observe: a failure is logged, never fatal. */
   on?: Partial<Record<(typeof HOOK_EVENTS)[number], (string | Command)[]>>;
 };
+/** When a sign-off is asked (#113), and how each moment reads in a message. */
+export const SIGNOFF_WHEN = ["planning", "milestone", "run"] as const;
+export const SIGNOFF_AT: Record<(typeof SIGNOFF_WHEN)[number], string> = {
+  planning: "before the plan is approved", milestone: "before each milestone's delivery commit", run: "once, before the run is done",
+};
+/** A free-text input of a sign-off: the reviewer's name, a ticket number. */
+export type SignoffField = { id: string; label?: string; required?: boolean };
+/**
+ * A decision only a person can make (#113): a security review, a product owner's validation. The window asks for it (or
+ * `/factory signoff`), and the harness records the answer in factory/signoffs.json. No model, stage or command can give it.
+ */
+export type Signoff = {
+  id: string; title: string; when: (typeof SIGNOFF_WHEN)[number];
+  /** Who is asked, in the flow's own words: "security engineer", "product owner". */
+  role?: string; fields?: SignoffField[];
+  /** `when: "milestone"`: only these milestones. Without it, every milestone. */
+  only?: string[];
+};
 export type Flow = {
   id: string; version: string; title: string; description?: string; extends?: string; stages: FlowStage[];
+  /** Decisions a person must give during planning, before a milestone's commit, or before the run is done (#113). */
+  signoffs?: Signoff[];
   /** Where packs this flow extends come from, by id: "git:github.com/acme/factory-packs#v1.0.0" (#51). */
   flowSources?: Record<string, string>;
   hooks?: Hooks;
@@ -97,7 +117,10 @@ export function readFlow(ref: string, dir = FLOWS, compatible = false): Raw {
  * Every key the engine reads in a flow file (#96). A key that is not here does nothing, so a flow that has one is refused:
  * what a flow says it does must be what runs.
  */
-export const FLOW_KEYS = ["id", "version", "title", "description", "extends", "stages", "flowSources", "hooks", "pipeline"] as const;
+export const FLOW_KEYS = ["id", "version", "title", "description", "extends", "stages", "flowSources", "hooks", "pipeline", "signoffs"] as const;
+/** A sign-off (an entry of "signoffs"), and one of its fields. */
+export const SIGNOFF_KEYS = ["id", "title", "when", "role", "fields", "only"] as const;
+export const SIGNOFF_FIELD_KEYS = ["id", "label", "required"] as const;
 /** A planning stage, as a flow or a patch of one writes it. */
 export const STAGE_KEYS = ["id", "before", "remove", "title", "kind", "prompt", "run", "produces", "checks", "skills", "beforeAccept"] as const;
 /** A check or a hook written as an object. */
@@ -129,6 +152,10 @@ export function unknownKeys(raw: unknown): string[] {
   }
   see(flow.pipeline, ["add"], "pipeline", "its only key is");
   for (const st of list(isObject(flow.pipeline) ? flow.pipeline.add : []).filter(isObject)) see(st, BUILD_STAGE_KEYS, `pipeline.add stage "${st.id}"`, "a build stage's keys are");
+  for (const so of list(flow.signoffs).filter(isObject)) {
+    see(so, SIGNOFF_KEYS, `sign-off "${so.id}"`, "a sign-off's keys are");
+    for (const f of list(so.fields)) see(f, SIGNOFF_FIELD_KEYS, `a field of sign-off "${so.id}"`, "a field's keys are");
+  }
   return out;
 }
 
@@ -145,11 +172,15 @@ function readable(raw: Raw): { flow: Raw; faults: string[] } {
     for (const [k, of] of Object.entries(objects)) if (o[k] != null && !isObject(o[k])) { faults.push(`${where}${k} must be an object with ${of}`); delete out[k]; }
     return out;
   };
-  const flow = keep(raw, "", { stages: "stages" }, { hooks: "beforeCommit and on", pipeline: "add" });
-  flow.stages = list(flow.stages).filter((st, i) => isObject(st) || (faults.push(`stages[${i}] must be a stage: an object with an id`), false))
+  const flow = keep(raw, "", { stages: "stages", signoffs: "sign-offs" }, { hooks: "beforeCommit and on", pipeline: "add" });
+  const objects = (v: unknown, where: string, what: string) => list(v).filter((x, i) => isObject(x) || (faults.push(`${where}[${i}] must be ${what}: an object with an id`), false));
+  flow.stages = objects(flow.stages, "stages", "a stage")
     .map((st: any) => keep(st, `stage "${st.id}": `, { checks: `check names or ${COMMANDS}`, beforeAccept: COMMANDS, skills: "paths" }))
     .map((st: any) => { if (st.remove === undefined || typeof st.remove === "boolean") return st;
       faults.push(`stage "${st.id}": remove must be true or false`); const { remove: _, ...rest } = st; return rest; });
+  if (flow.signoffs) flow.signoffs = objects(flow.signoffs, "signoffs", "a sign-off")
+    .map((so: any) => keep(so, `sign-off "${so.id}": `, { fields: "fields, each { id, label, required }", only: "milestone ids" }))
+    .map((so: any) => (so.fields ? { ...so, fields: objects(so.fields, `sign-off "${so.id}": fields`, "a field") } : so));
   if (flow.hooks) {
     flow.hooks = keep(flow.hooks, "hooks.", { beforeCommit: COMMANDS }, { on: "a list of commands for each event" });
     if (flow.hooks.on) flow.hooks.on = keep(flow.hooks.on, "hooks.on.", Object.fromEntries(Object.keys(flow.hooks.on).map((e) => [e, COMMANDS])));
@@ -191,6 +222,13 @@ export function resolveFlow(written: Raw, load: Loader = (ref, compatible) => re
   if (!raw.extends) return { ...head, chain: [me], ...(mine.length ? { shape: mine } : {}), stages: patches.filter((p) => !p.remove).map(full) };
   const parent = resolveFlow(load(raw.extends, true), load, [...seen, me]);
   head.chain = [me, ...parent.chain!];
+  // A child's sign-offs come after its parent's. It can add one; it cannot drop or rewrite one the parent declares.
+  const signoffs = [...(parent.signoffs || [])];
+  for (const so of raw.signoffs || []) {
+    if (signoffs.some((x) => x.id === so.id)) mine.push(`${seen.length ? `in ${me}: ` : ""}sign-off "${so.id}" is declared by a flow this one extends; a flow can add sign-offs, it cannot change one`);
+    else signoffs.push(so);
+  }
+  if (signoffs.length) head.signoffs = signoffs;
   const shape = [...mine, ...(parent.shape || [])];
   if (shape.length) head.shape = shape;
   const stages = parent.stages.map((s) => ({ ...s, checks: [...s.checks] }));
@@ -325,6 +363,17 @@ export function flowFaults(flow: Flow, checks: string[], promptExists: (file: st
       out.push(`pipeline.add stage "${p?.id}" needs kind "command" with run, or kind "agent" with a prompt that exists${p?.kind === "agent" && p.prompt ? asPath(String(p.prompt)) : ""}`);
     for (const k of p?.skills || []) if (!skillExists(k)) out.push(`pipeline.add stage "${p.id}" uses the skill ${k}, which does not exist`);
   }
+  const sids = new Set<string>(); const name = (v: unknown) => typeof v === "string" && /^[\w-]+$/.test(v);
+  for (const so of flow.signoffs || []) {
+    const what = `sign-off "${so.id}"`;
+    if (!name(so.id) || sids.has(so.id)) out.push(`signoffs has a sign-off without an id (letters, digits, dashes), or the id "${so.id}" twice`);
+    sids.add(so.id);
+    if (typeof so.title !== "string" || !so.title.trim()) out.push(`${what} needs a title: what the person is asked to sign`);
+    if (!(SIGNOFF_WHEN as readonly string[]).includes(so.when)) out.push(`${what} has when "${so.when}"; a sign-off is asked at ${SIGNOFF_WHEN.join(", ")}`);
+    const fids = (so.fields || []).map((f) => f.id);
+    if (fids.some((id, i) => !name(id) || fids.indexOf(id) !== i)) out.push(`${what} has a field without an id (letters, digits, dashes), or a field id twice`);
+    if (so.only && so.when !== "milestone") out.push(`${what} has "only", which names milestones: it fits when "milestone" alone`);
+  }
   return out;
 }
 
@@ -376,7 +425,11 @@ export function validateFlow(flow: Flow, checks: string[], promptExists: (file: 
 /** A flow a project can plan with: one pi-factory ships, or one in the project's tools/flow/. */
 export type FlowChoice = {
   /** `id@version`: what `--flow` and the window's picker name. */
-  ref: string; id: string; version: string; title: string; where: "shipped" | "installed";
+  ref: string; id: string; version: string; title: string;
+  /** `settings`: the person's settings name a source for it (#110); it is fetched only when it is chosen. */
+  where: "shipped" | "installed" | "settings";
+  /** A flow from the person's settings: where it would be fetched from. */
+  source?: string;
   /** The flow this one extends, as it is written. */
   extends?: string;
   /** An installed flow that no other installed flow extends: the one a person means by "the project's flow". */
@@ -384,6 +437,8 @@ export type FlowChoice = {
   /** Why it cannot be chosen: its flow.json cannot be read, or its id is not its folder's name. */
   fault?: string;
 };
+/** A flow the person's settings name a source for (#110). It is not fetched yet: only its id and the version its tag names are known. */
+export type FlowOffer = { id: string; version: string | null; source: string };
 const readJson = (f: string): any => { try { return JSON.parse(readFileSync(f, "utf8")); } catch { return null; } };
 const folders = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith(".")).map((d) => d.name).sort() : []);
 /** The id of the flow a shipped flow extends in the end (itself when it extends nothing). */
@@ -394,9 +449,10 @@ function shippedBase(id: string, dir: string): string {
 }
 /**
  * The flows a project can plan with in a mode (#111): the mode's shipped flow first, then the packs pi-factory ships on
- * top of it (unless the project holds its own copy), then every flow in tools/flow/, by folder name. It reads, and writes nothing.
+ * top of it (unless the project holds its own copy), then every flow in tools/flow/, by folder name, then the flows the
+ * person's settings name a source for (`offers`, #110) that the project does not hold at that version. It reads, and writes nothing.
  */
-export function listFlows(root: string, mode: Mode, shippedDir = FLOWS): FlowChoice[] {
+export function listFlows(root: string, mode: Mode, shippedDir = FLOWS, offers: FlowOffer[] = []): FlowChoice[] {
   const at = join(root, INSTALLED_FLOWS); const mine = folders(at); const std = parseRef(MODE_FLOWS[mode])!.id;
   const one = (dir: string, id: string, where: FlowChoice["where"]): FlowChoice => {
     const f = readJson(join(dir, id, "flow.json")); const file = `${INSTALLED_FLOWS}/${id}/flow.json`;
@@ -409,19 +465,45 @@ export function listFlows(root: string, mode: Mode, shippedDir = FLOWS): FlowCho
     .map((id) => one(shippedDir, id, "shipped"));
   const installed = mine.map((id) => one(at, id, "installed"));
   const extended = new Set(installed.map((f) => parseRef(f.extends)?.id));
-  return [...shipped, ...installed.map((f) => ({ ...f, head: !extended.has(f.id) }))];
+  const offered = offers.filter((o) => !shipped.some((f) => f.id === o.id) && !installed.some((f) => f.id === o.id && (!o.version || f.version === o.version)))
+    .map((o): FlowChoice => ({ ref: o.version ? `${o.id}@${o.version}` : o.id, id: o.id, version: o.version || "", title: o.id, where: "settings", source: o.source, head: false,
+      ...(o.version ? {} : { fault: `the tag of ${o.source} names no version, so name the flow yourself: /factory new --flow ${o.id}@<version> <idea>` }) }));
+  return [...shipped, ...installed.map((f) => ({ ...f, head: !extended.has(f.id) })), ...offered];
+}
+/**
+ * The id of the flow a reference's chain ends at, read from the project's tools/flow/ and pi-factory's flows only (#110).
+ * null when a flow of the chain is in neither place (it would have to be fetched first), or the chain goes in a circle.
+ */
+export function chainEnd(root: string, ref: string, shippedDir = FLOWS): string | null {
+  const seen: string[] = [];
+  for (let cur = parseRef(ref); cur; ) {
+    if (seen.includes(cur.id)) return null;
+    seen.push(cur.id);
+    const f: any = readJson(join(root, INSTALLED_FLOWS, cur.id, "flow.json")) || readJson(join(shippedDir, cur.id, "flow.json"));
+    if (!f) return null;
+    if (!f.extends) return cur.id;
+    cur = parseRef(f.extends);
+  }
+  return null;
 }
 /**
  * What the start of planning does about the flow when nobody named one (#111). `ask`: the project holds a flow of its own
  * (a head in tools/flow/), has no factory/flow.json, and nobody chose the standard flow for it, so planning must not start
  * on the standard flow without a word. `preselect` is what the window's picker shows first: "" stands for the project's
  * own flow file when there is one (`own`), and for "choose one" when several heads are installed.
+ *
+ * `user` is what the person's settings say (#110): the flows they name a source for are listed too, and `defaultFlow` is
+ * shown first when nothing of the project decides and the flow can be for this mode (its chain ends at the mode's
+ * shipped flow, or is not known before it is fetched and the mode is a new product). `default` is that setting, or "".
  */
-export function flowPick(root: string, mode: Mode, standardChosen = false, shippedDir = FLOWS): { flows: FlowChoice[]; standard: string; own: boolean; ask: boolean; preselect: string } {
-  const flows = listFlows(root, mode, shippedDir); const heads = flows.filter((f) => f.where === "installed" && f.head);
+export function flowPick(root: string, mode: Mode, standardChosen = false, shippedDir = FLOWS, user: { offers?: FlowOffer[]; defaultFlow?: string } = {}):
+  { flows: FlowChoice[]; standard: string; own: boolean; ask: boolean; preselect: string; default: string } {
+  const flows = listFlows(root, mode, shippedDir, user.offers); const heads = flows.filter((f) => f.where === "installed" && f.head);
   const own = existsSync(join(root, PROJECT_FLOW)); const standard = MODE_FLOWS[mode];
   const ask = !own && !standardChosen && heads.length > 0;
-  return { flows, standard, own, ask, preselect: own ? "" : !ask ? standard : heads.length === 1 && !heads[0].fault ? heads[0].ref : "" };
+  const def = user.defaultFlow || ""; const end = def ? chainEnd(root, def, shippedDir) : null;
+  const fits = flows.some((f) => f.ref === def && !f.fault) && (end === parseRef(standard)!.id || (end === null && mode === "new"));
+  return { flows, standard, own, ask, default: def, preselect: own ? "" : ask ? (heads.length === 1 && !heads[0].fault ? heads[0].ref : "") : !standardChosen && fits ? def : standard };
 }
 /** What the terminal says instead of starting on the standard flow: the installed flows, and the exact command for each choice. */
 export function askFlowText(pick: Pick<ReturnType<typeof flowPick>, "flows" | "standard">, idea = "<idea>"): string {

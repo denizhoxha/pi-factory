@@ -4,10 +4,14 @@
  * pi's events. Workers are replaced by test/fixtures/fake-pi.mjs, which the harness starts in place of pi.
  */
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { REPO } from "../helpers.ts";
+
+// A person's own ~/.pi-factory/config.json (#110) never decides a test: every process that loads the harness reads an empty
+// settings folder. A test that needs settings points PI_FACTORY_HOME at its own folder; it is read at each use.
+process.env.PI_FACTORY_HOME = mkdtempSync(join(tmpdir(), "pf-home-"));
 
 export const FAKE_WORKER = join(REPO, "test/fixtures/fake-pi.mjs");
 
@@ -80,3 +84,22 @@ export async function loadHarness(): Promise<FakePi> {
 export const events = (dir: string, kind?: string) => (existsSync(join(dir, "factory/progress.jsonl")) ? readFileSync(join(dir, "factory/progress.jsonl"), "utf8") : "")
   .split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((e) => !kind || e.event === kind);
 export const append = (dir: string, p: string, text: string) => appendFileSync(join(dir, p), text);
+
+/**
+ * A stand-in for the window (glimpseui), for tests of what the page and the harness send each other. PI_FACTORY_GLIMPSE
+ * names the copy of glimpseui the harness loads: here one whose `open` returns a window that records what it is sent.
+ * `openWindow` opens it with `/factory ui`; `msg` sends a message as the page does; `close` ends it, with its timer.
+ */
+export async function openWindow(f: FakePi, dir: string) {
+  const home = mkdtempSync(join(tmpdir(), "pf-glimpse-")); const pkg = join(home, "node_modules/glimpseui");
+  mkdirSync(pkg, { recursive: true }); writeFileSync(join(home, "package.json"), "{}");
+  writeFileSync(join(pkg, "package.json"), JSON.stringify({ name: "glimpseui", type: "module", main: "index.mjs" }));
+  writeFileSync(join(pkg, "index.mjs"), "export function open(html, opts) { const on = {}; const w = { html, opts, sent: [], on: (n, fn) => { on[n] = fn; }, send: (js) => w.sent.push(js), close: () => on.closed && on.closed(), emit: (n, a) => on[n](a) }; globalThis.__fakeWindow = w; return w; }\n");
+  process.env.PI_FACTORY_GLIMPSE = join(home, "package.json");
+  // The first state is in the page itself; asking for the window again pushes it, so `state()` has one from the start.
+  const c = f.ctx(dir, { hasUI: true }); await f.factory("ui", c); await f.factory("ui", c);
+  const w = (globalThis as any).__fakeWindow as { html: string; sent: string[]; emit: (n: string, a?: any) => Promise<void>; close: () => void };
+  /** Everything the harness pushed to the page, oldest first: `{ state, … }` as `window.__factory` receives it. */
+  const pushed = (): any[] => w.sent.map((js) => JSON.parse(js.slice("window.__factory(".length, -2)));
+  return { ctx: c, html: () => w.html, pushed, state: () => pushed().at(-1).state, msg: (m: Record<string, unknown>) => w.emit("message", m), close: () => w.close() };
+}

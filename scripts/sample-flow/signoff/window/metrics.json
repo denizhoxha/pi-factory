@@ -1,0 +1,2000 @@
+[
+ {
+  "state": {
+   "tryout": null,
+   "name": "Expenses",
+   "root": "~/code/expenses",
+   "approvals": {
+    "ok": true,
+    "problems": []
+   },
+   "running": false,
+   "scanning": false,
+   "elsewhere": false,
+   "currentId": "",
+   "budget": {
+    "minutes": 15,
+    "tokens": 30000,
+    "turns": 40,
+    "maxOverruns": 2
+   },
+   "maxAttempts": 2,
+   "humanGates": [
+    "the totals read well"
+   ],
+   "features": {
+    "lint": 4,
+    "rules": 4,
+    "commands": [
+     "lint",
+     "gates",
+     "failing"
+    ],
+    "allowed": "reading and searching (ls, cat, head, tail, grep, rg, find, sed, awk, diff, wc, sort, jq); files inside the project (mkdir, touch, cp, mv, rm); git status, diff, log, show; npm test, npm run; this project's own commands (node)",
+    "refused": []
+   },
+   "milestones": [
+    {
+     "id": "M1",
+     "goal": "Add and list expenses",
+     "gate": "node factory/acceptance/m1.test.mjs",
+     "status": "green",
+     "attempts": 0,
+     "minutes": 0.014283333333333334,
+     "tokensOut": 1905,
+     "turns": 0,
+     "blocked": 0,
+     "lint": 0,
+     "budget": 0,
+     "out": "✓ src/expenses.js",
+     "workers": 1
+    },
+    {
+     "id": "M2",
+     "goal": "Total a month",
+     "gate": "node factory/acceptance/m2.test.mjs",
+     "status": "green",
+     "attempts": 0,
+     "minutes": 0.014433333333333333,
+     "tokensOut": 1505,
+     "turns": 0,
+     "blocked": 0,
+     "lint": 0,
+     "budget": 0,
+     "out": "✓ src/total.js",
+     "workers": 1
+    }
+   ],
+   "snapshots": [
+    "M1",
+    "M2",
+    "base"
+   ],
+   "events": [
+    {
+     "at": "2026-12-10T18:03:16.331Z",
+     "event": "signoff",
+     "by": "human",
+     "text": ""
+    },
+    {
+     "at": "2026-12-10T18:03:16.337Z",
+     "event": "approved",
+     "text": ""
+    },
+    {
+     "at": "2026-12-10T18:03:16.349Z",
+     "event": "run",
+     "text": ""
+    },
+    {
+     "at": "2026-12-10T18:03:16.430Z",
+     "event": "git",
+     "text": ""
+    },
+    {
+     "at": "2026-12-10T18:03:16.480Z",
+     "event": "gate",
+     "milestone": "M1",
+     "pass": false,
+     "by": "harness-scan",
+     "text": ""
+    },
+    {
+     "at": "2026-12-10T18:03:16.502Z",
+     "event": "fanout",
+     "milestone": "M1",
+     "text": ""
+    },
+    {
+     "at": "2026-12-10T18:03:17.498Z",
+     "event": "worker",
+     "milestone": "M1",
+     "step": "expenses",
+     "verdict": "done",
+     "text": "DONE: wrote src/expenses.js"
+    },
+    {
+     "at": "2026-12-10T18:03:17.550Z",
+     "event": "gate",
+     "milestone": "M1",
+     "pass": true,
+     "by": "harness-scan",
+     "text": ""
+    },
+    {
+     "at": "2026-12-10T18:03:17.618Z",
+     "event": "stage",
+     "milestone": "M1",
+     "pass": true,
+     "attempt": 1,
+     "text": ""
+    },
+    {
+     "at": "2026-12-10T18:03:19.010Z",
+     "event": "stage",
+     "milestone": "M1",
+     "pass": true,
+     "attempt": 1,
+     "text": ""
+    },
+    {
+     "at": "2026-12-10T18:03:19.086Z",
+     "event": "signoff-needed",
+     "milestone": "M1",
+     "text": ""
+    },
+    {
+     "at": "2026-12-10T18:03:19.088Z",
+     "event": "stop",
+     "text": "M1: the sign-off \"Security review\" (security engineer) is needed. Answer it in the window, or with /factory signoff security-review@M1 approve|reject [note]"
+    },
+    {
+     "at": "2026-12-10T18:03:19.094Z",
+     "event": "signoff",
+     "milestone": "M1",
+     "by": "human",
+     "text": ""
+    },
+    {
+     "at": "2026-12-10T18:03:19.133Z",
+     "event": "run",
+     "text": ""
+    },
+    {
+     "at": "2026-12-10T18:03:19.201Z",
+     "event": "git",
+     "text": ""
+    },
+    {
+     "at": "2026-12-10T18:03:19.251Z",
+     "event": "gate",
+     "milestone": "M1",
+     "pass": true,
+     "by": "harness-scan",
+     "text": ""
+    },
+    {
+     "at": "2026-12-10T18:03:19.313Z",
+     "event": "delivered",
+     "milestone": "M1",
+     "text": ""
+    },
+    {
+     "at": "2026-12-10T18:03:19.371Z",
+     "event": "gate",
+     "milestone": "M2",
+     "pass": false,
+     "by": "harness-scan",
+     "text": ""
+    },
+    {
+     "at": "2026-12-10T18:03:19.397Z",
+     "event": "fanout",
+     "milestone": "M2",
+     "text": ""
+    },
+    {
+     "at": "2026-12-10T18:03:20.406Z",
+     "event": "worker",
+     "milestone": "M2",
+     "step": "total",
+     "verdict": "done",
+     "text": "DONE: wrote src/total.js"
+    },
+    {
+     "at": "2026-12-10T18:03:20.456Z",
+     "event": "gate",
+     "milestone": "M2",
+     "pass": true,
+     "by": "harness-scan",
+     "text": ""
+    },
+    {
+     "at": "2026-12-10T18:03:20.520Z",
+     "event": "stage",
+     "milestone": "M2",
+     "pass": true,
+     "attempt": 1,
+     "text": ""
+    },
+    {
+     "at": "2026-12-10T18:03:21.893Z",
+     "event": "stage",
+     "milestone": "M2",
+     "pass": true,
+     "attempt": 1,
+     "text": ""
+    },
+    {
+     "at": "2026-12-10T18:03:21.963Z",
+     "event": "signoff-needed",
+     "milestone": "M2",
+     "text": ""
+    },
+    {
+     "at": "2026-12-10T18:03:21.965Z",
+     "event": "stop",
+     "text": "M2: the sign-off \"Security review\" (security engineer) is needed. Answer it in the window, or with /factory signoff security-review@M2 approve|reject [note]"
+    }
+   ],
+   "at": "2026-12-10T18:03:22.502Z",
+   "hasPlan": true,
+   "planning": null,
+   "tcStamp": null,
+   "tcRuns": [],
+   "revision": 1,
+   "ideaDraft": "",
+   "gateWatch": null,
+   "triage": null,
+   "light": null,
+   "build": {
+    "stages": [
+     {
+      "id": "build",
+      "title": "Build",
+      "kind": "workers"
+     },
+     {
+      "id": "gate",
+      "title": "Gate",
+      "kind": "command"
+     },
+     {
+      "id": "lint",
+      "title": "Lint",
+      "kind": "command",
+      "advisory": false
+     },
+     {
+      "id": "review",
+      "title": "Review",
+      "kind": "agent",
+      "advisory": false
+     },
+     {
+      "id": "signoff",
+      "title": "Sign-off",
+      "kind": "human",
+      "asks": [
+       "Security review (security engineer)"
+      ]
+     },
+     {
+      "id": "commit",
+      "title": "Commit",
+      "kind": "harness"
+     }
+    ],
+    "milestones": [
+     {
+      "id": "M1",
+      "goal": "Add and list expenses",
+      "gate": "node factory/acceptance/m1.test.mjs",
+      "approach": false,
+      "steps": [
+       "expenses"
+      ],
+      "waitsApproach": false,
+      "stages": {
+       "gate": {
+        "status": "pass",
+        "note": "",
+        "at": "2026-12-10T18:03:19.251Z"
+       },
+       "build": {
+        "status": "pass",
+        "note": "1 step"
+       },
+       "lint": {
+        "status": "pass",
+        "note": ""
+       },
+       "review": {
+        "status": "pass",
+        "note": "1 note"
+       },
+       "signoff": {
+        "status": "pass",
+        "note": "1 sign-off given"
+       },
+       "commit": {
+        "status": "pass",
+        "note": "5c524e8"
+       }
+      },
+      "inFlight": false,
+      "waitsToMerge": false,
+      "needs": [],
+      "delivered": true,
+      "commit": "5c524e8",
+      "tokensOut": 3105,
+      "tokensIn": 310,
+      "cost": 0.03,
+      "ms": 2199,
+      "budget": 30000,
+      "gateOut": "✓ src/expenses.js",
+      "earlier": null
+     },
+     {
+      "id": "M2",
+      "goal": "Total a month",
+      "gate": "node factory/acceptance/m2.test.mjs",
+      "approach": false,
+      "steps": [
+       "total"
+      ],
+      "waitsApproach": false,
+      "stages": {
+       "gate": {
+        "status": "pass",
+        "note": "",
+        "at": "2026-12-10T18:03:20.456Z"
+       },
+       "build": {
+        "status": "pass",
+        "note": "1 step"
+       },
+       "lint": {
+        "status": "pass",
+        "note": ""
+       },
+       "review": {
+        "status": "pass",
+        "note": "1 note"
+       },
+       "signoff": {
+        "status": "none",
+        "note": "waiting for you: Security review"
+       },
+       "commit": {
+        "status": "none",
+        "note": ""
+       }
+      },
+      "inFlight": false,
+      "waitsToMerge": false,
+      "needs": [],
+      "delivered": false,
+      "commit": "",
+      "tokensOut": 2705,
+      "tokensIn": 310,
+      "cost": 0.03,
+      "ms": 2199,
+      "budget": 30000,
+      "gateOut": "✓ src/total.js",
+      "earlier": null
+     }
+    ],
+    "now": {
+     "state": "pause",
+     "title": "Your sign-off is needed · M2: Security review",
+     "sub": "Approve to deliver the milestone, or reject to send it back with your reason"
+    },
+    "health": null,
+    "blocked": null,
+    "signoff": {
+     "id": "security-review",
+     "milestone": "M2",
+     "title": "Security review",
+     "role": "security engineer"
+    },
+    "escalate": null,
+    "runs": 2,
+    "revision": 1,
+    "stopped": {
+     "kind": "other",
+     "reason": "M2: the sign-off \"Security review\" (security engineer) is needed. Answer it in the window, or with /factory signoff security-review@M2 approve|reject [note]",
+     "milestone": "M2"
+    },
+    "light": false,
+    "sessions": [
+     {
+      "id": "d96dbca6-f179-45e7-933f-6703268bdb0e",
+      "run": 1,
+      "label": "M1/expenses",
+      "role": "worker",
+      "milestone": "M1",
+      "stage": "build",
+      "step": "expenses",
+      "rework": 0,
+      "model": "example/coder-small",
+      "started": 1796925796538,
+      "parent": "main-session",
+      "allowed": {
+       "skills": [],
+       "extensions": [],
+       "prompts": [],
+       "mcp": []
+      },
+      "turns": 2,
+      "tokensIn": 110,
+      "tokensOut": 1905,
+      "cost": 0.01,
+      "worktree": ".worktrees/m1-expenses",
+      "branch": "factory/wt-m1-expenses",
+      "files": [
+       "src/expenses.js"
+      ],
+      "lines": [
+       "19:03:16  write src/expenses.js",
+       "19:03:16  says: DONE: wrote src/expenses.js"
+      ],
+      "now": "finished",
+      "cwd": ".worktrees/m1-expenses",
+      "ended": 1796925797394,
+      "logFile": "factory/.sessions/2026-01-01_d96dbca6-f179-45e7-933f-6703268bdb0e.jsonl",
+      "summary": "DONE: wrote src/expenses.js",
+      "verdict": "done",
+      "commit": "4c3fbc4",
+      "offPlan": [],
+      "changed": [
+       "src/expenses.js"
+      ]
+     },
+     {
+      "id": "1b452fe8-dc79-4b59-b4e9-2f8a321e7a9b",
+      "run": 1,
+      "label": "M1/review",
+      "role": "reviewer",
+      "milestone": "M1",
+      "stage": "review",
+      "step": "round 1",
+      "model": "example/reviewer-large",
+      "started": 1796925797663,
+      "parent": "main-session",
+      "allowed": {
+       "skills": [],
+       "extensions": [],
+       "prompts": [],
+       "mcp": []
+      },
+      "turns": 1,
+      "tokensIn": 100,
+      "tokensOut": 600,
+      "cost": 0.01,
+      "worktree": "",
+      "branch": "factory/expenses",
+      "lines": [
+       "19:03:17  says: NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it."
+      ],
+      "now": "finished",
+      "cwd": ".",
+      "ended": 1796925798323,
+      "logFile": "factory/.sessions/2026-01-01_1b452fe8-dc79-4b59-b4e9-2f8a321e7a9b.jsonl",
+      "summary": "NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it.\nOK",
+      "verdict": "1 note"
+     },
+     {
+      "id": "6ac29149-645b-4cb3-86c7-48ac6307af14",
+      "run": 1,
+      "label": "M1/review",
+      "role": "reviewer",
+      "milestone": "M1",
+      "stage": "review",
+      "step": "round 2",
+      "model": "example/reviewer-large",
+      "started": 1796925798325,
+      "parent": "main-session",
+      "allowed": {
+       "skills": [],
+       "extensions": [],
+       "prompts": [],
+       "mcp": []
+      },
+      "turns": 1,
+      "tokensIn": 100,
+      "tokensOut": 600,
+      "cost": 0.01,
+      "worktree": "",
+      "branch": "factory/expenses",
+      "lines": [
+       "19:03:18  says: NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it."
+      ],
+      "now": "finished",
+      "cwd": ".",
+      "ended": 1796925799008,
+      "logFile": "factory/.sessions/2026-01-01_6ac29149-645b-4cb3-86c7-48ac6307af14.jsonl",
+      "summary": "NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it.\nOK",
+      "verdict": "1 note"
+     },
+     {
+      "id": "e44cc1fd-bd4a-4476-807f-b1e27609cd00",
+      "run": 2,
+      "label": "M2/total",
+      "role": "worker",
+      "milestone": "M2",
+      "stage": "build",
+      "step": "total",
+      "rework": 0,
+      "model": "example/coder-small",
+      "started": 1796925799442,
+      "parent": "main-session",
+      "allowed": {
+       "skills": [],
+       "extensions": [],
+       "prompts": [],
+       "mcp": []
+      },
+      "turns": 2,
+      "tokensIn": 110,
+      "tokensOut": 1505,
+      "cost": 0.01,
+      "worktree": ".worktrees/m2-total",
+      "branch": "factory/wt-m2-total",
+      "files": [
+       "src/total.js"
+      ],
+      "lines": [
+       "19:03:19  write src/total.js",
+       "19:03:19  says: DONE: wrote src/total.js"
+      ],
+      "now": "finished",
+      "cwd": ".worktrees/m2-total",
+      "ended": 1796925800307,
+      "logFile": "factory/.sessions/2026-01-01_e44cc1fd-bd4a-4476-807f-b1e27609cd00.jsonl",
+      "summary": "DONE: wrote src/total.js",
+      "verdict": "done",
+      "commit": "7b6ba5f",
+      "offPlan": [],
+      "changed": [
+       "src/total.js"
+      ]
+     },
+     {
+      "id": "a61d2906-e17a-4e15-92bb-e25de2376aae",
+      "run": 2,
+      "label": "M2/review",
+      "role": "reviewer",
+      "milestone": "M2",
+      "stage": "review",
+      "step": "round 1",
+      "model": "example/reviewer-large",
+      "started": 1796925800557,
+      "parent": "main-session",
+      "allowed": {
+       "skills": [],
+       "extensions": [],
+       "prompts": [],
+       "mcp": []
+      },
+      "turns": 1,
+      "tokensIn": 100,
+      "tokensOut": 600,
+      "cost": 0.01,
+      "worktree": "",
+      "branch": "factory/expenses",
+      "lines": [
+       "19:03:20  says: NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it."
+      ],
+      "now": "finished",
+      "cwd": ".",
+      "ended": 1796925801213,
+      "logFile": "factory/.sessions/2026-01-01_a61d2906-e17a-4e15-92bb-e25de2376aae.jsonl",
+      "summary": "NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it.\nOK",
+      "verdict": "1 note"
+     },
+     {
+      "id": "cfada7a1-139b-454c-a0e3-6734b6aa9866",
+      "run": 2,
+      "label": "M2/review",
+      "role": "reviewer",
+      "milestone": "M2",
+      "stage": "review",
+      "step": "round 2",
+      "model": "example/reviewer-large",
+      "started": 1796925801214,
+      "parent": "main-session",
+      "allowed": {
+       "skills": [],
+       "extensions": [],
+       "prompts": [],
+       "mcp": []
+      },
+      "turns": 1,
+      "tokensIn": 100,
+      "tokensOut": 600,
+      "cost": 0.01,
+      "worktree": "",
+      "branch": "factory/expenses",
+      "lines": [
+       "19:03:21  says: NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it."
+      ],
+      "now": "finished",
+      "cwd": ".",
+      "ended": 1796925801892,
+      "logFile": "factory/.sessions/2026-01-01_cfada7a1-139b-454c-a0e3-6734b6aa9866.jsonl",
+      "summary": "NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it.\nOK",
+      "verdict": "1 note"
+     }
+    ],
+    "totals": {
+     "tokensOut": 5810,
+     "cost": 0.060000000000000005,
+     "cap": 300000,
+     "planCap": 300000,
+     "capUsed": 5810,
+     "ms": 4398,
+     "sessions": 6,
+     "earlier": null
+    },
+    "git": {
+     "branch": "factory/expenses",
+     "base": "master",
+     "commits": [
+      {
+       "id": "M1",
+       "hash": "5c524e8"
+      }
+     ]
+    },
+    "mainId": "main-session"
+   },
+   "flowView": {
+    "chain": [
+     "factory/flow.json",
+     "standard@1.0.0"
+    ],
+    "changes": [
+     "asks a person (architect) for the sign-off \"Architecture sign-off\", before the plan is approved",
+     "asks a person (security engineer) for the sign-off \"Security review\", before each milestone's delivery commit",
+     "asks a person (product owner) for the sign-off \"Product owner validation\", once, before the run is done"
+    ],
+    "stages": [
+     {
+      "id": "interview",
+      "title": "Interview",
+      "kind": "ask",
+      "produces": "factory/draft/DECISIONS.md",
+      "prompt": "1-interview.md",
+      "run": "",
+      "from": "",
+      "promptFrom": "built-in",
+      "skills": [],
+      "checks": [
+       {
+        "label": "DECISIONS.md has decisions, out of scope, anti-goals and no open questions",
+        "engine": true,
+        "from": ""
+       }
+      ],
+      "beforeAccept": []
+     },
+     {
+      "id": "contract",
+      "title": "Contract",
+      "kind": "ask",
+      "produces": "factory/CONTRACT.md",
+      "prompt": "2-contract.md",
+      "run": "",
+      "from": "",
+      "promptFrom": "built-in",
+      "skills": [],
+      "checks": [
+       {
+        "label": "CONTRACT.md exists",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "CONTRACT.md has Problem, Solution, Requirements, Seams, Decisions and Out of scope",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "At least 3 requirements, numbered R1, R2, … without gaps, and no number used twice",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "No TBD, TODO, etc. or as needed in CONTRACT.md",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "Every requirement has a concrete example (input → output)",
+        "engine": true,
+        "from": ""
+       }
+      ],
+      "beforeAccept": []
+     },
+     {
+      "id": "tests",
+      "title": "Acceptance tests",
+      "kind": "ask",
+      "produces": "factory/acceptance/",
+      "prompt": "3-tests.md",
+      "run": "",
+      "from": "",
+      "promptFrom": "built-in",
+      "skills": [],
+      "checks": [
+       {
+        "label": "There are acceptance tests",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "Every requirement has a test that names it ([R1])",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "Every test file is valid and fails while nothing is built",
+        "engine": true,
+        "from": ""
+       }
+      ],
+      "beforeAccept": []
+     },
+     {
+      "id": "testcheck",
+      "title": "Test the tests",
+      "kind": "agent",
+      "produces": "",
+      "prompt": "",
+      "run": "",
+      "from": "",
+      "promptFrom": "",
+      "skills": [],
+      "checks": [],
+      "beforeAccept": []
+     },
+     {
+      "id": "plan",
+      "title": "Plan",
+      "kind": "ask",
+      "produces": "factory/plan.json",
+      "prompt": "5-plan.md",
+      "run": "",
+      "from": "",
+      "promptFrom": "built-in",
+      "skills": [],
+      "checks": [
+       {
+        "label": "The plan's bundles exist and are copied into tools/bundle/",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "plan.json is valid: milestones, gates, steps, files, pipeline, capabilities",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "Every bundle from outside pi-factory passes its own examples",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "plan.json says how a person tries the result",
+        "engine": true,
+        "from": ""
+       }
+      ],
+      "beforeAccept": []
+     },
+     {
+      "id": "approve",
+      "title": "Approve",
+      "kind": "human",
+      "produces": "",
+      "prompt": "",
+      "run": "",
+      "from": "",
+      "promptFrom": "",
+      "skills": [],
+      "checks": [],
+      "beforeAccept": []
+     }
+    ],
+    "beforeCommit": [],
+    "on": [],
+    "pipeline": [],
+    "signoffs": [
+     {
+      "id": "architecture",
+      "title": "Architecture sign-off",
+      "role": "architect",
+      "when": "planning",
+      "at": "before the plan is approved",
+      "fields": [],
+      "only": [],
+      "from": "factory/flow.json"
+     },
+     {
+      "id": "security-review",
+      "title": "Security review",
+      "role": "security engineer",
+      "when": "milestone",
+      "at": "before each milestone's delivery commit",
+      "fields": [
+       "Reviewer",
+       "Ticket"
+      ],
+      "only": [],
+      "from": "factory/flow.json"
+     },
+     {
+      "id": "po-validation",
+      "title": "Product owner validation",
+      "role": "product owner",
+      "when": "run",
+      "at": "once, before the run is done",
+      "fields": [],
+      "only": [],
+      "from": "factory/flow.json"
+     }
+    ]
+   },
+   "flowRefused": null,
+   "adapt": null,
+   "adapting": false,
+   "adaptSince": 0,
+   "adaptSessions": [],
+   "signoffs": {
+    "due": [
+     {
+      "key": "security-review@M2",
+      "id": "security-review",
+      "title": "Security review",
+      "role": "security engineer",
+      "when": "milestone",
+      "fields": [
+       {
+        "id": "reviewer",
+        "label": "Reviewer",
+        "required": true
+       },
+       {
+        "id": "ticket",
+        "label": "Ticket"
+       }
+      ],
+      "milestone": "M2",
+      "evidence": {
+       "files": [
+        {
+         "file": "src/total.js",
+         "add": 2,
+         "del": 0
+        }
+       ],
+       "diff": "diff --git a/src/total.js b/src/total.js\nnew file mode 100644\nindex 0000000..fa6af42\n--- /dev/null\n+++ b/src/total.js\n@@ -0,0 +1,2 @@\n+// The total of a month, in cents.\n+export const total = (list) => list.reduce((a, e) => a + e.cents, 0);\n",
+       "gate": {
+        "pass": true,
+        "out": "✓ src/total.js"
+       },
+       "stages": [
+        {
+         "id": "lint",
+         "text": "$ node --check src/*.js\nexit 0\n"
+        },
+        {
+         "id": "review",
+         "text": "--- Review round 1\nNOTE: src — amounts are not checked to be whole cents; the contract does not ask for it.\nOK\n\n--- Review round 2\nNOTE: src — amounts are not checked to be whole cents; the contract does not ask for it.\nOK\n"
+        }
+       ]
+      },
+      "last": null
+     }
+    ],
+    "given": [
+     {
+      "id": "security-review",
+      "title": "Security review",
+      "when": "milestone",
+      "milestone": "M1",
+      "decision": "approve",
+      "line": "approved by you at 2026-12-10T18:03:19.094Z as security engineer (reviewer: Ana Ruiz, ticket: SEC-41): Read the changes. No personal data is stored."
+     }
+    ]
+   },
+   "flowPick": {
+    "new": {
+     "flows": [
+      {
+       "ref": "standard@1.0.0",
+       "id": "standard",
+       "version": "1.0.0",
+       "title": "New product",
+       "where": "shipped",
+       "head": false
+      },
+      {
+       "ref": "bmad@7.2.1",
+       "id": "bmad",
+       "version": "7.2.1",
+       "title": "BMad Method 7.2.1",
+       "where": "shipped",
+       "extends": "standard@1.0.0",
+       "head": false
+      }
+     ],
+     "standard": "standard@1.0.0",
+     "own": true,
+     "ask": false,
+     "default": "",
+     "preselect": ""
+    },
+    "change": {
+     "flows": [
+      {
+       "ref": "standard-change@1.0.0",
+       "id": "standard-change",
+       "version": "1.0.0",
+       "title": "Change to an existing project",
+       "where": "shipped",
+       "head": false
+      }
+     ],
+     "standard": "standard-change@1.0.0",
+     "own": true,
+     "ask": false,
+     "default": "",
+     "preselect": ""
+    }
+   },
+   "pipelineEditable": true,
+   "stageTemplates": [
+    {
+     "id": "review",
+     "title": "Review",
+     "kind": "agent",
+     "prompt": "review.md",
+     "blocking": true
+    },
+    {
+     "id": "e2e",
+     "title": "End to end",
+     "kind": "command",
+     "run": "node tools/e2e.mjs {milestone}",
+     "blocking": true,
+     "missing": "tools/e2e.mjs"
+    },
+    {
+     "id": "security",
+     "title": "Security",
+     "kind": "agent",
+     "prompt": "security.md",
+     "blocking": false
+    }
+   ],
+   "pipeline": [
+    {
+     "id": "lint",
+     "title": "Lint",
+     "kind": "command",
+     "run": "node --check src/*.js",
+     "blocking": true
+    },
+    {
+     "id": "review",
+     "title": "Review",
+     "kind": "agent",
+     "prompt": "review.md",
+     "blocking": true
+    }
+   ],
+   "agents": [
+    {
+     "id": "d96dbca6-f179-45e7-933f-6703268bdb0e",
+     "run": 1,
+     "label": "M1/expenses",
+     "role": "worker",
+     "milestone": "M1",
+     "stage": "build",
+     "step": "expenses",
+     "rework": 0,
+     "model": "example/coder-small",
+     "started": 1796925796538,
+     "parent": "main-session",
+     "allowed": {
+      "skills": [],
+      "extensions": [],
+      "prompts": [],
+      "mcp": []
+     },
+     "turns": 2,
+     "tokensIn": 110,
+     "tokensOut": 1905,
+     "cost": 0.01,
+     "worktree": ".worktrees/m1-expenses",
+     "branch": "factory/wt-m1-expenses",
+     "files": [
+      "src/expenses.js"
+     ],
+     "lines": [
+      "19:03:16  write src/expenses.js",
+      "19:03:16  says: DONE: wrote src/expenses.js"
+     ],
+     "now": "finished",
+     "cwd": ".worktrees/m1-expenses",
+     "ended": 1796925797394,
+     "logFile": "factory/.sessions/2026-01-01_d96dbca6-f179-45e7-933f-6703268bdb0e.jsonl",
+     "summary": "DONE: wrote src/expenses.js",
+     "verdict": "done",
+     "commit": "4c3fbc4",
+     "offPlan": [],
+     "changed": [
+      "src/expenses.js"
+     ],
+     "seconds": 1
+    },
+    {
+     "id": "1b452fe8-dc79-4b59-b4e9-2f8a321e7a9b",
+     "run": 1,
+     "label": "M1/review",
+     "role": "reviewer",
+     "milestone": "M1",
+     "stage": "review",
+     "step": "round 1",
+     "model": "example/reviewer-large",
+     "started": 1796925797663,
+     "parent": "main-session",
+     "allowed": {
+      "skills": [],
+      "extensions": [],
+      "prompts": [],
+      "mcp": []
+     },
+     "turns": 1,
+     "tokensIn": 100,
+     "tokensOut": 600,
+     "cost": 0.01,
+     "worktree": "",
+     "branch": "factory/expenses",
+     "lines": [
+      "19:03:17  says: NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it."
+     ],
+     "now": "finished",
+     "cwd": ".",
+     "ended": 1796925798323,
+     "logFile": "factory/.sessions/2026-01-01_1b452fe8-dc79-4b59-b4e9-2f8a321e7a9b.jsonl",
+     "summary": "NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it.\nOK",
+     "verdict": "1 note",
+     "seconds": 1
+    },
+    {
+     "id": "6ac29149-645b-4cb3-86c7-48ac6307af14",
+     "run": 1,
+     "label": "M1/review",
+     "role": "reviewer",
+     "milestone": "M1",
+     "stage": "review",
+     "step": "round 2",
+     "model": "example/reviewer-large",
+     "started": 1796925798325,
+     "parent": "main-session",
+     "allowed": {
+      "skills": [],
+      "extensions": [],
+      "prompts": [],
+      "mcp": []
+     },
+     "turns": 1,
+     "tokensIn": 100,
+     "tokensOut": 600,
+     "cost": 0.01,
+     "worktree": "",
+     "branch": "factory/expenses",
+     "lines": [
+      "19:03:18  says: NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it."
+     ],
+     "now": "finished",
+     "cwd": ".",
+     "ended": 1796925799008,
+     "logFile": "factory/.sessions/2026-01-01_6ac29149-645b-4cb3-86c7-48ac6307af14.jsonl",
+     "summary": "NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it.\nOK",
+     "verdict": "1 note",
+     "seconds": 1
+    },
+    {
+     "id": "e44cc1fd-bd4a-4476-807f-b1e27609cd00",
+     "run": 2,
+     "label": "M2/total",
+     "role": "worker",
+     "milestone": "M2",
+     "stage": "build",
+     "step": "total",
+     "rework": 0,
+     "model": "example/coder-small",
+     "started": 1796925799442,
+     "parent": "main-session",
+     "allowed": {
+      "skills": [],
+      "extensions": [],
+      "prompts": [],
+      "mcp": []
+     },
+     "turns": 2,
+     "tokensIn": 110,
+     "tokensOut": 1505,
+     "cost": 0.01,
+     "worktree": ".worktrees/m2-total",
+     "branch": "factory/wt-m2-total",
+     "files": [
+      "src/total.js"
+     ],
+     "lines": [
+      "19:03:19  write src/total.js",
+      "19:03:19  says: DONE: wrote src/total.js"
+     ],
+     "now": "finished",
+     "cwd": ".worktrees/m2-total",
+     "ended": 1796925800307,
+     "logFile": "factory/.sessions/2026-01-01_e44cc1fd-bd4a-4476-807f-b1e27609cd00.jsonl",
+     "summary": "DONE: wrote src/total.js",
+     "verdict": "done",
+     "commit": "7b6ba5f",
+     "offPlan": [],
+     "changed": [
+      "src/total.js"
+     ],
+     "seconds": 1
+    },
+    {
+     "id": "a61d2906-e17a-4e15-92bb-e25de2376aae",
+     "run": 2,
+     "label": "M2/review",
+     "role": "reviewer",
+     "milestone": "M2",
+     "stage": "review",
+     "step": "round 1",
+     "model": "example/reviewer-large",
+     "started": 1796925800557,
+     "parent": "main-session",
+     "allowed": {
+      "skills": [],
+      "extensions": [],
+      "prompts": [],
+      "mcp": []
+     },
+     "turns": 1,
+     "tokensIn": 100,
+     "tokensOut": 600,
+     "cost": 0.01,
+     "worktree": "",
+     "branch": "factory/expenses",
+     "lines": [
+      "19:03:20  says: NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it."
+     ],
+     "now": "finished",
+     "cwd": ".",
+     "ended": 1796925801213,
+     "logFile": "factory/.sessions/2026-01-01_a61d2906-e17a-4e15-92bb-e25de2376aae.jsonl",
+     "summary": "NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it.\nOK",
+     "verdict": "1 note",
+     "seconds": 1
+    },
+    {
+     "id": "cfada7a1-139b-454c-a0e3-6734b6aa9866",
+     "run": 2,
+     "label": "M2/review",
+     "role": "reviewer",
+     "milestone": "M2",
+     "stage": "review",
+     "step": "round 2",
+     "model": "example/reviewer-large",
+     "started": 1796925801214,
+     "parent": "main-session",
+     "allowed": {
+      "skills": [],
+      "extensions": [],
+      "prompts": [],
+      "mcp": []
+     },
+     "turns": 1,
+     "tokensIn": 100,
+     "tokensOut": 600,
+     "cost": 0.01,
+     "worktree": "",
+     "branch": "factory/expenses",
+     "lines": [
+      "19:03:21  says: NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it."
+     ],
+     "now": "finished",
+     "cwd": ".",
+     "ended": 1796925801892,
+     "logFile": "factory/.sessions/2026-01-01_cfada7a1-139b-454c-a0e3-6734b6aa9866.jsonl",
+     "summary": "NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it.\nOK",
+     "verdict": "1 note",
+     "seconds": 1
+    }
+   ],
+   "changed": [],
+   "tests": [
+    "factory/acceptance/m1.test.mjs",
+    "factory/acceptance/m2.test.mjs"
+   ],
+   "product": [
+    "src/expenses.js",
+    "src/total.js",
+    "tools/lint.mjs"
+   ],
+   "exists": {
+    "factory/draft/DECISIONS.md": false,
+    "factory/CONTRACT.md": true,
+    "factory/plan.json": true,
+    "factory/IMPROVEMENTS.md": false,
+    "factory/DISCOVERY.md": false,
+    "factory/tests.json": false,
+    "factory/CHANGE.md": false
+   },
+   "session": {
+    "id": "main-session",
+    "file": "~/code/expenses/.main-session.jsonl"
+   },
+   "sessions": [
+    {
+     "at": "2026-12-10T18:03:16.315Z",
+     "id": "main-session",
+     "file": "~/code/expenses/.main-session.jsonl",
+     "reason": "window",
+     "model": "fake/main-model",
+     "stage": "build"
+    }
+   ],
+   "question": null,
+   "flow": {
+    "lines": [
+     "RUN  cap: 300000 output tokens · per milestone: 15 min / 40 turns / 30000 tokens · 2 attempts · up to 2 workers at once",
+     "     every gate is run first: a green milestone is skipped with no model call",
+     "     after a green gate every milestone passes these, then it is committed:",
+     "       1. Lint: command `node --check src/*.js`; blocking: up to 3 fix cycles, then it stops for you",
+     "       2. Review: agent, 3 looks at most; blocking: up to 3 fix cycles, then it stops for you",
+     "",
+     "M1  Add and list expenses",
+     "  wave 1: 1 worker",
+     "    • expenses: Add and list expenses  [writes src/expenses.js]",
+     "  gate: node factory/acceptance/m1.test.mjs",
+     "    red → only the failed steps are reworked (up to 2 rounds), then the main session takes over",
+     "",
+     "M2  Total a month",
+     "  wave 1: 1 worker",
+     "    • total: Total a month  [writes src/total.js]",
+     "  gate: node factory/acceptance/m2.test.mjs",
+     "    red → only the failed steps are reworked (up to 2 rounds), then the main session takes over",
+     "",
+     "END  no checker",
+     "     human gate: the totals read well"
+    ],
+    "faults": [],
+    "data": {
+     "run": {
+      "cap": 300000,
+      "budget": {
+       "minutes": 15,
+       "tokens": 30000,
+       "turns": 40,
+       "maxOverruns": 2
+      },
+      "maxAttempts": 2,
+      "parallel": 2,
+      "checker": false,
+      "humanGates": [
+       "the totals read well"
+      ],
+      "tryout": "none",
+      "reworkRounds": 2
+     },
+     "pipeline": [
+      {
+       "id": "lint",
+       "title": "Lint",
+       "kind": "command",
+       "blocking": true,
+       "only": null,
+       "rounds": 0,
+       "fixCycles": 3
+      },
+      {
+       "id": "review",
+       "title": "Review",
+       "kind": "agent",
+       "blocking": true,
+       "only": null,
+       "rounds": 3,
+       "fixCycles": 3
+      }
+     ],
+     "milestones": [
+      {
+       "id": "M1",
+       "goal": "Add and list expenses",
+       "gate": "node factory/acceptance/m1.test.mjs",
+       "approach": false,
+       "derived": [],
+       "edges": [],
+       "stepFaults": [],
+       "stuck": [],
+       "stages": [
+        "lint",
+        "review"
+       ],
+       "waves": [
+        [
+         {
+          "id": "expenses",
+          "goal": "Add and list expenses",
+          "files": [
+           "src/expenses.js"
+          ],
+          "needs": [],
+          "check": ""
+         }
+        ]
+       ]
+      },
+      {
+       "id": "M2",
+       "goal": "Total a month",
+       "gate": "node factory/acceptance/m2.test.mjs",
+       "approach": false,
+       "derived": [],
+       "edges": [],
+       "stepFaults": [],
+       "stuck": [],
+       "stages": [
+        "lint",
+        "review"
+       ],
+       "waves": [
+        [
+         {
+          "id": "total",
+          "goal": "Total a month",
+          "files": [
+           "src/total.js"
+          ],
+          "needs": [],
+          "check": ""
+         }
+        ]
+       ]
+      }
+     ]
+    }
+   },
+   "bundles": [],
+   "stages": [
+    {
+     "id": "interview",
+     "title": "Interview",
+     "prompt": "1-interview.md"
+    },
+    {
+     "id": "contract",
+     "title": "Contract",
+     "prompt": "2-contract.md"
+    },
+    {
+     "id": "tests",
+     "title": "Acceptance tests",
+     "prompt": "3-tests.md"
+    },
+    {
+     "id": "testcheck",
+     "title": "Test the tests",
+     "prompt": ""
+    },
+    {
+     "id": "plan",
+     "title": "Plan",
+     "prompt": "5-plan.md"
+    },
+    {
+     "id": "approve",
+     "title": "Approve",
+     "prompt": ""
+    }
+   ],
+   "flowRef": "factory/flow.json",
+   "mode": "new",
+   "repo": {
+    "git": false,
+    "top": false,
+    "commits": false,
+    "existing": false,
+    "branch": "",
+    "tracked": 0,
+    "dirty": [],
+    "reason": "not a git repository"
+   },
+   "chat": [],
+   "working": false,
+   "awaiting": "",
+   "approaches": [],
+   "spent": {
+    "runTokens": 5810,
+    "cap": 300000,
+    "msTokens": 0,
+    "msCap": 30000
+   },
+   "commands": [
+    {
+     "name": "lint",
+     "description": "Lint every source file",
+     "takesArgs": false
+    },
+    {
+     "name": "gates",
+     "description": "One line per fast acceptance file: pass or FAIL",
+     "takesArgs": false
+    },
+    {
+     "name": "failing",
+     "description": "Only the failing lines of one acceptance file, e.g. args \"m1-cube-core.test.mjs\"",
+     "takesArgs": true
+    }
+   ],
+   "docs": {
+    "stages": [
+     {
+      "id": "interview",
+      "n": 1,
+      "title": "Interview",
+      "kind": "ask",
+      "from": "",
+      "status": "done",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [
+       {
+        "path": "factory/draft/DECISIONS.md",
+        "name": "Decisions",
+        "locked": false,
+        "since": "",
+        "state": "missing"
+       }
+      ],
+      "checks": [
+       {
+        "label": "DECISIONS.md has decisions, out of scope, anti-goals and no open questions",
+        "engine": true,
+        "from": "",
+        "pass": true
+       }
+      ]
+     },
+     {
+      "id": "contract",
+      "n": 2,
+      "title": "Contract",
+      "kind": "ask",
+      "from": "",
+      "status": "done",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [
+       {
+        "path": "factory/CONTRACT.md",
+        "name": "Contract",
+        "locked": true,
+        "since": "",
+        "state": "accepted"
+       }
+      ],
+      "checks": [
+       {
+        "label": "CONTRACT.md exists",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "CONTRACT.md has Problem, Solution, Requirements, Seams, Decisions and Out of scope",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "At least 3 requirements, numbered R1, R2, … without gaps, and no number used twice",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "No TBD, TODO, etc. or as needed in CONTRACT.md",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "Every requirement has a concrete example (input → output)",
+        "engine": true,
+        "from": "",
+        "pass": true
+       }
+      ]
+     },
+     {
+      "id": "tests",
+      "n": 3,
+      "title": "Acceptance tests",
+      "kind": "ask",
+      "from": "",
+      "status": "done",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [
+       {
+        "path": "factory/acceptance/m1.test.mjs",
+        "name": "m1.test.mjs",
+        "locked": true,
+        "since": "",
+        "state": "accepted"
+       },
+       {
+        "path": "factory/acceptance/m2.test.mjs",
+        "name": "m2.test.mjs",
+        "locked": true,
+        "since": "",
+        "state": "accepted"
+       }
+      ],
+      "checks": [
+       {
+        "label": "There are acceptance tests",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "Every requirement has a test that names it ([R1])",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "Every test file is valid and fails while nothing is built",
+        "engine": true,
+        "from": "",
+        "pass": true
+       }
+      ]
+     },
+     {
+      "id": "testcheck",
+      "n": 4,
+      "title": "Test the tests",
+      "kind": "agent",
+      "from": "",
+      "status": "done",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [],
+      "checks": []
+     },
+     {
+      "id": "plan",
+      "n": 5,
+      "title": "Plan",
+      "kind": "ask",
+      "from": "",
+      "status": "done",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [
+       {
+        "path": "factory/plan.json",
+        "name": "Plan",
+        "locked": true,
+        "since": "",
+        "state": "accepted"
+       },
+       {
+        "path": "tools/lint.mjs",
+        "name": "lint.mjs",
+        "locked": true,
+        "since": "",
+        "state": "accepted"
+       }
+      ],
+      "checks": [
+       {
+        "label": "The plan's bundles exist and are copied into tools/bundle/",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "plan.json is valid: milestones, gates, steps, files, pipeline, capabilities",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "Every bundle from outside pi-factory passes its own examples",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "plan.json says how a person tries the result",
+        "engine": true,
+        "from": "",
+        "pass": true
+       }
+      ]
+     },
+     {
+      "id": "approve",
+      "n": 6,
+      "title": "Approve",
+      "kind": "human",
+      "from": "",
+      "status": "done",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [],
+      "checks": []
+     }
+    ],
+    "open": "factory/CONTRACT.md",
+    "changed": [],
+    "code": [
+     "src/expenses.js",
+     "src/total.js"
+    ],
+    "pinned": []
+   }
+  }
+ },
+ {
+  "metrics": {
+   "totals": {
+    "turns": 6,
+    "input": 600,
+    "output": 5800,
+    "reasoning": 0,
+    "cacheRead": 0,
+    "cost": 0.060000000000000005,
+    "toolMs": 0,
+    "humanMs": 0,
+    "wallMs": 4000,
+    "compactions": 0,
+    "contextPct": 10,
+    "toolCalls": 0,
+    "toolErrors": 0,
+    "resultTokens": 0,
+    "carried": 0
+   },
+   "harness": {
+    "blocked": 0,
+    "lint": 0,
+    "budget": 0,
+    "caps": 0,
+    "reworks": 0,
+    "redGates": 0,
+    "workers": 2
+   },
+   "phases": [
+    {
+     "name": "Review and fixes: M1",
+     "turns": 2,
+     "input": 200,
+     "output": 1200,
+     "toolMs": 0,
+     "wallMs": 1200,
+     "models": [
+      "example/reviewer-large"
+     ]
+    },
+    {
+     "name": "Review and fixes: M2",
+     "turns": 2,
+     "input": 200,
+     "output": 1200,
+     "toolMs": 0,
+     "wallMs": 1200,
+     "models": [
+      "example/reviewer-large"
+     ]
+    },
+    {
+     "name": "Workers: M1",
+     "turns": 1,
+     "input": 100,
+     "output": 1900,
+     "toolMs": 0,
+     "wallMs": 800,
+     "models": [
+      "example/coder-small"
+     ]
+    },
+    {
+     "name": "Workers: M2",
+     "turns": 1,
+     "input": 100,
+     "output": 1500,
+     "toolMs": 0,
+     "wallMs": 800,
+     "models": [
+      "example/coder-small"
+     ]
+    }
+   ],
+   "models": [
+    {
+     "model": "example/coder-small",
+     "sessions": 2,
+     "turns": 2,
+     "input": 200,
+     "output": 3400,
+     "cost": 0.02,
+     "wallMs": 1600
+    },
+    {
+     "model": "example/reviewer-large",
+     "sessions": 4,
+     "turns": 4,
+     "input": 400,
+     "output": 2400,
+     "cost": 0.04,
+     "wallMs": 2400
+    }
+   ],
+   "tools": [],
+   "commands": [],
+   "reads": [],
+   "big": [],
+   "signals": [],
+   "scope": "project",
+   "sessions": 6,
+   "session": "main-session",
+   "at": "2026-12-10T18:03:22.475Z",
+   "trend": {
+    "file": "~/.pi-factory/metrics.db",
+    "value": {
+     "delivered": 1,
+     "sessions": 6,
+     "tokensOut": 5810,
+     "cost": 0.060000000000000005,
+     "perDelivered": {
+      "tokens": 3105,
+      "cost": 0.03,
+      "ms": 2199
+     },
+     "firstTime": 1,
+     "review": {
+      "stages": 4,
+      "withFindings": 0,
+      "found": 0,
+      "fixedByBuild": 0,
+      "left": 0,
+      "fixes": 0,
+      "fixesMerged": 0,
+      "askedYou": 0
+     },
+     "human": {
+      "stops": [
+       {
+        "kind": "other",
+        "count": 2
+       }
+      ],
+      "asked": 2,
+      "waitMs": 45,
+      "waits": 1,
+      "decisions": 1
+     },
+     "notClean": {
+      "sessions": 0,
+      "tokensOut": 0,
+      "cost": 0
+     },
+     "caught": {
+      "planHealth": 0,
+      "quickRefused": 0,
+      "reworks": 0,
+      "fixesRejected": 0,
+      "blockedCommands": 0,
+      "lint": 0,
+      "offList": 0,
+      "lockViolations": 0,
+      "budget": 0,
+      "caps": 0,
+      "escalations": 0
+     }
+    },
+    "stops": [
+     {
+      "at": "2026-12-10T18:03:19.093Z",
+      "reason": "M1: the sign-off \"Security review\" (security engineer) is needed. Answer it in the window, or with /factory signoff security-review@M1 approve|reject [note]",
+      "revision": 1,
+      "models": "example/coder-small, example/reviewer-large",
+      "sessions": 3,
+      "turns": 3,
+      "tokens_out": 3100,
+      "reasoning": 0,
+      "cost": 0.03,
+      "tool_calls": 0,
+      "tool_errors": 0,
+      "red_gates": 0,
+      "reworks": 0,
+      "delivered": 0,
+      "milestones": 2,
+      "signals_high": 0,
+      "signals_medium": 0
+     },
+     {
+      "at": "2026-12-10T18:03:21.968Z",
+      "reason": "M2: the sign-off \"Security review\" (security engineer) is needed. Answer it in the window, or with /factory signoff security-review@M2 approve|reject [note]",
+      "revision": 1,
+      "models": "example/coder-small, example/reviewer-large",
+      "sessions": 6,
+      "turns": 6,
+      "tokens_out": 5800,
+      "reasoning": 0,
+      "cost": 0.060000000000000005,
+      "tool_calls": 0,
+      "tool_errors": 0,
+      "red_gates": 0,
+      "reworks": 0,
+      "delivered": 1,
+      "milestones": 2,
+      "signals_high": 0,
+      "signals_medium": 0
+     }
+    ],
+    "byMilestone": [
+     {
+      "milestone": "M1",
+      "sessions": 3,
+      "tokens_out": 3105,
+      "cost": 0.03,
+      "ms": 2199,
+      "workers": 1905,
+      "review": 1200,
+      "main": 0,
+      "not_clean": 0
+     },
+     {
+      "milestone": "M2",
+      "sessions": 3,
+      "tokens_out": 2705,
+      "cost": 0.03,
+      "ms": 2199,
+      "workers": 1505,
+      "review": 1200,
+      "main": 0,
+      "not_clean": 0
+     }
+    ],
+    "projects": [
+     {
+      "name": "Expenses",
+      "root": "~/code/expenses",
+      "last_seen": "2026-12-10T18:03:22.472Z",
+      "sessions": 6,
+      "tokens_out": 5810,
+      "cost": 0.06,
+      "runs": 2,
+      "delivered": 1,
+      "first_time": 1,
+      "per_delivered": 0.03,
+      "not_clean_tokens": 0,
+      "asked": 2
+     }
+    ],
+    "byModel": {
+     "models": [
+      {
+       "model": "example/coder-small",
+       "sessions": 2,
+       "turns": 4,
+       "tokens_in": 220,
+       "tokens_out": 3410,
+       "cost": 0.02,
+       "ms": 1721,
+       "reworks": 0,
+       "not_clean": 0,
+       "red_gates": 0,
+       "roles": [
+        {
+         "model": "example/coder-small",
+         "role": "worker",
+         "sessions": 2,
+         "turns": 4,
+         "tokens_in": 220,
+         "tokens_out": 3410,
+         "cost": 0.02,
+         "ms": 1721,
+         "reworks": 0,
+         "not_clean": 0
+        }
+       ]
+      },
+      {
+       "model": "example/reviewer-large",
+       "sessions": 4,
+       "turns": 4,
+       "tokens_in": 400,
+       "tokens_out": 2400,
+       "cost": 0.04,
+       "ms": 2677,
+       "reworks": 0,
+       "not_clean": 0,
+       "red_gates": 0,
+       "roles": [
+        {
+         "model": "example/reviewer-large",
+         "role": "reviewer",
+         "sessions": 4,
+         "turns": 4,
+         "tokens_in": 400,
+         "tokens_out": 2400,
+         "cost": 0.04,
+         "ms": 2677,
+         "reworks": 0,
+         "not_clean": 0
+        }
+       ]
+      }
+     ],
+     "redGatesShared": 0
+    },
+    "models": [
+     {
+      "name": "Expenses",
+      "root": "~/code/expenses",
+      "model": "example/coder-small",
+      "sessions": 2,
+      "tokens_out": 3410,
+      "cost": 0.02,
+      "ms": 1721,
+      "reworks": 0
+     },
+     {
+      "name": "Expenses",
+      "root": "~/code/expenses",
+      "model": "example/reviewer-large",
+      "sessions": 4,
+      "tokens_out": 2400,
+      "cost": 0.04,
+      "ms": 2677,
+      "reworks": 0
+     }
+    ],
+    "repeated": []
+   },
+   "families": [
+    {
+     "mother": "main-session",
+     "models": "example/coder-small,example/reviewer-large",
+     "main_rows": 0,
+     "children": 6,
+     "turns": 8,
+     "tokens_in": 620,
+     "tokens_out": 5810,
+     "cost": 0.06,
+     "own_tokens_out": 0,
+     "started": 1796925796538,
+     "ended": 1796925801892
+    }
+   ]
+  }
+ }
+]

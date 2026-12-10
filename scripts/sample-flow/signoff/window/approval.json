@@ -1,0 +1,1043 @@
+[
+ {
+  "state": {
+   "tryout": null,
+   "name": "Expenses",
+   "root": "~/code/expenses",
+   "approvals": {
+    "ok": false,
+    "problems": [
+     "not approved yet: run /factory approve"
+    ]
+   },
+   "running": false,
+   "scanning": false,
+   "elsewhere": false,
+   "currentId": "",
+   "budget": {
+    "minutes": 15,
+    "tokens": 30000,
+    "turns": 40,
+    "maxOverruns": 2
+   },
+   "maxAttempts": 2,
+   "humanGates": [
+    "the totals read well"
+   ],
+   "features": {
+    "lint": 4,
+    "rules": 4,
+    "commands": [
+     "lint",
+     "gates",
+     "failing"
+    ],
+    "allowed": "reading and searching (ls, cat, head, tail, grep, rg, find, sed, awk, diff, wc, sort, jq); files inside the project (mkdir, touch, cp, mv, rm); git status, diff, log, show; npm test, npm run; this project's own commands (node)",
+    "refused": []
+   },
+   "milestones": [
+    {
+     "id": "M1",
+     "goal": "Add and list expenses",
+     "gate": "node factory/acceptance/m1.test.mjs",
+     "status": "unknown",
+     "attempts": 0,
+     "minutes": 0,
+     "tokensOut": 0,
+     "turns": 0,
+     "blocked": 0,
+     "lint": 0,
+     "budget": 0,
+     "out": ""
+    },
+    {
+     "id": "M2",
+     "goal": "Total a month",
+     "gate": "node factory/acceptance/m2.test.mjs",
+     "status": "unknown",
+     "attempts": 0,
+     "minutes": 0,
+     "tokensOut": 0,
+     "turns": 0,
+     "blocked": 0,
+     "lint": 0,
+     "budget": 0,
+     "out": ""
+    }
+   ],
+   "snapshots": [],
+   "events": [],
+   "at": "2026-12-10T18:03:16.328Z",
+   "hasPlan": true,
+   "planning": null,
+   "tcStamp": null,
+   "tcRuns": [],
+   "revision": 0,
+   "ideaDraft": "",
+   "gateWatch": null,
+   "triage": null,
+   "light": null,
+   "build": {
+    "stages": [
+     {
+      "id": "build",
+      "title": "Build",
+      "kind": "workers"
+     },
+     {
+      "id": "gate",
+      "title": "Gate",
+      "kind": "command"
+     },
+     {
+      "id": "lint",
+      "title": "Lint",
+      "kind": "command",
+      "advisory": false
+     },
+     {
+      "id": "review",
+      "title": "Review",
+      "kind": "agent",
+      "advisory": false
+     },
+     {
+      "id": "signoff",
+      "title": "Sign-off",
+      "kind": "human",
+      "asks": [
+       "Security review (security engineer)"
+      ]
+     },
+     {
+      "id": "commit",
+      "title": "Commit",
+      "kind": "harness"
+     }
+    ],
+    "milestones": [
+     {
+      "id": "M1",
+      "goal": "Add and list expenses",
+      "gate": "node factory/acceptance/m1.test.mjs",
+      "approach": false,
+      "steps": [
+       "expenses"
+      ],
+      "waitsApproach": false,
+      "stages": {
+       "gate": {
+        "status": "none",
+        "note": ""
+       },
+       "build": {
+        "status": "none",
+        "note": "1 step"
+       },
+       "lint": {
+        "status": "none",
+        "note": ""
+       },
+       "review": {
+        "status": "none",
+        "note": ""
+       },
+       "signoff": {
+        "status": "none",
+        "note": ""
+       },
+       "commit": {
+        "status": "none",
+        "note": ""
+       }
+      },
+      "inFlight": false,
+      "waitsToMerge": false,
+      "needs": [],
+      "delivered": false,
+      "commit": "",
+      "tokensOut": 0,
+      "tokensIn": 0,
+      "cost": 0,
+      "ms": 0,
+      "budget": 30000,
+      "gateOut": "",
+      "earlier": null
+     },
+     {
+      "id": "M2",
+      "goal": "Total a month",
+      "gate": "node factory/acceptance/m2.test.mjs",
+      "approach": false,
+      "steps": [
+       "total"
+      ],
+      "waitsApproach": false,
+      "stages": {
+       "gate": {
+        "status": "none",
+        "note": ""
+       },
+       "build": {
+        "status": "none",
+        "note": "1 step"
+       },
+       "lint": {
+        "status": "none",
+        "note": ""
+       },
+       "review": {
+        "status": "none",
+        "note": ""
+       },
+       "signoff": {
+        "status": "none",
+        "note": ""
+       },
+       "commit": {
+        "status": "none",
+        "note": ""
+       }
+      },
+      "inFlight": false,
+      "waitsToMerge": false,
+      "needs": [],
+      "delivered": false,
+      "commit": "",
+      "tokensOut": 0,
+      "tokensIn": 0,
+      "cost": 0,
+      "ms": 0,
+      "budget": 30000,
+      "gateOut": "",
+      "earlier": null
+     }
+    ],
+    "now": {
+     "state": "idle",
+     "title": "The plan is locked. Nothing is running",
+     "sub": "Run starts the build. Delivered milestones are skipped"
+    },
+    "health": null,
+    "blocked": null,
+    "signoff": null,
+    "escalate": null,
+    "runs": 0,
+    "revision": 0,
+    "stopped": null,
+    "light": false,
+    "sessions": [],
+    "totals": {
+     "tokensOut": 0,
+     "cost": 0,
+     "cap": 300000,
+     "planCap": 300000,
+     "capUsed": 0,
+     "ms": 0,
+     "sessions": 0,
+     "earlier": null
+    },
+    "git": {
+     "branch": "",
+     "base": "",
+     "commits": []
+    },
+    "mainId": "main-session"
+   },
+   "flowView": {
+    "chain": [
+     "factory/flow.json",
+     "standard@1.0.0"
+    ],
+    "changes": [
+     "asks a person (architect) for the sign-off \"Architecture sign-off\", before the plan is approved",
+     "asks a person (security engineer) for the sign-off \"Security review\", before each milestone's delivery commit",
+     "asks a person (product owner) for the sign-off \"Product owner validation\", once, before the run is done"
+    ],
+    "stages": [
+     {
+      "id": "interview",
+      "title": "Interview",
+      "kind": "ask",
+      "produces": "factory/draft/DECISIONS.md",
+      "prompt": "1-interview.md",
+      "run": "",
+      "from": "",
+      "promptFrom": "built-in",
+      "skills": [],
+      "checks": [
+       {
+        "label": "DECISIONS.md has decisions, out of scope, anti-goals and no open questions",
+        "engine": true,
+        "from": ""
+       }
+      ],
+      "beforeAccept": []
+     },
+     {
+      "id": "contract",
+      "title": "Contract",
+      "kind": "ask",
+      "produces": "factory/CONTRACT.md",
+      "prompt": "2-contract.md",
+      "run": "",
+      "from": "",
+      "promptFrom": "built-in",
+      "skills": [],
+      "checks": [
+       {
+        "label": "CONTRACT.md exists",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "CONTRACT.md has Problem, Solution, Requirements, Seams, Decisions and Out of scope",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "At least 3 requirements, numbered R1, R2, … without gaps, and no number used twice",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "No TBD, TODO, etc. or as needed in CONTRACT.md",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "Every requirement has a concrete example (input → output)",
+        "engine": true,
+        "from": ""
+       }
+      ],
+      "beforeAccept": []
+     },
+     {
+      "id": "tests",
+      "title": "Acceptance tests",
+      "kind": "ask",
+      "produces": "factory/acceptance/",
+      "prompt": "3-tests.md",
+      "run": "",
+      "from": "",
+      "promptFrom": "built-in",
+      "skills": [],
+      "checks": [
+       {
+        "label": "There are acceptance tests",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "Every requirement has a test that names it ([R1])",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "Every test file is valid and fails while nothing is built",
+        "engine": true,
+        "from": ""
+       }
+      ],
+      "beforeAccept": []
+     },
+     {
+      "id": "testcheck",
+      "title": "Test the tests",
+      "kind": "agent",
+      "produces": "",
+      "prompt": "",
+      "run": "",
+      "from": "",
+      "promptFrom": "",
+      "skills": [],
+      "checks": [],
+      "beforeAccept": []
+     },
+     {
+      "id": "plan",
+      "title": "Plan",
+      "kind": "ask",
+      "produces": "factory/plan.json",
+      "prompt": "5-plan.md",
+      "run": "",
+      "from": "",
+      "promptFrom": "built-in",
+      "skills": [],
+      "checks": [
+       {
+        "label": "The plan's bundles exist and are copied into tools/bundle/",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "plan.json is valid: milestones, gates, steps, files, pipeline, capabilities",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "Every bundle from outside pi-factory passes its own examples",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "plan.json says how a person tries the result",
+        "engine": true,
+        "from": ""
+       }
+      ],
+      "beforeAccept": []
+     },
+     {
+      "id": "approve",
+      "title": "Approve",
+      "kind": "human",
+      "produces": "",
+      "prompt": "",
+      "run": "",
+      "from": "",
+      "promptFrom": "",
+      "skills": [],
+      "checks": [],
+      "beforeAccept": []
+     }
+    ],
+    "beforeCommit": [],
+    "on": [],
+    "pipeline": [],
+    "signoffs": [
+     {
+      "id": "architecture",
+      "title": "Architecture sign-off",
+      "role": "architect",
+      "when": "planning",
+      "at": "before the plan is approved",
+      "fields": [],
+      "only": [],
+      "from": "factory/flow.json"
+     },
+     {
+      "id": "security-review",
+      "title": "Security review",
+      "role": "security engineer",
+      "when": "milestone",
+      "at": "before each milestone's delivery commit",
+      "fields": [
+       "Reviewer",
+       "Ticket"
+      ],
+      "only": [],
+      "from": "factory/flow.json"
+     },
+     {
+      "id": "po-validation",
+      "title": "Product owner validation",
+      "role": "product owner",
+      "when": "run",
+      "at": "once, before the run is done",
+      "fields": [],
+      "only": [],
+      "from": "factory/flow.json"
+     }
+    ]
+   },
+   "flowRefused": null,
+   "adapt": null,
+   "adapting": false,
+   "adaptSince": 0,
+   "adaptSessions": [],
+   "signoffs": {
+    "due": [
+     {
+      "key": "architecture@",
+      "id": "architecture",
+      "title": "Architecture sign-off",
+      "role": "architect",
+      "when": "planning",
+      "fields": [],
+      "milestone": "",
+      "evidence": {
+       "documents": [
+        "factory/CONTRACT.md",
+        "factory/plan.json",
+        "factory/acceptance/m1.test.mjs",
+        "factory/acceptance/m2.test.mjs",
+        "tools/lint.mjs",
+        "factory/flow.resolved.json",
+        "factory/flow.json"
+       ]
+      },
+      "last": null
+     }
+    ],
+    "given": []
+   },
+   "flowPick": {
+    "new": {
+     "flows": [
+      {
+       "ref": "standard@1.0.0",
+       "id": "standard",
+       "version": "1.0.0",
+       "title": "New product",
+       "where": "shipped",
+       "head": false
+      },
+      {
+       "ref": "bmad@7.2.1",
+       "id": "bmad",
+       "version": "7.2.1",
+       "title": "BMad Method 7.2.1",
+       "where": "shipped",
+       "extends": "standard@1.0.0",
+       "head": false
+      }
+     ],
+     "standard": "standard@1.0.0",
+     "own": true,
+     "ask": false,
+     "default": "",
+     "preselect": ""
+    },
+    "change": {
+     "flows": [
+      {
+       "ref": "standard-change@1.0.0",
+       "id": "standard-change",
+       "version": "1.0.0",
+       "title": "Change to an existing project",
+       "where": "shipped",
+       "head": false
+      }
+     ],
+     "standard": "standard-change@1.0.0",
+     "own": true,
+     "ask": false,
+     "default": "",
+     "preselect": ""
+    }
+   },
+   "pipelineEditable": true,
+   "stageTemplates": [
+    {
+     "id": "review",
+     "title": "Review",
+     "kind": "agent",
+     "prompt": "review.md",
+     "blocking": true
+    },
+    {
+     "id": "e2e",
+     "title": "End to end",
+     "kind": "command",
+     "run": "node tools/e2e.mjs {milestone}",
+     "blocking": true,
+     "missing": "tools/e2e.mjs"
+    },
+    {
+     "id": "security",
+     "title": "Security",
+     "kind": "agent",
+     "prompt": "security.md",
+     "blocking": false
+    }
+   ],
+   "pipeline": [
+    {
+     "id": "lint",
+     "title": "Lint",
+     "kind": "command",
+     "run": "node --check src/*.js",
+     "blocking": true
+    },
+    {
+     "id": "review",
+     "title": "Review",
+     "kind": "agent",
+     "prompt": "review.md",
+     "blocking": true
+    }
+   ],
+   "agents": [],
+   "changed": [],
+   "tests": [
+    "factory/acceptance/m1.test.mjs",
+    "factory/acceptance/m2.test.mjs"
+   ],
+   "product": [
+    "tools/lint.mjs"
+   ],
+   "exists": {
+    "factory/draft/DECISIONS.md": false,
+    "factory/CONTRACT.md": true,
+    "factory/plan.json": true,
+    "factory/IMPROVEMENTS.md": false,
+    "factory/DISCOVERY.md": false,
+    "factory/tests.json": false,
+    "factory/CHANGE.md": false
+   },
+   "session": {
+    "id": "main-session",
+    "file": "~/code/expenses/.main-session.jsonl"
+   },
+   "sessions": [
+    {
+     "at": "2026-12-10T18:03:16.315Z",
+     "id": "main-session",
+     "file": "~/code/expenses/.main-session.jsonl",
+     "reason": "window",
+     "model": "fake/main-model",
+     "stage": "build"
+    }
+   ],
+   "question": null,
+   "flow": {
+    "lines": [
+     "RUN  cap: 300000 output tokens · per milestone: 15 min / 40 turns / 30000 tokens · 2 attempts · up to 2 workers at once",
+     "     every gate is run first: a green milestone is skipped with no model call",
+     "     after a green gate every milestone passes these, then it is committed:",
+     "       1. Lint: command `node --check src/*.js`; blocking: up to 3 fix cycles, then it stops for you",
+     "       2. Review: agent, 3 looks at most; blocking: up to 3 fix cycles, then it stops for you",
+     "",
+     "M1  Add and list expenses",
+     "  wave 1: 1 worker",
+     "    • expenses: Add and list expenses  [writes src/expenses.js]",
+     "  gate: node factory/acceptance/m1.test.mjs",
+     "    red → only the failed steps are reworked (up to 2 rounds), then the main session takes over",
+     "",
+     "M2  Total a month",
+     "  wave 1: 1 worker",
+     "    • total: Total a month  [writes src/total.js]",
+     "  gate: node factory/acceptance/m2.test.mjs",
+     "    red → only the failed steps are reworked (up to 2 rounds), then the main session takes over",
+     "",
+     "END  no checker",
+     "     human gate: the totals read well"
+    ],
+    "faults": [],
+    "data": {
+     "run": {
+      "cap": 300000,
+      "budget": {
+       "minutes": 15,
+       "tokens": 30000,
+       "turns": 40,
+       "maxOverruns": 2
+      },
+      "maxAttempts": 2,
+      "parallel": 2,
+      "checker": false,
+      "humanGates": [
+       "the totals read well"
+      ],
+      "tryout": "none",
+      "reworkRounds": 2
+     },
+     "pipeline": [
+      {
+       "id": "lint",
+       "title": "Lint",
+       "kind": "command",
+       "blocking": true,
+       "only": null,
+       "rounds": 0,
+       "fixCycles": 3
+      },
+      {
+       "id": "review",
+       "title": "Review",
+       "kind": "agent",
+       "blocking": true,
+       "only": null,
+       "rounds": 3,
+       "fixCycles": 3
+      }
+     ],
+     "milestones": [
+      {
+       "id": "M1",
+       "goal": "Add and list expenses",
+       "gate": "node factory/acceptance/m1.test.mjs",
+       "approach": false,
+       "derived": [],
+       "edges": [],
+       "stepFaults": [],
+       "stuck": [],
+       "stages": [
+        "lint",
+        "review"
+       ],
+       "waves": [
+        [
+         {
+          "id": "expenses",
+          "goal": "Add and list expenses",
+          "files": [
+           "src/expenses.js"
+          ],
+          "needs": [],
+          "check": ""
+         }
+        ]
+       ]
+      },
+      {
+       "id": "M2",
+       "goal": "Total a month",
+       "gate": "node factory/acceptance/m2.test.mjs",
+       "approach": false,
+       "derived": [],
+       "edges": [],
+       "stepFaults": [],
+       "stuck": [],
+       "stages": [
+        "lint",
+        "review"
+       ],
+       "waves": [
+        [
+         {
+          "id": "total",
+          "goal": "Total a month",
+          "files": [
+           "src/total.js"
+          ],
+          "needs": [],
+          "check": ""
+         }
+        ]
+       ]
+      }
+     ]
+    }
+   },
+   "bundles": [],
+   "stages": [
+    {
+     "id": "interview",
+     "title": "Interview",
+     "prompt": "1-interview.md"
+    },
+    {
+     "id": "contract",
+     "title": "Contract",
+     "prompt": "2-contract.md"
+    },
+    {
+     "id": "tests",
+     "title": "Acceptance tests",
+     "prompt": "3-tests.md"
+    },
+    {
+     "id": "testcheck",
+     "title": "Test the tests",
+     "prompt": ""
+    },
+    {
+     "id": "plan",
+     "title": "Plan",
+     "prompt": "5-plan.md"
+    },
+    {
+     "id": "approve",
+     "title": "Approve",
+     "prompt": ""
+    }
+   ],
+   "flowRef": "factory/flow.json",
+   "mode": "new",
+   "repo": null,
+   "chat": [],
+   "working": false,
+   "awaiting": "",
+   "approaches": [],
+   "spent": {
+    "runTokens": 0,
+    "cap": 300000,
+    "msTokens": 0,
+    "msCap": 30000
+   },
+   "commands": [
+    {
+     "name": "lint",
+     "description": "Lint every source file",
+     "takesArgs": false
+    },
+    {
+     "name": "gates",
+     "description": "One line per fast acceptance file: pass or FAIL",
+     "takesArgs": false
+    },
+    {
+     "name": "failing",
+     "description": "Only the failing lines of one acceptance file, e.g. args \"m1-cube-core.test.mjs\"",
+     "takesArgs": true
+    }
+   ],
+   "docs": {
+    "stages": [
+     {
+      "id": "interview",
+      "n": 1,
+      "title": "Interview",
+      "kind": "ask",
+      "from": "",
+      "status": "done",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [
+       {
+        "path": "factory/draft/DECISIONS.md",
+        "name": "Decisions",
+        "locked": false,
+        "since": "",
+        "state": "missing"
+       }
+      ],
+      "checks": [
+       {
+        "label": "DECISIONS.md has decisions, out of scope, anti-goals and no open questions",
+        "engine": true,
+        "from": "",
+        "pass": true
+       }
+      ]
+     },
+     {
+      "id": "contract",
+      "n": 2,
+      "title": "Contract",
+      "kind": "ask",
+      "from": "",
+      "status": "done",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [
+       {
+        "path": "factory/CONTRACT.md",
+        "name": "Contract",
+        "locked": false,
+        "since": "",
+        "state": "accepted"
+       }
+      ],
+      "checks": [
+       {
+        "label": "CONTRACT.md exists",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "CONTRACT.md has Problem, Solution, Requirements, Seams, Decisions and Out of scope",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "At least 3 requirements, numbered R1, R2, … without gaps, and no number used twice",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "No TBD, TODO, etc. or as needed in CONTRACT.md",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "Every requirement has a concrete example (input → output)",
+        "engine": true,
+        "from": "",
+        "pass": true
+       }
+      ]
+     },
+     {
+      "id": "tests",
+      "n": 3,
+      "title": "Acceptance tests",
+      "kind": "ask",
+      "from": "",
+      "status": "done",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [
+       {
+        "path": "factory/acceptance/m1.test.mjs",
+        "name": "m1.test.mjs",
+        "locked": false,
+        "since": "",
+        "state": "accepted"
+       },
+       {
+        "path": "factory/acceptance/m2.test.mjs",
+        "name": "m2.test.mjs",
+        "locked": false,
+        "since": "",
+        "state": "accepted"
+       }
+      ],
+      "checks": [
+       {
+        "label": "There are acceptance tests",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "Every requirement has a test that names it ([R1])",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "Every test file is valid and fails while nothing is built",
+        "engine": true,
+        "from": "",
+        "pass": true
+       }
+      ]
+     },
+     {
+      "id": "testcheck",
+      "n": 4,
+      "title": "Test the tests",
+      "kind": "agent",
+      "from": "",
+      "status": "done",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [],
+      "checks": []
+     },
+     {
+      "id": "plan",
+      "n": 5,
+      "title": "Plan",
+      "kind": "ask",
+      "from": "",
+      "status": "done",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [
+       {
+        "path": "factory/plan.json",
+        "name": "Plan",
+        "locked": false,
+        "since": "",
+        "state": "accepted"
+       },
+       {
+        "path": "tools/lint.mjs",
+        "name": "lint.mjs",
+        "locked": false,
+        "since": "",
+        "state": "accepted"
+       }
+      ],
+      "checks": [
+       {
+        "label": "The plan's bundles exist and are copied into tools/bundle/",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "plan.json is valid: milestones, gates, steps, files, pipeline, capabilities",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "Every bundle from outside pi-factory passes its own examples",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "plan.json says how a person tries the result",
+        "engine": true,
+        "from": "",
+        "pass": true
+       }
+      ]
+     },
+     {
+      "id": "approve",
+      "n": 6,
+      "title": "Approve",
+      "kind": "human",
+      "from": "",
+      "status": "done",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [],
+      "checks": []
+     }
+    ],
+    "open": "factory/CONTRACT.md",
+    "changed": [],
+    "code": [],
+    "pinned": []
+   }
+  }
+ },
+ {
+  "approval": {
+   "files": [
+    "factory/CONTRACT.md",
+    "factory/plan.json",
+    "factory/acceptance/m1.test.mjs",
+    "factory/acceptance/m2.test.mjs",
+    "tools/lint.mjs",
+    "factory/flow.resolved.json",
+    "factory/flow.json"
+   ],
+   "text": "",
+   "view": {
+    "groups": [
+     {
+      "title": "2 · Contract",
+      "files": [
+       "factory/CONTRACT.md"
+      ],
+      "open": []
+     },
+     {
+      "title": "3 · Acceptance tests",
+      "files": [
+       "factory/acceptance/m1.test.mjs",
+       "factory/acceptance/m2.test.mjs"
+      ],
+      "open": []
+     },
+     {
+      "title": "5 · Plan",
+      "files": [
+       "factory/plan.json",
+       "tools/lint.mjs"
+      ],
+      "open": []
+     },
+     {
+      "title": "Flow",
+      "files": [
+       "factory/flow.json",
+       "factory/flow.resolved.json"
+      ],
+      "open": []
+     }
+    ],
+    "pinned": [],
+    "documents": 7,
+    "counts": {
+     "documents": 7,
+     "pinned": {}
+    }
+   }
+  }
+ }
+]

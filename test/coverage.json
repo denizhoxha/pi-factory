@@ -21,7 +21,10 @@
     "packs.ts",
     "flows/bmad/import.mjs",
     "flows/bmad/pack-check.mjs",
-    "adapt.ts"
+    "adapt.ts",
+    "userconfig.ts",
+    "publish.ts",
+    "signoff.ts"
   ],
   "ratchet": {
     "index.ts": {

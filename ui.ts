@@ -183,14 +183,18 @@ export function approvalView(root: string, files: string[], stages: DocGroup[] =
  * (docsView), the product code (what the plan's steps write; before a plan has steps, the project's other files), and the
  * pinned packs and bundles, one line each.
  */
-export function docsFor(root: string, o: { view: FlowView | null; planning: any; plan: any; mode: string; approvals: { ok: boolean; problems: string[] }; changed: string[]; product: string[]; working: boolean }) {
+const DECISIONS = "factory/draft/DECISIONS.md";
+export function docsFor(root: string, o: { view: FlowView | null; planning: any; plan: any; mode: string; approvals: { ok: boolean; problems: string[] }; changed: string[]; product: string[]; working: boolean;
+  /** The flow documents the approval covers besides the plan's approved list (`folder/**`, or a file). */ docs?: string[] }) {
   const stages = o.view?.stages || []; const P = o.planning; const lastId = stages.map((s) => s.id).pop();
   const planned = () => readEvents(root).some((e) => e.event === "planning" && e.stage === lastId);   // a light plan is not a stage of the flow
   const at = !P ? (o.plan ? stages.length : -1) : P.light ? (planned() ? stages.length : -1) : P.active ? stages.findIndex((s) => s.id === P.stage) : stages.length;
-  const files = projectStageDocs(root, stages, { tests: o.mode === "change" ? ["factory/tests.json"] : [], plan: o.product.filter((f) => f.startsWith("tools/")) });
+  // The interview's summary is the engine's own (the `decisions` check reads it), whatever the flow says the stage produces:
+  // BMad's Clarify names `_bmad-output/` for its brief and PRD (#107), and still writes the decisions.
+  const files = projectStageDocs(root, stages, { interview: [DECISIONS].filter((f) => existsSync(join(root, f))), tests: o.mode === "change" ? ["factory/tests.json"] : [], plan: o.product.filter((f) => f.startsWith("tools/")) });
   const since: Record<string, string> = {};
   for (const x of o.approvals.problems) { const m = /^(.+): (changed after approval|added after approval|missing)$/.exec(x); if (m) since[m[1]] = m[2] === "missing" ? "deleted" : m[2] === "added after approval" ? "new" : "changed"; }
-  const covered = (p: string) => (o.plan?.approved || []).some((pat: string) => (pat.endsWith("/**") ? p.startsWith(pat.slice(0, -2)) : p === pat));
+  const covered = (p: string) => [...(o.plan?.approved || []), ...(o.docs || [])].some((pat: string) => (pat.endsWith("/**") ? p.startsWith(pat.slice(0, -2)) : p === pat));
   const view = docsView({ stages, at, files, since, changed: o.changed, problems: P?.active && !P.light && !o.working ? P.problems || [] : null,
     exists: (p) => existsSync(join(root, p)), locked: (p) => o.approvals.ok && !P?.active && covered(p),
     evidence: (id) => [`factory/evidence/planning/${id}.txt`, `factory/evidence/planning/${id}.beforeAccept.txt`].filter((f) => existsSync(join(root, f))) });

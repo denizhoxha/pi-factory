@@ -209,6 +209,9 @@
   details.dfile summary::before { content: "▸"; color: var(--muted); } details.dfile[open] summary::before { content: "▾"; }
   pre.diff.code span span { display: inline; padding: 0; background: transparent; }
   details.dfile pre.diff { border-radius: 0; max-height: 420px; flex: none; min-height: 0; background: var(--panel); }
+  .atrack { display: flex; flex-wrap: wrap; gap: 2px 6px; align-items: center; font-size: 12px; color: var(--muted); margin: 6px 0 0; } .atrack i { font-style: normal; opacity: .5; }
+  .atrack .done { color: var(--green); } .atrack .now { color: var(--blue); font-weight: 600; } .atrack .stop { color: var(--amber); font-weight: 600; }
+  .arow { display: flex; gap: 6px; align-items: center; margin-top: 4px; } .arow input, .arow textarea { flex: 1; min-width: 0; } .arow button { flex: none; white-space: nowrap; }
   .attn { border-color: var(--amber); } .meter { font-size: 12px; color: var(--muted); white-space: nowrap; }
 </style>
 </head>
@@ -412,6 +415,7 @@ function renderNow() {
   const R = S.scanning ? ['blue', '⟳ checking gates', 'The harness is running the gates. No model call.']
     : S.question ? ['amber', '❓ pi is waiting for your answer', 'pi asked you a question in Chat.']
     : S.working ? ['blue', '▶ pi is working', 'The model is thinking, writing or running a tool.']
+    : S.adapting ? ['blue', '▶ adapt is working', 'Adapt reads the sources, or a model writes the mapping or the pack. The Start tab shows it.']
     : S.running ? ['blue', `▶ building ${S.currentId || ((S.build && S.build.milestones) || []).filter((m) => m.inFlight).map((m) => m.id).join(', ')}${(S.agents || []).filter((a) => !a.ended).length ? ` · ${(S.agents || []).filter((a) => !a.ended).length} agent${(S.agents || []).filter((a) => !a.ended).length > 1 ? 's' : ''} working` : ''}`, 'A run is active. The Build tab shows what each agent is doing.']
     : S.elsewhere ? ['blue', `▶ building ${S.currentId} in another session`, 'Another pi session is driving a run of this project.']
     : ['grey', '■ pi is idle', 'pi is not doing anything. It waits for you: accept the stage, comment on a document, or write in Chat.'];
@@ -519,8 +523,52 @@ function openDoc(path) { docPath = path; send({ type: 'doc', path }); if (path &
 /** The flow on the approval screen: its chain, and the hooks that will run during the build. */
 function flowLine() {
   const FV = S.flowView; if (!FV || !FV.chain.length) return '';
-  const hooks = [...FV.beforeCommit.map((h) => `before each commit: <code>${esc(h.run)}</code>`), ...FV.on.map((h) => `on ${esc(h.event)}: <code>${esc(h.run)}</code>`), ...FV.pipeline.map((p) => `build stage <b>${esc(p.title)}</b>`)];
+  const hooks = [...FV.beforeCommit.map((h) => `before each commit: <code>${esc(h.run)}</code>`), ...FV.on.map((h) => `on ${esc(h.event)}: <code>${esc(h.run)}</code>`), ...FV.pipeline.map((p) => `build stage <b>${esc(p.title)}</b>`),
+    ...(FV.signoffs || []).map((x) => `sign-off <b>${esc(x.title)}</b>${x.role ? ` by the ${esc(x.role)}` : ''}, ${esc(x.at)}${x.only.length ? ` (${x.only.map(esc).join(', ')})` : ''}`)];
   return `<span class="note" style="margin:0">Flow</span><span><code>${FV.chain.map(esc).join(' → ')}</code>${FV.changes.length ? ` · ${FV.changes.length} change${FV.changes.length > 1 ? 's' : ''} from ${esc(FV.chain[FV.chain.length - 1])}` : ''}${hooks.length ? `<div class="note" style="margin:2px 0 0">${hooks.join(' · ')}</div>` : ''}</span>`;
+}
+/**
+ * A sign-off the flow asks a person for (#113): what it covers, its fields, a note, Approve and Reject. The harness writes
+ * the answer to factory/signoffs.json with the OS user, the time and hashes of what is shown here. No model can answer it.
+ */
+const SO = () => (S.signoffs && S.signoffs.due) || [];
+function signoffCard(x) {
+  const k = 'so:' + x.key, E = x.evidence || {}, val = (f) => esc(cache[`${k}:${f}`] || ''), files = E.files || [];
+  const inp = 'font:inherit;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text)';
+  const sum = files.reduce((a, f) => [a[0] + f.add, a[1] + f.del], [0, 0]);
+  const fileList = files.length ? `<details ${files.length <= 12 ? 'open' : ''}><summary>${files.length} file${files.length === 1 ? '' : 's'} changed · <span style="color:var(--green)">+${sum[0]}</span> <span style="color:var(--red)">−${sum[1]}</span></summary>
+      <table style="margin:4px 0">${files.map((f) => `<tr><td><code>${esc(f.file)}</code></td><td style="white-space:nowrap"><span style="color:var(--green)">+${f.add}</span> <span style="color:var(--red)">−${f.del}</span></td></tr>`).join('')}</table></details>` : '';
+  const stageTitle = (id) => ((S.build && S.build.stages.find((q) => q.id === id)) || {}).title || id;
+  const what = x.when === 'planning' ? `<p style="margin:6px 0">You sign the ${(E.documents || []).length} documents this screen lists, as they are now. If one of them changes, the sign-off is asked again.</p>`
+    : x.when === 'run' ? `<p style="margin:6px 0">Every milestone is delivered. You sign the whole run, before it is reported done.</p>
+        <table style="margin:4px 0">${(E.milestones || []).map((m) => `<tr><td><span class="pill green">${esc(m.id)}</span></td><td>${esc(m.goal)}</td><td><code>${esc(m.commit || '')}</code></td></tr>`).join('')}</table>${fileList}`
+    : `<p style="margin:6px 0">${esc(x.milestone)} passed its gate and every stage. It is committed only after this sign-off. What it changed and what the checks found:</p>${fileList || '<p class="note" style="margin:4px 0">No changed file was recorded.</p>'}
+        ${E.diff ? `<details><summary>The changes, line by line</summary><div style="max-height:340px;overflow:auto">${codeDiffHtml(E.diff)}</div></details>` : ''}
+        ${E.gate ? `<details><summary>Gate <span class="pill ${E.gate.pass ? 'green' : 'red'}">${E.gate.pass ? 'green' : 'red'}</span></summary><pre class="bout" style="min-height:0;max-height:220px">${esc(E.gate.out)}</pre></details>` : ''}
+        ${(E.stages || []).map((q) => `<details><summary>${esc(stageTitle(q.id))}: what it found</summary><pre class="bout" style="min-height:0;max-height:260px">${esc(q.text)}</pre></details>`).join('')}`;
+  return `<div class="bcard warn" data-socard="${esc(x.key)}"><div class="row" style="margin:0 0 4px"><b style="font-size:14px">Sign-off needed${x.milestone ? ` · ${esc(x.milestone)}` : ''}: ${esc(x.title)}</b>${x.role ? `<span class="pill amber">${esc(x.role)}</span>` : ''}</div>
+    ${what}
+    ${x.last ? `<p class="note" style="margin:6px 0">Last answer: ${x.last.decision === 'approve' ? 'approved' : 'rejected'} by ${esc(x.last.user)} at ${esc(String(x.last.at).slice(0, 16).replace('T', ' '))}${x.last.note ? `: ${esc(x.last.note)}` : ''}${x.last.decision === 'approve' ? '. What it covered has changed since, so it is asked again.' : ''}</p>` : ''}
+    <div style="display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 10px;align-items:center;margin:8px 0">
+      ${x.fields.map((f) => `<label for="so-${esc(x.key)}-${esc(f.id)}">${esc(f.label || f.id)}${f.required ? ' *' : ''}</label><input id="so-${esc(x.key)}-${esc(f.id)}" data-sok="${esc(k)}:${esc(f.id)}" value="${val(f.id)}" style="${inp}">`).join('')}
+      <label for="so-${esc(x.key)}-note">Note</label><textarea id="so-${esc(x.key)}-note" data-sok="${esc(k)}:note" rows="2" placeholder="Optional when you approve. Required when you reject: it is the reason that goes back." style="${inp}">${val('note')}</textarea>
+      ${x.when === 'planning' ? `<label for="so-${esc(x.key)}-stage">If you reject</label><select id="so-${esc(x.key)}-stage" data-sok="${esc(k)}:stage" style="${inp}"><option value="">Stay where planning is</option>${(S.stages || []).filter((q) => q.id !== 'approve').map((q) => `<option value="${esc(q.id)}" ${cache[`${k}:stage`] === q.id ? 'selected' : ''}>Reopen ${esc(q.title)}</option>`).join('')}</select>` : ''}</div>
+    ${cache.signoffFault ? `<p class="warn" style="margin:0 0 6px">${esc(cache.signoffFault)}</p>` : ''}
+    <div class="row" style="margin:0"><button class="primary" data-soapprove="${esc(x.key)}" ${busy === 'signoff' ? 'disabled' : ''}>Approve</button><button data-soreject="${esc(x.key)}" ${busy === 'signoff' ? 'disabled' : ''}>Reject</button>
+      <span class="note" style="margin:0;flex:1;min-width:220px">${x.when === 'milestone' ? 'Approve commits the milestone. Reject sends it back for rework with your note.' : x.when === 'run' ? 'Approve finishes the run. Reject keeps it open.' : 'Approve lets you approve the plan. Reject keeps planning open.'} The harness records your answer, your user name and the time in <code>factory/signoffs.json</code>.</span></div></div>`;
+}
+/** The sign-off cards' inputs keep what was typed across redraws; Approve and Reject send the answer. */
+function wireSignoffs() {
+  document.querySelectorAll('[data-sok]').forEach((el) => { el.oninput = el.onchange = () => { cache[el.dataset.sok] = el.value; }; });
+  const answer = (key, decision) => {
+    const x = SO().find((d) => d.key === key); if (!x) return; const k = 'so:' + key, got = (f) => String(cache[`${k}:${f}`] || '').trim();
+    const fields = Object.fromEntries(x.fields.map((f) => [f.id, got(f.id)])); const miss = decision === 'approve' ? x.fields.find((f) => f.required && !fields[f.id]) : null;
+    const focus = decision === 'reject' && !got('note') ? 'note' : miss ? miss.id : '';
+    if (focus) { cache.signoffFault = focus === 'note' ? 'A rejection needs a reason. Write it in the note.' : `“${miss.label || miss.id}” is required.`; render(); const el = document.getElementById(`so-${key}-${focus}`); if (el) el.focus(); return; }
+    cache.signoffFault = ''; busy = 'signoff'; send({ type: 'signoff', id: x.id, milestone: x.milestone, decision, fields, note: got('note'), stage: decision === 'reject' ? got('stage') : '' }); render();
+  };
+  document.querySelectorAll('[data-soapprove]').forEach((b) => (b.onclick = () => answer(b.dataset.soapprove, 'approve')));
+  document.querySelectorAll('[data-soreject]').forEach((b) => (b.onclick = () => answer(b.dataset.soreject, 'reject')));
 }
 /** The flow the project plans with (#48): its chain, and what it changes from the flow it extends. */
 function flowHead() {
@@ -556,7 +604,7 @@ function flowPicker() {
   const P = flowPickNow(); if (!P) return '';
   const sel = flowChosen(); const attr = (x) => esc(x).replace(/"/g, '&quot;');
   const heads = P.flows.filter((f) => f.where === 'installed' && f.head);
-  const opt = (f) => `<option value="${attr(f.ref)}" ${f.ref === sel ? 'selected' : ''} ${f.fault ? 'disabled' : ''}>${esc(f.title)} · ${esc(f.ref)}${f.where === 'installed' ? ' · this project (tools/flow/)' : ''}${f.fault ? ' · cannot be read' : ''}</option>`;
+  const opt = (f) => `<option value="${attr(f.ref)}" ${f.ref === sel ? 'selected' : ''} ${f.fault ? 'disabled' : ''}>${esc(f.title)} · ${esc(f.ref)}${f.where === 'installed' ? ' · this project (tools/flow/)' : f.where === 'settings' ? ' · from your settings' : ''}${f.fault ? (f.where === 'settings' ? ' · its tag names no version' : ' · cannot be read') : ''}</option>`;
   const first = P.own ? `<option value="" ${sel === '' ? 'selected' : ''}>This project's flow · factory/flow.json</option>` : P.ask && !P.preselect ? `<option value="" selected>Choose a flow…</option>` : '';
   const ask = !P.ask ? '' : heads.length === 1 && P.preselect
     ? `<p class="note" style="margin:6px 0 0">This project holds the flow <code>${esc(P.preselect)}</code> in <code>tools/flow/</code>. Plan with it, or with the standard flow? It is selected; change it here if you want the standard flow. Your choice is remembered for this project.</p>`
@@ -570,7 +618,8 @@ function flowToSend() {
   const P = flowPickNow(); if (!P) return {};
   const flow = flowChosen();
   if (P.ask && !flow) { document.querySelectorAll('.flowErr').forEach((e) => (e.style.display = '')); return null; }
-  return flow && (flow !== P.standard || P.ask || P.own) ? { flow } : {};
+  // With a default flow in the person's settings (#110) the choice is always sent, so choosing the standard flow here is honoured.
+  return flow && (flow !== P.standard || P.ask || P.own || P.default) ? { flow } : {};
 }
 /** A flow the factory refused (#46): each broken rule in plain words, as the factory's rule list says it. */
 function refusedBox() {
@@ -579,27 +628,171 @@ function refusedBox() {
     <ul>${R.faults.map((f) => `<li>${f.rule ? `<b>${esc(f.rule)}</b> ${esc(f.title)}: ` : ''}${esc(f.text)}</li>`).join('')}</ul>
     <p class="note" style="margin:6px 0 0">Change the flow file and start again. A flow can add stages, checks and hooks; it cannot leave out what holds these rules.</p></div>`;
 }
-/** AI adapt (#50): where the run stands; at approval the mapping, what the pack changes, what was refused, and its self-test. */
-function adaptBox() {
-  const A = S.adapt; if (!A) return '';
-  const STEP = { read: 'Reading the sources and writing the mapping', mapping: 'The mapping was refused', generate: 'Writing the pack', validate: 'Checking the pack', approve: 'Ready for your approval', pinned: 'Pinned' };
-  const list = (t, xs) => xs.length ? `<div style="margin-top:6px"><b>${t}</b><ul style="margin:2px 0">${xs.map((x) => `<li>${x}</li>`).join('')}</ul></div>` : '';
-  const busy = S.adapting && !A.faults.length;
-  const head = `<b>Adapt: ${esc(A.ref)}</b> <span class="note">${esc(STEP[A.step] || A.step)}${A.round > 1 && A.step !== 'pinned' && A.step !== 'approve' ? ` (round ${A.round} of 3)` : ''}${busy ? ' …' : ''}</span>`;
-  const faults = A.faults.length ? list('The engine refused', A.faults.map(esc)) + `<p class="note" style="margin:6px 0 0">Fix ${A.step === 'mapping' ? '<code>factory/adapt/MAPPING.md</code>' : `<code>factory/adapt/pack/${esc(A.id)}/</code>`} by hand, or let the model try three more rounds.</p><div class="row" style="margin-top:6px"><button id="bAdaptNext" data-adapt="next" ${S.adapting ? 'disabled' : ''}>Continue</button></div>` : '';
-  const mapping = A.step === 'approve' || A.step === 'pinned' ? list('Covered', A.covered.map(esc)) + list('Not covered', A.notCovered.map(esc))
-    + list('Refused, with what the pack does instead', A.refused.map((r) => `<b>${esc(r.rule)}</b> ${esc(r.title)}: ${esc(r.step)}. <i>Instead:</i> ${esc(r.instead)}`))
-    + list(`Changes from standard (${(A.chain || []).map(esc).join(' → ')})`, (A.changes || []).map(esc)) : '';
-  // The decision comes first, the reasons under it: the button is in view however long the mapping is (#91).
-  const ask = A.step === 'approve' ? `<div class="row" style="margin:6px 0 2px"><button class="primary" id="bAdaptApprove" data-adapt="approve">Approve and pin ${esc(A.ref)}</button><span class="note" style="margin:0;flex:1;min-width:200px">✓ The flow keeps every rule and the pack's self-test passed. Approving copies it to <code>tools/flow/${esc(A.id)}/</code>; planning with it then calls no model to decide the flow. What it covers and changes is below.</span></div>` : '';
-  const tail = A.step === 'pinned' ? `<p class="note" style="margin:6px 0 0">Plan with it: <code>/factory new --flow ${esc(A.ref)} &lt;idea&gt;</code>, or <code>"extends": "${esc(A.ref)}"</code> in <code>factory/flow.json</code>.</p>` : '';
-  // What each source was read as, and how much (#108): "repository, 214 files", "web page, 12 kB of text".
-  const read = list('Read', (A.sources || []).map((x) => `${esc(x.link)}${x.read ? `: ${esc(x.read)}` : ''}`));
-  return `<div class="now-box ${A.step === 'approve' || A.faults.length ? 'you' : ''}" id="adaptBox">${head}${ask}${faults}${read}${mapping}${tail}</div>`;
+/**
+ * AI adapt (#50, #109). The card is drawn once, in the main view (the Start tab, and the Flow tab before there is a plan):
+ * the entry, the start form, and a run with its progress and one clear action at every stop. The left panel points to it.
+ */
+const escA = (x) => esc(x).replace(/"/g, '&quot;');
+const ADAPT_STEPS = [['sources', 'Sources'], ['read', 'Read'], ['questions', 'Questions'], ['mapping', 'Mapping'], ['generate', 'Write the pack'], ['validate', 'Check the pack'], ['approve', 'Approve'], ['pinned', 'Pinned']];
+const ADAPT_DOING = { sources: 'Collecting the sources', read: 'Reading the sources and writing the mapping', questions: 'Taking your answers', mapping: 'Checking the mapping', generate: 'Writing the pack', validate: 'Checking the pack' };
+const ADAPT_STOPPED = { sources: 'A source could not be read', questions: 'Questions for you', mapping: 'The mapping was refused', generate: 'The pack was refused', validate: 'The pack was refused', approve: 'Ready for your approval', pinned: 'Pinned' };
+/** What the card says the run is doing, or where it waits. */
+function adaptHeadline() {
+  const A = S.adapt; const round = A.round > 1 && /^(read|mapping|generate|validate)$/.test(A.step) ? ` (round ${A.round} of 3)` : '';
+  return S.adapting ? `${ADAPT_DOING[A.step] || 'Working'}${round} …` : A.stop ? `${ADAPT_STOPPED[A.stop]}${A.stop === 'approve' || A.stop === 'pinned' ? '' : round}` : 'The run was cut off';
 }
+const adaptBlocked = () => (S.running ? 'A build is running. Stop it, or wait until it is done.' : S.planning && S.planning.active ? 'Planning is in progress. Finish or stop it first.' : '');
+/** Opens the start form: empty, or with the id and sources of the run that is there (to change them and start again). */
+function adaptOpenForm(again) {
+  const A = again ? S.adapt : null;
+  cache.adaptForm = { id: A ? A.id : '', links: A && A.links.length ? [...A.links] : [''], faults: {} }; tab = 'start'; render();
+  const el = $('adaptId'); if (el) el.focus();
+}
+/** What is wrong in the form, by field, before anything is sent. The factory checks again, and also that the id is not a shipped flow. */
+function adaptFormFaults(F) {
+  const id = F.id.trim(), f = {};
+  if (!id) f.id = 'Give the pack an id: lower-case letters, digits and dashes, for example acme-bmad.';
+  else if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(id)) f.id = `"${id}" is not a pack id: lower-case letters, digits and dashes.`;
+  if (!F.links.some((l) => l.trim())) f.links = 'Name at least one source.';
+  return f;
+}
+function adaptFormHtml() {
+  const F = cache.adaptForm, f = F.faults || {}, blocked = adaptBlocked(), A = S.adapt;
+  const err = (t) => (t ? `<p class="warn" style="margin:4px 0 0">${esc(t)}</p>` : '');
+  return `<div class="bcard" id="adaptForm"><b style="font-size:15px">Adapt the factory to how your team works</b>
+    <p class="note" style="margin:2px 0 10px">A model reads a framework and your team's own description of how it delivers, and writes a flow pack: the planning steps, checks and build stages of your way of working. Code checks the pack against the factory's rules. Nothing is used before you approve it.</p>
+    <label for="adaptId"><b>Pack id</b></label>
+    <input class="text" id="adaptId" data-ain value="${escA(F.id)}" placeholder="acme-bmad" spellcheck="false" style="display:block;max-width:320px;margin-top:4px">
+    ${err(f.id) || '<p class="note" style="margin:4px 0 0">Lower-case letters, digits and dashes. The approved pack is kept in <code>tools/flow/&lt;id&gt;/</code>.</p>'}
+    <div style="margin:12px 0 4px"><b>Sources</b></div>
+    ${F.links.map((l, i) => `<div class="arow"><input class="text" id="adaptSrc${i}" data-ain data-src="${i}" value="${escA(l)}" placeholder="${i ? 'docs/how-we-ship.md' : 'https://github.com/owner/framework'}" spellcheck="false"><button data-srcdel="${i}" title="Remove this source" ${F.links.length < 2 ? 'disabled' : ''}>Remove</button></div>`).join('')}
+    <div class="arow"><button id="adaptSrcAdd">Add a source</button></div>
+    ${err(f.links)}
+    <p class="note" style="margin:6px 0 0">A source is a link to a git repository (GitHub, GitLab, Bitbucket, or any link that ends with <code>.git</code>; also a branch, folder or file in it), a link to a web page, or a file or folder of this project. The factory reads each one itself and shows what it was read as.</p>
+    ${A ? `<p class="warn" style="margin:8px 0 0">Starting again replaces the adapt run of <code>${esc(A.ref)}</code> in <code>factory/adapt/</code>${A.step === 'pinned' ? '. The pinned pack in <code>tools/flow/</code> stays until a new one is approved.' : ', with its mapping and its draft.'}</p>` : ''}
+    ${err(f.form || blocked)}
+    <div class="row" style="margin:10px 0 0"><button class="primary" id="adaptStart" ${blocked ? 'disabled' : ''}>Start</button><button id="adaptCancel">Cancel</button></div></div>`;
+}
+/** The mapping as three lists the person can change: edit a line, move it between Covered and Not covered, delete it, add one. */
+function adaptEditorHtml(note, cancel) {
+  const E = cache.adaptEdit;
+  const sec = (key, title, hint, move) => `<div style="margin-top:10px"><b>${title}</b> <span class="note" style="margin:0">${hint}</span>
+    ${E[key].map((l, i) => `<div class="arow"><textarea rows="${Math.min(5, Math.ceil((l.length || 1) / 95))}" id="adaptMl-${key}-${i}" data-ain data-ml="${key}" data-i="${i}">${esc(l)}</textarea>${move ? `<button data-mlmove="${key}" data-i="${i}" title="Move this line to ${move}">To ${move}</button>` : ''}<button data-mldel="${key}" data-i="${i}" title="Delete this line">Delete</button></div>`).join('')}
+    <div class="arow"><button data-mladd="${key}">Add a line</button></div></div>`;
+  // The action comes first, the lines under it: it is in view however long the lists are (#91).
+  return `<div id="adaptEditor"><div class="row" style="margin:8px 0 0"><button class="primary" id="adaptCheck">Check again</button>${cancel ? '<button id="adaptEditCancel">Cancel</button>' : ''}<span class="note" style="margin:0;flex:1;min-width:200px">${note}</span></div>
+    ${sec('covered', 'Covered', 'what the pack carries, and where: “their step — stage, check, skill, build stage or hook”', 'Not covered')}
+    ${sec('notCovered', 'Not covered', 'what stays with people or other tools, and why', 'Covered')}
+    ${sec('refused', 'Refused', 'each line names the rule it would break (R1 … R8) and what the pack does instead: “their step — R7: why — instead: …”', '')}</div>`;
+}
+function adaptQuestionsHtml() {
+  const A = S.adapt, qs = A.questions || [], open = qs.filter((q) => q.answer === undefined).length, reopened = cache.adaptQOpen || {};
+  return `<p class="note" style="margin:6px 0 0">The sources do not say this, so the model asks instead of guessing. Pick an answer or write your own. Your answers decide the mapping; the factory keeps them in <code>factory/adapt/answers.json</code>.</p>
+    ${qs.map((q, i) => `<div class="q" style="box-shadow:none"><div class="qhead">Question ${i + 1} of ${qs.length}</div><div class="qtext">${esc(q.question)}</div>
+      ${q.answer !== undefined && !reopened[i] ? `<div class="row" style="margin:8px 0 0"><span>✓ ${q.by === 'recommendation' ? 'The recommendation is used' : 'Your answer'}: <b>${esc(q.answer)}</b></span><button data-qchange="${i}">Change</button></div>`
+        : `<div class="opts">${q.options.map((o, n) => `<button class="opt ${q.answer === o ? 'on' : ''}" data-qa="${i}" data-qo="${n}"><span class="dot"></span><span><b>${esc(o)}</b>${o === q.recommended ? '<span class="badge">recommended</span>' : ''}</span></button>`).join('')}</div>
+          <div class="arow" style="margin-top:8px"><input class="text" id="adaptQ${i}" data-ain data-qin="${i}" placeholder="Or answer in your own words"><button data-qsend="${i}">Answer</button></div>`}</div>`).join('')}
+    <div class="row" style="margin:12px 0 0"><button class="primary" data-adapt="next" ${open ? 'disabled' : ''} title="The model writes the mapping again, with your answers">Continue with your answers</button>
+      ${open ? `<button data-adapt="skip" title="Each question without an answer gets the model's own recommendation">Skip the questions: use your recommendations</button><span class="note" style="margin:0">${open} of ${qs.length} without an answer</span>` : ''}</div>`;
+}
+function adaptBox() {
+  if (cache.adaptForm && !S.adapting) return adaptFormHtml();
+  const A = S.adapt;
+  if (!A) return `<div class="bcard" id="adaptEntry"><div class="row" style="margin:0"><b>Adapt the factory to how your team works</b><span class="spacer"></span><button data-adaptgo="new">Adapt…</button></div>
+    <p class="note" style="margin:4px 0 0">Does your team follow a framework, or its own steps, sign-offs and checks? Name where they are written down. A model writes a flow pack from them, code checks it against the factory's rules, and you approve it. Planning then follows your way of working.</p></div>`;
+  const list = (t, xs) => (xs.length ? `<div style="margin-top:8px"><b>${t}</b><ul style="margin:2px 0">${xs.map((x) => `<li>${x}</li>`).join('')}</ul></div>` : '');
+  const busy = S.adapting, stop = busy ? '' : A.stop;
+  if (cache.adaptEdit && (busy || cache.adaptEdit.at !== A.at)) cache.adaptEdit = null;   // the run moved on: what was being edited is no longer the mapping
+  if (stop === 'mapping' && !cache.adaptEdit) adaptEditStart();
+  const editing = !!cache.adaptEdit;
+  const steps = ADAPT_STEPS.filter(([k]) => k !== 'questions' || A.asked || A.step === 'questions'), at = steps.findIndex(([k]) => k === A.step);
+  const track = `<div class="atrack">${steps.map(([k, l], i) => `<span class="${A.step === 'pinned' || i < at ? 'done' : i === at ? (busy ? 'now' : 'stop') : ''}">${A.step === 'pinned' || i < at ? '✓ ' : ''}${l}</span>`).join('<i>›</i>')}</div>`;
+  const head = `<b>Adapt: ${esc(A.ref)}</b><span class="note" style="margin:0">${esc(adaptHeadline())}${busy && S.adaptSince ? ` · ${fmtDur(Date.now() - S.adaptSince)}` : ''}</span>${track}`;
+  // While it runs: the session that is working, what it does now, and what it is writing.
+  const ses = S.adaptSessions || [], live = ses.filter((r) => !r.ended).pop(), st = live && live.stream;
+  const progress = !busy ? '' : live ? `<div class="agent live" id="adaptLive" style="margin:8px 0 0;background:var(--panel)"><b>${esc(live.label)}</b> <span class="note" style="margin:0">${esc((live.model || '').split('/').pop())} · ${fmtDur(Date.now() - live.started)} · ${live.turns} turn${live.turns === 1 ? '' : 's'} · ${fmtTok(live.tokensOut)} tokens out · ${!st ? esc(live.now || 'working') : st.kind === 'thinking' ? 'thinking' : st.kind === 'tool' ? `calling a tool${st.detail ? ' · ' + esc(st.detail) : ''}` : 'writing its answer'}</span>
+      <div class="alog">${(live.lines || []).slice(-6).map((l) => `<div>${esc(l)}</div>`).join('')}</div>${st && st.kind === 'text' && st.tail ? `<pre class="bout" style="min-height:0;max-height:110px;margin-top:6px">${esc('…' + st.tail.slice(-600))}</pre>` : ''}</div>`
+    : `<p class="note" style="margin:8px 0 0">${A.step === 'sources' ? 'The factory fetches each source itself. No model is called for this.' : 'The engine is at work. No model is called for this.'}</p>`;
+  const done = ses.filter((r) => r.ended);
+  const sessions = done.length ? `<details style="margin-top:8px"><summary class="note" style="cursor:pointer">Sessions of this run (${done.length})</summary><table style="margin-top:4px">${done.map((r) => `<tr><td>${esc(r.label)}</td><td class="t">${fmtDur(r.ended - r.started)}</td><td class="t">${fmtTok(r.tokensOut)} tokens out</td><td>${esc(r.verdict || r.now || '')}</td><td>${r.saved ? `<a class="open" data-asess="${escA(r.id)}">open the session →</a>` : ''}</td></tr>`).join('')}</table></details>` : '';
+  // What each source was read as, and how much (#108): "repository, 214 files", "web page, 12 kB of text".
+  const read = list(stop === 'sources' ? 'Could be read' : 'Read', (A.sources || []).map((x) => `${esc(x.link)}${x.read ? `: ${esc(x.read)}` : ''}`));
+  const refused = list(stop === 'sources' ? 'Could not be read' : 'The engine refused', (busy ? [] : A.faults).map(esc));
+  const startAgain = `<button data-adaptgo="edit" title="Opens the form with this id and these sources">Edit the sources and start again</button>`;
+  const lists = list('Covered', A.covered.map(esc)) + list('Not covered', A.notCovered.map(esc))
+    + list('Refused, with what the pack does instead', A.refused.map((r) => `<b>${esc(r.rule)}</b> ${esc(r.title)}: ${esc(r.step)}. <i>Instead:</i> ${esc(r.instead)}`));
+  const changes = list(`Changes from standard (${(A.chain || []).map(esc).join(' → ')})`, (A.changes || []).map(esc));
+  const rewrite = 'The factory writes your lines to <code>factory/adapt/MAPPING.md</code> and checks them. When they changed, the model writes the pack again from them, which takes some minutes.';
+  // Every stop has its own action, first in the card: it is in view however long the lists under it are (#91).
+  let body = '';
+  if (busy) body = progress + read;
+  else if (stop === 'sources') body = `${refused}<p class="note" style="margin:6px 0 0">No model was called, and there is no draft yet. Name sources that can be read, or try again when a link was only out of reach.</p>
+    <div class="row" style="margin:8px 0 0"><button class="primary" data-adaptgo="edit">Edit the sources and start again</button><button data-adapt="next">Try the same sources again</button></div>${read}`;
+  else if (stop === 'questions') body = adaptQuestionsHtml() + read;
+  else if (stop === 'mapping') body = `${refused}<p class="note" style="margin:6px 0 0">The model's mapping did not pass after three rounds. Change the lines here, then check again.</p>
+    ${adaptEditorHtml('The factory writes your lines to <code>factory/adapt/MAPPING.md</code> and checks them. A mapping that passes goes on to the pack.', false)}<div class="row" style="margin:8px 0 0">${startAgain}</div>${read}`;
+  else if (stop === 'validate' || stop === 'generate') body = `${refused}<p class="note" style="margin:6px 0 0">The pack did not pass after three rounds. Let the model try again, or change the mapping: a step the pack cannot carry belongs under Not covered. The draft is in <code>factory/adapt/pack/${esc(A.id)}/</code>.</p>
+    ${editing ? adaptEditorHtml(rewrite, true) : `<div class="row" style="margin:8px 0 0"><button class="primary" data-adapt="next">Let the model try three more rounds</button><button id="adaptEditOpen">Edit the mapping</button>${startAgain}</div>${lists}`}${read}`;
+  else if (stop === 'approve') body = editing ? adaptEditorHtml(rewrite, true) + read
+    : `<div class="row" style="margin:8px 0 2px"><button class="primary" id="bAdaptApprove" data-adapt="approve">Approve and pin ${esc(A.ref)}</button><button id="adaptEditOpen" title="Change a line, move it between Covered and Not covered, delete it or add one">Edit the mapping</button><span class="note" style="margin:0;flex:1;min-width:200px">✓ The flow keeps every rule and the pack's self-test passed. Approving copies it to <code>tools/flow/${esc(A.id)}/</code>; planning with it then calls no model to decide the flow. What it covers and changes is below.</span></div>${read}${lists}${changes}`;
+  else if (stop === 'pinned') body = `<div class="row" style="margin:8px 0 2px"><button class="primary" id="adaptPlan" title="Selects this flow for the idea you describe on this tab">Plan with ${esc(A.ref)}</button><button data-adaptgo="edit" title="Opens the form with this id and these sources">Adapt again…</button><span class="note" style="margin:0;flex:1;min-width:200px">The pack is in <code>tools/flow/${esc(A.id)}/</code>. From the terminal: <code>/factory new --flow ${esc(A.ref)} &lt;idea&gt;</code>, or <code>"extends": "${esc(A.ref)}"</code> in <code>factory/flow.json</code>.</span></div>${publishBox()}${read}${lists}${changes}`;
+  else body = `<p class="note" style="margin:6px 0 0">The run ended before this step was done: pi was closed, or the session was stopped.</p><div class="row" style="margin:8px 0 0"><button class="primary" data-adapt="next">Continue</button>${startAgain}</div>${read}`;
+  return `<div class="now-box ${busy ? 'wait' : stop === 'pinned' ? 'ok' : 'you'}" id="adaptBox" style="margin:0 0 10px">${head}${body}${sessions}</div>`;
+}
+/** Publish a pinned pack to a packs repository (#110): name it, read what will happen, then say yes. Nothing is pushed before that. */
+function publishBox() {
+  const P = cache.adaptPublish; const q = (x) => esc(x).replace(/"/g, '&quot;');
+  const go = !P || !P.ok || P.done ? '' : `<div class="row" style="margin-top:6px">${P.kind === 'folder' ? '<button data-publish="go">Commit and tag</button><button class="primary" data-publish="push">Commit, tag and push</button>' : `<button class="primary" data-publish="push">Push ${esc(P.tag)}</button>`}</div>`;
+  return `<p class="note" style="margin:8px 0 0">For your other projects, publish it once to a packs repository; they then install it instead of adapting again.</p>
+    <div class="row" style="margin-top:4px"><input id="pubRepo" data-pubrepo placeholder="git repository or folder, for example github.com/acme/factory-packs" value="${q(cache.pubTarget || '')}" style="font:inherit;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text);flex:1;min-width:200px"><button data-publish="ask">Publish…</button></div>
+    ${P ? `<pre class="${P.ok ? 'note' : 'warn'}" style="white-space:pre-wrap;margin:6px 0 0">${esc(P.text)}</pre>${go}` : ''}`;
+}
+/** The left panel's pointer to the card: where the run stands, and a way to it. */
+function adaptMini() {
+  const A = S.adapt;
+  if (!A) return `<p class="note" style="margin:10px 0 0">Does your team have its own way of working? <a class="open" data-adaptgo="new" style="white-space:normal">Adapt the factory to how your team works</a></p>`;
+  const mine = !S.adapting && A.stop !== 'pinned';
+  return `<div class="now-box ${S.adapting ? 'wait' : mine ? 'you' : 'ok'}" id="adaptMini"><b>Adapt: ${esc(A.ref)}</b>${esc(adaptHeadline())}<div class="row" style="margin:6px 0 0"><button class="${mine ? 'primary' : ''}" data-adaptgo="card">${mine ? 'Open: it waits for you' : 'Open'}</button></div></div>`;
+}
+function adaptEditStart() { const A = S.adapt; cache.adaptEdit = { at: A.at, covered: [...A.covered], notCovered: [...A.notCovered], refused: [...A.refusedLines] }; }
 function wireAdapt() {
-  // The box is drawn twice, in the left panel and on the Start tab: every copy of a button is wired, not the first in the page (#91).
-  document.querySelectorAll('[data-adapt]').forEach((b) => (b.onclick = () => send({ type: 'adapt-' + b.dataset.adapt })));
+  const all = (q, fn) => document.querySelectorAll(q).forEach(fn);
+  const enter = (el, fn) => (el.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); fn(); } });
+  all('[data-adapt]', (b) => (b.onclick = () => { cache.adaptQOpen = {}; send({ type: 'adapt-' + b.dataset.adapt }); }));
+  all('[data-adaptgo]', (b) => (b.onclick = () => { if (b.dataset.adaptgo === 'card') { tab = 'start'; render(); } else adaptOpenForm(b.dataset.adaptgo === 'edit'); }));
+  all('[data-asess]', (b) => (b.onclick = () => send({ type: 'session-open', id: b.dataset.asess })));
+  all('[data-pubrepo]', (i) => (i.oninput = () => { cache.pubTarget = i.value; }));
+  all('[data-publish]', (b) => (b.onclick = () => { const k = b.dataset.publish; const target = k === 'ask' ? (cache.pubTarget || '').trim() : cache.adaptPublish.target;
+    if (target) send({ type: 'adapt-publish', target, go: k !== 'ask', push: k === 'push' }); }));
+  // The start form.
+  const F = cache.adaptForm;
+  if (F && $('adaptForm')) {
+    const go = () => { F.faults = adaptFormFaults(F); if (!Object.keys(F.faults).length && !adaptBlocked()) send({ type: 'adapt-start', id: F.id.trim(), links: F.links.map((l) => l.trim()).filter(Boolean) }); render(); };
+    $('adaptId').oninput = () => { F.id = $('adaptId').value; };
+    all('[data-src]', (el) => { el.oninput = () => { F.links[+el.dataset.src] = el.value; }; enter(el, go); });
+    all('[data-srcdel]', (b) => (b.onclick = () => { F.links.splice(+b.dataset.srcdel, 1); render(); }));
+    $('adaptSrcAdd').onclick = () => { F.links.push(''); render(); $('adaptSrc' + (F.links.length - 1)).focus(); };
+    $('adaptCancel').onclick = () => { cache.adaptForm = null; render(); };
+    $('adaptStart').onclick = go; enter($('adaptId'), go);
+  }
+  // The questions: a click on an answer sends its number, the text box the person's own words.
+  const answer = (i, text) => { (cache.adaptQOpen || {})[i] = false; send({ type: 'adapt-answer', n: i + 1, text }); };
+  all('[data-qa]', (b) => (b.onclick = () => answer(+b.dataset.qa, String(+b.dataset.qo + 1))));
+  all('[data-qsend]', (b) => { const el = $('adaptQ' + b.dataset.qsend); const own = () => { if (el.value.trim()) { answer(+b.dataset.qsend, el.value.trim()); el.blur(); } else el.focus(); }; b.onclick = own; enter(el, own); });
+  all('[data-qchange]', (b) => (b.onclick = () => { cache.adaptQOpen = { ...(cache.adaptQOpen || {}), [b.dataset.qchange]: true }; render(); }));
+  // The mapping's lines.
+  const E = cache.adaptEdit;
+  if (E && $('adaptEditor')) {
+    all('[data-ml]', (el) => (el.oninput = () => { E[el.dataset.ml][+el.dataset.i] = el.value; }));
+    all('[data-mldel]', (b) => (b.onclick = () => { E[b.dataset.mldel].splice(+b.dataset.i, 1); render(); }));
+    all('[data-mlmove]', (b) => (b.onclick = () => { const k = b.dataset.mlmove; E[k === 'covered' ? 'notCovered' : 'covered'].push(E[k].splice(+b.dataset.i, 1)[0]); render(); }));
+    all('[data-mladd]', (b) => (b.onclick = () => { const k = b.dataset.mladd; E[k].push(''); render(); $(`adaptMl-${k}-${E[k].length - 1}`).focus(); }));
+    $('adaptCheck').onclick = () => send({ type: 'adapt-mapping', covered: E.covered, notCovered: E.notCovered, refused: E.refused });
+    if ($('adaptEditCancel')) $('adaptEditCancel').onclick = () => { cache.adaptEdit = null; render(); };
+  }
+  if ($('adaptEditOpen')) $('adaptEditOpen').onclick = () => { adaptEditStart(); render(); };
+  // Planning with the pinned pack: its flow is selected for the idea box of this tab.
+  if ($('adaptPlan')) $('adaptPlan').onclick = () => { cache.flow = S.adapt.ref; tab = 'start'; render(); const box = $('ideaBox'); if (box) { box.scrollIntoView({ block: 'center' }); box.focus(); } };
 }
 function renderPlanning() {
   const P = S.planning; const el = $('planning');
@@ -617,7 +810,7 @@ function renderPlanning() {
       : `<p class="note" style="margin:0 0 6px">What do you want to build? pi interviews you, then writes the contract, the tests and the plan. You approve each step.</p>
       <textarea id="idea" rows="5" placeholder="e.g. A 3D Rubik's cube in the browser with shuffle and auto solve">${esc(cache.idea ?? S.ideaDraft ?? '')}</textarea>
       ${flowPicker()}
-      <div class="row" style="margin-top:8px"><button class="primary" id="bNew">Start planning</button></div>${refusedBox()}${adaptBox()}`;
+      <div class="row" style="margin-top:8px"><button class="primary" id="bNew">Start planning</button></div>${refusedBox()}${adaptMini()}`;
     wireAdapt(); wireFlowPick();
     if ($('idea')) $('idea').oninput = () => (cache.idea = $('idea').value);
     if ($('bNew')) $('bNew').onclick = () => { const idea = $('idea').value.trim(); const fl = idea ? flowToSend() : null; if (fl) { tab = 'chat'; send({ type: 'new', idea, mode: cache.mode, ...fl }); } };
@@ -969,8 +1162,11 @@ function renderViewNow() {
     const tile = (label, value, sub, warn) => `<div style="border:1px solid var(--line);border-radius:8px;padding:8px 10px"><div class="note" style="margin:0">${label}</div><div style="font-size:18px;font-weight:700" class="${warn ? 'warn' : ''}">${value}</div><div class="note" style="margin:0">${sub || ''}</div></div>`;
     const maxOut = Math.max(1, ...M.phases.map((p) => p.output)), maxCar = Math.max(1, ...M.tools.map((t) => t.carried + t.resultTokens));
     const LV = { high: 'red', medium: 'amber', low: 'grey' };
+    // Which model did the work (#105). A session recorded without one reads as "unknown".
+    const MM = M.models || []; const mdl = (x) => `<code>${esc(x || 'unknown')}</code>`; const mdls = (xs) => (xs && xs.length ? xs.map(mdl).join(' ') : mdl(''));
     v.innerHTML = `<div class="row"><b>${M.scope === 'session' ? 'This pi session only' : `Whole project · ${M.sessions} session${M.sessions === 1 ? '' : 's'}`}</b><span class="note" style="margin:0">${M.scope === 'session' ? 'the main session since pi was last started' : 'every main session, worker, reviewer, fixer and check, measured from their saved logs by code'} · computed at ${M.at ? new Date(M.at).toLocaleTimeString() : '?'}, no model involved · ${S.working || S.running || (S.agents || []).some((a) => !a.ended) ? 'live: pi sends new numbers as each model turn ends' : 'pi is idle, so nothing is changing'}</span><span class="spacer"></span>
         <button id="mScope">${M.scope === 'session' ? 'Show the whole project' : 'Show this pi session only'}</button><button id="mRefresh">Refresh</button></div>
+      <p class="note" id="mModels" style="margin:0 0 8px"><b>${MM.length === 1 ? 'Model' : 'Models'}:</b> ${MM.length ? MM.map((x) => mdl(x.model)).join(' ') : 'no model turn yet'}${MM.length > 1 ? ' · the split is under By model' : ''}</p>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:12px">
         ${tile('Output tokens', k(T.output), `${k(T.reasoning)} of them reasoning`, T.output && T.reasoning / T.output > 0.7 && T.output > 20000)}
         ${tile('Context sent', k(T.input + T.cacheRead), `${T.turns} turns · every turn re-sends its session's conversation`)}
@@ -981,7 +1177,10 @@ function renderViewNow() {
         ${tile('Time', sec(T.wallMs), `${sec(T.humanMs)} waiting for you`)}
         ${tile('Harness', `${H.redGates} red gates`, `${H.blocked} blocked · ${H.lint} lint · ${H.budget} budget · ${H.workers} workers`, H.budget > 0 || H.redGates >= 3)}
       </div>
-      <div class="row"><span class="note" style="margin:0">Price per million tokens, to estimate what this would cost on a paid model:</span>
+      <h2 style="margin-top:2px">By model</h2>
+      <p class="note">Who produced the totals above, counted from the same logs. The time between two entries of a session goes to the model at work in it.</p>
+      <table id="mByModel">${MM.length ? `<tr class="note"><td>model</td><td class="t">sessions</td><td class="t">turns</td><td class="t">output</td><td class="t">context sent</td><td class="t">time</td><td class="t">cost</td></tr>` + MM.map((x) => `<tr><td>${mdl(x.model)}</td><td class="t">${x.sessions}</td><td class="t">${x.turns}</td><td class="t">${k(x.output)}</td><td class="t">${k(x.input)}</td><td class="t">${sec(x.wallMs)}</td><td class="t">${fmtCost(x.cost)}</td></tr>`).join('') : '<tr><td class="note">No model turn yet.</td></tr>'}</table>
+      <div class="row" style="margin-top:10px"><span class="note" style="margin:0">Price per million tokens, to estimate what this would cost on a paid model:</span>
         <input class="text" id="pIn" placeholder="input $" value="${esc(price.i)}" style="width:90px"><input class="text" id="pOut" placeholder="output $" value="${esc(price.o)}" style="width:90px"></div>
       ${(() => { const TR = M.trend; if (!TR) return '<h2 style="margin-top:14px">Trend</h2><p class="note">The metrics database is not available in this Node (it needs the built-in SQLite), so only the current numbers are shown.</p>';
         const d = (iso) => { const x = new Date(iso); return x.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' ' + x.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); };
@@ -1003,15 +1202,20 @@ function renderViewNow() {
         <p class="note">Kept by code in one SQLite file for all your projects: <code>${esc(TR.file)}</code>. It is filled from each project’s own logs; no model reads or writes it.</p>
         <p class="note" style="margin-bottom:2px"><b>This project, by milestone</b></p>
         <table>${TR.byMilestone.length ? `<tr class="note"><td>milestone</td><td class="t">sessions</td><td class="t">output</td><td class="t">workers</td><td class="t">review</td><td class="t">main</td><td class="t">not clean</td><td class="t">time</td><td class="t">cost</td></tr>` + TR.byMilestone.map((x) => `<tr><td>${esc(x.milestone)}</td><td class="t">${x.sessions}</td><td class="t">${k(x.tokens_out)}</td><td class="t">${k(x.workers)}</td><td class="t">${k(x.review)}</td><td class="t">${k(x.main)}</td><td class="t">${x.not_clean ? `<span class="warn">${x.not_clean}</span>` : '0'}</td><td class="t">${sec(x.ms)}</td><td class="t">${fmtCost(x.cost)}</td></tr>`).join('') : '<tr><td class="note">No build sessions yet.</td></tr>'}</table>
+        <p class="note" style="margin:10px 0 2px"><b>This project, by model and role</b> (every recorded session; a red gate counts for a model when it alone built the milestone)</p>
+        <table id="mModelRoles">${(TR.byModel?.models || []).length ? `<tr class="note"><td>model</td><td>role</td><td class="t">sessions</td><td class="t">output</td><td class="t">time</td><td class="t">cost</td><td class="t">red gates</td><td class="t">rework</td><td class="t">not clean</td></tr>` + TR.byModel.models.map((x) => `<tr><td>${mdl(x.model)}</td><td><b>all roles</b></td><td class="t">${x.sessions}</td><td class="t">${k(x.tokens_out)}</td><td class="t">${sec(x.ms)}</td><td class="t">${fmtCost(x.cost)}</td><td class="t">${x.red_gates}</td><td class="t">${x.reworks}</td><td class="t">${x.not_clean ? `<span class="warn">${x.not_clean}</span>` : '0'}</td></tr>` + x.roles.map((r) => `<tr><td></td><td>${esc(r.role)}</td><td class="t">${r.sessions}</td><td class="t">${k(r.tokens_out)}</td><td class="t">${sec(r.ms)}</td><td class="t">${fmtCost(r.cost)}</td><td class="t"></td><td class="t">${r.reworks}</td><td class="t">${r.not_clean ? `<span class="warn">${r.not_clean}</span>` : '0'}</td></tr>`).join('')).join('') : '<tr><td class="note">No session recorded yet.</td></tr>'}</table>
+        ${TR.byModel?.redGatesShared ? `<p class="note" style="margin:4px 0 0">${TR.byModel.redGatesShared} red gate${TR.byModel.redGatesShared === 1 ? '' : 's'} in milestones built by more than one model (or by none on record) ${TR.byModel.redGatesShared === 1 ? 'is' : 'are'} not counted for a model.</p>` : ''}
         <p class="note" style="margin:10px 0 2px"><b>This project, every time a run stopped</b> (totals up to that moment)</p>
-        <table>${TR.stops.length ? `<tr class="note"><td>when</td><td class="t">rev</td><td class="t">delivered</td><td class="t">sessions</td><td class="t">output</td><td class="t">cost</td><td class="t">red gates</td><td class="t">signals</td><td>why it stopped</td></tr>` + TR.stops.map((x, i) => { const p = TR.stops[i - 1]; return `<tr><td>${d(x.at)}</td><td class="t">${x.revision}</td><td class="t">${x.delivered}/${x.milestones}</td><td class="t">${x.sessions}</td><td class="t">${k(x.tokens_out)}${p ? ` <span class="note">+${k(Math.max(0, x.tokens_out - p.tokens_out))}</span>` : ''}</td><td class="t">${fmtCost(x.cost)}</td><td class="t">${x.red_gates}</td><td class="t">${x.signals_high} high · ${x.signals_medium} med</td><td class="note" style="white-space:normal">${esc(String(x.reason).slice(0, 90))}</td></tr>`; }).join('') : '<tr><td class="note">No data point yet. One is recorded each time a run stops.</td></tr>'}</table>
+        <table>${TR.stops.length ? `<tr class="note"><td>when</td><td class="t">rev</td><td class="t">delivered</td><td class="t">sessions</td><td class="t">output</td><td class="t">cost</td><td class="t">red gates</td><td class="t">signals</td><td>models so far</td><td>why it stopped</td></tr>` + TR.stops.map((x, i) => { const p = TR.stops[i - 1]; return `<tr><td>${d(x.at)}</td><td class="t">${x.revision}</td><td class="t">${x.delivered}/${x.milestones}</td><td class="t">${x.sessions}</td><td class="t">${k(x.tokens_out)}${p ? ` <span class="note">+${k(Math.max(0, x.tokens_out - p.tokens_out))}</span>` : ''}</td><td class="t">${fmtCost(x.cost)}</td><td class="t">${x.red_gates}</td><td class="t">${x.signals_high} high · ${x.signals_medium} med</td><td class="note" style="white-space:normal">${esc(x.models || 'unknown')}</td><td class="note" style="white-space:normal">${esc(String(x.reason).slice(0, 90))}</td></tr>`; }).join('') : '<tr><td class="note">No data point yet. One is recorded each time a run stops.</td></tr>'}</table>
         ${TR.repeated.length ? `<p class="note" style="margin:10px 0 2px"><b>Signals that keep coming back</b></p><table>${TR.repeated.map((x) => `<tr><td>${esc(x.title)}</td><td class="t">seen at ${x.times} stops</td></tr>`).join('')}</table>` : ''}
         <p class="note" style="margin:10px 0 2px"><b>All projects</b></p>
-        <table><tr class="note"><td>project</td><td class="t">runs</td><td class="t">delivered</td><td class="t">first time</td><td class="t">per milestone</td><td class="t">sessions</td><td class="t">output</td><td class="t">not clean</td><td class="t">cost</td><td class="t">asked you</td><td class="t">last seen</td></tr>${TR.projects.map((x) => `<tr title="${esc(x.root)}"><td>${x.root === here ? '<b>' + esc(x.name) + '</b>' : esc(x.name)}</td><td class="t">${x.runs}</td><td class="t">${x.delivered}</td><td class="t">${x.delivered ? x.first_time + '/' + x.delivered : '–'}</td><td class="t">${x.per_delivered === null ? '–' : fmtCost(x.per_delivered)}</td><td class="t">${x.sessions}</td><td class="t">${k(x.tokens_out)}</td><td class="t">${pc(x.not_clean_tokens, x.tokens_out)}</td><td class="t">${fmtCost(x.cost)}</td><td class="t">${x.asked}×</td><td class="t">${d(x.last_seen)}</td></tr>`).join('')}</table>`; })()}
+        <table><tr class="note"><td>project</td><td class="t">runs</td><td class="t">delivered</td><td class="t">first time</td><td class="t">per milestone</td><td class="t">sessions</td><td class="t">output</td><td class="t">not clean</td><td class="t">cost</td><td class="t">asked you</td><td class="t">last seen</td></tr>${TR.projects.map((x) => `<tr title="${esc(x.root)}"><td>${x.root === here ? '<b>' + esc(x.name) + '</b>' : esc(x.name)}</td><td class="t">${x.runs}</td><td class="t">${x.delivered}</td><td class="t">${x.delivered ? x.first_time + '/' + x.delivered : '–'}</td><td class="t">${x.per_delivered === null ? '–' : fmtCost(x.per_delivered)}</td><td class="t">${x.sessions}</td><td class="t">${k(x.tokens_out)}</td><td class="t">${pc(x.not_clean_tokens, x.tokens_out)}</td><td class="t">${fmtCost(x.cost)}</td><td class="t">${x.asked}×</td><td class="t">${d(x.last_seen)}</td></tr>`).join('')}</table>
+        <p class="note" style="margin:10px 0 2px"><b>All projects, by model</b> (to compare runs of one plan with different models)</p>
+        <table id="mAllModels"><tr class="note"><td>project</td><td>model</td><td class="t">sessions</td><td class="t">output</td><td class="t">time</td><td class="t">cost</td><td class="t">rework</td></tr>${(TR.models || []).map((x) => `<tr title="${esc(x.root)}"><td>${x.root === here ? '<b>' + esc(x.name) + '</b>' : esc(x.name)}</td><td>${mdl(x.model)}</td><td class="t">${x.sessions}</td><td class="t">${k(x.tokens_out)}</td><td class="t">${sec(x.ms)}</td><td class="t">${fmtCost(x.cost)}</td><td class="t">${x.reworks}</td></tr>`).join('') || '<tr><td class="note">No session recorded yet.</td></tr>'}</table>`; })()}
       ${(M.families || []).length ? `<h2 style="margin-top:14px">Cost per pi session, with everything it started</h2>
       <div class="note" style="margin:0 0 6px">One row per pi session of yours: its own turns plus every worker, reviewer, fixer and check it started. Counted by code from the saved records.</div>
-      <table class="mt"><thead><tr><th>pi session</th><th>started</th><th>agents it started</th><th>turns</th><th>output tokens</th><th>of them its own</th><th>cost</th></tr></thead><tbody>${M.families.map((f) =>
-        `<tr><td>${f.mother ? `<code>${esc(String(f.mother).slice(0, 8))}</code>${f.mother === M.session ? ' (this one)' : ''}` : '<span class="note" style="margin:0">recorded before the link existed</span>'}</td><td>${f.started ? esc(new Date(f.started).toLocaleString()) : ''}</td><td>${f.children}</td><td>${f.turns}</td><td>${fmtTok(f.tokens_out || 0)}</td><td>${f.main_rows ? fmtTok(f.own_tokens_out || 0) : 'not recorded'}</td><td>$${(f.cost || 0).toFixed(3)}</td></tr>`).join('')}</tbody></table>` : ''}
+      <table class="mt"><thead><tr><th>pi session</th><th>started</th><th>model</th><th>agents it started</th><th>turns</th><th>output tokens</th><th>of them its own</th><th>cost</th></tr></thead><tbody>${M.families.map((f) =>
+        `<tr><td>${f.mother ? `<code>${esc(String(f.mother).slice(0, 8))}</code>${f.mother === M.session ? ' (this one)' : ''}` : '<span class="note" style="margin:0">recorded before the link existed</span>'}</td><td>${f.started ? esc(new Date(f.started).toLocaleString()) : ''}</td><td>${mdls(String(f.models || '').split(',').filter(Boolean))}</td><td>${f.children}</td><td>${f.turns}</td><td>${fmtTok(f.tokens_out || 0)}</td><td>${f.main_rows ? fmtTok(f.own_tokens_out || 0) : 'not recorded'}</td><td>$${(f.cost || 0).toFixed(3)}</td></tr>`).join('')}</tbody></table>` : ''}
       <h2 style="margin-top:14px">What code could take over</h2>
       ${M.signals.length ? M.signals.map((s, i) => `<div class="ms" style="grid-template-columns:86px minmax(0,1fr);cursor:default"><span class="pill ${LV[s.level]}">${s.level}</span><b>${esc(s.title)}</b>
           <span class="goal" style="white-space:normal">${md(s.evidence)}</span><span class="meta">→ ${esc(s.suggest)}</span>
@@ -1019,7 +1223,7 @@ function renderViewNow() {
       <div class="row" style="margin-top:8px"><button class="primary" id="mImprove" ${S.working ? 'disabled' : ''}>Ask pi to propose improvements</button>
         <span class="note" style="margin:0">pi reads these numbers and the conversation, and writes proposals (commands, lint rules, rules, plan changes) to factory/IMPROVEMENTS.md. It applies nothing; you review the file in Documents.</span></div>
       <h2 style="margin-top:14px">By phase</h2>
-      <table>${M.phases.filter((p) => p.turns).map((p) => `<tr><td>${esc(p.name)}</td><td class="t">${p.turns} turns</td><td style="width:40%"><div class="bar" style="width:${(100 * p.output) / maxOut}%"></div></td><td class="t">${k(p.output)} out</td><td class="t">${k(p.input)} context</td><td class="t">${sec(p.wallMs)}</td></tr>`).join('')}</table>
+      <table>${M.phases.filter((p) => p.turns).map((p) => `<tr><td>${esc(p.name)}</td><td class="t">${p.turns} turns</td><td style="width:40%"><div class="bar" style="width:${(100 * p.output) / maxOut}%"></div></td><td class="t">${k(p.output)} out</td><td class="t">${k(p.input)} context</td><td class="t">${sec(p.wallMs)}</td><td class="note" style="white-space:normal">${mdls(p.models)}</td></tr>`).join('')}</table>
       <h2 style="margin-top:14px">By tool</h2>
       <table>${M.tools.map((t) => `<tr><td><code>${esc(t.name)}</code></td><td class="t">${t.calls} calls</td><td class="t">${t.errors ? `<span class="warn">${t.errors} failed</span>` : ''}</td><td style="width:34%"><div class="bar" style="width:${(100 * (t.carried + t.resultTokens)) / maxCar}%"></div></td><td class="t">${k(t.resultTokens)} output</td><td class="t">${k(t.carried)} re-sent</td><td class="t">${sec(t.ms)}</td></tr>`).join('')}</table>
       <h2 style="margin-top:14px">Shell commands the model ran</h2>
@@ -1089,7 +1293,8 @@ function renderViewNow() {
   if (tab === 'light') { renderLight(v); return; }
   if (tab === 'flow') {
     const f = S.flow; const D = f && f.data;
-    if (!D || !D.milestones.length) { v.innerHTML = `<p class="note">${f ? 'The plan has no milestones yet. The flow appears when pi has written them.' : 'No plan yet. The flow appears when the plan is written.'}</p>`; return; }
+    // Before there is a plan the Flow tab is where a team's own flow starts (#109): the adapt card, as on the Start tab.
+    if (!D || !D.milestones.length) { v.innerHTML = `<div style="max-width:860px;margin:0 auto"><p class="note" style="margin:0 0 10px">${f ? 'The plan has no milestones yet. The flow appears when pi has written them.' : 'No plan yet. The flow appears when the plan is written.'}</p>${adaptBox()}</div>`; wireAdapt(); return; }
     const k = (n) => (n >= 1000 ? `${n / 1000}k` : String(n)); const R = D.run, bud = R.budget || {};
     const inF = new Set(((S.build && S.build.milestones) || []).filter((x) => x.inFlight).map((x) => x.id));
     const stat = Object.fromEntries(S.milestones.map((m) => [m.id, (m.id === S.currentId || inF.has(m.id)) && m.status !== 'green' ? 'now' : m.status]));
@@ -1165,7 +1370,7 @@ function renderViewNow() {
           ${row('Per milestone', [bud.minutes && `${bud.minutes} min`, bud.turns && `${bud.turns} turns`, bud.tokens && `${k(bud.tokens)} tokens`].filter(Boolean).join(' · ') || '<span class="warn">no budget</span>')}
           ${row('Over budget', bud.maxOverruns ? `the harness checks the gate and steers pi; after ${bud.maxOverruns} overruns it stops for you` : '—')}
           ${row('Attempts', `${R.maxAttempts} per milestone`)}${row('Workers at once', D.graph ? `${R.parallel}, shared by every milestone in flight` : R.parallel)}</table>`;
-    v.innerHTML = `<p class="note" style="margin:0 0 6px">What a run will do, top to bottom. Code derived this order from the plan; the model does not decide it. ${live ? 'During a run, click a box to open what it did in Build.' : 'Click any box.'}</p>
+    v.innerHTML = `<p class="note" style="margin:0 0 6px">What a run will do, top to bottom. Code derived this order from the plan; the model does not decide it. ${live ? 'During a run, click a box to open what it did in Build.' : 'Click any box.'} <a class="open" data-adaptgo="${S.adapt ? 'card' : 'new'}">Adapt the factory to how your team works</a></p>
       ${graphLegend(live)}
       ${f.faults.length ? `<ul>${f.faults.map((x) => `<li class="warn">${esc(x)}</li>`).join('')}</ul>` : ''}
       <div class="flowgrid" id="flowGrid" style="--side:${cache.flowSide || 320}px"><div class="flowcol" id="flowCol">${flow}</div>
@@ -1175,6 +1380,7 @@ function renderViewNow() {
             <textarea id="flowQ" rows="3" style="margin-top:6px" placeholder="Ask a question, or say what should change. e.g. Why is this its own step? / Merge it with the step before."></textarea>
             <div class="row" style="margin-top:6px"><button class="primary" id="flowAsk" ${S.working ? 'disabled' : ''}>Ask pi</button><button id="flowChange" ${S.working || !(S.planning && S.planning.active) ? 'disabled' : ''} title="${S.planning && S.planning.active ? 'pi changes factory/plan.json' : 'The plan is approved and locked. Reopen planning to change it.'}">Change the plan</button><button id="flowWhy" ${S.working ? 'disabled' : ''}>Explain this to me</button></div>
           </div></div></div>`;
+    wireAdapt();
     // The divider between the picture and the details can be dragged left and right.
     const sp = $('flowSplit'), grid = $('flowGrid');
     sp.onmousedown = (e) => { e.preventDefault(); sp.classList.add('drag'); cache.dragging = true;
@@ -1347,10 +1553,13 @@ function renderViewNow() {
       : `<div class="now-box you"><b>Revision ${(S.revision || 1) + 1}: changed since revision ${S.revision || 1}, which you approved</b>A run cannot start until you approve this revision. The exact lines are below.<ul>${S.approvals.problems.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>`;
     const how = `<div class="bcard" style="margin-top:10px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px"><span class="note" style="margin:0">Pipeline</span><span>${pipelineLine()}</span>
       <span class="note" style="margin:0">Limits</span><span>${limitsLine()}</span>${flowLine()}<span></span><span><a class="open" data-planctl="pipeline">Pipeline tab →</a> · <a class="open" data-planctl="limits">Limits in the plan →</a></span></div>`;
-    v.innerHTML = head + (S.approvals.ok ? '' : `<div class="row" style="margin:10px 0"><button class="primary" id="bConfirm" ${d ? '' : 'disabled'}>${first ? `Approve and lock ${nDocs}` : `Approve revision ${(S.revision || 1) + 1}`}</button>${confirming ? '<button id="bCancel">Not now</button>' : ''}</div>`) +
+    // The flow's planning sign-offs (#113) come before the approval: each is a card here, and the answers given are listed.
+    const soDue = SO().filter((x) => x.when === 'planning'), soGiven = ((S.signoffs && S.signoffs.given) || []).filter((x) => x.when === 'planning');
+    const soHtml = soDue.map(signoffCard).join('') + (soGiven.length ? `<div class="bcard"><span class="note" style="margin:0">Sign-offs on record</span>${soGiven.map((x) => `<div><span class="pill ${x.decision === 'approve' ? 'green' : 'red'}">${esc(x.title)}</span> ${esc(x.line)}</div>`).join('')}</div>` : '');
+    v.innerHTML = head + (soHtml ? `<div style="margin-top:10px">${soHtml}</div>` : '') + (S.approvals.ok ? '' : `<div class="row" style="margin:10px 0"><button class="primary" id="bConfirm" ${d && !soDue.length ? '' : 'disabled'}>${first ? `Approve and lock ${nDocs}` : `Approve revision ${(S.revision || 1) + 1}`}</button>${confirming ? '<button id="bCancel">Not now</button>' : ''}${soDue.length ? '<span class="note" style="margin:0">Answer the sign-off above first.</span>' : ''}</div>`) +
       (d ? `<div style="margin-top:6px">${table}${!first && d.text.trim() ? `<p class="note"><b>What changed since your approval</b></p>${diffHtml(d.text)}` : ''}</div>` : '<p class="note">Loading…</p>') +
       `<h2 style="margin-top:14px">How it will be built</h2><p class="note">Two parts of the plan that are easy to overlook: what each milestone must pass, and what the build may spend.</p>` + how;
-    linkDocs(v);
+    linkDocs(v); wireSignoffs();
     if ($('bConfirm')) { $('bConfirm').onclick = () => { confirming = false; send({ type: 'approve' }); }; if ($('bCancel')) $('bCancel').onclick = () => { confirming = false; tab = 'docs'; render(); }; }
   } else if (tab === 'diff' && !S.hasPlan) {
     v.innerHTML = '<p class="note">No code yet.</p>';
@@ -1395,7 +1604,7 @@ function renderStart(v) {
         <span class="spacer"></span><span class="note" style="margin:0">${esc((T.model || '').split('/').pop() || 'the model')} · ${fmtTok(T.tokensOut || 0)} tokens · ${fmtCost(T.cost || 0)}</span></div></div>`;
   }
   v.innerHTML = `<div style="max-width:860px;margin:0 auto">
-    ${refusedBox()}${adaptBox()}${repoCard()}
+    ${refusedBox()}${S.adapt || cache.adaptForm ? adaptBox() : ''}${repoCard()}
     <div class="bcard"><b style="font-size:15px">${S.hasPlan || cache.mode === 'change' ? 'What do you want to change or add?' : 'What do you want built?'}</b>
       <p class="note" style="margin:2px 0 8px">Describe it in your own words. The harness suggests how much planning it needs; you accept the suggestion or choose yourself. Nothing is built before a plan is approved and locked.</p>
       <textarea id="ideaBox" rows="5" placeholder="A 3D Rubik's cube in the browser with shuffle and auto solve">${esc(idea)}</textarea>
@@ -1405,6 +1614,7 @@ function renderStart(v) {
       <div class="row" style="margin:10px 0 0"><button class="primary" id="tSuggest" ${busy || blocked ? 'disabled' : ''}>${busy ? 'Looking…' : T && T.state === 'done' ? 'Suggest again' : 'Suggest a path'}</button>
         <span class="spacer"></span><span class="note" style="margin:0">Or choose yourself:</span><button data-go="light" ${blocked ? 'disabled' : ''} title="${esc(PATHS.light[1])}">Light plan</button><button data-go="full" ${blocked ? 'disabled' : ''} title="${esc(PATHS.full[1])}">Full plan</button></div></div>
     ${card}
+    ${S.adapt || cache.adaptForm ? '' : adaptBox()}
     <div class="bcard"><table><tr><td style="white-space:nowrap"><b>Light plan</b></td><td>${esc(PATHS.light[1])} It stops and offers the full plan when the gate is red twice, a file outside the list is needed, the budget runs over, or a dependency is added.</td></tr>
       <tr><td style="white-space:nowrap"><b>Full plan</b></td><td>${esc(PATHS.full[1])}</td></tr>
       <tr><td style="white-space:nowrap"><b>Both</b></td><td>End in a locked plan with a gate, and go through the same build pipeline: build, gate, review, commit.</td></tr></table></div></div>`;
@@ -1451,6 +1661,7 @@ function renderLight(v) {
       ${row('Done when', L.gate ? `<code>${esc(L.gate)}</code> ${L.ready ? '<span class="pill green">fails now, as it should</span>' : ''}` : '<span class="note">not written yet</span>')}
       ${row('Steps', L.steps.length ? L.steps.map((x) => `<b>${esc(x.id)}</b>: ${esc(x.goal)}`).join('<br>') : '<span class="note">not written yet</span>')}
       ${row('Budget', `${b.minutes || '?'} minutes · ${b.turns || '?'} turns · ${k(b.tokens)} output tokens per worker · ${k(L.cap)} for the whole run`)}</table></div>
+    ${(L.behind || []).length ? `<div class="bcard" id="lBehind"><span class="note" style="margin:0"><b>The planning documents are not updated.</b> A light change adds its requirements to the contract only. What this project's flow wrote while planning (${L.behind.map((p) => `<code>${esc(p)}</code>`).join(', ')}) stays as it is, so after this change it no longer describes the whole product. Use the full plan when it must stay in step.</span></div>` : ''}
     <div class="bcard"><span class="note" style="margin:0">The build stops and offers the full plan when:</span>
       <div class="row" style="margin:6px 0 0"><span class="pill amber">the gate is red twice</span><span class="pill amber">a file outside the list is needed</span><span class="pill amber">a worker runs over its budget</span><span class="pill amber">a dependency is added</span></div></div>
     <div class="row"><button class="primary" id="lApprove" ${L.ready && !S.working ? '' : 'disabled'}>🔒 Approve and lock</button><button data-goto="chat">Ask for changes</button>
@@ -1789,7 +2000,7 @@ const recState = (r) => (!r.ended ? 'run' : r.role === 'reviewer' && /must-fix/.
 const recName = (r, runs) => (r.role === 'main' ? (r.approach ? 'main session · approach note' : 'main session') : r.role === 'worker' ? `${r.step || r.label}${r.rework ? ` · rework ${r.rework}` : ''}` : r.role === 'reviewer' || r.role === 'fixer' ? `${r.role}${r.step ? ' · ' + r.step : ''}` : r.role) + (r.rev ? ` · revision ${r.rev}` : runs > 1 && r.run < runs ? ` · run ${r.run}` : '');
 function renderBuild(v) {
   const B = S.build; if (!B) { v.innerHTML = '<p class="note">No plan yet. The build opens when the plan is approved.</p>'; return; }
-  const cur = S.currentId || (B.health && B.health.milestone) || (B.blocked && B.blocked.milestone) || (B.milestones.find((m) => !m.delivered) || B.milestones[B.milestones.length - 1] || {}).id;
+  const cur = S.currentId || (B.signoff && B.signoff.milestone) || (B.health && B.health.milestone) || (B.blocked && B.blocked.milestone) || (B.milestones.find((m) => !m.delivered) || B.milestones[B.milestones.length - 1] || {}).id;
   if (!cache.bmUser || !B.milestones.find((m) => m.id === cache.bm)) cache.bm = cur;
   const M = B.milestones.find((m) => m.id === cache.bm); if (!M) { v.innerHTML = '<p class="note">The plan has no milestones yet.</p>'; return; }
   // This revision's sessions are the milestone's. What an earlier revision did under the same id (#94) is folded under one line.
@@ -1858,7 +2069,9 @@ ${r.guard ? `<div>Stopped because</div><div style="color:var(--amber,#e0a030)">$
   } else {
     const st = R.st, info = R.info; const def = (S.pipeline || []).find((x) => x.id === st.id);
     head = `<b style="font-size:14px">${esc(st.advisory ? bareTitle(st.title) : st.title)}</b> <span class="pill ${STLABEL[info.status][0]}">${STLABEL[info.status][1]}</span>${st.advisory ? ' <span class="pill amber">advisory</span>' : ''}`;
-    const what = { build: 'Workers, one per step of the plan, each in its own git worktree. A milestone without steps is built by the main session.', gate: 'The milestone\'s acceptance tests, run by the harness. No model call.', commit: 'The harness commits the milestone on the run\'s branch when every blocking stage has passed.', beforeCommit: `Your flow's beforeCommit hook${(st.runs || []).length > 1 ? 's' : ''}, run by the harness after every other stage: ${(st.runs || []).join(' · ')}. A non-zero exit or a timeout stops the delivery; no fixer is sent, and it cannot be accepted away. Fix the cause, then click Run.` }[st.id]
+    const what = { build: 'Workers, one per step of the plan, each in its own git worktree. A milestone without steps is built by the main session.', gate: 'The milestone\'s acceptance tests, run by the harness. No model call.', commit: 'The harness commits the milestone on the run\'s branch when every blocking stage has passed.',
+      signoff: `Your flow asks a person to decide before this milestone is committed: ${(st.asks || []).join(' · ')}. The build pauses with a card; Approve continues, Reject sends the milestone back with your reason. The harness records each answer in factory/signoffs.json with your user name and the time. No model can answer it. Without the window: /factory signoff <id> approve|reject [note].`,
+      beforeCommit: `Your flow's beforeCommit hook${(st.runs || []).length > 1 ? 's' : ''}, run by the harness after every other stage: ${(st.runs || []).join(' · ')}. A non-zero exit or a timeout stops the delivery; no fixer is sent, and it cannot be accepted away. Its output says what it needs; provide that, then click Run.` }[st.id]
       || (def ? (def.kind === 'agent' ? `A read-only agent with the prompt ${def.prompt}.` : `The command ${def.run}`) + (def.blocking === false ? ' Advisory: it reports, it does not stop delivery.' : ' Blocking: it looks until a round finds nothing new, the build fixes every finding and the fix is checked again. You are asked only if findings stay open after the last fix cycle.') : 'Runs once, after the last milestone.');
     kv = `<div>Stage</div><div>${esc(what)}</div>
       <div>Sessions</div><div>${R.mine.length || 'none'}${R.mine.length ? ` · ${fmtTok(R.mine.reduce((a, r) => a + r.tokensOut, 0))} tokens · ${fmtCost(R.mine.reduce((a, r) => a + r.cost, 0))}` : ''}</div>
@@ -1880,7 +2093,7 @@ ${r.guard ? `<div>Stopped because</div><div style="color:var(--amber,#e0a030)">$
 
 
   v.innerHTML = `<div class="bnow ${B.now.state}"><span class="ic">${icon}</span><div style="min-width:0;flex:1"><div class="tt" title="${esc(B.now.title)}">${esc(B.now.title)}</div><div class="st">${esc(B.now.sub)}</div></div>
-      ${S.running ? '<button id="bStop2">Stop</button>' : B.now.state === 'done' && S.tryout ? '<button class="primary" data-goto="try">Try it</button>' : `<button id="bRun2" class="primary" ${!S.approvals.ok || S.scanning || S.elsewhere || B.health || pend.length ? 'disabled' : ''} title="${B.blocked ? 'Runs the stage that did not pass again, then continues' : 'Start or continue the build. Delivered milestones are skipped'}">Run</button>`}</div>
+      ${S.running ? '<button id="bStop2">Stop</button>' : B.now.state === 'done' && S.tryout ? '<button class="primary" data-goto="try">Try it</button>' : B.signoff ? '' : `<button id="bRun2" class="primary" ${!S.approvals.ok || S.scanning || S.elsewhere || B.health || pend.length ? 'disabled' : ''} title="${B.blocked ? 'Runs the stage that did not pass again, then continues' : 'Start or continue the build. Delivered milestones are skipped'}">Run</button>`}</div>
     ${S.question ? `<div class="bcard warn"><b>pi asks you a question.</b> <button data-goto="chat">Answer in Chat</button></div>` : ''}
     ${(S.approaches || []).filter((a) => a.exists && a.approved && !S.running && !(B.milestones.find((m) => m.id === a.id) || {}).delivered).map((a) => `<div class="bcard"><b>${esc(a.id)}: you approved pi's approach, and it is not delivered yet.</b> If the build shows the approach was wrong, send it back; pi writes a new note and asks you again.
       <div class="row" style="margin:8px 0 0"><button data-viewap="${a.id}">Read the approach</button><button data-redoap="${a.id}">Withdraw approval and send back…</button></div>
@@ -1911,6 +2124,7 @@ ${r.guard ? `<div>Stopped because</div><div style="color:var(--amber,#e0a030)">$
       if (st.kind === 'locked file changed') return `<div class="bcard warn"><b style="font-size:14px">A file you approved was changed</b><div style="margin:4px 0 0">${esc(st.reason)}</div>
         <div class="row" style="margin:8px 0 0"><button class="primary" data-goto="approval">See what changed</button></div></div>`;
       return ''; })()}
+    ${SO().filter((x) => x.when !== 'planning').map(signoffCard).join('')}
     ${B.health && !S.running ? `<div class="bcard warn"><div class="row" style="margin:0 0 6px"><b style="font-size:14px">${esc(B.health.milestone)}: the plan may be wrong, not the work</b><span class="pill amber">${B.health.signals.length} signals</span></div>
       <table>${B.health.signals.map((x) => `<tr><td style="white-space:nowrap"><b>${esc(x.title)}</b></td><td>${esc(x.detail)}</td></tr>`).join('')}</table>
       <div class="row" style="margin:8px 0 0"><button class="primary" id="bRework">Rework the plan</button><button id="bProceed" title="The main session takes over this milestone with the gate output. Use it when you think the plan is right.">Proceed anyway</button>
@@ -1919,8 +2133,9 @@ ${r.guard ? `<div>Stopped because</div><div style="color:var(--amber,#e0a030)">$
       <table>${B.escalate.reasons.map((x) => `<tr><td style="white-space:nowrap"><b>${esc(x.title)}</b></td><td>${esc(x.detail)}</td></tr>`).join('')}</table>
       <div class="row" style="margin:8px 0 0"><button class="primary" id="bEscFull">Switch to the full plan</button><button id="bEscRetry" title="Runs the same light plan again from the start">Try once more</button>
       <span class="note" style="margin:0">The build stopped instead of growing the task. The full plan starts with an interview and keeps what this attempt showed.</span></div></div>` : ''}
-    ${B.blocked && B.blocked.stage === 'beforeCommit' ? `<div class="bcard warn"><b style="font-size:14px">${esc(B.blocked.milestone)}: your flow's beforeCommit hook refused the delivery</b><pre class="bout" style="min-height:0;margin:8px 0">${esc(B.blocked.text)}</pre>
-      <div class="row" style="margin:0"><button data-goto="chat">Discuss in Chat</button><span class="note" style="margin:0">A flow's hook can only be passed, not accepted away. Have the cause fixed (tell pi in Chat), then click Run.</span></div></div>` : ''}
+    ${B.blocked && B.blocked.stage === 'beforeCommit' ? `<div class="bcard warn"><b style="font-size:14px">${esc(B.blocked.milestone)}: your flow's beforeCommit hook did not let the delivery through</b>
+      <div style="margin:4px 0 0">This is what the hook said:</div><pre class="bout" style="min-height:0;margin:6px 0 8px">${esc(B.blocked.text)}</pre>
+      <div class="row" style="margin:0"><button data-row="g:beforeCommit">See the hook&#39;s full output</button><button data-goto="chat">Discuss in Chat</button><span class="note" style="margin:0">A hook can only be passed, not accepted away. It may ask for a fix in the code, or for something only a person can provide. Do what its message names, then click Run.</span></div></div>` : ''}
     ${B.blocked && B.blocked.stage !== 'beforeCommit' ? `<div class="bcard warn"><b style="font-size:14px">${esc(B.blocked.milestone)}: ${esc(B.blocked.title)} still has open findings after every fix cycle</b><pre class="bout" style="min-height:0;margin:8px 0">${esc(B.blocked.text)}</pre>
       <div class="row" style="margin:0"><button id="bWaive" title="Record that you accept these findings, and continue with the next stage.">Accept the findings and continue</button><button data-goto="chat">Discuss in Chat</button><span class="note" style="margin:0">To have it fixed, tell pi in Chat what to change, then click Run.</span></div></div>` : ''}
     <div class="bcard"><div class="row" style="margin:0 0 8px"><span class="note" style="margin:0">Milestones · one bar per stage: ${B.stages.map((x) => esc(x.title.toLowerCase())).join(', ')}</span><span class="spacer"></span>
@@ -1961,6 +2176,7 @@ ${r.guard ? `<div>Stopped because</div><div style="color:var(--amber,#e0a030)">$
   on('#bRework', () => { send({ type: 'health-rework', milestone: B.health.milestone }); tab = 'chat'; render(); });
   on('#bProceed', () => send({ type: 'health-proceed', milestone: B.health.milestone }));
   on('#bEscFull', () => { send({ type: 'escalate-full' }); tab = 'chat'; render(); }); on('#bEscRetry', () => send({ type: 'run' }));
+  wireSignoffs();
   on('#bWaive', () => send({ type: 'stage-waive', milestone: B.blocked.milestone, stage: B.blocked.stage }));
 }
 function ask(type) { busy = type + ':' + sel; if (type === 'gate') renderView(); send({ type, id: sel }); }
@@ -1969,6 +2185,7 @@ $('bRun').onclick = () => { tab = 'build'; send({ type: 'run' }); render(); };
 $('bTry').onclick = () => { tab = 'try'; render(); };
 // A question card that appears while the window still shows Start or New task (planning started from the terminal, #98):
 // go to Chat, where the card is. Any other tab is left alone, and so is a person who is typing an idea.
+const adaptSig = (s) => `${s.adapting}|${s.adapt ? s.adapt.step + s.adapt.at : ''}`;
 const toQuestion = (before) => { const q = S.question, a = document.activeElement;
   if (q && (!before || before.id !== q.id) && tab === 'start' && !(a && /^(idea|ideaBox)$/.test(a.id))) tab = 'chat'; };
 $('bStop').onclick = () => send({ type: 'stop' });
@@ -1977,7 +2194,10 @@ $('bScan').onclick = () => { busy = 'scan'; render(); send({ type: 'scan' }); };
 window.__factory = (msg) => {
   if (cache.dragging && msg.state && Object.keys(msg).length === 1) { S = msg.state; return; }
   if (msg.live) { LIVE = msg.live; if (tab === 'chat' && $('chatlog')) updateLive(); return; }
+  const adaptWas = adaptSig(S);
   if (msg.state) { const before = S.question; S = msg.state; toQuestion(before); }
+  // The factory's answer to the start form (#109): what is wrong, by field; nothing wrong: the run started and the form closes.
+  if (msg.adaptForm && cache.adaptForm) { if (Object.keys(msg.adaptForm.faults).length) cache.adaptForm.faults = msg.adaptForm.faults; else cache.adaptForm = null; }
   if (msg.gate) { cache['gate:' + msg.gate.id] = msg.gate.out; busy = ''; }
   if (msg.diff) { cache['diff:' + msg.diff.id] = msg.diff; busy = ''; }
   if (msg.doc) cache['doc:' + msg.doc.path] = msg.doc.text;
@@ -1995,11 +2215,16 @@ window.__factory = (msg) => {
   if (msg.command) { cache.command = msg.command; busy = ''; }
   if (msg.approval) { cache.approval = msg.approval; busy = ''; }
   if (msg.planFault !== undefined) cache.planFault = msg.planFault;
+  // A sign-off that was recorded takes what was typed with it; one that was refused keeps it, with the reason.
+  if (msg.signoffFault !== undefined) { cache.signoffFault = msg.signoffFault; if (!msg.signoffFault) for (const k of Object.keys(cache)) if (k.startsWith('so:')) delete cache[k]; }
+  if (msg.adaptPublish) cache.adaptPublish = msg.adaptPublish;
   if (msg.done) busy = '';
   if (msg.done && cache.checking) { cache.checking = false; cache.checkedAt = new Date().toLocaleTimeString(); }
   if (msg.metrics && msg.metrics.pushed && (tab !== 'metrics' || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || ''))) return;   // pushed numbers never redraw under someone typing, or another tab
   if (tab === 'commands' && document.activeElement?.dataset?.args && Object.keys(msg).length === 1) return;
-  if (document.activeElement && ['idea', 'ideaBox', 'pText', 'qOther', 'cmText', 'pIn', 'pOut', 'flowQ'].includes(document.activeElement.id) && Object.keys(msg).length === 1) return;
+  if (document.activeElement && ['idea', 'ideaBox', 'pText', 'qOther', 'cmText', 'pIn', 'pOut', 'flowQ', 'pubRepo'].includes(document.activeElement.id) && Object.keys(msg).length === 1) return;
+  // Nor under someone typing in the adapt card, as long as the run stands where it stood.
+  if (document.activeElement?.dataset?.ain !== undefined && Object.keys(msg).length === 1 && adaptWas === adaptSig(S)) return;
   render();
 };
 toQuestion(null);

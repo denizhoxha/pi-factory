@@ -2,7 +2,7 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { project, read, write } from "../helpers.ts";
-import { DEFAULT_PIPELINE, RECS, STAGE_TEMPLATES, buildView, gatePassCount, gateFailCount, healthSignals, pipelineOf, readRecs, saveRec, type Rec } from "../../build.ts";
+import { DEFAULT_PIPELINE, RECS, STAGE_TEMPLATES, buildResult, buildView, gatePassCount, gateFailCount, healthSignals, pipelineOf, readRecs, saveRec, type Rec } from "../../build.ts";
 
 const T0 = Date.parse("2026-01-01T00:00:00Z");
 const iso = (s: number) => new Date(T0 + s * 1000).toISOString();
@@ -124,7 +124,7 @@ describe("buildView", () => {
     assert.deepEqual(buildView(project(), plan(), live({ flow: null })).milestones[0].stages.beforeCommit, undefined);
     const paused = project();
     events(paused, [{ event: "approved", at: iso(0) }, { event: "stage-blocked", milestone: "M1", stage: "beforeCommit", title: "beforeCommit hook", text: "x exited 1", at: iso(1) }]);
-    assert.equal(buildView(paused, plan(), live({ flow })).now.sub, "Your flow's hook can only be passed: have the cause fixed, then Run");
+    assert.equal(buildView(paused, plan(), live({ flow })).now.sub, "Your flow's hook can only be passed: do what its message names, then Run");
     const fresh = buildView(project(), plan(), live({ flow }));
     assert.deepEqual(fresh.milestones[0].stages.beforeCommit, { status: "none", note: "" });
   });
@@ -294,4 +294,21 @@ describe("buildView with several milestones in flight (graph runs, issue #2)", (
 
 test("the stage templates: review and end to end block the commit, security only reports (#54)", () => {
   assert.deepEqual(Object.values(STAGE_TEMPLATES).map((s) => [s.id, s.blocking]), [["review", true], ["e2e", true], ["security", false]]);
+});
+
+test("#94 buildResult: the Result pane of a milestone's Build stage shows the sessions of the approval in force, not an earlier M1's", () => {
+  const since = T0 + 100_000;
+  const recs = [
+    rec({ id: "old", step: "money-module", started: T0, ended: T0 + 5, verdict: "done", summary: "the old task's worker text" }),
+    rec({ id: "a", step: "json-output", started: since, ended: since + 5, verdict: "done", summary: "  wrote the flag\n" }),
+    rec({ id: "a", step: "json-output", started: since, ended: since + 9, verdict: "done", summary: "wrote the flag, and its test" }),   // the same session, saved again
+    rec({ id: "b", step: "json-output", rework: 2, started: since + 10, ended: since + 20 }),
+    rec({ id: "c", label: "main session", started: since + 30 }),
+    rec({ id: "other", milestone: "M2", started: since }), rec({ id: "rev", stage: "review", started: since }),
+  ];
+  assert.equal(buildResult(recs, "M1", since), "json-output: done\nwrote the flag, and its test\n\njson-output · rework 2: ended\n\n\nmain session: running\n");
+  assert.doesNotMatch(buildResult(recs, "M1", since), /old task/);
+  assert.match(buildResult(recs, "M1", 0), /^money-module: done\nthe old task's worker text\n\njson-output: done/, "without an approval on record every session counts");
+  assert.equal(buildResult(recs, "M3", since), "No session has worked on this milestone yet.");
+  assert.equal(buildResult([recs[0]], "M1", since), "No session has worked on this milestone yet.", "only an earlier approval worked on an M1");
 });

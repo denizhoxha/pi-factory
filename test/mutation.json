@@ -28,7 +28,8 @@
     },
     "build.ts": {
       "tests": [
-        "test/unit/build.test.ts"
+        "test/unit/build.test.ts",
+        "test/unit/signoff.test.ts"
       ],
       "score": 86
     },
@@ -61,7 +62,9 @@
         "test/unit/flows.test.ts",
         "test/unit/flow-keys.test.ts",
         "test/unit/flow-choice.test.ts",
-        "test/unit/packs.test.ts"
+        "test/unit/packs.test.ts",
+        "test/unit/publish.test.ts",
+        "test/unit/signoff.test.ts"
       ],
       "score": 100
     }

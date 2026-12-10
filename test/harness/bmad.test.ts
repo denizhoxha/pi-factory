@@ -3,7 +3,7 @@
 // Run: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cpSync, existsSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import "./setup.ts";
 import { project, write } from "../helpers.ts";
@@ -40,7 +40,11 @@ test("J3: planning with bmad@7.2.1, from BMad's questions to an approved plan th
   await f.factory("next", c);
   assert.match(lastNote(f), /DECISIONS\.md does not exist yet/, "the interview's engine check still applies");
   write(dir, { "factory/draft/DECISIONS.md": DECISIONS });
+  // #107: the pack names _bmad-output/ for Clarify, so the brief it writes is accepted with Clarify (and with the decisions).
+  write(dir, { "_bmad-output/initiative-tiny-shop/brief.md": "# Brief\nA cart pricing tool.\n" });
+  assert.equal(await call("write", { path: "_bmad-output/initiative-tiny-shop/brief.md" }), undefined, "nothing is locked while planning");
   await f.factory("next", c);
+  assert.deepEqual(Object.keys(planning(dir).accepted).sort(), ["_bmad-output/initiative-tiny-shop/brief.md", "factory/draft/DECISIONS.md"]);
 
   // Architecture: the architect's skill; the stage needs an arch….md.
   assert.match(f.sent.at(-1)!.text, /^# Planning with BMad: Architecture[\s\S]*--- Skill: tools\/flow\/bmad\/skills\/bmad-agent-architect\n/);
@@ -107,6 +111,26 @@ test("J3: planning with bmad@7.2.1, from BMad's questions to an approved plan th
   await f.factory("approve", f.ctx(dir, { hasUI: true }));
   const approved = Object.keys(json(dir, "factory/approvals.json").files);
   for (const p of ["tools/flow/bmad/import.mjs", "tools/flow/bmad/flow.json", "tools/flow/bmad/skills/bmad-agent-po/SKILL.md", "factory/flow.resolved.json"]) assert.ok(approved.includes(p), p);
+  // #107: the documents the flow's stages wrote outside factory/ are the source of the contract: approved and locked with the rest.
+  assert.deepEqual(json(dir, "factory/approvals.json").docs, ["_bmad-output/**"]);
+  assert.ok(approved.includes(story) && approved.includes("_bmad-output/initiative-tiny-shop/brief.md"), "every BMad document is hashed");
+  const ev = events(dir, "approved").at(-1)!;
+  assert.equal(ev.documents, approved.filter((p) => !p.startsWith("tools/flow/bmad/")).length, "and counted among the documents the person approved");
+  assert.match((await call("write", { path: story })).reason, /locked/);
+  assert.match((await call("bash", { command: "rm -rf _bmad-output" })).reason, /may modify locked files \(_bmad-output\)/);
+  assert.equal(await call("bash", { command: "cat _bmad-output/initiative-tiny-shop/brief.md" }), undefined, "reading stays free");
+  write(dir, { [story]: keep + "\nchanged after approval\n" });
+  await f.factory("run", c);
+  assert.match(lastNote(f), new RegExp(`cannot run\\. approvals: ${story.replace(/[.]/g, "\\.")}: changed after approval`));
+  write(dir, { [story]: keep });
+  await f.factory("status", c);
+  assert.match(lastNote(f), /^approvals: ok/);
+  // An approval given before these documents were covered names none, and is still valid: nothing is "added after approval".
+  const old = json(dir, "factory/approvals.json"); delete old.docs; for (const k of Object.keys(old.files)) if (k.startsWith("_bmad-output/")) delete old.files[k];
+  writeFileSync(join(dir, "factory/approvals.json"), JSON.stringify(old, null, 1) + "\n");
+  await f.factory("status", c);
+  assert.match(lastNote(f), /^approvals: ok/);
+  assert.equal(await call("write", { path: story }), undefined, "and it does not lock what it did not cover");
   // The build gets no BMad skill: only the advisory review stage the pack adds names one.
   const build = json(dir, "factory/flow.resolved.json").pipeline.add;
   assert.deepEqual(build.map((s: any) => [s.id, s.blocking, s.skills]), [["bmad-review", false, ["tools/flow/bmad/skills/bmad-code-review"]]]);

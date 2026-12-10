@@ -7,18 +7,25 @@
 //   adapt/     /factory adapt (#50) on BMad docs and a company's way of shipping, waiting for approval
 //   bmad/      planning with the shipped bmad@7.2.1 pack (#49), at the Stories stage, with BMad's sample stories
 //   pack/      a company pack fetched from a git tag named in flowSources (#51), on top of bmad@7.2.1
-// Usage: node --experimental-strip-types scripts/sample-flow.mjs   (then scripts/flow-shots.mjs)
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+//   signoff/   a flow with sign-offs (#113): the plan waits for the architect, M1 is delivered with the security engineer's
+//              answer, M2 waits for it. Its window/ folder holds what the harness sent the window at three moments
+//   pinned/    /factory adapt, approved and pinned (#110, #111). Its window/ folder holds what the harness sent the window
+//              with the publish rehearsal, and in the same project without factory/adapt/, where the Flow list asks
+// Usage: node --experimental-strip-types scripts/sample-flow.mjs [name…]   (then scripts/flow-shots.mjs)
+//   With names, only those samples are made again: node scripts/sample-flow.mjs signoff pinned
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const F = join(dirname(fileURLToPath(import.meta.url)), '..');
 process.env.PI_FACTORY_DB = join(mkdtempSync(join(tmpdir(), 'pf-db-')), 'metrics.db');   // never the machine's own metrics store
+process.env.PI_FACTORY_HOME = mkdtempSync(join(tmpdir(), 'pf-home-'));   // nor the person's own settings (#110)
 const { project, write, starter, CONTRACT } = await import(`${F}/test/helpers.ts`);
-const { loadHarness, useFakeWorker } = await import(`${F}/test/harness/fake-pi.ts`);
+const { loadHarness, openWindow, useFakeWorker } = await import(`${F}/test/harness/fake-pi.ts`);
 const { startFlow, RESOLVED } = await import(`${F}/flow.ts`);
 const OUT = join(F, 'scripts/sample-flow');
+const only = process.argv.slice(2); const want = (name) => !only.length || only.includes(name);
 
 // ACME's flow: its own interview and privacy skill, a contract check, a budget check before the plan is accepted, a licence
 // check before every delivery commit, a chat notice when a milestone is delivered, and a secret scan in every milestone.
@@ -51,10 +58,31 @@ const keep = (dir, name, paths) => {
     try { writeFileSync(join(out, p), readFileSync(join(out, p), 'utf8').split(dir).join('.')); } catch { /* not there */ }
   }
 };
+// Nothing of the machine a sample was made on belongs in it: the temporary folder is written as `as`, the OS user as "you".
+// The metrics store and the settings folder of this script are temporary ones; they are written as the places a person has them.
+const scrub = (text, dir, as) => text.split(realpathSync(dir)).join(as).split(dir).join(as).split(process.env.PI_FACTORY_DB).join('~/.pi-factory/metrics.db')
+  .split(process.env.PI_FACTORY_HOME).join('~/.pi-factory').split(userInfo().username).join('you');
+const scrubFiles = (at, dir, as) => {
+  for (const n of readdirSync(at)) {
+    const p = join(at, n); if (statSync(p).isDirectory()) { scrubFiles(p, dir, as); continue; }
+    const text = readFileSync(p, 'utf8'); const clean = scrub(text, dir, as); if (clean !== text) writeFileSync(p, clean);
+  }
+};
+/** What the harness sent the window at one moment (the messages `window.__factory` receives), kept for scripts/flow-shots.mjs. */
+// It is written by writeWindows, after keep() has made the sample's folder anew.
+const moments = [];
+const keepWindow = (...a) => moments.push(a);
+const writeWindows = () => { for (const a of moments.splice(0)) writeWindow(...a); };
+const writeWindow = (name, moment, msgs, dir, as) => {
+  const text = scrub(JSON.stringify(msgs, null, 1), dir, as);
+  const left = text.match(/\/(Users|home|var\/folders|private|tmp)\/[^"\\ ]*/);
+  if (left) throw new Error(`${name}/window/${moment}.json still names a folder of this machine: ${left[0]}`);
+  mkdirSync(join(OUT, name, 'window'), { recursive: true }); writeFileSync(join(OUT, name, 'window', `${moment}.json`), text + '\n');
+};
 const IDEA = 'A small expense tracker: add an expense, list them, and total a month.';
 
 // 1. Planning, up to the contract.
-{
+if (want('planning')) {
   const dir = project(company);
   const f = await loadHarness(); const c = f.ctx(dir);
   await f.factory(`new --product ${IDEA}`, c);
@@ -67,7 +95,7 @@ const IDEA = 'A small expense tracker: add an expense, list them, and total a mo
 }
 
 // 2. A build under the company flow.
-{
+if (want('build')) {
   const gate = (file, want) => `import { readFileSync, existsSync } from "node:fs";\nconst ok = existsSync("${file}") && readFileSync("${file}", "utf8").includes(${JSON.stringify(want)}); console.log(ok ? "✓ ${file}" : "FAIL ${file}"); process.exit(ok ? 0 : 1);\n`;
   const M = [['M1', 'Add and list expenses', 'src/expenses.js', 'export const add'], ['M2', 'Total a month', 'src/total.js', 'export const total']];
   const plan = {
@@ -95,7 +123,7 @@ const IDEA = 'A small expense tracker: add an expense, list them, and total a mo
 }
 
 // 3. A flow that leaves out the test check.
-{
+if (want('refused')) {
   const std = JSON.parse(readFileSync(join(F, 'flows/standard/flow.json'), 'utf8'));
   const dir = project({ 'factory/flow.json': JSON.stringify({ title: 'Lean', stages: std.stages.filter((s) => s.id !== 'testcheck') }, null, 2) + '\n' });
   const f = await loadHarness();
@@ -105,7 +133,7 @@ const IDEA = 'A small expense tracker: add an expense, list them, and total a mo
 }
 
 // 4. AI adapt (#50): the scripted model maps BMad and Acme's way of shipping; the engine checks the mapping and the pack.
-{
+if (want('adapt')) {
   const { MAPPING_BMAD, packFiles, under } = await import(`${F}/test/fixtures/adapt/sample.ts`);
   const dir = project({ 'docs/bmad-method.md': readFileSync(join(F, 'test/fixtures/adapt/bmad-method.md'), 'utf8'), 'docs/how-we-ship.md': readFileSync(join(F, 'test/fixtures/adapt/how-we-ship.md'), 'utf8') });
   useFakeWorker([{ match: '^You are mapping a way of working', text: MAPPING_BMAD },
@@ -116,7 +144,7 @@ const IDEA = 'A small expense tracker: add an expense, list them, and total a mo
   keep(dir, 'adapt', ['factory']);
 }
 // 5. The BMad pack (#49): Clarify and Architecture accepted, the product owner's stories pass the import check.
-{
+if (want('bmad')) {
   const shop = join(F, 'flows/bmad/examples/shop/in');
   const dir = project({});
   cpSync(join(shop, '_bmad-output'), join(dir, '_bmad-output'), { recursive: true });
@@ -131,7 +159,7 @@ const IDEA = 'A small expense tracker: add an expense, list them, and total a mo
 }
 
 // 6. A company pack from git (#51): the project names acme-bmad@1.0.0 and where it comes from; acme-bmad extends bmad@7.2.1.
-{
+if (want('pack')) {
   const { packFiles } = await import(`${F}/test/fixtures/adapt/sample.ts`);
   const dir = project({ 'factory/flow.json': JSON.stringify({ extends: 'acme-bmad@1.0.0', flowSources: { 'acme-bmad': 'git:../acme-factory-packs#v1.0.0' } }, null, 2) + '\n' });
   const repo = join(dir, '..', 'acme-factory-packs'); rmSync(repo, { recursive: true, force: true }); mkdirSync(repo, { recursive: true });
@@ -145,5 +173,81 @@ const IDEA = 'A small expense tracker: add an expense, list them, and total a mo
   // The copy of bmad@7.2.1 is the shipped pack, byte for byte: its vendored skills are left out of the sample to keep it small.
   rmSync(join(OUT, 'pack/tools/flow/bmad/skills'), { recursive: true, force: true });
   rmSync(repo, { recursive: true, force: true });
+}
+
+// 7. Sign-offs (#113): ACME's flow asks the architect before the plan is approved, the security engineer before each
+// milestone is committed, and the product owner before the run is done. The answers are given as the window sends them.
+if (want('signoff')) {
+  const gate = (file, want) => `import { readFileSync, existsSync } from "node:fs";\nconst ok = existsSync("${file}") && readFileSync("${file}", "utf8").includes(${JSON.stringify(want)}); console.log(ok ? "✓ ${file}" : "FAIL ${file}"); process.exit(ok ? 0 : 1);\n`;
+  const M = [['M1', 'Add and list expenses', 'src/expenses.js', 'export const add'], ['M2', 'Total a month', 'src/total.js', 'export const total']];
+  const flow = { extends: 'standard@1.0.0', title: 'ACME delivery', signoffs: [
+    { id: 'architecture', title: 'Architecture sign-off', when: 'planning', role: 'architect' },
+    { id: 'security-review', title: 'Security review', when: 'milestone', role: 'security engineer', fields: [{ id: 'reviewer', label: 'Reviewer', required: true }, { id: 'ticket', label: 'Ticket' }] },
+    { id: 'po-validation', title: 'Product owner validation', when: 'run', role: 'product owner' },
+  ] };
+  const plan = {
+    name: 'Expenses', contract: 'factory/CONTRACT.md', flow: 'factory/flow.json',
+    approved: ['factory/CONTRACT.md', 'factory/plan.json', 'factory/acceptance/**', 'tools/**'], locked: ['factory/**', 'tools/**'],
+    maxAttempts: 2, parallel: 2, budget: { minutes: 15, tokens: 30000, turns: 40, maxOverruns: 2 }, cap: { runTokens: 300000 }, ...starter(), tryout: { kind: 'none' },
+    pipeline: [{ id: 'lint', title: 'Lint', kind: 'command', run: 'node --check src/*.js', blocking: true }, { id: 'review', title: 'Review', kind: 'agent', prompt: 'review.md', blocking: true }],
+    milestones: M.map(([id, goal, file]) => ({ id, goal, gate: `node factory/acceptance/${id.toLowerCase()}.test.mjs`, steps: [{ id: file.split('/').pop().replace('.js', ''), goal, files: [file] }] })),
+    humanGates: ['the totals read well'],
+  };
+  // The two model names are made up: they show how the Metrics tab splits the numbers (#105). The sessions are the scripted fake pi.
+  const dir = project({ 'factory/flow.json': JSON.stringify(flow, null, 2) + '\n', 'factory/plan.json': JSON.stringify(plan, null, 2) + '\n', 'factory/CONTRACT.md': CONTRACT.replace('# Contract', '# Contract: expense tracker'),
+    'factory/settings.json': JSON.stringify({ models: { worker: 'example/coder-small', reviewer: 'example/reviewer-large' } }, null, 1) + '\n',
+    ...Object.fromEntries(M.map(([id, , file, want]) => [`factory/acceptance/${id.toLowerCase()}.test.mjs`, gate(file, want)])), 'tools/lint.mjs': 'process.exit(0);\n' });
+  writeFileSync(join(dir, RESOLVED), JSON.stringify(startFlow(dir, 'new').flow, null, 1) + '\n');
+  useFakeWorker([
+    { match: '^Step M1/', write: { 'src/expenses.js': '// Expenses are kept as a list; amounts are cents.\nexport const add = (list, e) => [...list, e];\nexport const list = (all, month) => all.filter((e) => e.month === month);\n' }, text: 'DONE: wrote src/expenses.js', tokens: 1900, sleepMs: 800 },
+    { match: '^Step M2/', write: { 'src/total.js': '// The total of a month, in cents.\nexport const total = (list) => list.reduce((a, e) => a + e.cents, 0);\n' }, text: 'DONE: wrote src/total.js', tokens: 1500, sleepMs: 800 },
+    { match: '^You are the reviewer', text: 'NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it.\nOK', tokens: 600, sleepMs: 600 },
+  ], dir);
+  const AS = '~/code/expenses';
+  const f = await loadHarness(); const win = await openWindow(f, dir);
+  // The plan waits for the architect: the Approval tab, with the card above the button.
+  await win.msg({ type: 'approval' });
+  keepWindow('signoff', 'approval', [{ state: win.state() }, { approval: win.pushed().findLast((m) => m.approval).approval }], dir, AS);
+  await win.msg({ type: 'signoff', id: 'architecture', decision: 'approve', fields: {}, note: 'One process, one JSON file. Fine for this size.' });
+  await f.factory('approve', win.ctx);
+  await f.factory('run', win.ctx);
+  // M1 waits for the security engineer; with the answer it is committed, and M2 is built and waits in its turn.
+  await win.msg({ type: 'signoff', id: 'security-review', milestone: 'M1', decision: 'approve', fields: { reviewer: 'Ana Ruiz', ticket: 'SEC-41' }, note: 'Read the changes. No personal data is stored.' });
+  await new Promise((r) => setTimeout(r, 500));
+  await win.msg({ type: 'metrics', scope: 'project' });
+  const build = [{ state: win.state() }];
+  for (const [milestone, stage] of [['M2', 'build'], ['M2', 'gate'], ['M2', 'review'], ['M1', 'signoff']]) { await win.msg({ type: 'evidence', milestone, stage }); build.push({ evidence: win.pushed().at(-1).evidence }); }
+  keepWindow('signoff', 'build', build, dir, AS);
+  keepWindow('signoff', 'metrics', [{ state: win.state() }, { metrics: win.pushed().findLast((m) => m.metrics).metrics }], dir, AS);
+  console.log('signoff:', f.notes.at(-1)?.text.split('\n')[0]);
+  win.close();
+  keep(dir, 'signoff', ['factory', 'src']);
+  writeWindows();
+  scrubFiles(join(OUT, 'signoff'), dir, AS);
+}
+
+// 8. An adapted pack, pinned (#110, #111): the scripted model of sample 4, then a person's approval. The window is asked to
+// rehearse publishing it. The second moment is the same project as a colleague's clone has it: tools/flow/ with the pack,
+// without the adapt run's working folder, so the Start tab only asks which flow to plan with.
+if (want('pinned')) {
+  const { MAPPING_BMAD, packFiles, under } = await import(`${F}/test/fixtures/adapt/sample.ts`);
+  const dir = project({ 'docs/bmad-method.md': readFileSync(join(F, 'test/fixtures/adapt/bmad-method.md'), 'utf8'), 'docs/how-we-ship.md': readFileSync(join(F, 'test/fixtures/adapt/how-we-ship.md'), 'utf8') });
+  useFakeWorker([{ match: '^You are mapping a way of working', text: MAPPING_BMAD },
+    { match: '^You are writing the flow pack', write: under('factory/adapt/pack/acme-bmad', packFiles('acme-bmad', 'bmad@7.2.1')), text: 'DONE' }], dir);
+  const AS = '~/code/shop';
+  const f = await loadHarness(); const win = await openWindow(f, dir);
+  await f.factory('adapt acme-bmad docs/bmad-method.md docs/how-we-ship.md', win.ctx);
+  await f.factory('adapt approve', win.ctx);
+  await win.msg({ type: 'adapt-publish', target: 'github.com/acme/factory-packs', go: false });
+  keepWindow('pinned', 'publish', [{ state: win.state() }, { adaptPublish: win.pushed().findLast((m) => m.adaptPublish).adaptPublish }], dir, AS);
+  console.log('pinned:', f.notes.at(-1)?.text.split('\n')[0]);
+  keep(dir, 'pinned', ['factory', 'tools', 'docs']);
+  rmSync(join(OUT, 'pinned/tools/flow/bmad/skills'), { recursive: true, force: true });   // the shipped pack's vendored skills, as in pack/
+  rmSync(join(dir, 'factory/adapt'), { recursive: true, force: true });
+  await f.factory('ui', win.ctx);
+  keepWindow('pinned', 'start', [{ state: win.state() }], dir, AS);
+  win.close();
+  writeWindows();
+  scrubFiles(join(OUT, 'pinned'), dir, AS);
 }
 process.exit(0);

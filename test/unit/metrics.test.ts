@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { analyze, family, signalsText } from "../../metrics.ts";
+import { analyze, family, modelOf, signalsText } from "../../metrics.ts";
 
 test("family groups commands so repeats show up", () => {
   const cases: [string, string][] = [
@@ -162,4 +162,43 @@ test("signalsText lists the totals, the signals and the commands", () => {
   assert.match(signalsText(analyze([])), /\(none above the thresholds\)/);
   const many = analyze([assistant([], { output: 2_000_000, cacheRead: 12_000_000 })]);
   assert.match(signalsText(many), /2\.00M output tokens .* 12\.0M tokens of context sent/);
+});
+
+test("modelOf names the model of a turn: the message's own, else the session's record, else unknown (#105)", () => {
+  assert.equal(modelOf({ type: "message", message: { role: "assistant", provider: "p", model: "m" } }), "p/m");
+  assert.equal(modelOf({ type: "message", message: { role: "assistant", model: "m" }, __model: "rec/x" }), "m");
+  assert.equal(modelOf({ type: "message", message: { role: "assistant" }, __model: "rec/x" }), "rec/x");
+  assert.equal(modelOf({ type: "message", message: { role: "assistant" } }), "unknown");
+  assert.equal(modelOf({ type: "message" }), "unknown");
+});
+
+test("analyze splits turns, tokens, cost and time by model, and names the models of each phase (#105)", () => {
+  clock = Date.parse("2026-01-01T00:00:00Z");
+  const by = (provider: string, model: string) => ({ provider, model });
+  const turn = (who: any, usage: any, extra: any = {}) => { const e: any = assistant([], usage, extra); Object.assign(e.message, who); return e; };
+  const entries = [
+    // a main session that changes its model half way: it waits 2 s for its first turn (big), and ends on small
+    { ...user("# Planning stage 1 of 5: Contract\nGo"), __s: "main:1" },
+    { ...user("more"), __s: "main:1" },
+    { ...turn(by("acme", "big"), { input: 10, cacheRead: 5, output: 100, cost: { total: 0.5 } }), __s: "main:1" },
+    { ...user("again"), __s: "main:1" },
+    { ...turn(by("acme", "big"), { output: 50 }), __s: "main:1" },
+    { ...turn(by("acme", "small"), { output: 7 }), __s: "main:1" },
+    // workers whose logs name no model: the record's model is used; the same phase name twice is merged
+    { ...turn({}, { output: 20 }, { __model: "local/qwen" }), __s: "w:1", __label: "Workers: M1" },
+    { ...turn({}, { output: 30 }, { __model: "local/qwen" }), __s: "w:2", __label: "Workers: M1" },
+    // nothing names a model
+    { ...turn({}, { output: 1 }), __s: "w:3", __label: "Checker" },
+  ];
+  const a = analyze(entries as any);
+  assert.deepEqual(a.models.map((m) => [m.model, m.sessions, m.turns, m.output]), [["acme/big", 1, 2, 150], ["local/qwen", 2, 2, 50], ["acme/small", 1, 1, 7], ["unknown", 1, 1, 1]], "most output first");
+  const big = a.models[0];
+  assert.deepEqual([big.input, big.cost], [15, 0.5]);
+  assert.equal(big.wallMs, 4000, "the wait before a session's first turn, its turns, and the human's message between them");
+  assert.equal(a.models[2].wallMs, 1000);
+  assert.equal(a.models.reduce((n, m) => n + m.wallMs, 0), a.totals.wallMs, "every second of a session belongs to one model");
+  assert.deepEqual(a.phases.map((p) => [p.name, p.models]), [["Planning: Contract", ["acme/big", "acme/small"]], ["Workers: M1", ["local/qwen"]], ["Checker", ["unknown"]]]);
+  assert.match(signalsText(a), /\nModels that did the work: acme\/big \(2 turns, 150 output tokens\), local\/qwen \(2 turns, 50 output tokens\), acme\/small \(1 turns, 7 output tokens\), unknown \(1 turns, 1 output tokens\)\.\n/);
+  assert.match(signalsText(analyze([])), /Models that did the work: none recorded\./);
+  assert.deepEqual(analyze([]).models, []);
 });

@@ -169,3 +169,12 @@ test("a pack an earlier plan was made with is used again without asking", async 
   assert.deepEqual([json(dir, "factory/planning.json").stage, json(dir, "factory/planning.json").flow], ["prd", "sdlc@1.0.0"]);
   assert.equal(existsSync(join(dir, PROJECT_FLOW)), false, "nobody named a flow now, so nothing new is remembered");
 });
+
+test("/factory signoff while planning has no plan yet says when the sign-offs are asked, not that the project is missing (#113)", async () => {
+  const dir = project(sdlc());
+  const f = await loadHarness(); const c = f.ctx(dir);
+  await f.factory("new --flow sdlc@1.0.0 a tip calculator", c);
+  await f.factory("signoff", c);
+  assert.match(lastNote(f), /no sign-off is waiting yet\. The flow's planning sign-offs are asked once the plan is written, at the Approve stage/);
+  assert.doesNotMatch(lastNote(f), /Start with \/factory new/);
+});

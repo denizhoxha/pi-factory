@@ -47,12 +47,17 @@
   <tr><td><b>R5</b> Sessions get only what the plan allows</td><td>Workers start without your installed skills and extensions, and get only what the approved plan names.</td></tr>
   <tr><td><b>R6</b> A step writes only its files</td><td>Each worker may write only the files of its step and run only allowed commands. Anything else is refused with a reason, or put back.</td></tr>
   <tr><td><b>R7</b> Nothing is committed while red</td><td>A milestone is committed only when its gate and every blocking review are green. Budgets and a hard cap stop the spending.</td></tr>
-  <tr><td><b>R8</b> A person approves and accepts</td><td>Approvals, answers, waived findings and raised limits go into a log file in the project, next to every gate result.</td></tr>
+  <tr><td><b>R8</b> A person approves and accepts</td><td>A person approves the plan and judges the result. Where your flow asks for a sign-off, a person gives it in the window and the harness records who answered. Approvals, answers, waived findings and raised limits go into a log file in the project.</td></tr>
 </table>
 <p>No flow, pack or hook can switch a rule off. <a href="how-it-works.html#rules">More on the rules</a></p>
 
 <h2>Your company's way of shipping, on top</h2>
-<p>The planning stages are data, not code. A project adds its own checks, stages, hooks and build stages in <code>factory/flow.json</code>; a company shares them across projects as a <b>pack</b> pinned to a git tag. pi-factory ships a pack for the <a href="https://github.com/bmad-code-org/BMAD-METHOD">BMad Method</a>, so BMad's analyst, architect and product owner do the asking while the factory keeps the proof, and <code>/factory adapt</code> drafts a pack from a framework's documentation and your own description of how you ship, for you to approve. Everything a flow adds can only make the factory stricter. <a href="writing-flows.html">Writing a flow</a> · <a href="adapt.html">Adapt, step by step</a></p>
+<p>The planning stages are data, not code. A project adds its own checks, stages, hooks, build stages and <a href="writing-flows.html#signoffs">sign-offs</a> in <code>factory/flow.json</code>; a company shares them across projects as a <b>pack</b> pinned to a git tag. pi-factory ships a pack for the <a href="https://github.com/bmad-code-org/BMAD-METHOD">BMad Method</a>, so BMad's analyst, architect and product owner do the asking while the factory keeps the proof. Everything a flow adds can only make the factory stricter. <a href="writing-flows.html">Writing a flow</a></p>
+<p>Two kinds of people meet a flow:</p>
+<ul>
+  <li><b>One person per company adapts.</b> <code>/factory adapt</code>, or the <b>Adapt…</b> button in the window, lets a model draft a pack from a framework's documentation and your own description of how you ship. Code checks it, you approve it, and <code>/factory adapt publish</code> puts it in a git repository. <a href="adapt.html">Adapt, step by step</a></li>
+  <li><b>Everyone else installs.</b> One command says where the pack is. After that the pack is in the <b>Flow</b> list of the Start tab in every project, and each project keeps its own pinned copy. <a href="adapt.html#install">Install a pack</a></li>
+</ul>
 </div>
 <figure>
   <img src="img/21-pack-chain.png" alt="The planning panel with the chain factory/flow.json, acme-bmad@1.0.0, bmad@7.2.1, standard@1.0.0 and the list of the 17 changes the chain makes to the standard flow." width="2880" height="1800">

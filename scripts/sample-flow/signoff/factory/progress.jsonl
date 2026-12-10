@@ -1,0 +1,25 @@
+{"at":"2026-12-10T18:03:16.331Z","event":"signoff","signoff":"architecture","title":"Architecture sign-off","when":"planning","decision":"approve","user":"you","note":"One process, one JSON file. Fine for this size.","by":"human"}
+{"at":"2026-12-10T18:03:16.337Z","event":"approved","files":7,"documents":7,"pinned":{},"bundles":[],"revision":1}
+{"at":"2026-12-10T18:03:16.349Z","event":"run"}
+{"at":"2026-12-10T18:03:16.430Z","event":"git","on":true,"branch":"factory/expenses","base":"master","commit":"2367239"}
+{"at":"2026-12-10T18:03:16.480Z","event":"gate","milestone":"M1","pass":false,"ms":48,"by":"harness-scan","out":"FAIL src/expenses.js"}
+{"at":"2026-12-10T18:03:16.502Z","event":"fanout","milestone":"M1","steps":1,"waves":[["expenses"]],"derived":[]}
+{"at":"2026-12-10T18:03:17.498Z","event":"worker","milestone":"M1","step":"expenses","verdict":"done","rework":false,"code":0,"turns":2,"tokensOut":1905,"ms":857,"session":"d96dbca6-f179-45e7-933f-6703268bdb0e","summary":"DONE: wrote src/expenses.js"}
+{"at":"2026-12-10T18:03:17.550Z","event":"gate","milestone":"M1","pass":true,"ms":50,"by":"harness-scan","out":"✓ src/expenses.js"}
+{"at":"2026-12-10T18:03:17.618Z","event":"stage","milestone":"M1","stage":"lint","title":"Lint","pass":true,"attempt":1,"blocking":true}
+{"at":"2026-12-10T18:03:19.010Z","event":"stage","milestone":"M1","stage":"review","title":"Review","pass":true,"mustFix":0,"found":0,"notes":1,"attempt":1,"blocking":true}
+{"at":"2026-12-10T18:03:19.086Z","event":"signoff-needed","signoff":"security-review","title":"Security review","role":"security engineer","milestone":"M1","when":"milestone","shown":{"commit":"99e12b7","diff":"39067453a425d6cff1e0af5dc24c71e811d5c96f0441d8631b8c04b5d9f15958","files":{"factory/evidence/M1/lint.txt":"d9e100427502cc7a4d1c60610dfed1e08dc237162ab73ed62fbb349efddef113","factory/evidence/M1/review.txt":"07eddea2eefb87d1950905a7e3628c5aadb2d22427648980cde646376832c795"}}}
+{"at":"2026-12-10T18:03:19.088Z","event":"stop","reason":"M1: the sign-off \"Security review\" (security engineer) is needed. Answer it in the window, or with /factory signoff security-review@M1 approve|reject [note]","turns":0,"tokensIn":0,"tokensOut":3105}
+{"at":"2026-12-10T18:03:19.094Z","event":"signoff","signoff":"security-review","title":"Security review","milestone":"M1","when":"milestone","decision":"approve","user":"you","note":"Read the changes. No personal data is stored.","by":"human"}
+{"at":"2026-12-10T18:03:19.133Z","event":"run"}
+{"at":"2026-12-10T18:03:19.201Z","event":"git","on":true,"branch":"factory/expenses","base":"master","commit":"15a0f82"}
+{"at":"2026-12-10T18:03:19.251Z","event":"gate","milestone":"M1","pass":true,"ms":48,"by":"harness-scan","out":"✓ src/expenses.js"}
+{"at":"2026-12-10T18:03:19.313Z","event":"delivered","milestone":"M1","commit":"5c524e8","branch":"factory/expenses"}
+{"at":"2026-12-10T18:03:19.371Z","event":"gate","milestone":"M2","pass":false,"ms":56,"by":"harness-scan","out":"FAIL src/total.js"}
+{"at":"2026-12-10T18:03:19.397Z","event":"fanout","milestone":"M2","steps":1,"waves":[["total"]],"derived":[]}
+{"at":"2026-12-10T18:03:20.406Z","event":"worker","milestone":"M2","step":"total","verdict":"done","rework":false,"code":0,"turns":2,"tokensOut":1505,"ms":866,"session":"e44cc1fd-bd4a-4476-807f-b1e27609cd00","summary":"DONE: wrote src/total.js"}
+{"at":"2026-12-10T18:03:20.456Z","event":"gate","milestone":"M2","pass":true,"ms":48,"by":"harness-scan","out":"✓ src/total.js"}
+{"at":"2026-12-10T18:03:20.520Z","event":"stage","milestone":"M2","stage":"lint","title":"Lint","pass":true,"attempt":1,"blocking":true}
+{"at":"2026-12-10T18:03:21.893Z","event":"stage","milestone":"M2","stage":"review","title":"Review","pass":true,"mustFix":0,"found":0,"notes":1,"attempt":1,"blocking":true}
+{"at":"2026-12-10T18:03:21.963Z","event":"signoff-needed","signoff":"security-review","title":"Security review","role":"security engineer","milestone":"M2","when":"milestone","shown":{"commit":"6e466c1","diff":"ae1c635fad8e66cf07b1f23a1e25bf1d46babe958d69d4cfc6fd2697d508bc8e","files":{"factory/evidence/M2/lint.txt":"d9e100427502cc7a4d1c60610dfed1e08dc237162ab73ed62fbb349efddef113","factory/evidence/M2/review.txt":"07eddea2eefb87d1950905a7e3628c5aadb2d22427648980cde646376832c795"}}}
+{"at":"2026-12-10T18:03:21.965Z","event":"stop","reason":"M2: the sign-off \"Security review\" (security engineer) is needed. Answer it in the window, or with /factory signoff security-review@M2 approve|reject [note]","turns":0,"tokensIn":0,"tokensOut":5810}

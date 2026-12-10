@@ -55,7 +55,7 @@ pi "/factory ui"</code></pre>
 <pre><code>A 3D Rubik's cube in the browser: 12 move buttons, Shuffle, Auto Solve.</code></pre>
 <p>Then click <b>Full plan</b>. <b>Suggest a path</b> lets the harness propose one instead: a <i>light plan</i> for a change that fits in one sitting, a <i>full plan</i> for anything bigger. For a first run, take the full plan so you see every stage. The <b>Flow</b> list above the buttons says which flow the full plan runs; leave it on <b>New product · standard@1.0.0</b>.</p>
 <div class="see"><b>You should see</b>"planning · step 1 of 6: Interview" at the top, and in the left column Interview as the current stage with a line <b>5 more steps</b> under it (<b>show</b> lists them). pi starts to work in the Chat tab.</div>
-<p>The window has changed a little since the pictures on this page were taken: the row of tabs now runs across the whole window above both columns, and the left column folds the stages that are done or still to come into one line each.</p>
+<p>The pictures of the cube project on this page are older than today's window. Three things differ: the row of tabs now runs across the whole window above both columns, the left column folds the stages that are done or still to come into one line each, and the Start tab has the <b>Flow</b> list and an <b>Adapt…</b> card under the text box. The <a href="#flow">last section</a> shows today's Start tab.</p>
 </section>
 
 <section class="step">
@@ -123,6 +123,7 @@ pi "/factory ui"</code></pre>
   <tr><td>Review did not pass</td><td>A reviewer found something and the fixer could not repair it in its rounds. Send it back, or accept the findings and continue.</td></tr>
   <tr><td>The plan may be wrong</td><td>Several signs point at the plan rather than the work, for example workers that report blockers. Rework the plan, or go on.</td></tr>
   <tr><td>A limit was reached</td><td>The milestone's budget or the run's cap is used up. Grant more, or stop.</td></tr>
+  <tr><td>Your sign-off is needed</td><td>Only with a flow that declares <a href="writing-flows.html#signoffs">sign-offs</a>; the standard flow has none. A person must decide before the milestone is committed. Fill in the card on the Build tab, then <b>Approve</b>, or <b>Reject</b> with a reason.</td></tr>
 </table>
 <div class="see"><b>You should see</b>, at the end, a green banner: "Every milestone is delivered", with a <b>Try it</b> button.</div>
 </section>
@@ -136,7 +137,7 @@ pi "/factory ui"</code></pre>
 </figure>
 <p>If a check does not work, click <b>It does not work…</b>, describe what you saw, and hand it to pi from the box at the top. You can also let an agent try the product first; it answers each check with works, does not work, or could not judge.</p>
 <figure class="small">
-  <img src="img/09-product.png" alt="The finished Rubik's cube page." width="2200" height="1520">
+  <img src="img/09-product.png" alt="The finished product in a browser: a 3D Rubik's cube with twelve move buttons, Shuffle and Auto Solve." width="2200" height="1520">
   <figcaption>The product from the example run, opened from the Try it page.</figcaption>
 </figure>
 </section>
@@ -191,11 +192,23 @@ pi "/factory ui"</code></pre>
 </section>
 
 <h2 id="flow">Plan with BMad, or your company's flow</h2>
-<p>Everything above used pi-factory's standard flow. Two other ways to start:</p>
+<p>Everything above used pi-factory's standard flow. A flow is the list of planning stages with their checks, and it can be another one. Two other ways to start:</p>
 <ul>
   <li><b>The BMad Method.</b> <code>/factory new --flow bmad@7.2.1 &lt;idea&gt;</code> plans the BMad way: BMad's analyst and product manager clarify the idea, its architect writes the architecture, its product owner writes the stories, and a script imports them into the contract and the plan. From the contract on, the factory's own checks, tests, test check and approval apply. <a href="writing-flows.html#bmad">More on the BMad pack</a></li>
-  <li><b>Your company's flow.</b> Pick it in the <b>Flow</b> list on the Start tab, or name it with <code>--flow</code>. The factory remembers the choice in <code>factory/flow.json</code>, and a project that holds a flow in <code>tools/flow/</code> is asked before it is planned with the standard flow. A project with a <code>factory/flow.json</code> plans with it: your checks, stages, hooks and build stages on top of a shipped flow or a pack fetched from a git tag. The planning panel shows the chain and every change it makes. <a href="writing-flows.html">Writing a flow</a></li>
+  <li><b>Your company's flow.</b> Pick it in the <b>Flow</b> list on the Start tab, or name it with <code>--flow</code>. The factory remembers the choice in <code>factory/flow.json</code>, so you choose once per project. A project that holds a flow in <code>tools/flow/</code> is asked before it is planned with the standard flow. The planning panel shows the chain and every change the flow makes. <a href="writing-flows.html#choose">Choosing the flow</a></li>
 </ul>
+<figure>
+  <img src="img/29-flow-choice.png" alt="The Start tab of a project that holds a flow of its own. Under the text box with the idea, the Flow list shows Acme, acme-bmad@1.0.0, this project (tools/flow/). A line below says: This project holds the flow acme-bmad@1.0.0 in tools/flow/. Plan with it, or with the standard flow? It is selected; your choice is remembered for this project. Then the buttons Suggest a path, Light plan and Full plan, and the card Adapt the factory to how your team works with the button Adapt." width="2880" height="1800">
+  <figcaption><b>You should see</b>, in a project that holds a company flow, that flow selected in the <b>Flow</b> list, and a line that asks whether to plan with it. The list is closed in this picture; open, it also offers the standard flow. Rendered from a harness run on <code>scripts/sample-flow/pinned</code>.</figcaption>
+</figure>
+<p><b>Where a company flow comes from.</b> You do not write it for every project:</p>
+<ol>
+  <li><b>One person adapts.</b> The <b>Adapt…</b> button on the Start tab, or <code>/factory adapt &lt;pack id&gt; &lt;your description&gt;</code>, lets a model draft a pack from how your company ships. Code checks it against the eight rules, and that person approves it. <a href="adapt.html">Adapt, step by step</a></li>
+  <li><b>That person publishes it</b> to a git repository: <code>/factory adapt publish &lt;repository&gt; --push</code>. <a href="adapt.html#publish">Publish the pack</a></li>
+  <li><b>Everyone else installs it</b>, once per machine: <code>/factory flow add &lt;id&gt; git:&lt;repository&gt;#&lt;tag&gt;</code>. The pack is then in the <b>Flow</b> list of every project. <a href="adapt.html#install">Install it everywhere else</a></li>
+</ol>
+<p>A flow can also ask for <b>sign-offs</b>: a security review before each milestone is committed, a product owner's validation before the run is done. The run then pauses with a card, and a person answers it in the window. <a href="writing-flows.html#signoffs">Sign-offs</a></p>
+<p>With the BMad pack, planning looks like this:</p>
 <figure>
   <img src="img/20-bmad-planning.png" alt="The planning panel under bmad@7.2.1 at the Stories stage: nine stages, the stage card with the product owner's skill and the import check, and a green box." width="2880" height="1800">
   <figcaption><b>You should see</b>, with <code>--flow bmad@7.2.1</code>, nine stages on the left (<b>show</b> unfolds them) and the chain <code>bmad@7.2.1 → standard@1.0.0</code> under the idea.</figcaption>
@@ -226,5 +239,5 @@ pi "/factory ui"</code></pre>
   <li><a href="window.html">The window</a>: every tab and what it is for.</li>
   <li><a href="reference.html">Reference</a>: commands, the plan file, and the files the factory writes.</li>
   <li><a href="writing-flows.html">Writing a flow</a>: your company's checks, stages and hooks, packs and BMad.</li>
-  <li><a href="adapt.html">Adapt</a>: let a model draft a pack from how your company ships, then check and approve it.</li>
+  <li><a href="adapt.html">Adapt</a>: let a model draft a pack from how your company ships, check and approve it, publish it, and install it in other projects.</li>
 </ul>
