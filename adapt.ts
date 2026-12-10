@@ -338,7 +338,7 @@ export const keysText = () => [
   `- a check, a beforeAccept hook or a hook written as an object: ${COMMAND_KEYS.join(", ")} (or just the command as a string)`,
   `- "hooks": ${HOOK_KEYS.join(", ")}; "pipeline": add`,
   `- a build stage (an entry of "pipeline.add"): ${BUILD_STAGE_KEYS.join(", ")}`,
-  `"stages", "checks", "skills", "beforeAccept", "hooks.beforeCommit", every "hooks.on.<event>" and "pipeline.add" are lists.`,
+  `"stages", "checks", "skills", "beforeAccept", "hooks.beforeCommit", every "hooks.on.<event>" and "pipeline.add" are lists. A stage with "remove": true leaves out that stage of the flow it extends; only a stage that holds no rule can be left out, such as interview.`,
   "Every step the mapping lists under Covered must be carried by one of these: a stage, a check, a skill, a hook or a build stage. There is no other place to put it.",
 ].join("\n");
 /** The sources for a prompt: where each copy is, what it was read as (#108), and where it came from. */

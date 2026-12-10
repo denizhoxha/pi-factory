@@ -34,7 +34,7 @@ import { type Rec, type StageDef, STAGE_TEMPLATES, buildView, gatePassCount, hea
 import { flowView, layersFor, refusalView } from "./flowview.ts";
 import { mayWrite, restoreOutside, snapshot as guardTree } from "./treeguard.ts";
 import { adaptView, continueAdapt, fetchBlock, parseAdapt, pinAdapted, readAdapt, runAdapt, sourcesRead, type AdaptDeps, type AdaptState } from "./adapt.ts";
-import { type Command, type Flow, type FlowStage, HOOK_EVENTS, INSTALLED_FLOWS, MODE_FLOWS, PROJECT_FLOW, RESOLVED, cmd as asCommand, flowPipeline, projectFlow, projectRaw, startFlow, validateFlow } from "./flow.ts";
+import { type Command, type Flow, type FlowStage, HOOK_EVENTS, INSTALLED_FLOWS, MODE_FLOWS, PROJECT_FLOW, RESOLVED, askFlowText, cmd as asCommand, faultsWithFiles, flowBrief, flowFileOf, flowPick, flowPipeline, projectFlow, projectRaw, startFlow, validateFlow } from "./flow.ts";
 import { installPacks, testPacks } from "./packs.ts";
 import { type StageState, blockedBy, limiter, milestoneGraph, nextInLine, readyToStart, stageGraph, stagesReady } from "./graph.ts";
 
@@ -364,6 +364,8 @@ export default async function (pi: any) {
     hasPlan: !!plan, planning, tcStamp: tcStamp(), tcRuns: planning?.active && planning.stage === "testcheck" ? readEvents(root).filter((e) => e.event === "testcheck" && e.ok !== undefined).slice(-12).map((e) => ({ at: e.at, ok: !!e.ok, rate: e.rate || 0, mutants: e.mutants || 0, failing: e.failing || 0 })) : [], revision: readEvents(root).filter((e) => e.event === "approved").length, ideaDraft, gateWatch, triage, light: lightView(),
     build: plan ? buildView(root, plan, { running, current, working, agents, branch, gateWatch, mainId: session.id, awaiting, cap: capNow(), inFlight: [...inFlight], flow: existsSync(abs(RESOLVED)) ? projectFlow(root, modeNow()) : null }) : null,
     flowView: windowFlow(), flowRefused, adapt: adaptView(root), adapting,
+    // The flows this project can plan with, for the picker next to "Start planning" (#111), by planning mode.
+    flowPick: planning?.active ? null : { new: flowPick(root, "new", standardChosen()), change: flowPick(root, "change", standardChosen()) },
     pipelineEditable: !running, stageTemplates: Object.values(STAGE_TEMPLATES).map((t) => { const sc = t.kind === "command" ? (String(t.run || "").match(/\btools\/[\w./-]+/) || [])[0] : ""; return sc && !existsSync(abs(sc)) ? { ...t, missing: sc } : t; }), pipeline: plan ? pipelineNow() : [],
     agents: agents.filter((a) => a.role !== "main").slice(-12).map((a) => ({ ...a, task: undefined, seconds: Math.round(((a.ended || Date.now()) - a.started) / 1000) })), changed: changedSinceAccepted(), tests: testFiles(root), product: productFiles(),
     exists: Object.fromEntries(["factory/draft/DECISIONS.md", "factory/CONTRACT.md", "factory/plan.json", "factory/IMPROVEMENTS.md", DISCOVERY, TESTS, CHANGE].map((f) => [f, existsSync(abs(f))])), session, sessions: sessionList(), question: pending ? { id: pending.id, question: pending.question, options: pending.options, recommended: pending.recommended } : null, flow: plan ? flowPreview(plan) : null, bundles: plan ? bundleView(root, plan) : [], stages: projectFlow(root, modeNow()).stages.map((st) => ({ id: st.id, title: st.title, prompt: st.prompt })), flowRef: planning?.flow || plan?.flow || MODE_FLOWS[modeNow()], mode: modeNow(), repo: repoInfo ? { ...repoInfo, tracked: repoInfo.tracked.length } : null, chat: chat.slice(-200), working, awaiting,
@@ -890,7 +892,7 @@ export default async function (pi: any) {
       // R6 (bug #59): no worktree here, so the project is copied aside and whatever the session changed outside its
       // produces is put back afterwards, however it was written.
       const snap = guardTree(root);
-      const r = await runPi(stagePrompt(st.prompt, vars, root), st.produces ? { PI_FACTORY_WORKER_FILES: JSON.stringify([st.produces]) } : {}, `flow ${st.id}`, 20, root, { role: "worker", stage: st.id, skills: st.skills });
+      const r = await runPi(flowBrief(stagePrompt(st.prompt, vars, root), projectFlow(root, planning.mode || "new"), st.id), st.produces ? { PI_FACTORY_WORKER_FILES: JSON.stringify([st.produces]) } : {}, `flow ${st.id}`, 20, root, { role: "worker", stage: st.id, skills: st.skills });
       const back = restoreOutside(root, snap, st.produces ? [st.produces] : []);
       if (back.length) log("off-plan-reverted", { stage: st.id, paths: back });
       if (!planning?.active || planning.stage !== st.id) return;
@@ -898,7 +900,7 @@ export default async function (pi: any) {
       planning.ran = { stage: st.id, state: "done", why }; log("flow-stage", { stage: st.id, kind: "agent", ok: !why, why: why || undefined });
       return refreshProblems();
     }
-    if (st.kind === "ask" && st.prompt) say(stagePrompt(st.prompt, vars, root) + skillText(st), ctx);
+    if (st.kind === "ask" && st.prompt) say(flowBrief(stagePrompt(st.prompt, vars, root), projectFlow(root, planning.mode || "new"), st.id) + skillText(st), ctx);
     const hint = stageHint(st, planning.mode || "new"); if (hint) ctx.ui.notify(hint, "info");
   }
   /**
@@ -954,6 +956,24 @@ export default async function (pi: any) {
     return ctx.ui.notify(adaptSummary(s), "info");
   }
   let installedNow: string[] = [];
+  /** The person chose the standard flow for this project although it holds flows of its own (#111): kept in factory/settings.json. */
+  const standardChosen = () => settings().flow === "standard";
+  /**
+   * The flow the person named is kept for the project (#111), so the next idea does not ask again: a flow of its own as
+   * "extends" in factory/flow.json, the standard flow as "flow": "standard" in factory/settings.json (which keeps a later
+   * change on the change flow). Only a project without factory/flow.json: a flow file a person wrote is never replaced.
+   */
+  function rememberFlow(named: string, asked: boolean, ctx: any) {
+    if (existsSync(abs(PROJECT_FLOW))) return;
+    const st = settings(); const standard = Object.values(MODE_FLOWS).includes(named);
+    if (standard && !asked) return;
+    mkdirSync(abs("factory"), { recursive: true });
+    if (standard) st.flow = "standard"; else { delete st.flow; writeFileSync(abs(PROJECT_FLOW), JSON.stringify({ extends: named }, null, 1) + "\n"); }
+    if (standard || existsSync(abs(SETTINGS))) writeFileSync(abs(SETTINGS), JSON.stringify(st, null, 1) + "\n");
+    log("flow-remembered", { flow: standard ? "standard" : named });
+    ctx.ui.notify(standard ? `factory: this project now plans with the standard flow (${SETTINGS} says "flow": "standard"), so the next idea does not ask. Remove that line to choose again`
+      : `factory: ${named} is now this project's flow (${PROJECT_FLOW} says "extends": "${named}"), so the next idea does not ask. Delete that file to choose again`, "info");
+  }
   async function startPlanning(idea: string, ctx: any, chosen?: Mode, flowRef?: string) {
     if (holdsSelf(root, SELF)) return ctx.ui.notify(SELF_REFUSAL, "error");
     if (!idea.trim()) return ctx.ui.notify("factory: describe what to build, e.g. /factory new a 3D Rubik's cube with shuffle and solve", "warning");
@@ -965,7 +985,11 @@ export default async function (pi: any) {
     let own: any = null; try { own = projectRaw(root); } catch { /* unreadable: startFlow says so */ }
     const planned: any = (() => { try { return JSON.parse(readFileSync(abs(PLAN), "utf8")); } catch { return {}; } })();
     // A plan may pin a pack (#51); a shipped mode flow it names is left to the mode, as before.
+    const named = flowRef;
     if (!flowRef && !own && parseRef(planned.flow) && !Object.values(MODE_FLOWS).includes(planned.flow)) flowRef = planned.flow;
+    // A project that holds a flow of its own is not started on the standard flow without a word (#111): the person says which.
+    const pick = flowPick(root, mode, standardChosen());
+    if (!flowRef && pick.ask) { log("flow-asked", { flows: pick.flows.filter((x) => x.head).map((x) => x.ref) }); return ctx.ui.notify(askFlowText(pick, idea.trim()), "warning"); }
     const head = flowRef || own?.extends;
     if (head) {
       const got = installPacks(root, head, { ...(planned.flowSources || {}), ...(own?.flowSources || {}) });
@@ -976,12 +1000,14 @@ export default async function (pi: any) {
     // The flow is resolved and checked against the rules before anything is written; a refused flow starts nothing (#46).
     let ref = flowRef || MODE_FLOWS[mode]; let flow: Flow;
     try { ({ ref, flow } = startFlow(root, mode, flowRef)); } catch (e: any) { return ctx.ui.notify(`factory: cannot use the flow ${existsSync(abs(PROJECT_FLOW)) && !flowRef ? PROJECT_FLOW : ref}: ${e.message}`, "error"); }
-    const refused = flowRefusal(flow);
+    // A fault names the file it is about (#111): the flow's own file, and where a missing prompt was expected.
+    const refused = faultsWithFiles(root, flow, flowRefusal(flow)); const file = flowFileOf(root, flow);
     flowRefused = refused.length ? { flow: ref, faults: refusalView(refused) } : null;
-    if (refused.length) { log("flow-refused", { flow: ref, faults: refused }); return ctx.ui.notify(`factory: the flow ${ref} is refused, it would break the factory's rules:\n- ${refused.join("\n- ")}`, "error"); }
+    if (refused.length) { log("flow-refused", { flow: ref, faults: refused }); return ctx.ui.notify(`factory: the flow ${ref} is refused, it would break the factory's rules:\n- ${refused.join("\n- ")}${file && file !== ref ? `\nThe flow's file is ${file}` : ""}`, "error"); }
     // Each pack proves itself when it arrives and after every pi-factory minor update; a failure blocks planning (#51).
     const failed = await testPacks(root, flow.chain || [], installedNow, shell); installedNow = [];
     if (failed.length) { log("pack-refused", { flow: ref, faults: failed }); return ctx.ui.notify(`factory: the flow ${ref} is refused, a pack's self-test failed:\n- ${failed.join("\n- ")}`, "error"); }
+    if (named) rememberFlow(named, pick.ask, ctx);
     if (flow.chain!.length > 1) ctx.ui.notify(`factory: planning with ${flow.chain!.join(" → ")} (${flowView(layersFor(root, flow), flowWhere(flow)).changes.length} changes from ${flow.chain!.at(-1)})`, "info");
     mkdirSync(abs("factory/draft"), { recursive: true }); writeFileSync(abs(RESOLVED), JSON.stringify(flow, null, 1) + "\n");
     const first = flow.stages[0];
@@ -1156,7 +1182,7 @@ export default async function (pi: any) {
   let modelArg = "";
   // Per-project choice of model for each kind of agent (factory/settings.json). Only the human sets it, in the window.
   const SETTINGS = "factory/settings.json";
-  const settings = (): { models?: Record<string, string> } => { try { return JSON.parse(readFileSync(abs(SETTINGS), "utf8")); } catch { return {}; } };
+  const settings = (): { models?: Record<string, string>; flow?: string } => { try { return JSON.parse(readFileSync(abs(SETTINGS), "utf8")); } catch { return {}; } };
   const roleOf = (label: string) => (label === "reference" || label === "checker" ? label : "worker");
   const modelRole = (role: string) => (role === "fixer" ? "worker" : role);
   type Meta = { role: string; milestone?: string; stage?: string; step?: string; rework?: number; files?: string[]; worktree?: string; branch?: string; tokenCap?: number; skills?: string[] };
@@ -1907,7 +1933,9 @@ export default async function (pi: any) {
     if (planning?.autostart && !WORKER_FILES && !READ_ONLY) {
       planning.autostart = false; savePlanning();
       if (ctx.hasUI) { try { await openWindow(ctx); } catch { /* no window */ } }
-      say(stagePrompt("1-interview.md", { idea: planning.idea }, root), ctx);
+      const st = projectFlow(root, planning.mode || "new").stages.find((x) => x.id === planning!.stage);
+      if (planning.stage === "interview" || !st) say(stagePrompt("1-interview.md", { idea: planning.idea }, root), ctx);
+      else await enterStage(st, ctx, { idea: planning.idea, summary: "" });
     }
   });
   // Chat feed for the window: what the human and the model said, and one line per tool call.
@@ -2273,7 +2301,9 @@ export default async function (pi: any) {
         // Nothing is deleted: the drafts move to factory/.archive/<time>/.
         const dest = `factory/.archive/${new Date().toISOString().replace(/[:.]/g, "-")}`;
         for (const f of ["factory/draft", "factory/CONTRACT.md", "factory/acceptance", "factory/plan.json"]) if (existsSync(abs(f))) { mkdirSync(abs(dest), { recursive: true }); renameSync(abs(f), abs(join(dest, f.split("/").pop()!))); }
-        planning = { active: true, idea: planning.idea, stage: "interview", problems: ["the interview has not finished yet"], autostart: true };
+        // A flow that left the interview out starts again at its own first stage (#111).
+        const again = projectFlow(root, planning.mode || "new"); const first = again.stages.some((x) => x.id === "interview") ? "interview" : again.stages[0].id;
+        planning = { active: true, idea: planning.idea, stage: first, problems: [`the ${first} has not finished yet`], autostart: true, ...(first === "interview" ? {} : { mode: planning.mode, flow: planning.flow }) };
         mkdirSync(abs("factory/draft"), { recursive: true }); savePlanning(); log("planning-restart", { archived: dest });
         chat.length = 0; clearInterval(winTimer); try { win?.close(); } catch { /* closed */ } win = null;
         await ctx.newSession({});
