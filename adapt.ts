@@ -26,6 +26,7 @@
  * Adapt is not a planning flow: it makes a pack, not a product, so the core stages that every planning flow must keep
  * (contract, tests, test check, plan, approve) do not apply to it. Its steps are fixed in code, here and in index.ts.
  */
+import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
@@ -301,6 +302,8 @@ export type AdaptState = {
   started?: string;
   /** Set once the draft passed: what it changes from standard, the flows it is made of, and the hash of what passed. */
   changes?: string[]; chain?: string[]; sha256?: string; at: string;
+  /** The hash of MAPPING.md as the pack that passed was written from it (#115): a mapping changed by hand after that is seen. */
+  mapping?: string;
 };
 export type AdaptDeps = {
   /** Runs one model session from the project root. `files`: what it may write (a folder ends with "/"); without, it is read-only. */
@@ -374,6 +377,22 @@ export function htmlToText(html: string, base = ""): string {
 export const LIMITS = { file: 1_000_000, total: 20_000_000, text: 200 };
 const size = (n: number) => (n < 1000 ? `${n} bytes` : n < 1e6 ? `${Math.round(n / 1000)} kB` : `${(n / 1e6).toFixed(1)} MB`);
 /** The last lines of what git or fetch said when it failed. */
+/** The most one web page may send (#115). A page of text a person wrote is far smaller; more is a download, not documentation. */
+export const MAX_PAGE = 5_000_000;
+/**
+ * Fetches one web page as text and stops at `cap` bytes, so a link that sends a huge file cannot fill the memory. The size
+ * the server announces is checked first; a server that announces none is counted while it sends. Throws with the reason.
+ */
+export async function fetchPage(url: string, get: (url: string, init: { signal: AbortSignal }) => Promise<Response> = fetch, cap = MAX_PAGE, timeoutMs = 30_000): Promise<string> {
+  const r = await get(url, { signal: AbortSignal.timeout(timeoutMs) });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  if (!r.body) return "";
+  const tooBig = new Error(`it sends more than ${size(cap)}, the most adapt reads from one web link. Name a smaller page, or the repository the text is written in`);
+  if (Number(r.headers.get("content-length")) > cap) { await r.body.cancel(); throw tooBig; }
+  const parts: Uint8Array[] = []; let bytes = 0;
+  for await (const part of r.body) { bytes += part.byteLength; if (bytes > cap) throw tooBig; parts.push(part); }
+  return Buffer.concat(parts).toString("utf8");
+}
 const why = (e: any) => String(e?.stderr || e?.message || e).trim().split("\n").slice(-2).join(" ").slice(0, 300);
 /**
  * Copies a file or a folder's files to `to`, without .git and node_modules. Left out and counted: a file that is not
@@ -547,6 +566,16 @@ async function readStep(root: string, s: AdaptState, deps: AdaptDeps) {
   return false;
 }
 
+const hashOf = (text: string) => createHash("sha256").update(text).digest("hex");
+/** The mapping's three lists as one text: what a change by hand is compared on (the title and blank lines do not count). */
+const mappingLists = (text: string) => SECTIONS.map((x) => section(text, x).join("\n")).join("\n\u0001\n");
+const mappingNow = (root: string) => (existsSync(join(root, MAPPING)) ? readFileSync(join(root, MAPPING), "utf8") : "");
+/** The state of a draft that passed the engine's check: it waits for approval, with the hashes of the pack and of the mapping it was written from. */
+const passed = (root: string, id: string, v: { changes?: string[]; chain?: string[] }) =>
+  ({ step: "approve" as const, faults: [], changes: v.changes, chain: v.chain, sha256: packHash(join(root, draftDir(id))), mapping: hashOf(mappingLists(mappingNow(root))) });
+/** True when MAPPING.md was changed (by hand) after the pack that waits for approval was written from it. A run older than #115 kept no hash: it reads as unchanged. */
+export const mappingChanged = (root: string, s: Pick<AdaptState, "mapping">): boolean => s.mapping !== undefined && hashOf(mappingLists(mappingNow(root))) !== s.mapping;
+
 /** The generate and validate steps: up to MAX_ROUNDS sessions write the draft, each checked by the engine. */
 async function buildStep(root: string, s: AdaptState, deps: AdaptDeps) {
   const mapping = readFileSync(join(root, MAPPING), "utf8"); let faults: string[] = s.step === "validate" ? s.faults : [];
@@ -561,7 +590,7 @@ async function buildStep(root: string, s: AdaptState, deps: AdaptDeps) {
     const v = r.code === 0 ? await validateDraft(root, s.id, deps.exec, deps.git, versionOf(s)) : { faults: [`the generate session ended with exit ${r.code}`] };
     faults = v.faults;
     deps.log("adapt-validate", { round, ok: !faults.length, faults: faults.length ? faults : undefined });
-    if (!faults.length) { Object.assign(s, { step: "approve", faults: [], changes: v.changes, chain: v.chain, sha256: packHash(join(root, draftDir(s.id))) }); save(root, s, deps); return true; }
+    if (!faults.length) { Object.assign(s, passed(root, s.id, v)); save(root, s, deps); return true; }
   }
   s.faults = faults; save(root, s, deps);   // still "validate": the person decides (fix the draft by hand, or another round with /factory adapt next)
   return false;
@@ -597,13 +626,20 @@ export async function continueAdapt(root: string, deps: AdaptDeps): Promise<Adap
     if (!stands) return (await readStep(root, s, deps)) ? (await buildStep(root, s, deps), s) : s;
     s.step = "mapping"; delete s.questions;
   }
+  // At the approval stop the person may have changed MAPPING.md by hand (#115): then it is checked as the window's
+  // "Check again" checks it, and the pack is written again from it. An unchanged mapping: the pack stands.
+  if (s.step === "approve" && mappingChanged(root, s)) {
+    const text = mappingNow(root);
+    deps.log("adapt-mapping-edited", { by: "human", in: "file", covered: section(text, "Covered").length, notCovered: section(text, "Not covered").length, refused: section(text, "Refused").length });
+    Object.assign(s, { step: "mapping", faults: [], changes: undefined, chain: undefined, sha256: undefined, mapping: undefined });
+  }
   if (s.step === "mapping") {
     const faults = existsSync(join(root, MAPPING)) ? mappingFaults(readFileSync(join(root, MAPPING), "utf8")) : [`${MAPPING} is missing`];
     if (faults.length) { s.faults = faults; save(root, s, deps); return s; }
     s.faults = [];
   } else if (s.step === "validate" || s.step === "generate") {
     const v = await validateDraft(root, s.id, deps.exec, deps.git, versionOf(s));
-    if (!v.faults.length) { Object.assign(s, { step: "approve", faults: [], changes: v.changes, chain: v.chain, sha256: packHash(join(root, draftDir(s.id))) }); save(root, s, deps); return s; }
+    if (!v.faults.length) { Object.assign(s, passed(root, s.id, v)); save(root, s, deps); return s; }
     s.faults = v.faults;
   } else return { error: s.step === "approve" ? "the pack is ready: approve it with /factory adapt approve" : `nothing to continue (${s.step})` };
   await buildStep(root, s, deps); return s;
@@ -618,7 +654,7 @@ export async function editMapping(root: string, m: { covered?: unknown; notCover
   const s = readAdapt(root);
   if (!s || !["mapping", "validate", "approve"].includes(s.step)) return { error: "the mapping can be changed once adapt stopped at the mapping, at the pack's check or at approval" };
   const file = join(root, MAPPING); const text = mappingText(s.id, m); const old = existsSync(file) ? readFileSync(file, "utf8") : "";
-  if (s.step !== "mapping" && SECTIONS.every((x) => section(old, x).join("\n") === section(text, x).join("\n"))) return s.step === "approve" ? s : continueAdapt(root, deps);
+  if (s.step !== "mapping" && !mappingChanged(root, s) && SECTIONS.every((x) => section(old, x).join("\n") === section(text, x).join("\n"))) return s.step === "approve" ? s : continueAdapt(root, deps);
   writeFileSync(file, text);
   deps.log("adapt-mapping-edited", { by: "human", covered: section(text, "Covered").length, notCovered: section(text, "Not covered").length, refused: section(text, "Refused").length });
   Object.assign(s, { step: "mapping", faults: [], changes: undefined, chain: undefined, sha256: undefined }); save(root, s, deps);
@@ -668,6 +704,7 @@ export function pinAdapted(root: string): string {
   if (!s || s.step !== "approve") return "there is no adapted pack waiting for approval";
   const dir = join(root, draftDir(s.id));
   if (!existsSync(dir) || packHash(dir) !== s.sha256) return `the draft changed after it passed: check it again with /factory adapt next`;
+  if (mappingChanged(root, s)) return `${MAPPING} changed after the pack was written from it: run /factory adapt next, which checks the mapping and writes the pack again`;
   const dest = join(root, INSTALLED_FLOWS, s.id);
   rmSync(dest, { recursive: true, force: true }); mkdirSync(join(root, INSTALLED_FLOWS), { recursive: true });
   cpSync(dir, dest, { recursive: true }); cpSync(join(root, MAPPING), join(dest, "MAPPING.md"));

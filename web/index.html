@@ -400,6 +400,18 @@ const buildDone = () => !!(S.build && S.build.now.state === 'done');
 // What the window adds to an advisory stage's name; a title that already ends in it is shown without (#90).
 const bareTitle = (t) => String(t || '').replace(/\s*\(advisory\)\s*$/i, '');
 function render() { keepFocus(renderNow); }
+/**
+ * The line under the milestone list (#115). A green gate is not a delivery: a milestone that waits for its sign-off, its
+ * review or its merge has a green gate and is not delivered. Both are counted, so this line and Metrics say the same.
+ */
+function totalsText() {
+  const ms = S.milestones, g = ms.filter((m) => m.status === 'green').length, built = S.build ? S.build.milestones : null;
+  const d = built ? built.filter((m) => m.delivered).length : g;
+  return `${built ? `${d} of ${ms.length} delivered · ` : ''}${g} of ${ms.length} gate${ms.length === 1 ? '' : 's'} green · ${fmtTok(ms.reduce((a, m) => a + m.tokensOut, 0))} output tokens · ${fmtMin(ms.reduce((a, m) => a + m.minutes, 0))} model time`;
+}
+/** A sign-off of the build that waits on a card in this window (#115). While it does, Run is off: answering it continues the run. */
+const signoffWaits = () => SO().find((x) => x.when !== 'planning');
+const runTitle = () => { const x = signoffWaits(); return x ? `The sign-off “${x.title}”${x.milestone ? ` for ${x.milestone}` : ''} waits for your answer on the Build tab. Approve continues the run by itself; Reject sends the work back. Run is not needed.` : ''; };
 function renderNow() {
   $('name').textContent = `pi-factory · ${S.name}`;
   // Two pills: where the project stands, and what pi is doing. Each explains itself on hover.
@@ -424,7 +436,7 @@ function renderNow() {
   for (const id of ['bApprove', 'bRun', 'bStop', 'bScan']) $(id).style.display = S.hasPlan ? '' : 'none';
   // Once every milestone is delivered the next step is to try the product, not to run again (#93).
   $('bTry').style.display = S.hasPlan && buildDone() && S.tryout ? '' : 'none'; $('bRun').className = buildDone() ? '' : 'primary';
-  $('bApprove').disabled = !S.hasPlan || S.approvals.ok || S.running || S.elsewhere; $('bRun').disabled = !S.approvals.ok || S.running || S.scanning || S.elsewhere; $('bStop').disabled = !S.running;
+  $('bApprove').disabled = !S.hasPlan || S.approvals.ok || S.running || S.elsewhere; $('bRun').disabled = !S.approvals.ok || S.running || S.scanning || S.elsewhere || !!signoffWaits(); $('bRun').title = runTitle(); $('bStop').disabled = !S.running;
   $('bScan').disabled = !!busy || !S.hasPlan;
   if (!sel || !S.milestones.find((m) => m.id === sel)) sel = S.currentId || (S.milestones.find((m) => m.status !== 'green') || S.milestones[0] || {}).id || null;
   const sp = S.spent || {};
@@ -461,8 +473,7 @@ function renderNow() {
     if (m && (m.status !== 'unknown' || m.id === S.currentId)) { tab = 'gate'; render(); return; }
     tab = 'docs'; cache.planView = 'read'; cache.scrollToMs = sel; docPath = 'factory/plan.json'; send({ type: 'doc', path: docPath }); render();
   }));
-  const g = S.milestones.filter((m) => m.status === 'green').length;
-  $('totals').textContent = `${g} of ${S.milestones.length} green · ${fmtTok(S.milestones.reduce((a, m) => a + m.tokensOut, 0))} output tokens · ${fmtMin(S.milestones.reduce((a, m) => a + m.minutes, 0))} model time`;
+  $('totals').textContent = totalsText();
 
   const f = S.features;
   $('harness').innerHTML = `<table>
@@ -532,14 +543,14 @@ function flowLine() {
  * the answer to factory/signoffs.json with the OS user, the time and hashes of what is shown here. No model can answer it.
  */
 const SO = () => (S.signoffs && S.signoffs.due) || [];
-function signoffCard(x) {
+function signoffCard(x, light) {
   const k = 'so:' + x.key, E = x.evidence || {}, val = (f) => esc(cache[`${k}:${f}`] || ''), files = E.files || [];
   const inp = 'font:inherit;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text)';
   const sum = files.reduce((a, f) => [a[0] + f.add, a[1] + f.del], [0, 0]);
   const fileList = files.length ? `<details ${files.length <= 12 ? 'open' : ''}><summary>${files.length} file${files.length === 1 ? '' : 's'} changed · <span style="color:var(--green)">+${sum[0]}</span> <span style="color:var(--red)">−${sum[1]}</span></summary>
       <table style="margin:4px 0">${files.map((f) => `<tr><td><code>${esc(f.file)}</code></td><td style="white-space:nowrap"><span style="color:var(--green)">+${f.add}</span> <span style="color:var(--red)">−${f.del}</span></td></tr>`).join('')}</table></details>` : '';
   const stageTitle = (id) => ((S.build && S.build.stages.find((q) => q.id === id)) || {}).title || id;
-  const what = x.when === 'planning' ? `<p style="margin:6px 0">You sign the ${(E.documents || []).length} documents this screen lists, as they are now. If one of them changes, the sign-off is asked again.</p>`
+  const what = x.when === 'planning' ? `<p style="margin:6px 0">${light ? `You sign the light plan on this screen (${(E.documents || []).length} documents: the contract, the test and the plan), as it is now` : `You sign the ${(E.documents || []).length} documents this screen lists, as they are now`}. If one of them changes, the sign-off is asked again.</p>`
     : x.when === 'run' ? `<p style="margin:6px 0">Every milestone is delivered. You sign the whole run, before it is reported done.</p>
         <table style="margin:4px 0">${(E.milestones || []).map((m) => `<tr><td><span class="pill green">${esc(m.id)}</span></td><td>${esc(m.goal)}</td><td><code>${esc(m.commit || '')}</code></td></tr>`).join('')}</table>${fileList}`
     : `<p style="margin:6px 0">${esc(x.milestone)} passed its gate and every stage. It is committed only after this sign-off. What it changed and what the checks found:</p>${fileList || '<p class="note" style="margin:4px 0">No changed file was recorded.</p>'}
@@ -552,10 +563,10 @@ function signoffCard(x) {
     <div style="display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 10px;align-items:center;margin:8px 0">
       ${x.fields.map((f) => `<label for="so-${esc(x.key)}-${esc(f.id)}">${esc(f.label || f.id)}${f.required ? ' *' : ''}</label><input id="so-${esc(x.key)}-${esc(f.id)}" data-sok="${esc(k)}:${esc(f.id)}" value="${val(f.id)}" style="${inp}">`).join('')}
       <label for="so-${esc(x.key)}-note">Note</label><textarea id="so-${esc(x.key)}-note" data-sok="${esc(k)}:note" rows="2" placeholder="Optional when you approve. Required when you reject: it is the reason that goes back." style="${inp}">${val('note')}</textarea>
-      ${x.when === 'planning' ? `<label for="so-${esc(x.key)}-stage">If you reject</label><select id="so-${esc(x.key)}-stage" data-sok="${esc(k)}:stage" style="${inp}"><option value="">Stay where planning is</option>${(S.stages || []).filter((q) => q.id !== 'approve').map((q) => `<option value="${esc(q.id)}" ${cache[`${k}:stage`] === q.id ? 'selected' : ''}>Reopen ${esc(q.title)}</option>`).join('')}</select>` : ''}</div>
+      ${x.when === 'planning' && !light ? `<label for="so-${esc(x.key)}-stage">If you reject</label><select id="so-${esc(x.key)}-stage" data-sok="${esc(k)}:stage" style="${inp}"><option value="">Stay where planning is</option>${(S.stages || []).filter((q) => q.id !== 'approve').map((q) => `<option value="${esc(q.id)}" ${cache[`${k}:stage`] === q.id ? 'selected' : ''}>Reopen ${esc(q.title)}</option>`).join('')}</select>` : ''}</div>
     ${cache.signoffFault ? `<p class="warn" style="margin:0 0 6px">${esc(cache.signoffFault)}</p>` : ''}
     <div class="row" style="margin:0"><button class="primary" data-soapprove="${esc(x.key)}" ${busy === 'signoff' ? 'disabled' : ''}>Approve</button><button data-soreject="${esc(x.key)}" ${busy === 'signoff' ? 'disabled' : ''}>Reject</button>
-      <span class="note" style="margin:0;flex:1;min-width:220px">${x.when === 'milestone' ? 'Approve commits the milestone. Reject sends it back for rework with your note.' : x.when === 'run' ? 'Approve finishes the run. Reject keeps it open.' : 'Approve lets you approve the plan. Reject keeps planning open.'} The harness records your answer, your user name and the time in <code>factory/signoffs.json</code>.</span></div></div>`;
+      <span class="note" style="margin:0;flex:1;min-width:220px">${x.when === 'milestone' ? 'Approve commits the milestone. Reject sends it back for rework with your note.' : x.when === 'run' ? 'Approve finishes the run. Reject keeps it open.' : light ? 'Approve lets you approve and lock the light plan. Reject keeps it open: tell pi in Chat what to change.' : 'Approve lets you approve the plan. Reject keeps planning open.'} The harness records your answer, your user name and the time in <code>factory/signoffs.json</code>.</span></div></div>`;
 }
 /** The sign-off cards' inputs keep what was typed across redraws; Approve and Reject send the answer. */
 function wireSignoffs() {
@@ -685,12 +696,23 @@ function adaptEditorHtml(note, cancel) {
     ${sec('notCovered', 'Not covered', 'what stays with people or other tools, and why', 'Covered')}
     ${sec('refused', 'Refused', 'each line names the rule it would break (R1 … R8) and what the pack does instead: “their step — R7: why — instead: …”', '')}</div>`;
 }
+/** The question the number keys answer (#115): the first one that is open, or -1 when every question has its answer. */
+function adaptCurQ() { const qs = (S.adapt && S.adapt.questions) || [], reopened = cache.adaptQOpen || {}; return qs.findIndex((q, i) => q.answer === undefined || reopened[i]); }
+const adaptAnswer = (i, text) => { (cache.adaptQOpen || {})[i] = false; send({ type: 'adapt-answer', n: i + 1, text }); };
+/** Keys on the adapt questions, as on the planning cards: a number answers the first open question, Return continues once none is open. */
+function adaptKeys(e) {
+  const A = S.adapt, a = document.activeElement, on = a ? String(a.tagName || '') : '';
+  if (!A || A.stop !== 'questions' || S.adapting || tab !== 'start' || e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(on)) return;
+  const cur = adaptCurQ(), n = +e.key;
+  if (cur >= 0) { if (n >= 1 && n <= A.questions[cur].options.length) { e.preventDefault(); adaptAnswer(cur, String(n)); } }
+  else if (e.key === 'Enter' && on !== 'BUTTON') { e.preventDefault(); cache.adaptQOpen = {}; send({ type: 'adapt-next' }); }
+}
 function adaptQuestionsHtml() {
-  const A = S.adapt, qs = A.questions || [], open = qs.filter((q) => q.answer === undefined).length, reopened = cache.adaptQOpen || {};
-  return `<p class="note" style="margin:6px 0 0">The sources do not say this, so the model asks instead of guessing. Pick an answer or write your own. Your answers decide the mapping; the factory keeps them in <code>factory/adapt/answers.json</code>.</p>
+  const A = S.adapt, qs = A.questions || [], open = qs.filter((q) => q.answer === undefined).length, reopened = cache.adaptQOpen || {}, cur = adaptCurQ();
+  return `<p class="note" style="margin:6px 0 0" data-qkeys>The sources do not say this, so the model asks instead of guessing. Pick an answer or write your own. Your answers decide the mapping; the factory keeps them in <code>factory/adapt/answers.json</code>. Keys: ${cur >= 0 ? `<kbd>1</kbd>–<kbd>${qs[cur].options.length}</kbd> answer question ${cur + 1}` : '<kbd>Return</kbd> continues'}.</p>
     ${qs.map((q, i) => `<div class="q" style="box-shadow:none"><div class="qhead">Question ${i + 1} of ${qs.length}</div><div class="qtext">${esc(q.question)}</div>
       ${q.answer !== undefined && !reopened[i] ? `<div class="row" style="margin:8px 0 0"><span>✓ ${q.by === 'recommendation' ? 'The recommendation is used' : 'Your answer'}: <b>${esc(q.answer)}</b></span><button data-qchange="${i}">Change</button></div>`
-        : `<div class="opts">${q.options.map((o, n) => `<button class="opt ${q.answer === o ? 'on' : ''}" data-qa="${i}" data-qo="${n}"><span class="dot"></span><span><b>${esc(o)}</b>${o === q.recommended ? '<span class="badge">recommended</span>' : ''}</span></button>`).join('')}</div>
+        : `<div class="opts">${q.options.map((o, n) => `<button class="opt ${q.answer === o ? 'on' : ''}" data-qa="${i}" data-qo="${n}"><span class="dot"></span><span><b>${esc(o)}</b>${o === q.recommended ? '<span class="badge">recommended</span>' : ''}</span>${i === cur ? `<kbd>${n + 1}</kbd>` : ''}</button>`).join('')}</div>
           <div class="arow" style="margin-top:8px"><input class="text" id="adaptQ${i}" data-ain data-qin="${i}" placeholder="Or answer in your own words"><button data-qsend="${i}">Answer</button></div>`}</div>`).join('')}
     <div class="row" style="margin:12px 0 0"><button class="primary" data-adapt="next" ${open ? 'disabled' : ''} title="The model writes the mapping again, with your answers">Continue with your answers</button>
       ${open ? `<button data-adapt="skip" title="Each question without an answer gets the model's own recommendation">Skip the questions: use your recommendations</button><span class="note" style="margin:0">${open} of ${qs.length} without an answer</span>` : ''}</div>`;
@@ -742,7 +764,9 @@ function adaptBox() {
 /** Publish a pinned pack to a packs repository (#110): name it, read what will happen, then say yes. Nothing is pushed before that. */
 function publishBox() {
   const P = cache.adaptPublish; const q = (x) => esc(x).replace(/"/g, '&quot;');
-  const go = !P || !P.ok || P.done ? '' : `<div class="row" style="margin-top:6px">${P.kind === 'folder' ? '<button data-publish="go">Commit and tag</button><button class="primary" data-publish="push">Commit, tag and push</button>' : `<button class="primary" data-publish="push">Push ${esc(P.tag)}</button>`}</div>`;
+  const go = !P || !P.ok || P.done ? '' : P.kind === 'folder' ? '<div class="row" style="margin-top:6px"><button data-publish="go">Commit and tag</button><button class="primary" data-publish="push">Commit, tag and push</button></div>'
+    : `<div class="row" style="margin-top:6px">${P.rehearsed ? '' : '<button data-publish="go" title="Does steps 1 to 3 in a scratch folder and deletes it. Nothing is pushed">Rehearse</button>'}<button class="primary" data-publish="push" title="Clones the repository, commits and tags the pack, and pushes both">Push ${esc(P.pack)} and the tag ${esc(P.tag)} to ${esc(P.target)}</button></div>
+      <p class="note" style="margin:4px 0 0">${P.rehearsed ? 'The rehearsal passed and nothing has left this machine. Push does the same steps again and then pushes the commit and the tag.' : 'Nothing is done yet. Rehearse tries steps 1 to 3 and pushes nothing. Push does them and then pushes the commit and the tag; a pushed version is never changed.'}</p>`;
   return `<p class="note" style="margin:8px 0 0">For your other projects, publish it once to a packs repository; they then install it instead of adapting again.</p>
     <div class="row" style="margin-top:4px"><input id="pubRepo" data-pubrepo placeholder="git repository or folder, for example github.com/acme/factory-packs" value="${q(cache.pubTarget || '')}" style="font:inherit;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text);flex:1;min-width:200px"><button data-publish="ask">Publish…</button></div>
     ${P ? `<pre class="${P.ok ? 'note' : 'warn'}" style="white-space:pre-wrap;margin:6px 0 0">${esc(P.text)}</pre>${go}` : ''}`;
@@ -776,7 +800,9 @@ function wireAdapt() {
     $('adaptStart').onclick = go; enter($('adaptId'), go);
   }
   // The questions: a click on an answer sends its number, the text box the person's own words.
-  const answer = (i, text) => { (cache.adaptQOpen || {})[i] = false; send({ type: 'adapt-answer', n: i + 1, text }); };
+  const answer = adaptAnswer;
+  // The keys belong to the questions while they are on screen, and to nothing of adapt otherwise.
+  if (document.querySelectorAll('[data-qkeys]').length) document.onkeydown = adaptKeys; else if (document.onkeydown === adaptKeys) document.onkeydown = null;
   all('[data-qa]', (b) => (b.onclick = () => answer(+b.dataset.qa, String(+b.dataset.qo + 1))));
   all('[data-qsend]', (b) => { const el = $('adaptQ' + b.dataset.qsend); const own = () => { if (el.value.trim()) { answer(+b.dataset.qsend, el.value.trim()); el.blur(); } else el.focus(); }; b.onclick = own; enter(el, own); });
   all('[data-qchange]', (b) => (b.onclick = () => { cache.adaptQOpen = { ...(cache.adaptQOpen || {}), [b.dataset.qchange]: true }; render(); }));
@@ -1651,6 +1677,13 @@ function repoCard() {
     ${R.existing ? `<p class="note" style="margin:6px 0 0">${ch ? `A change starts with <b>Discovery</b>: pi reads the project, read-only, and the harness runs its install, build and test commands. The existing suite becomes the baseline every milestone must keep green. The factory works on its own branch, from <code>${esc(R.branch || 'HEAD')}</code>.` : 'Plan a new product in this folder, as if it were empty.'}</p>` : ''}${ch ? dirty : ''}</div>`;
 }
 // ---------- Light plan: one page to read and approve ----------
+/**
+ * The flow's planning sign-offs on the light-plan panel (#115): the cards the approval screen shows, here, because a light
+ * plan is approved on this panel. They are asked once the plan is ready, and Approve stays off until each is given.
+ */
+const lightDue = (L) => (L && L.ready ? SO().filter((x) => x.when === 'planning') : []);
+const lightSignoffs = (L) => lightDue(L).map((x) => signoffCard(x, true)).join('');
+const lightApproveOff = (L) => !(L.ready && !S.working) || lightDue(L).length > 0;
 function renderLight(v) {
   const L = S.light, P = S.planning || {};
   if (!L) { v.innerHTML = '<div class="bcard"><b>The light plan is being set up…</b></div>'; return; }
@@ -1675,13 +1708,15 @@ function renderLight(v) {
     ${(L.behind || []).length ? `<div class="bcard" id="lBehind"><span class="note" style="margin:0"><b>The planning documents are not updated.</b> A light change adds its requirements to the contract only. What this project's flow wrote while planning (${L.behind.map((p) => `<code>${esc(p)}</code>`).join(', ')}) stays as it is, so after this change it no longer describes the whole product. Use the full plan when it must stay in step.</span></div>` : ''}
     <div class="bcard"><span class="note" style="margin:0">The build stops and offers the full plan when:</span>
       <div class="row" style="margin:6px 0 0"><span class="pill amber">the gate is red twice</span><span class="pill amber">a file outside the list is needed</span><span class="pill amber">a worker runs over its budget</span><span class="pill amber">a dependency is added</span></div></div>
-    <div class="row"><button class="primary" id="lApprove" ${L.ready && !S.working ? '' : 'disabled'}>🔒 Approve and lock</button><button data-goto="chat">Ask for changes</button>
+    ${lightSignoffs(L)}
+    <div class="row"><button class="primary" id="lApprove" ${lightApproveOff(L) ? 'disabled' : ''} title="${lightDue(L).length ? 'The flow asks for a sign-off first: answer the card above' : ''}">🔒 Approve and lock</button><button data-goto="chat">Ask for changes</button>
       <button data-doc="factory/CONTRACT.md">Read the contract</button>${(L.tests || []).slice(-1).map((t) => `<button data-doc="${esc(t)}">Read the test</button>`).join('')}
       <span class="spacer"></span><span class="note" style="margin:0">Skipped on this path: the interview, the long contract, the test of the tests.</span></div></div>`;
   linkDocs(v);
   v.querySelectorAll('[data-goto]').forEach((x) => (x.onclick = () => { tab = x.dataset.goto; render(); }));
   v.querySelectorAll('[data-doc]').forEach((x) => (x.onclick = () => { tab = 'docs'; render(); openDoc(x.dataset.doc); }));
   $('lApprove').onclick = () => { send({ type: 'approve' }); tab = 'build'; cache.bmUser = false; render(); };
+  wireSignoffs();
 }
 // ---------- Build: the pipeline every milestone passes, the sessions that do the work, and what each left behind ----------
 const fmtCost = (c) => (!c ? '$0.00' : c < 0.005 ? '<$0.01' : '$' + c.toFixed(2));

@@ -38,3 +38,63 @@ test("#118 the interview's buttons while pi is thinking; Redo is off only while 
     assert.deepEqual(first.sent, [{ type: "interview-wrap" }]);
   }
 });
+
+const ms = (id: string, status: string, tokensOut = 0, minutes = 0) => ({ id, goal: id, status, tokensOut, minutes });
+const DUE = { key: "security@M2", id: "security", title: "Security review", role: "security engineer", when: "milestone", fields: [], milestone: "M2", evidence: {}, last: null };
+
+test("#115 the line under the milestones counts deliveries and green gates apart, so it agrees with Metrics while a sign-off waits", () => {
+  // M2's gate is green, and it waits for its sign-off: not delivered.
+  const p = loadPage({ ...BASE, hasPlan: true, milestones: [ms("M1", "green", 1200, 2), ms("M2", "green", 800, 1)], build: { milestones: [{ id: "M1", delivered: true }, { id: "M2", delivered: false }] } });
+  assert.match(p.run("totalsText()"), /^1 of 2 delivered · 2 of 2 gates green · 2\.0k output tokens · /);
+  p.set({ build: { milestones: [{ id: "M1", delivered: true }, { id: "M2", delivered: true }] } });
+  assert.match(p.run("totalsText()"), /^2 of 2 delivered · 2 of 2 gates green · /);
+  p.set({ milestones: [ms("M1", "red")], build: { milestones: [{ id: "M1", delivered: false }] } });
+  assert.match(p.run("totalsText()"), /^0 of 1 delivered · 0 of 1 gate green · 0 output tokens · /);
+  // Without a build view (no plan yet) only the gates are counted.
+  p.set({ milestones: [], build: null });
+  assert.match(p.run("totalsText()"), /^0 of 0 gates green · /);
+});
+
+test("#115 the top bar's Run is off while a sign-off of the build waits on a card, and says why", () => {
+  const p = loadPage({ ...BASE, hasPlan: true });
+  assert.deepEqual([p.run("!!signoffWaits()"), p.run("runTitle()")], [false, ""]);
+  p.set({ signoffs: { due: [DUE], given: [] } });
+  assert.equal(p.run("!!signoffWaits()"), true);
+  assert.equal(p.run("runTitle()"), "The sign-off “Security review” for M2 waits for your answer on the Build tab. Approve continues the run by itself; Reject sends the work back. Run is not needed.");
+  p.set({ signoffs: { due: [{ ...DUE, key: "release@", id: "release", title: "Release approval", when: "run", milestone: "" }], given: [] } });
+  assert.match(p.run("runTitle()"), /^The sign-off “Release approval” waits for your answer on the Build tab\./);
+  // A planning sign-off is asked before the approval: Run is off for that reason already, and this one does not apply.
+  p.set({ signoffs: { due: [{ ...DUE, when: "planning", milestone: "" }], given: [] } });
+  assert.deepEqual([p.run("!!signoffWaits()"), p.run("runTitle()")], [false, ""]);
+  // The page's own line that sets the button uses both.
+  assert.match(p.run("renderNow.toString()"), /\$\('bRun'\)\.disabled = [^;]*\|\| !!signoffWaits\(\); \$\('bRun'\)\.title = runTitle\(\);/);
+});
+
+test("#115 the light-plan panel asks for the flow's planning sign-offs itself; Approve and lock waits for them", () => {
+  const due = { key: "architect@", id: "architect", title: "Architecture sign-off", role: "architect", when: "planning", milestone: "", fields: [{ id: "ticket", label: "Ticket", required: true }], evidence: { documents: ["factory/CONTRACT.md", "factory/plan.json", "factory/acceptance/m1.test.mjs"] }, last: null };
+  const light = { ready: true, files: [], steps: [], tests: [] };
+  const p = loadPage({ ...BASE, hasPlan: true, light, stages: [{ id: "contract", title: "Contract" }], signoffs: { due: [due], given: [] }, approvals: { ok: false, problems: [] } });
+  const show = () => p.show("lightSignoffs(S.light) + `<button id=\"lApprove\" ${lightApproveOff(S.light) ? 'disabled' : ''}>Approve and lock</button>`", "wireSignoffs()");
+  show();
+  assert.match(p.html(), /Sign-off needed: Architecture sign-off/); assert.match(p.html(), /You sign the light plan on this screen \(3 documents: the contract, the test and the plan\), as it is now\./);
+  assert.doesNotMatch(p.html(), /If you reject|Reopen Contract/, "a light plan has no stage to reopen");
+  assert.match(p.html(), /Approve lets you approve and lock the light plan\. Reject keeps it open: tell pi in Chat what to change\./);
+  assert.equal(p.find("#lApprove")[0].disabled, true);
+  // A required field is asked for before anything is sent; then the answer goes out as from the approval screen.
+  p.click('[data-soapprove="architect@"]');
+  assert.deepEqual([p.sent, p.run("cache.signoffFault")], [[], "“Ticket” is required."]);
+  p.type("#so-architect@-ticket", "ARCH-7"); p.click('[data-soapprove="architect@"]');
+  assert.deepEqual(p.sent, [{ type: "signoff", id: "architect", milestone: "", decision: "approve", fields: { ticket: "ARCH-7" }, note: "", stage: "" }]);
+  // Given: the card is gone and the plan can be approved. Not ready yet, or pi still writing: no card, and no approval.
+  p.set({ signoffs: { due: [], given: [] } }); show();
+  assert.deepEqual([p.html().includes("Sign-off needed"), p.find("#lApprove")[0].disabled], [false, false]);
+  p.set({ signoffs: { due: [due], given: [] }, light: { ...light, ready: false } }); show();
+  assert.deepEqual([p.html().includes("Sign-off needed"), p.find("#lApprove")[0].disabled], [false, true]);
+  p.set({ signoffs: { due: [], given: [] }, light, working: true }); show();
+  assert.equal(p.find("#lApprove")[0].disabled, true);
+  // On the approval screen the same card still offers the stage to reopen.
+  p.set({ signoffs: { due: [due], given: [] }, working: false }); p.show("signoffCard(SO()[0])", "wireSignoffs()");
+  assert.match(p.html(), /You sign the 3 documents this screen lists, as they are now\./); assert.match(p.html(), /Reopen Contract/);
+  // The panel itself draws the cards above its Approve button and wires them.
+  assert.match(p.run("renderLight.toString()"), /\$\{lightSignoffs\(L\)\}[^]*id="lApprove" \$\{lightApproveOff\(L\) \? 'disabled' : ''\}[^]*wireSignoffs\(\);/);
+});

@@ -8,7 +8,7 @@
 import vm from "node:vm";
 import { buildHtml } from "../ui.ts";
 
-type El = { tag: string; id: string; value: string; disabled: boolean; dataset: Record<string, string>; onclick: any; oninput: any; onkeydown: any; focus: () => void; blur: () => void; scrollIntoView: () => void };
+type El = { tag: string; tagName: string; id: string; value: string; disabled: boolean; dataset: Record<string, string>; onclick: any; oninput: any; onkeydown: any; focus: () => void; blur: () => void; scrollIntoView: () => void };
 const unesc = (s: string) => s.replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 
 export function loadPage(state: Record<string, unknown>) {
@@ -27,7 +27,7 @@ export function loadPage(state: Record<string, unknown>) {
     // A text area's value is its content; every other field's is its `value`.
     els = [...h.matchAll(/<([a-z]+\d?)\b([^>]*)>(?:([^<]*)<\/textarea>)?/g)].map(([, tag, attrs, inner]) => {
       const a = Object.fromEntries([...attrs.matchAll(/([\w-]+)(?:="([^"]*)")?/g)].map(([, k, v]) => [k, unesc(v || "")]));
-      const el: El = { tag, id: a.id || "", value: tag === "textarea" ? unesc(inner || "") : a.value || "", disabled: "disabled" in a, dataset: Object.fromEntries(Object.entries(a).filter(([k]) => k.startsWith("data-")).map(([k, v]) => [k.slice(5), v])),
+      const el: El = { tag, tagName: tag.toUpperCase(), id: a.id || "", value: tag === "textarea" ? unesc(inner || "") : a.value || "", disabled: "disabled" in a, dataset: Object.fromEntries(Object.entries(a).filter(([k]) => k.startsWith("data-")).map(([k, v]) => [k.slice(5), v])),
         onclick: null, oninput: null, onkeydown: null, focus: () => { doc.activeElement = el; }, blur: () => { doc.activeElement = null; }, scrollIntoView: () => {} };
       return el;
     });

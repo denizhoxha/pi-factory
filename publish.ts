@@ -46,6 +46,14 @@ function filesOf(dir: string, at = ""): string[] {
   return out;
 }
 
+/** A fault of flow.json that names a key the engine does not read (flow.ts, writtenFaults). */
+const UNKNOWN_KEY = /which the engine does not know/;
+/**
+ * Why a pack with such keys is here, and the way out. An older pi-factory pinned it when it still read them. A pinned
+ * pack is never changed, not even to drop a key: what a person approved stays as it is. The next version is written anew.
+ */
+const oldKeys = (id: string, version: string) => `\nThis pack was pinned by an older pi-factory. Its flow.json has keys this version does not read, so it would promise steps that never run. A pinned pack is not changed, and the keys are not dropped for you: what was approved stays as it is. The way out is the next version: run /factory adapt ${id} <links…> again (it writes the version after ${version} without those keys), approve it with /factory adapt approve, then publish that version.`;
+
 /** The packs in tools/flow/ that adapt wrote: what `/factory adapt publish` means when no pack is named. */
 export function adaptedPacks(root: string): string[] {
   const dir = join(root, INSTALLED_FLOWS);
@@ -61,7 +69,7 @@ export function publishPlan(root: string, id: string, target: string): PublishPl
   const pack = installedPack(root, id);
   if (!pack) return { error: `${INSTALLED_FLOWS}/${id}/ holds no pack. A pack is published after it is pinned: /factory adapt approve` };
   const faults = packFaults(pack.dir);
-  if (faults.length) return { error: `${INSTALLED_FLOWS}/${id}/ cannot be published:\n- ${faults.join("\n- ")}` };
+  if (faults.length) return { error: `${INSTALLED_FLOWS}/${id}/ cannot be published:\n- ${faults.join("\n- ")}${faults.some((x) => UNKNOWN_KEY.test(x)) ? oldKeys(id, pack.m.version) : ""}` };
   const head = { id, version: pack.m.version, tag: packTag(id, pack.m.version), message: `${id} ${pack.m.version}`, target, files: filesOf(pack.dir).map((f) => `${id}/${f}`) };
   const folder = sourceFolder(`git:${target}#tag`);
   if (!folder) {

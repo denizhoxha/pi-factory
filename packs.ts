@@ -109,13 +109,26 @@ export function newerThan(a: string, b: string): boolean {
  * The packs of a flow's chain for which a known source points at a higher version (#110). Only the sources' own text is
  * compared, so planning can say "acme 1.1.0 is available" without a network call.
  */
-export function newerPacks(chain: string[], sources: Record<string, string>): { id: string; have: string; version: string; source: string }[] {
-  const out: { id: string; have: string; version: string; source: string }[] = [];
-  for (const ref of chain) {
+export type Newer = { id: string; have: string; version: string; source: string;
+  /** The pack of the chain that extends this one. The head has none: the project names it itself (with --flow, or in factory/flow.json). */
+  under?: string };
+export function newerPacks(chain: string[], sources: Record<string, string>): Newer[] {
+  const out: Newer[] = [];
+  for (const [i, ref] of chain.entries()) {
     const r = parseRef(ref); const v = r && sources[r.id] ? sourceVersion(sources[r.id], r.id) : null;
-    if (r && v && newerThan(v, r.version)) out.push({ id: r.id, have: r.version, version: v, source: sources[r.id] });
+    if (r && v && newerThan(v, r.version)) out.push({ id: r.id, have: r.version, version: v, source: sources[r.id], ...(i && !chain[i - 1].startsWith("project@") ? { under: chain[i - 1] } : {}) });
   }
   return out;
+}
+/**
+ * The one line that says a higher version exists, and how to move to it. The head pack is named by the project, so the
+ * project moves. A pack deeper in the chain is named by the pack that extends it: only a new version of that pack moves.
+ */
+export function newerText(n: Newer): string {
+  const said = `factory: ${n.id} ${n.version} is available: ${n.source}. This project plans with ${n.have}.`;
+  if (!n.under) return `${said} To move, name it once: /factory new --flow ${n.id}@${n.version} <idea>; ${INSTALLED_FLOWS}/${n.id}/ is then replaced and you approve again`;
+  const child = n.under.split("@")[0];
+  return `${said} It is not named by this project but by ${n.under}, which extends ${n.id}@${n.have}. To move, ${child} needs a new version with "extends": "${n.id}@${n.version}" in its pack.json and flow.json; then name that version of ${child}. /factory new --flow ${n.id}@${n.version} <idea> would plan without ${child}`;
 }
 
 /** Faults of a pack folder: its manifest, its agreement with its flow.json, the files it names. */

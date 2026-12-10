@@ -33,9 +33,9 @@ import { BASE, BUILTIN, bundleView, catalogText, parseRef, starterKeys, withBund
 import { type Rec, type StageDef, STAGE_TEMPLATES, buildResult, buildView, gatePassCount, healthSignals, pipelineOf, readRecs, saveRec } from "./build.ts";
 import { flowView, layersFor, refusalView } from "./flowview.ts";
 import { mayWrite, restoreOutside, snapshot as guardTree } from "./treeguard.ts";
-import { adaptForm, adaptView, answerAdapt, continueAdapt, editMapping, fetchBlock, nextVersion, parseAdapt, pinAdapted, questionsText, readAdapt, refOf, runAdapt, skipQuestions, sourcesRead, type AdaptDeps, type AdaptState } from "./adapt.ts";
+import { adaptForm, adaptView, answerAdapt, continueAdapt, editMapping, fetchBlock, fetchPage, nextVersion, parseAdapt, pinAdapted, questionsText, readAdapt, refOf, runAdapt, skipQuestions, sourcesRead, type AdaptDeps, type AdaptState } from "./adapt.ts";
 import { type Command, type Flow, type FlowStage, HOOK_EVENTS, INSTALLED_FLOWS, MODE_FLOWS, PROJECT_FLOW, RESOLVED, type Signoff, type SignoffField, askFlowText, cmd as asCommand, faultsWithFiles, flowBrief, flowFileOf, flowPick, flowPipeline, projectFlow, projectRaw, startFlow, validateFlow } from "./flow.ts";
-import { installIfEndsAt, installPacks, installedPack, newerPacks, newerThan, sourceVersion, testPacks } from "./packs.ts";
+import { installIfEndsAt, installPacks, installedPack, newerPacks, newerText, newerThan, sourceVersion, testPacks } from "./packs.ts";
 import { adaptedPacks, publish, publishPlan, publishPreview, publishedText } from "./publish.ts";
 import { addUserSource, flowOrigin, knownSources, readUserConfig, setUserDefault, sourcesText, userConfigFile, userOffers } from "./userconfig.ts";
 import { SIGNOFFS, type Shown, type SignoffRecord, answerFaults, answerLine, cleanFields, diffStat, isSignoffFile, lastAnswer, osUser, parseAnswer, readSignoffs, recordSignoff, sha256, signoffsAt, splitWords, stands, writeJson } from "./signoff.ts";
@@ -801,7 +801,8 @@ export default async function (pi: any) {
     // A test check that was running when pi ended has no process behind it now: mark it interrupted (#112).
     if (!WORKER_FILES && !READ_ONLY && !checking && clearStaleChecks(planning)) { savePlanning(); log("testcheck", { phase: "interrupted" }); }
     // A run whose pi was killed (terminal closed, crash) never logged its stop. Say so now, so no window waits for a run that is gone.
-    if (!WORKER_FILES && !READ_ONLY && plan) { try {
+    // Not while this process runs it: a command typed during a run (a sign-off answered in the terminal, #115) is not a crash.
+    if (!running && !WORKER_FILES && !READ_ONLY && plan) { try {
       const ev = readEvents(root); const names = ev.map((e) => e.event);
       if (names.lastIndexOf("run") > names.lastIndexOf("stop") && !runAlive(root)) { rmSync(join(root, "factory/.run.lock"), { force: true }); log("stop", { reason: "pi ended without stopping the run (its terminal was closed, or it crashed)" }); }
     } catch { /* nothing to repair */ } }
@@ -1001,7 +1002,7 @@ export default async function (pi: any) {
       return r;
     },
     prompt: (file, vars) => stagePrompt(file, vars, root),
-    fetchText: async (url) => { const r = await fetch(url, { signal: AbortSignal.timeout(30_000) }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.text(); },
+    fetchText: (url) => fetchPage(url),
     exec: shell, log: (e, d) => log(e, d), saved: () => pushState(),
   });
   const adaptSummary = (s: AdaptState) => {
@@ -1118,13 +1119,20 @@ export default async function (pi: any) {
       ctx.ui.notify("error" in added ? `factory: ${added.error}` : `factory: ${u.file} now names ${p.id}: ${added.source}`, "error" in added ? "error" : "info");
     }
   }
-  /** The window's Publish (#110): first what would happen, then, when the person pressed the button under it, the publishing itself. */
-  async function publishFromWindow(target: string, go: boolean, push: boolean, ctx: any): Promise<{ target: string; text: string; ok: boolean; kind?: string; tag?: string; done?: boolean }> {
+  /**
+   * The window's Publish (#110), in the terminal's own steps (#115). "Publish…" shows the list the terminal shows without
+   * --push, and does nothing. For a repository address the person can then rehearse (clone, commit and tag in a scratch
+   * folder; nothing is pushed), and the Push button, which names what it pushes, stays until it is pressed.
+   */
+  async function publishFromWindow(target: string, go: boolean, push: boolean, ctx: any): Promise<{ target: string; text: string; ok: boolean; kind?: string; tag?: string; pack?: string; rehearsed?: boolean; done?: boolean }> {
     const a = publishArgs(target); if ("error" in a) return { target, ok: false, text: a.error };
     const p = publishPlan(root, a.id, a.target); if ("error" in p) return { target, ok: false, text: p.error };
-    if (!go) return { target, ok: true, kind: p.kind, tag: p.tag, text: publishPreview(p, p.kind === "remote") };
+    const head = { target, kind: p.kind, tag: p.tag, pack: `${p.id} ${p.version}` };
+    if (!go) return { ...head, ok: true, text: publishPreview(p, false) };
     const done = doPublish(p, push); ctx.ui.notify(done.text, done.ok ? "info" : "error"); pushState();
-    return { target, ok: done.ok, done: true, text: done.text.replace(/^factory: /, "") };
+    const text = done.text.replace(/^factory: /, "");
+    if (done.ok && p.kind === "remote" && !push) return { ...head, ok: true, rehearsed: true, text: text.replace(/ Publish it with: \/factory adapt publish .* --push$/m, " Publish it with the Push button below.") };
+    return { target, ok: done.ok, done: true, text };
   }
   /**
    * `/factory flow sources | add <id> <git:…#tag> | default <id@version>|none` (#110): where flow packs come from for every
@@ -1217,7 +1225,7 @@ export default async function (pi: any) {
     if (named) rememberFlow(named, pick.ask, ctx);
     else if (byDefault) { ctx.ui.notify(`factory: planning with your default flow ${flowRef} (${user.file})`, "info"); rememberFlow(flowRef!, false, ctx); }
     // A source that points at a higher version of a pack in use is said in one line; only the sources' text is compared (#110).
-    for (const n of newerPacks(flow.chain || [], sources)) ctx.ui.notify(`factory: ${n.id} ${n.version} is available: ${n.source}. This project plans with ${n.have}. To move, name it once: /factory new --flow ${n.id}@${n.version} <idea>; ${INSTALLED_FLOWS}/${n.id}/ is then replaced and you approve again`, "info");
+    for (const n of newerPacks(flow.chain || [], sources)) ctx.ui.notify(newerText(n), "info");
     if (flow.chain!.length > 1) ctx.ui.notify(`factory: planning with ${flow.chain!.join(" → ")} (${flowView(layersFor(root, flow), flowWhere(flow)).changes.length} changes from ${flow.chain!.at(-1)})`, "info");
     mkdirSync(abs("factory/draft"), { recursive: true }); writeFileSync(abs(RESOLVED), JSON.stringify(flow, null, 1) + "\n");
     const first = flow.stages[0];
@@ -1583,6 +1591,8 @@ export default async function (pi: any) {
 
   // ---------- pipeline: what a milestone passes between its green gate and its commit ----------
   const evDir = (m: Milestone) => `factory/evidence/${m.id}`;
+  /** Where the answers to the run's own sign-offs are copied once all are given (#115). No milestone is called "run": ids are M1, M2, … */
+  const RUN_SIGNOFFS = "factory/evidence/run/signoffs.json";
   /** In front of a commit's name from the second approval on (#94): the M1 of a later task is told apart from the M1 before it in the history. */
   const rv = () => (revNo > 1 ? `r${revNo} ` : "");
   const home = (): Place => ({ dir: root, branch, base: "" });
@@ -1757,6 +1767,9 @@ export default async function (pi: any) {
       return ask(dueOf(d, "", { files: stat.slice(0, 300), milestones: plan!.milestones.map((m) => ({ id: m.id, goal: m.goal, commit: delivered.findLast((e) => e.milestone === m.id)?.commit || "" })) },
         { ...(commit ? { commit } : {}), files: {} }, lastAnswer(readSignoffs(root), d.id, "", approvedSince())));
     }
+    // Every sign-off of the run is given. A copy of the answers is kept with the evidence and committed, as a milestone's are (#115).
+    writeJson(abs(RUN_SIGNOFFS), readSignoffs(root).filter((r) => r.when === "run" && Date.parse(r.at) >= approvedSince()));
+    await commitAll(`${rv()}factory: sign-offs of the run`);
     return "";
   }
   /** The flow's planning sign-offs that are not given for the documents as they are now. They are asked on the approval screen. */
@@ -1804,7 +1817,14 @@ export default async function (pi: any) {
       ctx.ui.notify(`${said}${rec.decision === "reject" ? (stage ? `. Planning is open again at ${stage.title}` : ". The plan is not approved; change what the reason names, then the sign-off is asked again") : left ? `. ${left} more to answer before the approval` : ". You can approve now"}`, "info");
       return "";
     }
-    if (running) { ctx.ui.notify(`${said}. Other milestones are still building; it takes effect when the run is started again`, "info"); return ""; }
+    // Other milestones are still building (a graph run). The milestone only waited for this answer: it is no longer paused,
+    // so the scheduler takes it up again by itself (approve: it is delivered; reject: it goes back with the reason) (#115).
+    if (running) {
+      const resumes = !!x.milestone && paused.delete(x.milestone);
+      if (resumes) fanned.delete(x.milestone);   // as at the start of a run: its workers' work is on its branch, and it is picked up there
+      ctx.ui.notify(`${said}. Other milestones are still building; ${resumes ? `the run takes ${x.milestone} up again by itself, no new Run is needed` : "it takes effect when the run is started again"}`, "info");
+      pushState(); return "";
+    }
     if (x.when === "run" && rec.decision === "reject") { ctx.ui.notify(`${said}. The run is not done. Tell pi in Chat what to change or reopen planning; Run asks for the sign-off again`, "warning"); return ""; }
     ctx.ui.notify(`${said}. ${rec.decision === "approve" ? "The run continues" : `${x.milestone} goes back for rework with this reason`}`, "info");
     await doRun(ctx);
@@ -1898,9 +1918,12 @@ export default async function (pi: any) {
     const reports = [...new Map([...readRecs(root), ...agents].map((r) => [r.id, r])).values()].filter((r) => r.milestone === id && r.role === "worker" && r.verdict && r.verdict !== "done").slice(-4);
     planning = { active: true, idea: planning?.idea || plan?.name || "", stage: "contract", problems: [], rework: { milestone: id } }; savePlanning(); log("replan", { stage: "contract", milestone: id, why: "plan-health" });
     const asked = lastEvent((e) => e.event === "approach-rejected" && e.milestone === id); const conflict = lastEvent((e) => e.event === "approach-conflict" && e.milestone === id);
+    // A sign-off a person rejected for this milestone (#115) is evidence too: pi gets the reason with the rest.
+    const rejected = readSignoffs(root).filter((r) => r.milestone === id && r.decision === "reject" && Date.parse(r.at) >= approvedSince()).slice(-3);
     say([asked ? `The human wants ${id} built differently and said: "${asked.why}"${conflict ? `\nYou found this conflicts with the contract: ${conflict.conflict}` : ""}\nThat is a change to what is built, so it needs a change to the contract, its acceptance tests and maybe the plan. Planning is open again.`
         : `The build of ${id} stopped because the plan looks wrong, not the work. Planning is open again. Evidence from the harness:`,
       ...(h?.signals || []).map((x: any) => `- ${x.title}: ${x.detail}`),
+      ...rejected.map((r) => `- The sign-off "${r.title}" was rejected${r.role ? ` by the ${r.role}` : ""} (${r.user}) with this reason: ${r.note}`),
       g ? `Latest gate output of ${id}:\n\`\`\`\n${tail(g.out || "", 25)}\n\`\`\`` : "",
       reports.length ? `What the workers reported:\n${reports.map((r) => `- ${r.step}: ${(r.summary || "").replace(/\n/g, " ").slice(0, 300)}`).join("\n")}` : "",
       "Do not change any file yet. Say in a few lines what in the contract, the acceptance tests or the plan caused this, and propose the smallest change that fixes it. Ask me with ask_human where the decision is mine."].filter(Boolean).join("\n"), ctx);
