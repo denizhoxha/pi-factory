@@ -8,6 +8,9 @@
 <div class="see"><b>What you will have at the end</b>
 A folder <code>tools/flow/&lt;id&gt;/</code> in your project with the pack, the mapping that explains it, and a record of its self-test. Planning with it calls no model to decide the flow.</div>
 
+<div class="see"><b>Who runs adapt, and who only installs</b>
+One person runs adapt, once per company. A model writes the pack, so two runs from the same description give two different packs. Run it in one project, approve it, and <a href="#publish">publish</a> it to a packs repository. Everyone else <a href="#install">installs</a> that pack. They do not run adapt, and they need no model for it.</div>
+
 <p><b>The example.</b> ACME is a made-up company. Its description of how it ships, the mapping, the pack and the logs are from a real run of <code>/factory adapt</code> on a Mac with a local model. It took about twelve minutes. The run was made before pi-factory refused keys it does not know in a flow file (<a href="https://github.com/denizhoxha/pi-factory/issues/96">issue #96</a>); where today's pi-factory would have acted differently, the page says so. The files of that run are in <code>scripts/sample-adapt/</code> of pi-factory, and the pictures are rendered from them. The run did not go smoothly, and the pack was not perfect. Both are shown, because yours may go the same way.</p>
 
 <h2 id="when">When to use it</h2>
@@ -66,7 +69,7 @@ Rules we follow:
 pi "/factory ui"
 
 /factory adapt acme-bmad docs/how-we-ship.md</code></pre>
-<p>The id is lower-case letters, digits and dashes. It cannot be the id of a flow pi-factory ships, such as <code>bmad</code> or <code>standard</code>. You can name several sources, for example a framework's documentation and your own file:</p>
+<p>The id is lower-case letters, digits and dashes. It cannot be the id of a flow pi-factory ships, such as <code>bmad</code> or <code>standard</code>. An id that exists already gets its <a href="#versions">next version</a>. You can name several sources, for example a framework's documentation and your own file:</p>
 <pre><code>/factory adapt acme-bmad https://docs.bmad-method.org/ docs/how-we-ship.md</code></pre>
 <p>A source can also be a git repository, for example the repository a framework is written in:</p>
 <pre><code>/factory adapt acme-bmad https://github.com/bmad-code-org/BMAD-METHOD docs/how-we-ship.md</code></pre>
@@ -371,22 +374,77 @@ ok("author reviewing own change exits 1", run("check-review.mjs", [join(rev, "se
   "run": "grep -rqs '^## Data protection' _bmad-output/",
   "about": "the architecture note has a Data protection section" }] }</code></pre>
 <p>This is an illustration, not part of the real run. After such an edit, "Changes from standard" must show a human stage before the stories and a new check on Architecture. If it does not, the edit did nothing.</p>
-<p>Two limits. A draft that changed after it passed cannot be approved: the harness says <code>the draft changed after it passed: check it again with /factory adapt next</code>. And once a pack is pinned, <code>tools/flow/&lt;id&gt;/</code> is the copy that counts. To change it later, change it as you would a pack written by hand (<a href="writing-flows.html#packs">Packs</a>), or run adapt again under a new id.</p>
+<p>Two limits. A draft that changed after it passed cannot be approved: the harness says <code>the draft changed after it passed: check it again with /factory adapt next</code>. And once a pack is pinned, <code>tools/flow/&lt;id&gt;/</code> is the copy that counts. To change it later, change it as you would a pack written by hand (<a href="writing-flows.html#packs">Packs</a>), or run adapt again under the same id: that writes the <a href="#versions">next version</a>.</p>
 
 <h2 id="use">Using and sharing it</h2>
 <p><b>In this project</b>, name the pack once when you start planning, with <code>--flow</code> or in the window's <b>Flow</b> list. The factory then writes it into <code>factory/flow.json</code>, so that every planning run uses it. You can also write that file yourself:</p>
 <pre><code>/factory new --flow acme-bmad@1.0.0 &lt;idea&gt;</code></pre>
 <pre><code>{ "extends": "acme-bmad@1.0.0" }</code></pre>
 <p>With <code>factory/flow.json</code> you can also add a project's own checks on top of the pack, as <a href="writing-flows.html#file">Writing a flow</a> describes.</p>
-<p><b>In other projects</b>, share the folder through git. Put the pack at the root of a repository, or in a folder named after its id, commit it and tag it:</p>
-<pre><code>cd factory-packs            # a repository of its own
-cp -R ../your-project/tools/flow/acme-bmad .
-git add acme-bmad && git commit -m "acme-bmad 1.0.0" && git tag v1.0.0
-git push && git push --tags</code></pre>
-<p>Another project then names the pack and where it comes from, in its <code>factory/flow.json</code>:</p>
+<p><b>In other projects</b>, the pack is installed, not adapted again. Three roles:</p>
+<table class="wrapfirst">
+  <tr><th>Who</th><th>Does what</th><th>How often</th></tr>
+  <tr><td>One person</td><td>Runs <code>/factory adapt</code>, approves the pack, and publishes it.</td><td>Once per company, and once more for each new version.</td></tr>
+  <tr><td>Every other person</td><td>Tells pi-factory where the pack is: one command, or one file the company hands out.</td><td>Once per machine.</td></tr>
+  <tr><td>Every project</td><td>Gets its own pinned copy in <code>tools/flow/</code> when planning starts.</td><td>By itself.</td></tr>
+</table>
+
+<h3 id="publish">Publish the pack</h3>
+<p>You need a git repository for packs. An empty one is fine. In the project where the pack is pinned:</p>
+<pre><code>/factory adapt publish github.com/acme/factory-packs</code></pre>
+<p>Without <code>--push</code> this is a rehearsal. The harness clones the repository into a scratch folder and says what it would do. Nothing reaches the repository:</p>
+<pre><code>Publish acme-bmad 1.0.0 to github.com/acme/factory-packs:
+  1. clone https://github.com/acme/factory-packs.git into a scratch folder
+  2. copy tools/flow/acme-bmad/ into its folder acme-bmad/ (12 files: acme-bmad/MAPPING.md, acme-bmad/flow.json, …)
+  3. commit "acme-bmad 1.0.0" and tag it acme-bmad-v1.0.0
+  4. push nothing and delete the scratch folder: this is a rehearsal. Run it again with --push to publish</code></pre>
+<p>To publish, add <code>--push</code>. pi shows the same list and asks you to confirm. Only then is anything pushed:</p>
+<pre><code>/factory adapt publish github.com/acme/factory-packs --push</code></pre>
+<ul>
+  <li>The pack goes into a folder named after its id. One repository can hold many packs and many versions.</li>
+  <li>The commit message is <code>acme-bmad 1.0.0</code>. The tag is <code>acme-bmad-v1.0.0</code>: the id, <code>-v</code>, the version.</li>
+  <li><code>MAPPING.md</code> goes with the pack, so the next team can read why it looks the way it does.</li>
+  <li>A tag that exists is never moved. Publishing the same version twice is refused.</li>
+  <li>The target can also be a folder that is a git repository. Then the commit and the tag are made in that folder, after you confirm. They are pushed to its <code>origin</code> only with <code>--push</code>.</li>
+  <li>A push, and a commit in a folder, need a person at the keyboard. A session without one only gets the list.</li>
+  <li>The project's own copy in <code>tools/flow/</code> is not changed.</li>
+</ul>
+<p>In the window, the pinned adapt card has a field for the repository and a <b>Publish…</b> button. It shows the same list first, and pushes when you press the button under it.</p>
+<p>When it is done, the harness prints the two lines the other projects need, and offers to add the pack to your own settings:</p>
+<pre><code>factory: acme-bmad 1.0.0 is committed in github.com/acme/factory-packs (3f2a91c, branch main) and tagged acme-bmad-v1.0.0. Both were pushed.
+Other projects get it with:
+  in a project's factory/flow.json:  { "extends": "acme-bmad@1.0.0", "flowSources": { "acme-bmad": "git:github.com/acme/factory-packs#acme-bmad-v1.0.0" } }
+  or once per person:                /factory flow add acme-bmad git:github.com/acme/factory-packs#acme-bmad-v1.0.0   then /factory new --flow acme-bmad@1.0.0 &lt;idea&gt; in any folder</code></pre>
+
+<h3 id="install">Install it everywhere else</h3>
+<p>There are two ways. Both end the same: the pack is copied into the project's <code>tools/flow/acme-bmad/</code> and pinned there.</p>
+<p><b>Once per person.</b> Your settings file, <code>~/.pi-factory/config.json</code>, says where packs come from for every project on your machine. One command writes it:</p>
+<pre><code>/factory flow add acme-bmad git:github.com/acme/factory-packs#acme-bmad-v1.0.0
+/factory flow default acme-bmad@1.0.0</code></pre>
+<p>After the first line, <code>/factory new --flow acme-bmad@1.0.0 &lt;idea&gt;</code> works in any folder, and the window's <b>Flow</b> list offers the pack, marked <i>from your settings</i>. After the second line, a new product starts with the pack without being told. A company can also hand out the file itself:</p>
+<pre><code>{ "flowSources": { "acme-bmad": "git:github.com/acme/factory-packs#acme-bmad-v1.0.0" },
+  "defaultFlow": "acme-bmad@1.0.0" }</code></pre>
+<p><b>Once per project.</b> The project names the pack and where it comes from, in its <code>factory/flow.json</code>. Use this when the project must say it by itself, for example for a build server:</p>
 <pre><code>{ "extends": "acme-bmad@1.0.0",
-  "flowSources": { "acme-bmad": "git:github.com/acme/factory-packs#v1.0.0" } }</code></pre>
-<p>When planning starts there, the factory fetches the tag, copies the pack into that project's <code>tools/flow/acme-bmad/</code>, runs its self-test and shows the chain. The tag is required, and a copy at the right version is kept even if the tag moves. <code>MAPPING.md</code> travels with the pack, so the next team can read why it looks the way it does. <a href="writing-flows.html#packs">More on packs</a></p>
+  "flowSources": { "acme-bmad": "git:github.com/acme/factory-packs#acme-bmad-v1.0.0" } }</code></pre>
+<p>A project's own <code>factory/flow.json</code> wins over your settings: its flow, and its sources. <code>/factory flow sources</code> lists both.</p>
+<p>When planning starts, the factory fetches the tag, copies the pack into the project's <code>tools/flow/acme-bmad/</code>, runs its self-test and shows the chain. <b>The copy in the project is what counts from then on.</b> It is approved and locked with the rest of <code>tools/</code>, and a run reads only that copy. Your settings only say where to fetch from. This is what makes an approved run repeatable: a new tag, a moved tag or a changed settings file cannot change a project that is already approved. <a href="writing-flows.html#packs">More on packs</a></p>
+
+<h3 id="versions">A new version</h3>
+<p>When the way you ship changes, the same person runs adapt again with the same id:</p>
+<pre><code>/factory adapt acme-bmad docs/how-we-ship.md</code></pre>
+<p>The harness sees that <code>acme-bmad</code> exists. It does not write over <code>1.0.0</code>. It says so and prepares the next version:</p>
+<pre><code>factory: acme-bmad 1.0.0 exists already (pinned in tools/flow/acme-bmad/), so this run writes version 1.1.0. tools/flow/acme-bmad/ stays as it is until you approve the new version</code></pre>
+<ul>
+  <li>The next version is the next minor one: <code>1.0.0</code> becomes <code>1.1.0</code>. Name another with <code>--version</code>, for example <code>/factory adapt acme-bmad --version 2.0.0 docs/how-we-ship.md</code>. It must be higher than the one that exists.</li>
+  <li>The model is told that <code>tools/flow/acme-bmad/</code> holds the old version and may read it.</li>
+  <li>The pinned copy stays until you approve. Approving replaces it with the new version.</li>
+  <li>The harness also knows a pack from your sources. In a folder that does not hold <code>acme-bmad</code>, but whose settings name it, adapt says that it is published and how to install it, and writes the version after that one.</li>
+</ul>
+<p>Publish the new version the same way. It gets its own tag, <code>acme-bmad-v1.1.0</code>, and <code>1.0.0</code> stays where it is.</p>
+<p>The others move when they want to. They point their source at the new tag (<code>/factory flow add acme-bmad git:github.com/acme/factory-packs#acme-bmad-v1.1.0</code>, or the new file from the company). A project that still plans with the old version is then told so in one line when planning starts. The factory compares the versions in the tags it already knows. It does not go to the network for this:</p>
+<pre><code>factory: acme-bmad 1.1.0 is available: git:github.com/acme/factory-packs#acme-bmad-v1.1.0. This project plans with 1.0.0. To move, name it once: /factory new --flow acme-bmad@1.1.0 &lt;idea&gt;; tools/flow/acme-bmad/ is then replaced and you approve again</code></pre>
+<p>Until someone does that, the project keeps the version it has.</p>
 
 <h2 id="guard">What adapt does not guard</h2>
 <ul>

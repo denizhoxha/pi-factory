@@ -10,6 +10,9 @@
  *   approve   the person sees the mapping, the changes from standard, the refused steps and the self-test
  *   pin       the pack is copied to tools/flow/<id>/ as <id>@1.0.0, a plain folder usable with no model at all
  *
+ * Adapting an id that already exists prepares its next version (#110): 1.0.0 becomes 1.1.0, or the version the person
+ * names with `--version`. The copy that is pinned stays as it is until the new version is approved.
+ *
  * Before the read step the harness decides what each source is (#108): a git repository is cloned and its files are
  * copied in, a web page is saved as readable text, a file or folder is copied. A source that gave next to nothing stops
  * the run before any model is called.
@@ -23,7 +26,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 import { parseRef } from "./bundles.ts";
 import { BUILD_STAGE_KEYS, COMMAND_KEYS, FLOWS, FLOW_KEYS, HOOK_KEYS, INSTALLED_FLOWS, STAGE_KEYS, resolveFor, validateFlow } from "./flow.ts";
 import { flowChanges } from "./flowview.ts";
-import { type Exec, FACTORY_VERSION, ORIGIN, PACK, TESTED, type Git, installPacks, packFaults, packHash, parseSource, runGit, testPack } from "./packs.ts";
+import { type Exec, FACTORY_VERSION, ORIGIN, PACK, TESTED, type Git, installPacks, newerThan, packFaults, packHash, parseSource, runGit, testPack } from "./packs.ts";
 import { CHECKS, packPrompt, promptPath } from "./planning.ts";
 import { segments } from "./regulator.ts";
 import { RULES } from "./rules.ts";
@@ -34,22 +37,36 @@ export const SOURCES = `${ADAPT_DIR}/sources`;
 export const ADAPT_STATE = `${ADAPT_DIR}/state.json`;
 /** Where the generated pack is drafted, before the person approves it. */
 export const draftDir = (id: string) => `${ADAPT_DIR}/pack/${id}`;
-/** Every adapted pack starts at this version. */
+/** The version of an adapted pack whose id is new. */
 export const ADAPT_VERSION = "1.0.0";
 /** Rounds of fixes the generator gets before the person is asked. */
 export const MAX_ROUNDS = 3;
 export const STEPS = ["read", "mapping", "generate", "validate", "approve", "pinned"] as const;
 export type Step = (typeof STEPS)[number];
 
-/** `/factory adapt <id> <link…>`: the new pack's id, and where to read. Returns why not, when it cannot be. */
-export function parseAdapt(args: string, shipped = FLOWS): { id: string; links: string[] } | { error: string } {
-  const [id, ...links] = args.trim().split(/\s+/).filter(Boolean);
-  const usage = "use /factory adapt <pack id> <link or file> [more links…], for example /factory adapt acme-bmad https://docs.bmad-method.org/ docs/how-we-ship.md";
+/** `/factory adapt <id> [--version x.y.z] <link…>`: the pack's id, where to read, and the version when the person names one. Returns why not, when it cannot be. */
+export function parseAdapt(args: string, shipped = FLOWS): { id: string; links: string[]; version?: string } | { error: string } {
+  const words = args.trim().split(/\s+/).filter(Boolean);
+  const usage = "use /factory adapt <pack id> [--version x.y.z] <link or file> [more links…], for example /factory adapt acme-bmad https://docs.bmad-method.org/ docs/how-we-ship.md";
+  const at = words.indexOf("--version"); const version = at < 0 ? undefined : words.splice(at, 2)[1];
+  const [id, ...links] = words;
   if (!id || !links.length) return { error: usage };
+  if (at >= 0 && !parseRef(`x@${version}`)) return { error: `--version needs a version like 1.1.0, not ${version ?? "nothing"}. ${usage}` };
   if (!parseRef(`${id}@${ADAPT_VERSION}`) || /[./:]/.test(id)) return { error: `"${id}" is not a pack id: lower-case letters, digits and dashes. ${usage}` };
   // A pack must not share an id with one pi-factory ships: it would be confused with it (bug #70).
   if (existsSync(join(shipped, id))) return { error: `"${id}" is a flow pi-factory ships. Give the adapted pack an id of its own, for example acme-${id}` };
-  return { id, links };
+  return { id, links, ...(version ? { version } : {}) };
+}
+/**
+ * The version a run of adapt prepares (#110). `have` is the highest version of this id that is already known: the pack
+ * pinned in the project, or the one a source points at. Nothing known: 1.0.0. Else the next minor version, or the one
+ * the person asked for, which must be higher: a version that exists is never written again.
+ */
+export function nextVersion(have: string | null, asked?: string): { version: string } | { error: string } {
+  if (!have) return { version: asked || ADAPT_VERSION };
+  const [major, minor] = have.split(".").map(Number);
+  if (!asked) return { version: `${major}.${minor + 1}.0` };
+  return newerThan(asked, have) ? { version: asked } : { error: `version ${have} of this pack exists already, so ${asked} cannot be written again. Leave --version out for ${major}.${minor + 1}.0, or name a higher one` };
 }
 
 /** What a link is, decided from its text alone, before anything is read (#108). */
@@ -137,10 +154,10 @@ export function refusedItems(text: string): { step: string; rule: string; title:
 }
 
 /** Faults of a generated pack that are specific to adapting: its id and version are the ones asked for. */
-export function draftFaults(m: any, flow: any, id: string): string[] {
+export function draftFaults(m: any, flow: any, id: string, version = ADAPT_VERSION): string[] {
   const p: string[] = [];
   if (m?.id !== id || flow?.id !== id) p.push(`the pack's id must be ${id} in pack.json and flow.json`);
-  if (m?.version !== ADAPT_VERSION || flow?.version !== ADAPT_VERSION) p.push(`an adapted pack starts at version ${ADAPT_VERSION} in pack.json and flow.json`);
+  if (m?.version !== version || flow?.version !== version) p.push(version === ADAPT_VERSION ? `an adapted pack starts at version ${ADAPT_VERSION} in pack.json and flow.json` : `this run writes version ${version}: pack.json and flow.json must both say so`);
   if (!m?.extends) p.push("the pack must extend a flow (standard@1.0.0, or a pack such as bmad@7.2.1)");
   if (!m?.selfTest && !(m?.examples || []).length) p.push("the pack needs a selfTest or examples: a pack proves itself before it is used");
   return p;
@@ -157,6 +174,8 @@ export type AdaptSource = {
 /** Where a run of adapt stands, in factory/adapt/state.json. Written by the harness only. */
 export type AdaptState = {
   id: string; links: string[]; hosts: string[]; step: Step; round: number; faults: string[];
+  /** The version this run writes (#110); a run older than that has none and wrote 1.0.0. `replaces`: the version that was known before. */
+  version?: string; replaces?: string;
   sources: AdaptSource[];
   /** Set once the draft passed: what it changes from standard, the flows it is made of, and the hash of what passed. */
   changes?: string[]; chain?: string[]; sha256?: string; at: string;
@@ -176,6 +195,9 @@ export type AdaptDeps = {
 
 const readJson = (f: string): any => { try { return JSON.parse(readFileSync(f, "utf8")); } catch { return null; } };
 export const readAdapt = (root: string): AdaptState | null => readJson(join(root, ADAPT_STATE));
+/** The version a run writes, and its pack as `id@version`. */
+export const versionOf = (s: Pick<AdaptState, "version">): string => s.version || ADAPT_VERSION;
+export const refOf = (s: Pick<AdaptState, "id" | "version">): string => `${s.id}@${versionOf(s)}`;
 function save(root: string, s: AdaptState, deps?: Pick<AdaptDeps, "saved">) {
   s.at = new Date().toISOString(); mkdirSync(join(root, ADAPT_DIR), { recursive: true });
   writeFileSync(join(root, ADAPT_STATE), JSON.stringify(s, null, 1) + "\n"); deps?.saved?.(s);
@@ -367,10 +389,12 @@ async function buildStep(root: string, s: AdaptState, deps: AdaptDeps) {
   if (!faults.length) rmSync(join(root, draftDir(s.id)), { recursive: true, force: true });
   for (let round = 1; round <= MAX_ROUNDS; round++) {
     s.step = "generate"; s.round = round; s.faults = []; save(root, s, deps);
-    const r = await deps.agent(deps.prompt("adapt-generate.md", { id: s.id, version: ADAPT_VERSION, dir: draftDir(s.id), mapping, sources: sourcesText(s), rules: rulesText(), keys: keysText(), faults: faultsText(faults) }),
+    // A next version starts from what is pinned: the writer may read it, and is told so (#110).
+    const before = s.replaces && existsSync(join(root, INSTALLED_FLOWS, s.id, PACK)) ? `\n\nThis is version ${versionOf(s)} of a pack that exists: ${INSTALLED_FLOWS}/${s.id}/ holds version ${s.replaces}. Read it, keep what still fits the mapping, and write the whole new pack under ${draftDir(s.id)}/. Do not change ${INSTALLED_FLOWS}/.\n` : "";
+    const r = await deps.agent(deps.prompt("adapt-generate.md", { id: s.id, version: versionOf(s), dir: draftDir(s.id), mapping, sources: sourcesText(s), rules: rulesText(), keys: keysText(), faults: faultsText(faults) }) + before,
       { label: "adapt-generate", files: [`${draftDir(s.id)}/`], hosts: [] });
     s.step = "validate"; save(root, s, deps);
-    const v = r.code === 0 ? await validateDraft(root, s.id, deps.exec, deps.git) : { faults: [`the generate session ended with exit ${r.code}`] };
+    const v = r.code === 0 ? await validateDraft(root, s.id, deps.exec, deps.git, versionOf(s)) : { faults: [`the generate session ended with exit ${r.code}`] };
     faults = v.faults;
     deps.log("adapt-validate", { round, ok: !faults.length, faults: faults.length ? faults : undefined });
     if (!faults.length) { Object.assign(s, { step: "approve", faults: [], changes: v.changes, chain: v.chain, sha256: packHash(join(root, draftDir(s.id))) }); save(root, s, deps); return true; }
@@ -379,11 +403,14 @@ async function buildStep(root: string, s: AdaptState, deps: AdaptDeps) {
   return false;
 }
 
-/** `/factory adapt <id> <links…>`: collect the sources, read, then generate and validate. Ends at "approve" or with faults. */
-export async function runAdapt(root: string, id: string, links: string[], deps: AdaptDeps): Promise<AdaptState> {
-  const s: AdaptState = { id, links, hosts: hostsOf(links), step: "read", round: 0, faults: [], sources: [], at: "" };
+/**
+ * `/factory adapt <id> <links…>`: collect the sources, read, then generate and validate. Ends at "approve" or with faults.
+ * `version` is what the run writes and `replaces` the version known before it (nextVersion); tools/flow/<id>/ is not touched.
+ */
+export async function runAdapt(root: string, id: string, links: string[], deps: AdaptDeps, version = ADAPT_VERSION, replaces?: string): Promise<AdaptState> {
+  const s: AdaptState = { id, version, ...(replaces ? { replaces } : {}), links, hosts: hostsOf(links), step: "read", round: 0, faults: [], sources: [], at: "" };
   rmSync(join(root, ADAPT_DIR), { recursive: true, force: true });
-  deps.log("adapt-start", { id, links, hosts: s.hosts });
+  deps.log("adapt-start", { id, version, links, hosts: s.hosts });
   const c = await collectSources(root, links, deps.fetchText, deps.git); s.sources = c.sources;
   if (c.faults.length) { s.faults = c.faults; save(root, s, deps); return s; }
   return (await readStep(root, s, deps)) ? (await buildStep(root, s, deps), s) : s;
@@ -396,13 +423,13 @@ export async function runAdapt(root: string, id: string, links: string[], deps: 
 export async function continueAdapt(root: string, deps: AdaptDeps): Promise<AdaptState | { error: string }> {
   const s = readAdapt(root);
   if (!s) return { error: "nothing to continue: start with /factory adapt <pack id> <links…>" };
-  if (s.step === "read") return runAdapt(root, s.id, s.links, deps);   // the sources could not be read, or the session was cut off
+  if (s.step === "read") return runAdapt(root, s.id, s.links, deps, versionOf(s), s.replaces);   // the sources could not be read, or the session was cut off
   if (s.step === "mapping") {
     const faults = existsSync(join(root, MAPPING)) ? mappingFaults(readFileSync(join(root, MAPPING), "utf8")) : [`${MAPPING} is missing`];
     if (faults.length) { s.faults = faults; save(root, s, deps); return s; }
     s.faults = [];
   } else if (s.step === "validate" || s.step === "generate") {
-    const v = await validateDraft(root, s.id, deps.exec, deps.git);
+    const v = await validateDraft(root, s.id, deps.exec, deps.git, versionOf(s));
     if (!v.faults.length) { Object.assign(s, { step: "approve", faults: [], changes: v.changes, chain: v.chain, sha256: packHash(join(root, draftDir(s.id))) }); save(root, s, deps); return s; }
     s.faults = v.faults;
   } else return { error: s.step === "approve" ? "the pack is ready: approve it with /factory adapt approve" : `nothing to continue (${s.step})` };
@@ -414,17 +441,17 @@ export async function continueAdapt(root: string, deps: AdaptDeps): Promise<Adap
  * version, its flow resolved with every flow it extends, that flow against the rules (validateFlow), and its self-test
  * and examples. Faults name the rule they break where there is one.
  */
-export async function validateDraft(root: string, id: string, exec: Exec, git: Git = runGit): Promise<{ faults: string[]; changes?: string[]; chain?: string[] }> {
+export async function validateDraft(root: string, id: string, exec: Exec, git: Git = runGit, version = ADAPT_VERSION): Promise<{ faults: string[]; changes?: string[]; chain?: string[] }> {
   const dir = join(root, draftDir(id));
   if (!existsSync(join(dir, PACK))) return { faults: [`the draft has no ${PACK} in ${draftDir(id)}/`] };
-  const own = [...packFaults(dir), ...draftFaults(readJson(join(dir, PACK)), readJson(join(dir, "flow.json")), id)];
+  const own = [...packFaults(dir), ...draftFaults(readJson(join(dir, PACK)), readJson(join(dir, "flow.json")), id, version)];
   if (own.length) return { faults: own };
   const scratch = mkdtempSync(join(tmpdir(), `pf-adapt-${id}-`));
   try {
     if (existsSync(join(root, INSTALLED_FLOWS))) cpSync(join(root, INSTALLED_FLOWS), join(scratch, INSTALLED_FLOWS), { recursive: true });
     rmSync(join(scratch, INSTALLED_FLOWS, id), { recursive: true, force: true });
     cpSync(dir, join(scratch, INSTALLED_FLOWS, id), { recursive: true });
-    const ref = `${id}@${ADAPT_VERSION}`;
+    const ref = `${id}@${version}`;
     const inst = installPacks(scratch, ref, {}, git);
     if (inst.faults.length) return { faults: inst.faults };
     let flow;
@@ -442,7 +469,7 @@ export async function validateDraft(root: string, id: string, exec: Exec, git: G
 /**
  * `/factory adapt approve`, after a person said yes: the draft that passed is copied to tools/flow/<id>/ with its mapping,
  * where it came from, and its self-test on record. From then on it is a plain pack: planning with it calls no model to
- * decide the flow. Returns why not, or "".
+ * decide the flow. A version that was pinned before is replaced only now (#110). Returns why not, or "".
  */
 export function pinAdapted(root: string): string {
   const s = readAdapt(root);
@@ -452,9 +479,9 @@ export function pinAdapted(root: string): string {
   const dest = join(root, INSTALLED_FLOWS, s.id);
   rmSync(dest, { recursive: true, force: true }); mkdirSync(join(root, INSTALLED_FLOWS), { recursive: true });
   cpSync(dir, dest, { recursive: true }); cpSync(join(root, MAPPING), join(dest, "MAPPING.md"));
-  writeFileSync(join(dest, ORIGIN), JSON.stringify({ source: "adapted", from: s.links, mapping: "MAPPING.md", approved: new Date().toISOString() }, null, 1) + "\n");
+  writeFileSync(join(dest, ORIGIN), JSON.stringify({ source: "adapted", version: versionOf(s), ...(s.replaces ? { replaces: s.replaces } : {}), from: s.links, mapping: "MAPPING.md", approved: new Date().toISOString() }, null, 1) + "\n");
   const rec = readJson(join(root, TESTED)) || {};
-  rec[`${s.id}@${ADAPT_VERSION}`] = { piFactory: FACTORY_VERSION, sha256: packHash(dest) };
+  rec[refOf(s)] = { piFactory: FACTORY_VERSION, sha256: packHash(dest) };
   writeFileSync(join(root, TESTED), JSON.stringify(rec, null, 1) + "\n");
   s.step = "pinned"; save(root, s);
   return "";
@@ -464,7 +491,7 @@ export function pinAdapted(root: string): string {
 export function adaptView(root: string) {
   const s = readAdapt(root); if (!s) return null;
   const text = existsSync(join(root, MAPPING)) ? readFileSync(join(root, MAPPING), "utf8") : "";
-  return { ...s, sources: (s.sources || []).map((x) => ({ ...x, read: sourceLabel(x) })), ref: `${s.id}@${ADAPT_VERSION}`, covered: section(text, "Covered"), notCovered: section(text, "Not covered"), refused: refusedItems(text) };
+  return { ...s, sources: (s.sources || []).map((x) => ({ ...x, read: sourceLabel(x) })), version: versionOf(s), ref: refOf(s), covered: section(text, "Covered"), notCovered: section(text, "Not covered"), refused: refusedItems(text) };
 }
 
 const NETWORK = /^(?:sudo\s+|env\s+|command\s+|exec\s+)*(wget|nc|ncat|netcat|ssh|scp|sftp|rsync|ftp|telnet|socat|http|https|xh|aria2c|lynx|w3m|links)\b/;

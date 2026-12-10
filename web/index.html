@@ -556,7 +556,7 @@ function flowPicker() {
   const P = flowPickNow(); if (!P) return '';
   const sel = flowChosen(); const attr = (x) => esc(x).replace(/"/g, '&quot;');
   const heads = P.flows.filter((f) => f.where === 'installed' && f.head);
-  const opt = (f) => `<option value="${attr(f.ref)}" ${f.ref === sel ? 'selected' : ''} ${f.fault ? 'disabled' : ''}>${esc(f.title)} · ${esc(f.ref)}${f.where === 'installed' ? ' · this project (tools/flow/)' : ''}${f.fault ? ' · cannot be read' : ''}</option>`;
+  const opt = (f) => `<option value="${attr(f.ref)}" ${f.ref === sel ? 'selected' : ''} ${f.fault ? 'disabled' : ''}>${esc(f.title)} · ${esc(f.ref)}${f.where === 'installed' ? ' · this project (tools/flow/)' : f.where === 'settings' ? ' · from your settings' : ''}${f.fault ? (f.where === 'settings' ? ' · its tag names no version' : ' · cannot be read') : ''}</option>`;
   const first = P.own ? `<option value="" ${sel === '' ? 'selected' : ''}>This project's flow · factory/flow.json</option>` : P.ask && !P.preselect ? `<option value="" selected>Choose a flow…</option>` : '';
   const ask = !P.ask ? '' : heads.length === 1 && P.preselect
     ? `<p class="note" style="margin:6px 0 0">This project holds the flow <code>${esc(P.preselect)}</code> in <code>tools/flow/</code>. Plan with it, or with the standard flow? It is selected; change it here if you want the standard flow. Your choice is remembered for this project.</p>`
@@ -570,7 +570,8 @@ function flowToSend() {
   const P = flowPickNow(); if (!P) return {};
   const flow = flowChosen();
   if (P.ask && !flow) { document.querySelectorAll('.flowErr').forEach((e) => (e.style.display = '')); return null; }
-  return flow && (flow !== P.standard || P.ask || P.own) ? { flow } : {};
+  // With a default flow in the person's settings (#110) the choice is always sent, so choosing the standard flow here is honoured.
+  return flow && (flow !== P.standard || P.ask || P.own || P.default) ? { flow } : {};
 }
 /** A flow the factory refused (#46): each broken rule in plain words, as the factory's rule list says it. */
 function refusedBox() {
@@ -595,11 +596,22 @@ function adaptBox() {
   const tail = A.step === 'pinned' ? `<p class="note" style="margin:6px 0 0">Plan with it: <code>/factory new --flow ${esc(A.ref)} &lt;idea&gt;</code>, or <code>"extends": "${esc(A.ref)}"</code> in <code>factory/flow.json</code>.</p>` : '';
   // What each source was read as, and how much (#108): "repository, 214 files", "web page, 12 kB of text".
   const read = list('Read', (A.sources || []).map((x) => `${esc(x.link)}${x.read ? `: ${esc(x.read)}` : ''}`));
-  return `<div class="now-box ${A.step === 'approve' || A.faults.length ? 'you' : ''}" id="adaptBox">${head}${ask}${faults}${read}${mapping}${tail}</div>`;
+  return `<div class="now-box ${A.step === 'approve' || A.faults.length ? 'you' : ''}" id="adaptBox">${head}${ask}${faults}${read}${mapping}${tail}${A.step === 'pinned' ? publishBox() : ''}</div>`;
+}
+/** Publish a pinned pack to a packs repository (#110): name it, read what will happen, then say yes. Nothing is pushed before that. */
+function publishBox() {
+  const P = cache.adaptPublish; const q = (x) => esc(x).replace(/"/g, '&quot;');
+  const go = !P || !P.ok || P.done ? '' : `<div class="row" style="margin-top:6px">${P.kind === 'folder' ? '<button data-publish="go">Commit and tag</button><button class="primary" data-publish="push">Commit, tag and push</button>' : `<button class="primary" data-publish="push">Push ${esc(P.tag)}</button>`}</div>`;
+  return `<p class="note" style="margin:8px 0 0">For your other projects, publish it once to a packs repository; they then install it instead of adapting again.</p>
+    <div class="row" style="margin-top:4px"><input id="pubRepo" data-pubrepo placeholder="git repository or folder, for example github.com/acme/factory-packs" value="${q(cache.pubTarget || '')}" style="font:inherit;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text);flex:1;min-width:200px"><button data-publish="ask">Publish…</button></div>
+    ${P ? `<pre class="${P.ok ? 'note' : 'warn'}" style="white-space:pre-wrap;margin:6px 0 0">${esc(P.text)}</pre>${go}` : ''}`;
 }
 function wireAdapt() {
   // The box is drawn twice, in the left panel and on the Start tab: every copy of a button is wired, not the first in the page (#91).
   document.querySelectorAll('[data-adapt]').forEach((b) => (b.onclick = () => send({ type: 'adapt-' + b.dataset.adapt })));
+  document.querySelectorAll('[data-pubrepo]').forEach((i) => (i.oninput = () => { cache.pubTarget = i.value; }));
+  document.querySelectorAll('[data-publish]').forEach((b) => (b.onclick = () => { const k = b.dataset.publish; const target = k === 'ask' ? (cache.pubTarget || '').trim() : cache.adaptPublish.target;
+    if (target) send({ type: 'adapt-publish', target, go: k !== 'ask', push: k === 'push' }); }));
 }
 function renderPlanning() {
   const P = S.planning; const el = $('planning');
@@ -1995,11 +2007,12 @@ window.__factory = (msg) => {
   if (msg.command) { cache.command = msg.command; busy = ''; }
   if (msg.approval) { cache.approval = msg.approval; busy = ''; }
   if (msg.planFault !== undefined) cache.planFault = msg.planFault;
+  if (msg.adaptPublish) cache.adaptPublish = msg.adaptPublish;
   if (msg.done) busy = '';
   if (msg.done && cache.checking) { cache.checking = false; cache.checkedAt = new Date().toLocaleTimeString(); }
   if (msg.metrics && msg.metrics.pushed && (tab !== 'metrics' || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || ''))) return;   // pushed numbers never redraw under someone typing, or another tab
   if (tab === 'commands' && document.activeElement?.dataset?.args && Object.keys(msg).length === 1) return;
-  if (document.activeElement && ['idea', 'ideaBox', 'pText', 'qOther', 'cmText', 'pIn', 'pOut', 'flowQ'].includes(document.activeElement.id) && Object.keys(msg).length === 1) return;
+  if (document.activeElement && ['idea', 'ideaBox', 'pText', 'qOther', 'cmText', 'pIn', 'pOut', 'flowQ', 'pubRepo'].includes(document.activeElement.id) && Object.keys(msg).length === 1) return;
   render();
 };
 toQuestion(null);

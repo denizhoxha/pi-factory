@@ -54,9 +54,11 @@
   <li>The flow you name: <code>/factory new --flow &lt;id@version&gt; &lt;idea&gt;</code>, or the <b>Flow</b> list next to <b>Start planning</b> in the window.</li>
   <li>The project's own file, <code>factory/flow.json</code>.</li>
   <li>The pack an earlier plan of this project was made with (<code>"flow"</code> in <code>factory/plan.json</code>).</li>
+  <li>The standard flow, when you chose it for this project (<code>"flow": "standard"</code> in <code>factory/settings.json</code>).</li>
+  <li>Your default flow: <code>"defaultFlow"</code> in <a href="#user">your settings</a>, <code>~/.pi-factory/config.json</code>.</li>
   <li>The standard flow: <code>standard@1.0.0</code> for a new product, <code>standard-change@1.0.0</code> for a change.</li>
 </ol>
-<p>The <b>Flow</b> list shows the flows pi-factory ships and every flow in the project's <code>tools/flow/</code>, each with its id and version. A flow in <code>tools/flow/</code> that no other flow there extends is the project's own flow. A pack that <code>/factory adapt</code> pinned is one, and so is a pack you copied in.</p>
+<p>The <b>Flow</b> list shows the flows pi-factory ships, every flow in the project's <code>tools/flow/</code>, and the flows your settings name a source for, each with its id and version. A flow from your settings is marked <i>from your settings</i>. It is fetched only when you choose it. A flow in <code>tools/flow/</code> that no other flow there extends is the project's own flow. A pack that <code>/factory adapt</code> pinned is one, and so is a pack you copied in.</p>
 <p><b>A project that holds a flow of its own is never planned with the standard flow without a word.</b> When you name no flow, there is no <code>factory/flow.json</code>, and <code>tools/flow/</code> holds such a flow, the factory asks:</p>
 <ul>
   <li>In the window, the list has the project's flow selected and says so: <i>This project holds the flow sdlc@1.0.0. Plan with it, or with the standard flow?</i> With several flows nothing is selected, and <b>Start planning</b> waits until you choose.</li>
@@ -150,7 +152,7 @@ The flow's file is tools/flow/sdlc/flow.json</code></pre>
 <p>A project names the pack in <code>factory/flow.json</code> (<code>"extends": "acme-bmad@1.0.0"</code>; choosing the pack in the window's <b>Flow</b> list or with <code>--flow</code> writes that line for you) or in the plan (<code>"flow": "acme-bmad@1.0.0"</code>), and says where it comes from:</p>
 <pre><code>{ "extends": "acme-bmad@1.0.0",
   "flowSources": { "acme-bmad": "git:github.com/acme/factory-packs#v1.0.0" } }</code></pre>
-<p>A source is <code>git:</code>, then a GitHub path, a URL or a folder, then <code>#</code> and a tag; the tag is required. The pack sits at the repository's root or in a folder named after its id. When planning starts, the factory:</p>
+<p>A source is <code>git:</code>, then a GitHub path, a URL or a folder, then <code>#</code> and a tag; the tag is required. The pack sits at the repository's root or in a folder named after its id. <code>/factory adapt publish</code> writes the folder and the tag <code>&lt;id&gt;-v&lt;version&gt;</code> for you (<a href="adapt.html#publish">Publish the pack</a>). When planning starts, the factory:</p>
 <ul>
   <li><b>copies</b> every pack of the chain into <code>tools/flow/&lt;id&gt;/</code>, from the tag named in <code>flowSources</code> (by the project or by a pack), else from pi-factory's own <code>flows/</code>. A source you name wins over a pack pi-factory ships under the same id. A copy at the right version is kept as it is, even if the tag moves upstream; <code>.origin.json</code> next to it records where it came from and the commit.</li>
   <li><b>shows the chain</b>, for example <em>planning with project@1.0.0 → acme-bmad@1.0.0 → bmad@7.2.1 → standard@1.0.0 (17 changes from standard@1.0.0)</em>, and checks the whole chain against the rules.</li>
@@ -158,6 +160,28 @@ The flow's file is tools/flow/sdlc/flow.json</code></pre>
 </ul>
 <p>In a pack, <code>{pack}</code> in any string stands for its folder in the project (<code>"run": "node {pack}/convert.mjs"</code>), and a prompt file in its <code>stages/</code> folder replaces pi-factory's prompt of the same name. A flow names a prompt by its file name; a pack may also write it as <code>{pack}/stages/&lt;file&gt;</code>. The model cannot write to <code>tools/flow/</code>, and the copies are approved and locked with the rest of <code>tools/</code>. An <code>extends</code> takes the parent with the same major version at that version or later (<code>standard@1.0.0</code> also accepts <code>1.4.2</code>). The pin a project names is exact. The full list of <code>pack.json</code> keys is in the <a href="reference.html#files">reference</a>.</p>
 <figure><img src="img/21-pack-chain.png" alt="The planning panel of a project whose factory/flow.json extends acme-bmad@1.0.0: the chain factory/flow.json, acme-bmad@1.0.0, bmad@7.2.1, standard@1.0.0, and the list of 17 changes from standard, among them BMad's skills, ACME's own analyst skill, BMad's stages and checks, and ACME's check before each delivery commit." width="2880" height="1800"><figcaption><b>A pack fetched from a git tag.</b> Notice the chain at the top: the project's file, ACME's pack, the BMad pack it extends, and the standard flow under all of them. Every change from standard is listed with the pack that made it. Rendered from a real harness run on <code>scripts/sample-flow/pack</code>, with the pack fetched from a local git repository.</figcaption></figure>
+
+<h3 id="user">Sources and a default flow for every project</h3>
+<p>Writing <code>flowSources</code> into each project is work, and a fresh folder has no <code>factory/flow.json</code> yet. So there is one more place: your own settings, <code>~/.pi-factory/config.json</code>. They hold for every project on your machine:</p>
+<pre><code>{ "flowSources": { "acme-bmad": "git:github.com/acme/factory-packs#acme-bmad-v1.0.0" },
+  "defaultFlow": "acme-bmad@1.0.0" }</code></pre>
+<table>
+  <tr><th>Command</th><th>What it does</th></tr>
+  <tr><td><code>/factory flow sources</code></td><td>Lists the project's sources, yours, and the default flow, and says which one wins.</td></tr>
+  <tr><td><code>/factory flow add &lt;id&gt; git:&lt;repo&gt;#&lt;tag&gt;</code></td><td>Adds or replaces a source in your settings. A folder is written as a full path.</td></tr>
+  <tr><td><code>/factory flow default &lt;id@version&gt;</code><br><code>/factory flow default none</code></td><td>Sets or removes the flow a new project starts with.</td></tr>
+</table>
+<p>The harness writes the file, and only when you give one of these commands in interactive pi. No model can change it. You can also write it by hand, or get it from your company.</p>
+<p><b>Which source wins.</b> For one pack id, the first of these: the project's <code>factory/flow.json</code>, the project's plan, your settings, the pack that extends it. Run <code>/factory flow sources</code> to see it.</p>
+<p><b>The default flow.</b> It is used when you name no flow and the project says nothing itself (see <a href="#choose">Choosing the flow</a>).</p>
+<ul>
+  <li>It must fit the kind of work. A flow built on <code>standard</code> is for new products; a flow built on <code>standard-change</code> is for changes. When the default does not fit, the factory says so and plans with the shipped flow. It does not copy the pack into the project.</li>
+  <li>A project that starts with it remembers it in <code>factory/flow.json</code>, like a flow you named. A default you change later does not move that project.</li>
+  <li>A default that cannot be fetched stops the start. The message says how to go on without it.</li>
+</ul>
+<p><b>Tags and versions.</b> The factory reads the version from the tag: <code>acme-bmad-v1.1.0</code>, <code>v1.1.0</code> or <code>1.1.0</code>. This is how the <b>Flow</b> list knows the version of a pack it has not fetched, and how planning can say that a newer version is available. It compares the tags it knows. It makes no network call for this. A tag without a version, such as <code>stable</code>, still works as a source; the list then asks you to name the version yourself.</p>
+<p><b>New versions.</b> A version that is published is never changed: it gets a new tag. A project moves to it when a person names it (<code>/factory new --flow acme-bmad@1.1.0 &lt;idea&gt;</code>). The copy in <code>tools/flow/</code> is then replaced, and you approve again. Until then the project keeps its version. <a href="adapt.html#versions">A new version of an adapted pack</a></p>
+<p><b>The copy per project stays.</b> Your settings say where a pack comes from. They are not read during a run. Each project has its own copy in <code>tools/flow/</code>, approved and locked. That is what makes an approved run repeatable on any machine, with or without your settings file.</p>
 
 <h2 id="bmad">BMad Method: the bmad pack</h2>
 <p>pi-factory ships a flow for teams that plan with the <a href="https://github.com/bmad-code-org/BMAD-METHOD">BMad Method</a>: <code>bmad@7.2.1</code>, in <code>flows/bmad/</code>. It is compatible with BMad Method 7.2.1 and is not an official BMad product. Start it with <code>/factory new --flow bmad@7.2.1 &lt;idea&gt;</code>, or extend it in <code>factory/flow.json</code> with <code>"extends": "bmad@7.2.1"</code>. The pack is copied into <code>tools/flow/bmad/</code>, locked, and approved with the rest.</p>
