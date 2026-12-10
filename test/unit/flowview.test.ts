@@ -79,7 +79,7 @@ test("changed fields: from a value, from nothing, and to nothing; hooks the base
 });
 
 test("no layers, no view", () => {
-  assert.deepEqual(flowView([], where), { chain: [], changes: [], stages: [], beforeCommit: [], on: [], pipeline: [] });
+  assert.deepEqual(flowView([], where), { chain: [], changes: [], stages: [], beforeCommit: [], on: [], pipeline: [], signoffs: [] });
 });
 
 test("layersFor resolves each flow of the chain on its own, and leaves out one that cannot be read", () => {

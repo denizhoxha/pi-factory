@@ -108,7 +108,7 @@ pi "/factory ui"
 <section class="step">
 <h2 id="read">The model writes the mapping</h2>
 <p><b>What the harness does.</b> It starts a read-only session. The session reads the sources and the eight rules, and answers with a mapping: every step of your process, sorted into what the factory can do, what it cannot reach, and what it refuses. The prompt tells the session what each source was read as. With web pages, the session may fetch more pages with <code>curl</code>, but only from the hosts of the pages you gave. A repository needs no host, because its files are already copied. The answer is saved as <code>factory/adapt/MAPPING.md</code>.</p>
-<p>Then code checks the mapping. It must have the three sections <i>Covered</i>, <i>Not covered</i> and <i>Refused</i>. Every refused step must name the rule it would break and say what the pack does instead. The model gets three tries.</p>
+<p>Then code checks the mapping. It must have the three sections <i>Covered</i>, <i>Not covered</i> and <i>Refused</i>. Every refused step must name the rule it would break and say what the pack does instead. A covered step where a person decides ("security sign-off by the security engineer", "validated by the product owner") must be given to a sign-off, not to a stage, a model session or a command. The model gets three tries.</p>
 <p><b>What you do.</b> Nothing yet. In the example this took 21 seconds and passed on the first try.</p>
 <div class="see"><b>You should see</b>the card change to "Writing the pack …". <code>factory/adapt/MAPPING.md</code> exists now, and you can read it while the model goes on. <a href="#mapping">How to read it</a> is further down.</div>
 </section>
@@ -200,7 +200,8 @@ acme-bmad: flow.json: stage "contract" has the key "extraAsk", which the engine 
 acme-bmad: flow.json: stage "plan" has the key "extraAsk", which the engine does not know; a stage's keys are id, before, title, kind, prompt, run, produces, checks, skills, beforeAccept
 acme-bmad: flow.json: pipeline.add stage "licence-header" has the key "checks", which the engine does not know; a build stage's keys are id, title, kind, prompt, run, skills, blocking, only, needs, rounds, fixCycles</code></pre>
 <p>The first four are the keys named above, with the <code>skills</code> key that was meant to hand out the pack's skill. The fifth, <code>checks</code> on the build stage, only repeated the stage's own command, so nothing was lost there.</p>
-<p>So a pack like this one no longer reaches the approval view. The comparison stays your check all the same, because code still does not hold each line of "Covered" against the flow. A model can write a step into the mapping and leave it out of the pack with no unknown key at all, or build it in the wrong place: the security sign-off above uses only real keys, and no check would have moved it in front of the stories.</p>
+<p>So a pack like this one no longer reaches the approval view. Code now also holds each line of "Covered" against the flow: a line that names nothing in the flow is refused, and so is a person's decision that is not a declared sign-off (<a href="#covered">how Covered lines are checked</a>). The two sign-offs of this run would be refused today: "Security sign-off by the security engineer" as an ask stage, and "QA sign-off by a tester" as a model session. Each would have to be an entry of <code>signoffs</code>, which the window asks a person for (<a href="writing-flows.html#signoffs">sign-offs</a>).</p>
+<p>The comparison stays your check all the same. Code checks that a line names something. It does not check that the thing does the step well, or sits in the right place: no check would have moved the security sign-off in front of the stories.</p>
 <p>Three more things are worth a minute:</p>
 <ul>
   <li><b>Read the scripts.</b> They are short, and they run in your build. ACME's review hook, for example, passes only when a file <code>REVIEW.md</code> has an <code>Authored-by:</code> and a different <code>Reviewed-by:</code> line. Decide whether that is what you mean by a review.</li>
@@ -277,10 +278,17 @@ acme-bmad: flow.json: pipeline.add stage "licence-header" has the key "checks", 
 - …</code></pre>
 <table class="wrapfirst">
   <tr><th>Section</th><th>What a line says</th><th>What code checks</th></tr>
-  <tr><td><b>Covered</b></td><td>A step of yours, then how the pack does it: a stage, a check, a hook, a build stage, or a rule that already does it.</td><td>At least one line. Not whether the pack really does it: <a href="#check">you check that</a>.</td></tr>
+  <tr><td><b>Covered</b></td><td>A step of yours, then how the pack does it: a stage, a check, a hook, a build stage, or a rule that already does it.</td><td>At least one line. A line where a person decides gives the step to a sign-off. Once the pack is drafted, every line must name something the pack's flow has, and a person's decision must name a declared sign-off (<a href="#covered">below</a>). Whether that thing does the step well is still <a href="#check">yours to check</a>.</td></tr>
   <tr><td><b>Not covered</b></td><td>A step the factory cannot do, with the reason. Usually a tool outside the project: a tracker, a chat channel, a deployment.</td><td>The section exists.</td></tr>
   <tr><td><b>Refused</b></td><td>A step that would break a rule: the step, the rule's id, and <code>instead:</code> with the nearest thing that is allowed.</td><td>Every line names one of R1 … R8 and has an <code>instead:</code>.</td></tr>
 </table>
+<h3 id="covered">How Covered lines are checked</h3>
+<p>The mapping is what you approve the pack by, so code compares it with the draft. Two checks run after the flow passed the rules:</p>
+<ul>
+  <li><b>Every Covered line names something that exists.</b> The line must contain the id or title of a stage, a check (its name or its <code>about</code>), a skill, a hook, a build stage or a sign-off of the pack's resolved flow, or the pack it extends. "Licence header on every file — build stage licence-header" passes when the flow has that build stage. A line with nothing behind it is a fault: the generator gives the carrier the name the line uses, or you move the line to <i>Not covered</i>.</li>
+  <li><b>A person's decision is a sign-off.</b> A line that says <i>sign-off</i>, <i>signs off</i>, <i>approval by</i>, <i>approved by</i>, <i>validated by</i> or <i>accepted by</i> somebody must name a sign-off the flow declares under <code>signoffs</code>. An ask stage would let the model write down the answer, a model session would sign for the person, and a command that checks for a file cannot tell who wrote it. "Validated by the gate" is not a person and is left alone.</li>
+</ul>
+<p>The detector is a short list of words. A human step written in other words ("the tech lead gives the go-ahead") is not caught: read the Covered lines for those yourself. How a declared sign-off works is in <a href="writing-flows.html#signoffs">Writing flows</a>.</p>
 <p>The eight rules, in short. No flow, pack or hook can switch one off. <a href="how-it-works.html#rules">More on the rules</a></p>
 <table class="wrapfirst">
   <tr><th>Rule</th><th>A step is refused when it would</th></tr>
@@ -291,7 +299,7 @@ acme-bmad: flow.json: pipeline.add stage "licence-header" has the key "checks", 
   <tr><td><b>R5</b> Sessions get only what the plan allows</td><td>give workers tools, skills or network the plan does not name</td></tr>
   <tr><td><b>R6</b> A step writes only its files</td><td>let a worker write outside its step</td></tr>
   <tr><td><b>R7</b> Nothing is committed while red</td><td>commit with a red gate or a red blocking stage</td></tr>
-  <tr><td><b>R8</b> A person approves and accepts</td><td>build without approval, or leave a pause, skip or waiver unrecorded</td></tr>
+  <tr><td><b>R8</b> A person approves and accepts</td><td>build without approval, let a model give a person's sign-off, or leave a pause, skip or waiver unrecorded</td></tr>
 </table>
 <p>The model picks the rule, and it can pick a neighbour of the right one. "Hotfixes skip code review" came out under R8 in this run. The check only asks that a rule is named. If you disagree with a line, edit <code>factory/adapt/MAPPING.md</code> before the pack is approved; the mapping is copied into the pack as you left it.</p>
 
@@ -335,12 +343,14 @@ acme-bmad: flow.json: pipeline.add stage "licence-header" has the key "checks", 
 <p>These are all the keys a flow file may have. Anything else is refused. <a href="writing-flows.html#keys">Writing a flow</a> says what each one does.</p>
 <table class="wrapfirst">
   <tr><th>Where</th><th>Keys</th></tr>
-  <tr><td>The flow</td><td><code>id</code>, <code>version</code>, <code>title</code>, <code>description</code>, <code>extends</code>, <code>stages</code>, <code>flowSources</code>, <code>hooks</code>, <code>pipeline</code></td></tr>
-  <tr><td>A stage, in <code>stages</code></td><td><code>id</code>, <code>before</code>, <code>title</code>, <code>kind</code>, <code>prompt</code>, <code>run</code>, <code>produces</code>, <code>checks</code>, <code>skills</code>, <code>beforeAccept</code></td></tr>
+  <tr><td>The flow</td><td><code>id</code>, <code>version</code>, <code>title</code>, <code>description</code>, <code>extends</code>, <code>stages</code>, <code>flowSources</code>, <code>hooks</code>, <code>pipeline</code>, <code>signoffs</code></td></tr>
+  <tr><td>A stage, in <code>stages</code></td><td><code>id</code>, <code>before</code>, <code>remove</code>, <code>title</code>, <code>kind</code>, <code>prompt</code>, <code>run</code>, <code>produces</code>, <code>checks</code>, <code>skills</code>, <code>beforeAccept</code></td></tr>
   <tr><td>A check or a hook written as an object</td><td><code>run</code>, <code>about</code>, <code>timeoutSec</code></td></tr>
   <tr><td><code>hooks</code></td><td><code>beforeCommit</code>, <code>on</code></td></tr>
   <tr><td><code>pipeline</code></td><td><code>add</code></td></tr>
   <tr><td>A build stage, in <code>pipeline.add</code></td><td><code>id</code>, <code>title</code>, <code>kind</code>, <code>prompt</code>, <code>run</code>, <code>skills</code>, <code>blocking</code>, <code>only</code>, <code>needs</code>, <code>rounds</code>, <code>fixCycles</code></td></tr>
+  <tr><td>A sign-off, in <code>signoffs</code></td><td><code>id</code>, <code>title</code>, <code>when</code>, <code>role</code>, <code>fields</code>, <code>only</code></td></tr>
+  <tr><td>A field of a sign-off</td><td><code>id</code>, <code>label</code>, <code>required</code></td></tr>
 </table>
 <h3>stages/</h3>
 <p>One prompt file for each stage the pack adds or asks differently. A flow names a prompt by its file name; <code>{pack}/stages/</code> in front of it is accepted too. ACME's sign-off stage sends this:</p>
@@ -464,7 +474,7 @@ Other projects get it with:
 <ul>
   <li><b>The read session's shell.</b> It runs with your user's rights. Only its network commands are checked, and the project folder is restored after it ends. Do not point adapt at sources you would not let a script read on this machine. An OS-level sandbox for sessions is tracked in <a href="https://github.com/denizhoxha/pi-factory/issues/66">issue #66</a>.</li>
   <li><b>What your sources say.</b> The model reads them as text. A page that tells the model to do something else can mislead the mapping. The rules still hold, because code checks the pack, but read the mapping with that in mind.</li>
-  <li><b>Whether the pack matches the mapping.</b> That is <a href="#check">your comparison</a>.</li>
+  <li><b>Whether the pack does what the mapping says.</b> Code checks that each Covered line names something in the flow, and that a person's decision is a sign-off. Whether that stage or check does the step well is <a href="#check">your comparison</a>.</li>
   <li><b>Whether the scripts are good checks.</b> The self-test was written by the same model as the scripts.</li>
 </ul>
 

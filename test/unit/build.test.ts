@@ -124,7 +124,7 @@ describe("buildView", () => {
     assert.deepEqual(buildView(project(), plan(), live({ flow: null })).milestones[0].stages.beforeCommit, undefined);
     const paused = project();
     events(paused, [{ event: "approved", at: iso(0) }, { event: "stage-blocked", milestone: "M1", stage: "beforeCommit", title: "beforeCommit hook", text: "x exited 1", at: iso(1) }]);
-    assert.equal(buildView(paused, plan(), live({ flow })).now.sub, "Your flow's hook can only be passed: have the cause fixed, then Run");
+    assert.equal(buildView(paused, plan(), live({ flow })).now.sub, "Your flow's hook can only be passed: do what its message names, then Run");
     const fresh = buildView(project(), plan(), live({ flow }));
     assert.deepEqual(fresh.milestones[0].stages.beforeCommit, { status: "none", note: "" });
   });

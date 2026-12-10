@@ -36,7 +36,7 @@
   <tr><td><b>R5</b> Sessions get only what the plan allows</td><td>Every worker, reviewer and fixer starts with pi's discovery of installed skills and extensions off, and gets only what the approved plan names.</td></tr>
   <tr><td><b>R6</b> A step writes only its files</td><td>A worker may write only the files of its step, and runs only allowed commands. What it changes anyway is put back before its work is merged.</td></tr>
   <tr><td><b>R7</b> Nothing is committed while red</td><td>A milestone is committed only when its gate and every blocking stage are green.</td></tr>
-  <tr><td><b>R8</b> A person approves and accepts</td><td>A person approves before the build and judges the result at the end. Every pause, skip and waiver is recorded in <code>factory/progress.jsonl</code>.</td></tr>
+  <tr><td><b>R8</b> A person approves and accepts</td><td>A person approves before the build and judges the result at the end. Where the flow declares <a href="writing-flows.html#signoffs">sign-offs</a>, a person gives each one in the window, and the harness records who answered, when, and what they were shown. A model cannot approve or sign. Every pause, skip and waiver is recorded in <code>factory/progress.jsonl</code>.</td></tr>
 </table>
 
 <div class="toc"><b>On this page</b><a href="#rules">Eight rules</a><a href="#words">Eight words</a><a href="#planning">Planning</a><a href="#flows">Flows</a><a href="#testcheck">Testing the tests</a><a href="#build">The build</a><a href="#regulator">What workers may do</a><a href="#cost">Cost</a><a href="#tryit">Trying it</a><a href="#grow">How it grows</a></div>
