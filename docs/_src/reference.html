@@ -27,8 +27,8 @@
   <tr><td><code>/factory run</code></td><td>Starts or continues the build. Delivered milestones are skipped.</td></tr>
   <tr><td><code>/factory stop</code></td><td>Stops the run. Nothing delivered is lost.</td></tr>
   <tr><td><code>/factory status</code><br><code>/factory</code></td><td>Gates and approvals, as text. No model call. <code>/factory</code> alone does the same.</td></tr>
-  <tr><td><code>/factory where &lt;session id&gt;</code></td><td>Says what a session was: its role, milestone, result, and which pi session started it.</td></tr>
-  <tr><td><code>/factory db</code></td><td>Reports on the metrics store; <code>/factory db rebuild</code> rebuilds it from the project's logs.</td></tr>
+  <tr><td><code>/factory where &lt;session id&gt;</code></td><td>Says what a session was: its role, model, milestone, result, and which pi session started it.</td></tr>
+  <tr><td><code>/factory db</code></td><td>Reports on the metrics store and names the models this project's sessions ran on; <code>/factory db rebuild</code> rebuilds it from the project's logs.</td></tr>
 </table>
 
 <h2 id="plan">The plan file</h2>
@@ -193,7 +193,7 @@
   <tr><td><code>factory/settings.json</code></td><td>Your choice of model per kind of agent (<code>"models": {"worker": "provider/model", …}</code>), set in the window's Prompts tab. Only you can write it.</td></tr>
   <tr><td><code>factory/adapt/</code></td><td><code>/factory adapt</code>'s working folder: the copied <code>sources/</code>, <code>MAPPING.md</code>, the draft <code>pack/&lt;id&gt;/</code> and its state. Approving copies the pack to <code>tools/flow/&lt;id&gt;/</code>. <a href="adapt.html">Adapt</a></td></tr>
   <tr><td><code>factory/progress.jsonl</code></td><td>The log: one line per gate, block, stop, approval and decision.</td></tr>
-  <tr><td><code>factory/agents.jsonl</code></td><td>One record per AI session: task, tokens, cost, result.</td></tr>
+  <tr><td><code>factory/agents.jsonl</code></td><td>One record per AI session: task, model (<code>provider/model</code>), tokens, cost, result.</td></tr>
   <tr><td><code>factory/evidence/</code></td><td>What each pipeline stage and <code>beforeCommit</code> hook reported, per milestone; <code>planning/</code> holds what a flow's command stages, checks and hooks printed while planning.</td></tr>
   <tr><td><code>factory/.sessions/</code></td><td>The saved conversation of every worker, reviewer and fixer.</td></tr>
   <tr><td><code>factory/stages/</code></td><td>Optional: your own versions of the prompts, for this project only.</td></tr>
@@ -204,7 +204,7 @@
 <p>The product itself is written wherever the plan's steps say, outside <code>factory/</code>.</p>
 
 <h2 id="store">The metrics store</h2>
-<p>Numbers across projects are kept in a local SQLite file, <code>~/.pi-factory/metrics.db</code>. It is filled by code from each project's logs and never leaves your machine. It links every worker to the pi session that started it, which is how the cost of one piece of development is added up.</p>
+<p>Numbers across projects are kept in a local SQLite file, <code>~/.pi-factory/metrics.db</code>. It is filled by code from each project's logs and never leaves your machine. It links every worker to the pi session that started it, which is how the cost of one piece of development is added up. Every session is stored with its model, so the Metrics tab can split the numbers by model, for one project and across projects. A store from an earlier version is brought up to date in place when it is opened; nothing in it is dropped, and what it has no model for is shown as <code>unknown</code>.</p>
 
 <h2 id="settings">Environment settings</h2>
 <table>

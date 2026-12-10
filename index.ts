@@ -752,12 +752,12 @@ export default async function (pi: any) {
   /** Every session of this project: the main pi sessions (planning, building, also earlier pi starts) and every worker, reviewer, fixer and check. */
   function projectEntries(ctx: any): { entries: any[]; sessions: number } {
     const out: any[] = []; let n = 0;
-    const mains = new Map<string, string>();
-    try { for (const l of readFileSync(abs("factory/sessions.jsonl"), "utf8").split("\n").filter(Boolean)) { const x = JSON.parse(l); if (x.file && x.id) mains.set(x.id, x.file); } } catch { /* none */ }
+    const mains = new Map<string, string>(); const mainModels = new Map<string, string>();   // a session's model: a fallback for a log that does not name one on each turn (#105)
+    try { for (const l of readFileSync(abs("factory/sessions.jsonl"), "utf8").split("\n").filter(Boolean)) { const x = JSON.parse(l); if (x.file && x.id) { mains.set(x.id, x.file); if (x.model) mainModels.set(x.id, x.model); } } } catch { /* none */ }
     for (const [id, file] of mains) {
       let es: any[] = [];
       if (id === session.id) { try { es = ctx.sessionManager.getEntries(); } catch { es = readSession(file); } } else es = readSession(file);
-      if (es.some((e) => e.type === "message")) { n++; for (const e of es) out.push({ ...e, __s: `main:${id}` }); }
+      if (es.some((e) => e.type === "message")) { n++; for (const e of es) out.push({ ...e, __s: `main:${id}`, __model: mainModels.get(id) || (id === session.id ? mainModel(ctx) : "") }); }
     }
     const byId = new Map(readRecs(root).map((r) => [r.id, r] as const)); for (const r of agents) byId.set(r.id, r);
     const dir = abs("factory/.sessions");
@@ -765,7 +765,7 @@ export default async function (pi: any) {
       const id = f.replace(/\.jsonl$/, "").split("_").pop() || f; const r = byId.get(id);
       const label = !r ? "Other sessions" : r.role === "worker" ? `Workers: ${r.milestone}` : r.role === "reviewer" || r.role === "fixer" ? `Review and fixes: ${r.milestone}` : r.role === "checker" ? "Checker" : r.stage === "triage" ? "Checks before the build (triage, test check)" : `${r.role}: ${r.milestone || ""}`;
       const es = readSession(join(dir, f)); if (!es.some((e) => e.type === "message")) continue;
-      n++; let first = true; for (const e of es) { out.push({ ...e, __s: `w:${id}`, ...(first && e.type === "message" ? { __label: label } : {}) }); if (e.type === "message") first = false; }
+      n++; let first = true; for (const e of es) { out.push({ ...e, __s: `w:${id}`, __model: r?.model || "", ...(first && e.type === "message" ? { __label: label } : {}) }); if (e.type === "message") first = false; }
     }
     return { entries: out, sessions: n };
   }
@@ -807,7 +807,7 @@ export default async function (pi: any) {
       return { ...analyze(p.entries, readEvents(root), pctNow), scope, sessions: p.sessions, session: session.id, at: new Date().toISOString() };
     }
     let entries: any[] = []; let pct = 0;
-    try { entries = ctx.sessionManager.getEntries(); } catch { /* none */ }
+    try { entries = ctx.sessionManager.getEntries().map((e: any) => ({ ...e, __model: mainModel(ctx) })); } catch { /* none */ }
     try { const u = ctx.getContextUsage?.(); pct = u?.percent ?? (u?.tokens && u?.contextWindow ? (100 * u.tokens) / u.contextWindow : 0); } catch { /* unknown */ }
     return { ...analyze(entries, readEvents(root), pct), scope, sessions: 1, session: session.id, at: new Date().toISOString() };
   }
@@ -1147,6 +1147,8 @@ export default async function (pi: any) {
   const gateWatches = new Map<string, { id: string; pass: boolean; at: number }>();   // the last watched gate of each milestone in flight
   const fanned = new Set<string>();
   let modelArg = "";
+  /** The model the human's pi session runs on, as `provider/model` (#105): what pi says now, else what the last command saw. */
+  const mainModel = (ctx: any): string => (ctx?.model?.provider && ctx?.model?.id ? `${ctx.model.provider}/${ctx.model.id}` : modelArg);
   // Per-project choice of model for each kind of agent (factory/settings.json). Only the human sets it, in the window.
   const SETTINGS = "factory/settings.json";
   const settings = (): { models?: Record<string, string> } => { try { return JSON.parse(readFileSync(abs(SETTINGS), "utf8")); } catch { return {}; } };
@@ -1577,10 +1579,10 @@ export default async function (pi: any) {
       tests: testFiles(root), ready: !!planning?.active && planning.stage === "light" && !planning.problems.length };
   }
   /** The main session's own share of a milestone is a record too, so its tokens and cost show beside the workers'. */
-  function mainUse(u: any) {
+  function mainUse(u: any, ctx?: any) {
     const mid = plan?.milestones[current]?.id; if (!mid) return;
     const k = `main-${runNo}-${mid}`; let r = mainRecs.get(k);
-    if (!r) { r = { id: k, run: runNo, label: "main session", role: "main", milestone: mid, stage: "build", model: modelArg, started: msStart || Date.now(), turns: 0, tokensIn: 0, tokensOut: 0, cost: 0, branch, worktree: "", lines: [], now: "", cwd: ".", piSession: session.id, logFile: session.file }; mainRecs.set(k, r); agents.push(r); }
+    if (!r) { r = { id: k, run: runNo, label: "main session", role: "main", milestone: mid, stage: "build", model: mainModel(ctx), started: msStart || Date.now(), turns: 0, tokensIn: 0, tokensOut: 0, cost: 0, branch, worktree: "", lines: [], now: "", cwd: ".", piSession: session.id, logFile: session.file }; mainRecs.set(k, r); agents.push(r); }
     r.turns++; r.tokensIn += u?.input || 0; r.tokensOut += u?.output || 0; r.cost += u?.cost?.total || 0; r.ended = Date.now(); r.now = awaiting ? "wrote the approach note" : "built in the main session";
   }
   /** While planning there is no milestone yet, but the conversation still costs: one record per pi session, stage "planning". */
@@ -1889,7 +1891,7 @@ export default async function (pi: any) {
       if (!id || (!plan && !planning) || WORKER_FILES || READ_ONLY) return;
       const fresh = id !== session.id; session = { id, file };
       if (!pi.getSessionName?.()) pi.setSessionName?.(`factory · ${(planning?.idea || plan?.name || "").slice(0, 50)}`);
-      if (fresh) { mkdirSync(abs("factory"), { recursive: true }); appendFileSync(abs("factory/sessions.jsonl"), JSON.stringify({ at: new Date().toISOString(), id, file, reason, stage: planning?.active ? planning.stage : plan ? "build" : "" }) + "\n"); }
+      if (fresh) { mkdirSync(abs("factory"), { recursive: true }); appendFileSync(abs("factory/sessions.jsonl"), JSON.stringify({ at: new Date().toISOString(), id, file, reason, model: mainModel(ctx), stage: planning?.active ? planning.stage : plan ? "build" : "" }) + "\n"); }
     } catch { /* ephemeral session */ }
   }
   const sessionList = () => { try { return readFileSync(abs("factory/sessions.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).slice(-8).reverse(); } catch { return []; } };
@@ -2141,7 +2143,7 @@ export default async function (pi: any) {
     turns++; msTurns++;
     const u = event.message?.usage;
     if (u) { tokensIn += u.input || u.inputTokens || 0; tokensOut += u.output || u.outputTokens || 0; msTokens += u.output || u.outputTokens || 0; }
-    mainUse(u); pushAgents();
+    mainUse(u, ctx); pushAgents();
     if (overCap()) {
       log("cap", { tokensOut, cap: capNow() });
       stop(ctx, `the run reached its cap of ${capNow()} output tokens, so it needs the human`, "warning");
@@ -2282,12 +2284,12 @@ export default async function (pi: any) {
         if (rest === "rebuild") { forgetProject(root); await fillChanged(); recordMetrics(ctx); }
         else recordMetrics(ctx);
         const st = stats(root);
-        return ctx.ui.notify(st ? `factory: ${rest === "rebuild" ? "rebuilt from this project's logs. " : ""}store ${st.file} (schema ${st.version})\nthis project: ${st.here.sessions} sessions, ${st.here.files} changed-file links, ${st.here.events} events, ${st.here.stops} data points\nall projects: ${st.projects} projects, ${st.all.sessions} sessions, ${st.all.events} events` : "factory: the store is not available (this Node has no built-in SQLite)", st ? "info" : "warning");
+        return ctx.ui.notify(st ? `factory: ${rest === "rebuild" ? "rebuilt from this project's logs. " : ""}store ${st.file} (schema ${st.version})\nthis project: ${st.here.sessions} sessions, ${st.here.files} changed-file links, ${st.here.events} events, ${st.here.stops} data points\nmodels here: ${st.models.map((m: any) => `${m.model} (${m.sessions} session${m.sessions === 1 ? "" : "s"})`).join(", ") || "none recorded yet"}\nall projects: ${st.projects} projects, ${st.all.sessions} sessions, ${st.all.events} events` : "factory: the store is not available (this Node has no built-in SQLite)", st ? "info" : "warning");
       }
       if (cmd === "where") {
         recordMetrics(ctx); const rows = whereSession(rest);
         if (!rows.length) return ctx.ui.notify(`factory: no session starts with "${rest}" (give at least 4 characters of its id)`, "warning");
-        return ctx.ui.notify(rows.map((r: any) => [`${r.id}  ${r.project} · ${[r.milestone, r.stage, r.step].filter(Boolean).join("/")} · ${r.role}${r.verdict ? ` · ${r.verdict}` : ""}`,
+        return ctx.ui.notify(rows.map((r: any) => [`${r.id}  ${r.project} · ${[r.milestone, r.stage, r.step].filter(Boolean).join("/")} · ${r.role}${r.verdict ? ` · ${r.verdict}` : ""}`, `  model:  ${r.model || "unknown"}`,
           `  log:    ${r.log_file ? (isAbsolute(r.log_file) ? r.log_file : join(r.root, r.log_file)) : "not saved"}`, `  folder: ${join(r.root, r.cwd || ".")}${r.worktree ? " (worktree, removed after the merge)" : ""}`,
           `  branch: ${r.branch || "-"}${r.commit_sha ? `  commit: ${r.commit_sha}` : ""}`, r.parent ? `  started by: pi session ${r.parent}` : "", r.files.length ? `  changed: ${r.files.map((f: any) => f.path + (f.off_plan ? " (off plan)" : "")).join(", ")}` : "",
           `  open:   cd '${r.root}' && pi ${r.role === "main" ? `--session ${r.pi_session}` : `--session-dir factory/.sessions --${r.worktree ? "fork" : "session"} ${r.id}`}`].filter(Boolean).join("\n")).join("\n\n"), "info");

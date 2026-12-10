@@ -52,10 +52,14 @@ function open(): any {
     // The mother link was added later. An existing store gets the column in place, so sessions of projects whose logs are gone are kept.
     try { if (v === VERSION && !(db.prepare("PRAGMA table_info(sessions)").all() as any[]).some((c) => c.name === "parent")) db.exec("ALTER TABLE sessions ADD COLUMN parent TEXT"); } catch { /* table is created below */ }
     db.exec(DERIVED + KEPT + `PRAGMA user_version = ${VERSION};`);
+    // Which models did the work up to a stop (#105). The data points are kept, so a store gets the column in place: its older rows have no value and read as "unknown".
+    if (!(db.prepare("PRAGMA table_info(snapshots)").all() as any[]).some((c) => c.name === "models")) db.exec("ALTER TABLE snapshots ADD COLUMN models TEXT");
   } catch { db = null; }
   return db;
 }
 export const dbAvailable = () => !!open();
+/** A session's model, in SQL: a row without one (recorded before the model was kept, or a session that never answered) reads as "unknown". */
+const MODEL = (col = "model") => `CASE WHEN COALESCE(${col}, '') = '' THEN 'unknown' ELSE ${col} END`;
 const J = (s: string) => { try { return JSON.parse(s || "{}"); } catch { return {}; } };
 
 /** Bring the store up to date with one project's logs. Idempotent: rows are replaced, never duplicated; a log that was started over is read again. */
@@ -102,9 +106,10 @@ export function snapshotDb(root: string, reason: string, a: any, extra: { revisi
   try {
     const at = new Date().toISOString(); const T = a.totals, H = a.harness;
     d.prepare(`INSERT OR REPLACE INTO snapshots (root, at, reason, revision, sessions, turns, tokens_in, tokens_out, reasoning, cache_read, cost, tool_calls, tool_errors, wall_ms, human_ms,
-      red_gates, reworks, delivered, milestones, signals_high, signals_medium) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      red_gates, reworks, delivered, milestones, signals_high, signals_medium, models) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(root, at, reason.slice(0, 200), extra.revision, extra.sessions, T.turns, T.input, T.output, T.reasoning, T.cacheRead, T.cost, T.toolCalls, T.toolErrors, T.wallMs, T.humanMs,
-        H.redGates, H.reworks, extra.delivered, extra.milestones, a.signals.filter((x: any) => x.level === "high").length, a.signals.filter((x: any) => x.level === "medium").length);
+        H.redGates, H.reworks, extra.delivered, extra.milestones, a.signals.filter((x: any) => x.level === "high").length, a.signals.filter((x: any) => x.level === "medium").length,
+        (a.models || []).map((m: any) => m.model).join(", "));
     const s = d.prepare("INSERT INTO signals (root, at, level, title, evidence) VALUES (?, ?, ?, ?, ?)");
     for (const x of a.signals) s.run(root, at, x.level, String(x.title).replace(/\s*×\d+/g, "").replace(/\b\d+(\.\d+)?k?\b\s*/g, "").trim(), String(x.evidence || "").slice(0, 400));
   } catch { /* the store is optional */ }
@@ -162,6 +167,37 @@ export function value(root: string): any {
   } catch { return null; }
 }
 
+/**
+ * Which model did the work (#105), for one project: per model its sessions, tokens, cost and time, the same per role, how
+ * many of its sessions were a rework or did not end clean, and the red gates of the milestones it built. A red gate is
+ * counted for a model only when one model built that milestone in that approval revision; the others are in `redGatesShared`.
+ */
+export function byModel(root: string): { models: any[]; redGatesShared: number } {
+  const d = open(); if (!d) return { models: [], redGatesShared: 0 };
+  try {
+    const rows = d.prepare(`SELECT ${MODEL()} AS model, CASE WHEN role = 'main' AND stage = 'planning' THEN 'planning (main session)' WHEN role = 'main' THEN 'build (main session)' ELSE role END AS role,
+        COUNT(*) AS sessions, SUM(turns) AS turns, SUM(tokens_in) AS tokens_in, SUM(tokens_out) AS tokens_out, SUM(cost) AS cost, SUM(COALESCE(ended, started) - started) AS ms,
+        SUM(CASE WHEN rework > 0 THEN 1 ELSE 0 END) AS reworks,
+        SUM(CASE WHEN verdict IN ('', 'done', 'ok') OR verdict LIKE '%note%' OR verdict LIKE '%must-fix%' OR verdict LIKE '0 %' THEN 0 ELSE 1 END) AS not_clean
+        FROM sessions WHERE root = ? GROUP BY 1, 2 ORDER BY tokens_out DESC, 1, 2`).all(root) as any[];
+    const models = new Map<string, any>();
+    for (const r of rows) { const m = models.get(r.model) || { model: r.model, sessions: 0, turns: 0, tokens_in: 0, tokens_out: 0, cost: 0, ms: 0, reworks: 0, not_clean: 0, red_gates: 0, roles: [] }; models.set(r.model, m);
+      for (const k of ["sessions", "turns", "tokens_in", "tokens_out", "cost", "ms", "reworks", "not_clean"]) m[k] += r[k]; m.roles.push(r); }
+    // Who built a milestone: its workers, its fixers and the main session, in the approval revision the gate ran in.
+    const built = new Map<string, Set<string>>();
+    for (const b of d.prepare(`SELECT DISTINCT ${MODEL()} AS model, milestone, revision FROM sessions WHERE root = ? AND milestone <> '' AND role IN ('worker', 'fixer', 'main')`).all(root) as any[]) {
+      const k = `${b.revision}/${b.milestone}`; built.set(k, (built.get(k) || new Set<string>()).add(b.model)); }
+    let revision = 0, redGatesShared = 0;
+    for (const e of d.prepare("SELECT event, milestone, pass, data FROM events WHERE root = ? AND event IN ('approved', 'gate') ORDER BY n").all(root) as any[]) {
+      if (e.event === "approved") { revision++; continue; }
+      if (e.pass !== 0 || J(e.data).by !== "harness") continue;
+      const by = [...(built.get(`${revision}/${e.milestone}`) || [])];
+      if (by.length === 1) models.get(by[0])!.red_gates++; else redGatesShared++;
+    }
+    return { models: [...models.values()].sort((a, b) => b.tokens_out - a.tokens_out), redGatesShared };
+  } catch { return { models: [], redGatesShared: 0 }; }
+}
+
 /** What the Metrics tab shows over time: this project stop by stop, per milestone and role, every project side by side. */
 export function trend(root: string): any {
   const d = open(); if (!d) return null;
@@ -172,13 +208,18 @@ export function trend(root: string): any {
     for (const p of projects) { const v = value(p.root); p.delivered = v?.delivered || 0; p.first_time = v?.firstTime || 0; p.per_delivered = v?.perDelivered?.cost ?? null; p.not_clean_tokens = v?.notClean.tokensOut || 0; p.asked = v?.human.asked || 0; }
     return {
       file: DB_FILE, value: value(root),
-      stops: (d.prepare("SELECT at, reason, revision, sessions, turns, tokens_out, reasoning, cost, tool_calls, tool_errors, red_gates, reworks, delivered, milestones, signals_high, signals_medium FROM snapshots WHERE root = ? ORDER BY at DESC LIMIT 30").all(root) as any[]).reverse(),
+      stops: (d.prepare("SELECT at, reason, revision, COALESCE(NULLIF(models, ''), 'unknown') AS models, sessions, turns, tokens_out, reasoning, cost, tool_calls, tool_errors, red_gates, reworks, delivered, milestones, signals_high, signals_medium FROM snapshots WHERE root = ? ORDER BY at DESC LIMIT 30").all(root) as any[]).reverse(),
       byMilestone: d.prepare(`SELECT milestone, COUNT(*) AS sessions, SUM(tokens_out) AS tokens_out, SUM(cost) AS cost, SUM(COALESCE(ended, started) - started) AS ms,
         SUM(CASE WHEN role = 'worker' THEN tokens_out ELSE 0 END) AS workers, SUM(CASE WHEN role IN ('reviewer', 'fixer') THEN tokens_out ELSE 0 END) AS review,
         SUM(CASE WHEN role = 'main' THEN tokens_out ELSE 0 END) AS main,
         SUM(CASE WHEN verdict IN ('', 'done', 'ok') OR verdict LIKE '%note%' OR verdict LIKE '%must-fix%' OR verdict LIKE '0 %' THEN 0 ELSE 1 END) AS not_clean
         FROM sessions WHERE root = ? AND milestone <> '' GROUP BY milestone ORDER BY MIN(started)`).all(root),
       projects,
+      // The same split for every project (#105): two runs of one plan with different models are two rows to compare.
+      byModel: byModel(root),
+      models: d.prepare(`SELECT p.name, p.root, ${MODEL("s.model")} AS model, COUNT(*) AS sessions, SUM(s.tokens_out) AS tokens_out, SUM(s.cost) AS cost, SUM(COALESCE(s.ended, s.started) - s.started) AS ms,
+        SUM(CASE WHEN s.rework > 0 THEN 1 ELSE 0 END) AS reworks
+        FROM sessions s JOIN projects p ON p.root = s.root GROUP BY s.root, 3 ORDER BY p.last_seen DESC, p.root, tokens_out DESC LIMIT 60`).all(),
       repeated: d.prepare("SELECT title, COUNT(DISTINCT at) AS times FROM signals WHERE root = ? GROUP BY title HAVING times >= 2 ORDER BY times DESC LIMIT 8").all(root),
     };
   } catch { return null; }
@@ -203,7 +244,7 @@ export function fileHistory(root: string, path: string): any[] {
 export function stats(root: string): any {
   const d = open(); if (!d) return null;
   try { const c = (t: string, w = "") => (d.prepare(`SELECT COUNT(*) AS n FROM ${t} ${w}`).get(...(w ? [root] : [])) as any).n;
-    return { file: DB_FILE, version: VERSION, projects: c("projects"), here: { sessions: c("sessions", "WHERE root = ?"), files: c("session_files", "WHERE root = ?"), events: c("events", "WHERE root = ?"), stops: c("snapshots", "WHERE root = ?") },
+    return { file: DB_FILE, version: VERSION, projects: c("projects"), models: d.prepare(`SELECT ${MODEL()} AS model, COUNT(*) AS sessions FROM sessions WHERE root = ? GROUP BY 1 ORDER BY sessions DESC, 1`).all(root), here: { sessions: c("sessions", "WHERE root = ?"), files: c("session_files", "WHERE root = ?"), events: c("events", "WHERE root = ?"), stops: c("snapshots", "WHERE root = ?") },
       all: { sessions: c("sessions"), events: c("events") } }; } catch { return null; }
 }
 
@@ -216,6 +257,7 @@ export function families(root: string): any[] {
   const d = open(); if (!d) return [];
   try {
     return d.prepare(`SELECT CASE WHEN role = 'main' THEN pi_session ELSE parent END AS mother,
+        GROUP_CONCAT(DISTINCT ${MODEL()}) AS models,
         SUM(role = 'main') AS main_rows, SUM(role <> 'main') AS children, SUM(turns) AS turns, SUM(tokens_in) AS tokens_in, SUM(tokens_out) AS tokens_out, SUM(cost) AS cost,
         SUM(CASE WHEN role = 'main' THEN tokens_out ELSE 0 END) AS own_tokens_out, MIN(started) AS started, MAX(ended) AS ended
       FROM sessions WHERE root = ? GROUP BY mother ORDER BY started DESC`).all(root) as any[];

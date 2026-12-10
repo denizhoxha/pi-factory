@@ -17,6 +17,13 @@ export function family(cmd: string): string {
   return w[0];
 }
 
+/**
+ * Which model wrote an assistant turn (#105): pi records the provider and the model on the message. A log without them
+ * falls back to what the session's record says (`__model`), and to "unknown" when nothing names one.
+ */
+export const modelOf = (e: Entry): string =>
+  (e.message?.model ? `${e.message.provider ? `${e.message.provider}/` : ""}${e.message.model}` : e.__model) || "unknown";
+
 export type Signal = { level: "high" | "medium" | "low"; title: string; evidence: string; suggest: string };
 
 export function analyze(entries: Entry[], events: any[] = [], contextPct = 0) {
@@ -30,10 +37,14 @@ export function analyze(entries: Entry[], events: any[] = [], contextPct = 0) {
   const big: { what: string; tokens: number; carried: number }[] = [];
   const errors = new Map<string, number>();
   const calls = new Map<string, { name: string; args: any }>();
-  const phases: { name: string; turns: number; input: number; output: number; toolMs: number; start: number; end: number }[] = [];
+  const phases: { name: string; turns: number; input: number; output: number; toolMs: number; start: number; end: number; models: string[] }[] = [];
   let phase: (typeof phases)[number] | null = null; let turnNo = 0;
   const ts = (e: Entry) => Date.parse(e.timestamp || "") || 0;
-  const open = (name: string, e: Entry) => { phase = { name, turns: 0, input: 0, output: 0, toolMs: 0, start: ts(e), end: ts(e) }; phases.push(phase); };
+  const open = (name: string, e: Entry) => { phase = { name, turns: 0, input: 0, output: 0, toolMs: 0, start: ts(e), end: ts(e), models: [] }; phases.push(phase); };
+  // Per model: its turns and tokens, and its time. The time between two entries of a session belongs to the model that is
+  // at work in it; what comes before a session's first turn belongs to the model of that turn.
+  const models = new Map<string, { model: string; sessions: number; turns: number; input: number; output: number; cost: number; wallMs: number }>();
+  const walk = new Map<any, { model: string; last: number; waiting: number; seen: string[] }>();
 
   // Entries may come from several sessions (main sessions, workers, reviewers): `__s` names the session, `__label` its phase.
   // Context is re-sent within one session only, so "turns left" is counted per session.
@@ -44,6 +55,9 @@ export function analyze(entries: Entry[], events: any[] = [], contextPct = 0) {
     const sk = e.__s || 0;
     if (sk !== curS) { curS = sk; phase = null; turnNo = 0; if (e.__label) open(String(e.__label), e); }
     const sp = spanS.get(sk); if (!sp) spanS.set(sk, [ts(e), ts(e)]); else sp[1] = ts(e);
+    const w = walk.get(sk) || { model: "", last: ts(e), waiting: 0, seen: [] }; walk.set(sk, w);
+    const gap = Math.max(0, ts(e) - w.last); w.last = ts(e);
+    if (m.role !== "assistant") { if (w.model) models.get(w.model)!.wallMs += gap; else w.waiting += gap; }
     if (m.role === "user") {
       const st = text.match(/^# Planning stage (\d) of \d: ([^\n]+)/); const ms = text.match(/Milestone (\S+) of \d+:/) || text.match(/^Before any code for milestone (\S+)/);
       if (st) open(`Planning: ${st[2]}`, e); else if (ms) open(`Build: ${ms[1]}`, e); else if (!phase) open("Chat", e);
@@ -54,6 +68,10 @@ export function analyze(entries: Entry[], events: any[] = [], contextPct = 0) {
       turnNo++; const u = m.usage || {};
       T.input += u.input || 0; T.output += u.output || 0; T.reasoning += u.reasoning || 0; T.cacheRead += u.cacheRead || 0; T.cost += u.cost?.total || 0;
       phase!.turns++; phase!.input += (u.input || 0) + (u.cacheRead || 0); phase!.output += u.output || 0;
+      const name = modelOf(e); const x = models.get(name) || { model: name, sessions: 0, turns: 0, input: 0, output: 0, cost: 0, wallMs: 0 }; models.set(name, x);
+      if (!w.seen.includes(name)) { w.seen.push(name); x.sessions++; }
+      if (!phase!.models.includes(name)) phase!.models.push(name);
+      x.turns++; x.input += (u.input || 0) + (u.cacheRead || 0); x.output += u.output || 0; x.cost += u.cost?.total || 0; x.wallMs += gap + w.waiting; w.waiting = 0; w.model = name;
       for (const c of m.content || []) if (c.type === "toolCall") {
         let args: any = c.arguments; if (typeof args === "string") { try { args = JSON.parse(args.replace(/'/g, '"')); } catch { args = { raw: args }; } }
         calls.set(c.id, { name: c.name, args: args || {} });
@@ -102,10 +120,11 @@ export function analyze(entries: Entry[], events: any[] = [], contextPct = 0) {
   if (H.budget) S.push({ level: "medium", title: `${H.budget} budget overrun${H.budget > 1 ? "s" : ""}`, evidence: "A milestone used up its time or token budget.", suggest: "Split that milestone, or mark it as needing an approved approach." });
   const order = { high: 0, medium: 1, low: 2 }; S.sort((a, b) => order[a.level] - order[b.level]);
 
-  const merged = new Map<string, { name: string; turns: number; input: number; output: number; toolMs: number; wallMs: number }>();
-  for (const p of phases) { const x = merged.get(p.name) || { name: p.name, turns: 0, input: 0, output: 0, toolMs: 0, wallMs: 0 };
+  const merged = new Map<string, { name: string; turns: number; input: number; output: number; toolMs: number; wallMs: number; models: string[] }>();
+  for (const p of phases) { const x = merged.get(p.name) || { name: p.name, turns: 0, input: 0, output: 0, toolMs: 0, wallMs: 0, models: [] };
+    for (const n of p.models) if (!x.models.includes(n)) x.models.push(n);
     x.turns += p.turns; x.input += p.input; x.output += p.output; x.toolMs += p.toolMs; x.wallMs += p.end - p.start; merged.set(p.name, x); }
-  return { totals: T, harness: H, phases: [...merged.values()],
+  return { totals: T, harness: H, phases: [...merged.values()], models: by(models, (x) => x.output),
     tools: toolList, commands: famList.slice(0, 12), reads: readList.slice(0, 8), big: big.slice(0, 6), signals: S };
 }
 
@@ -113,6 +132,7 @@ export function analyze(entries: Entry[], events: any[] = [], contextPct = 0) {
 export function signalsText(a: ReturnType<typeof analyze>): string {
   const T = a.totals; const k = (n: number) => (n >= 999950 ? `${(n / 1e6).toFixed(n >= 9995000 ? 1 : 2)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
   return [`Session so far: ${T.turns} turns, ${k(T.output)} output tokens (${k(T.reasoning)} reasoning), ${k(T.input + T.cacheRead)} tokens of context sent, ${T.toolCalls} tool calls (${T.toolErrors} failed), ${T.compactions} compactions.`,
+    `Models that did the work: ${a.models.map((m) => `${m.model} (${m.turns} turns, ${k(m.output)} output tokens)`).join(", ") || "none recorded"}.`,
     "", "Signals measured by the harness:", ...(a.signals.length ? a.signals.map((s, i) => `${i + 1}. [${s.level}] ${s.title}\n   Evidence: ${s.evidence}\n   Harness hint: ${s.suggest}`) : ["(none above the thresholds)"]),
     "", "Most used commands:", ...a.commands.slice(0, 8).map((c) => `- ${c.family} ×${c.calls}, ${k(c.resultTokens)} output tokens${c.inline ? `, ${c.inline} long inline scripts` : ""}. e.g. ${c.example}`)].join("\n");
 }

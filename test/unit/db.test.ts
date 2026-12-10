@@ -39,14 +39,17 @@ describe("the store", () => {
     { at: at(12), event: "run" }, { at: at(13), event: "delivered", milestone: "M2" }, { at: at(14), event: "stop", reason: "all 2 gates are green" },
     { at: at(15), event: "stop", reason: "the run reached its cap" },
     { at: at(16), event: "quickcheck", findings: 2 }, { at: at(16), event: "quickcheck" }, { at: at(16), event: "blocked" }, { at: at(16), event: "regulated" }, { at: at(16), event: "answer" },
+    // red gates the harness saw: of a milestone one model built (M1, M2), and of one nobody on record built (M9)
+    { at: at(17), event: "gate", milestone: "M1", pass: false, by: "harness" }, { at: at(17), event: "gate", milestone: "M2", pass: false, by: "harness" },
+    { at: at(17), event: "gate", milestone: "M9", pass: false, by: "harness" }, { at: at(17), event: "gate", milestone: "M1", pass: true, by: "harness" },
   ];
   const recs = [
-    { id: "w1", run: 1, role: "worker", milestone: "M1", stage: "build", started: T + 1500, ended: T + 3000, turns: 3, tokensIn: 10, tokensOut: 100, cost: 0.5, verdict: "done", parent: "main-pi",
+    { id: "w1", run: 1, role: "worker", milestone: "M1", stage: "build", started: T + 1500, ended: T + 3000, turns: 3, tokensIn: 10, tokensOut: 100, cost: 0.5, verdict: "done", parent: "main-pi", model: "acme/big",
       changed: ["a.js", "b.js"], offPlan: ["b.js", "c.js"], logFile: "factory/.sessions/x_w1.jsonl", worktree: ".worktrees/m1-a", branch: "factory/wt", commit: "abc", summary: "s".repeat(700) },
-    { id: "w2", role: "worker", milestone: "M2", started: T + 2000, ended: T + 2500, tokensOut: 50, cost: 0.2, verdict: "blocked", parent: "main-pi" },
-    { id: "main-1-M1", role: "main", milestone: "M1", started: T + 1000, tokensOut: 30, piSession: "main-pi" },
+    { id: "w2", role: "worker", milestone: "M2", started: T + 2000, ended: T + 2500, tokensOut: 50, cost: 0.2, verdict: "blocked", parent: "main-pi", model: "acme/small", rework: 1 },
+    { id: "main-1-M1", role: "main", milestone: "M1", started: T + 1000, tokensOut: 30, piSession: "main-pi", model: "acme/big" },
     { id: "r1", role: "reviewer", milestone: "M1", started: T + 4000, ended: T + 4100, tokensOut: 5, verdict: "2 must-fix" },
-    { id: "plan-x", role: "main", milestone: "", started: T - 1000, piSession: "plan-pi" },
+    { id: "plan-x", role: "main", milestone: "", stage: "planning", started: T - 1000, piSession: "plan-pi" },
   ];
 
   test("is available, and a sync fills it from the logs", () => {
@@ -110,6 +113,34 @@ describe("the store", () => {
     const main = f.find((x: any) => x.mother === "main-pi");
     assert.deepEqual([main.main_rows, main.children, main.own_tokens_out], [1, 3, 30]);
     assert.ok(f.find((x: any) => x.mother === "plan-pi"));
+    assert.deepEqual(main.models.split(",").sort(), ["acme/big", "acme/small"], "the models of a pi session and of what it started (#105)");
+    assert.equal(f.find((x: any) => x.mother === "plan-pi").models, "unknown");
+  });
+
+  test("byModel: sessions, tokens, cost and time per model and per role, with rework and red gates (#105)", () => {
+    const m = db.byModel(root);
+    assert.deepEqual(m.models.map((x: any) => [x.model, x.sessions, x.tokens_out, x.reworks, x.not_clean, x.red_gates]),
+      [["acme/big", 3, 230, 0, 0, 1], ["acme/small", 1, 50, 1, 1, 1], ["unknown", 2, 5, 0, 0, 0]]);
+    const big = m.models[0];
+    assert.deepEqual(big.roles.map((r: any) => [r.role, r.sessions, r.tokens_out]), [["worker", 2, 200], ["build (main session)", 1, 30]]);
+    assert.deepEqual([big.ms, big.cost, big.turns, big.tokens_in], [3000, 1, 6, 20]);
+    assert.deepEqual(m.models[2].roles.map((r: any) => r.role), ["reviewer", "planning (main session)"], "a session recorded without a model is listed as unknown");
+    assert.equal(m.redGatesShared, 1, "a red gate of a milestone no one model built is not counted for a model");
+    assert.deepEqual(db.byModel("/nothing"), { models: [], redGatesShared: 0 });
+    const t = db.trend(root);
+    assert.deepEqual(t.byModel, m);
+    assert.deepEqual(t.models.filter((x: any) => x.root === root).map((x: any) => [x.name, x.model, x.sessions, x.tokens_out, x.reworks]),
+      [["demo", "acme/big", 3, 230, 0], ["demo", "acme/small", 1, 50, 1], ["demo", "unknown", 2, 5, 0]], "every project, split by model");
+    assert.deepEqual(db.stats(root).models.map((x: any) => [x.model, x.sessions]), [["acme/big", 3], ["unknown", 2], ["acme/small", 1]]);
+    assert.equal(db.whereSession("main")[0].model, "acme/big");
+  });
+
+  test("a data point names the models that worked up to it; an older one reads as unknown (#105)", () => {
+    const a = { totals: { turns: 1, input: 2, output: 3, reasoning: 0, cacheRead: 0, cost: 0, toolCalls: 0, toolErrors: 0, wallMs: 5, humanMs: 0 }, harness: { redGates: 0, reworks: 0 }, signals: [],
+      models: [{ model: "acme/big" }, { model: "acme/small" }] };
+    const until = Date.now() + 5; while (Date.now() < until) { /* a new millisecond for the next key */ }
+    db.snapshotDb(root, "third", a, { revision: 1, sessions: 2, delivered: 1, milestones: 2 });
+    assert.deepEqual(db.trend(root).stops.map((x: any) => [x.reason, x.models]), [["first", "unknown"], ["second", "unknown"], ["third", "acme/big, acme/small"]]);
   });
 
   test("a sync is idempotent, and a log that started over is read again", () => {
@@ -122,6 +153,6 @@ describe("the store", () => {
     db.syncDb(root, "demo", [{ id: "bad", started: {} }], [], {});
     assert.equal(db.stats(root).here.sessions, 6, "a failing sync is rolled back");
     db.forgetProject(root);
-    assert.deepEqual(db.stats(root).here, { sessions: 0, files: 0, events: 0, stops: 2 });
+    assert.deepEqual(db.stats(root).here, { sessions: 0, files: 0, events: 0, stops: 3 });
   });
 });

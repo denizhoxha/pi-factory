@@ -140,7 +140,7 @@ Allowed directions: ui → api, api → data. Go through the api layer instead.<
 
 <h2 id="cost">Cost: a ceiling, and a record</h2>
 <p>Each milestone has a budget in minutes, turns and output tokens. The tokens of its workers, reviewers and fixers count against it together with the main session's. When it runs out the harness checks the gate mid-work and steers the model to step back and simplify; after a set number of overruns no further round of rework, review or fixing starts, and the run stops for you. The whole run has a hard cap. A worker that thinks in circles, or goes silent, is stopped on its own.</p>
-<p>Every session is saved with its task, tokens, cost and result: the main pi session and each worker, reviewer and fixer it started. The Metrics tab adds them up, so the cost of one piece of development is a number you can read, not a guess.</p>
+<p>Every session is saved with its task, model, tokens, cost and result: the main pi session and each worker, reviewer and fixer it started. The Metrics tab adds them up, in total and per model, so the cost of one piece of development is a number you can read, not a guess.</p>
 
 <h2 id="tryit">Trying it, before anything is merged</h2>
 <p>Passing tests are not the same as a product that works for a person. The plan therefore also says how the finished product is tried, and it does not assume a web page:</p>
