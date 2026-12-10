@@ -5,6 +5,7 @@
 // is found in the prompt and that still has uses left decides:
 //   { "match": "Step M1/a", "times": 1, "write": { "a.js": "…" }, "text": "DONE", "tokens": 100, "exit": 0, "sleepMs": 0,
 //     "think": 0, "tool": "write", "stopReason": "stop", "cost": 0.01, "onTerm": 0 }
+// "saveCalls": true saves each write in the session file as pi does: the tool call with the whole file content, and its result.
 // "error": the provider's error text: the model call fails, as pi reports it (an assistant message with stopReason "error"), and the fake exits with 1.
 // "onTerm": the exit code when the harness terminates it while it sleeps. pi itself exits with 0 then; without it the fake dies of the signal.
 // Uses are counted in FAKE_PI_SCRIPT + ".uses", so a rule with "times" applies to that many processes in a row.
@@ -53,6 +54,10 @@ for (const [p, text] of Object.entries(rule.write || {})) {
   out({ type: "tool_execution_start", toolName: rule.tool || "write", args: { path: p } });
   mkdirSync(dirname(join(process.cwd(), p)), { recursive: true }); writeFileSync(join(process.cwd(), p), text);
   out({ type: "message_end", message: { role: "assistant", content: [{ type: "toolCall", name: "write" }], usage: { input: 10, output: 5 } } });
+  if (sessionFile && rule.saveCalls) appendFileSync(sessionFile, [
+    { type: "message", timestamp: new Date(started).toISOString(), message: { role: "assistant", content: [{ type: "toolCall", id: `call-${p}`, name: "write", arguments: { path: p, content: text } }], usage: { input: 10, output: 5 }, provider: "fake", model: "fake-model" } },
+    { type: "message", timestamp: new Date(started).toISOString(), message: { role: "toolResult", toolCallId: `call-${p}`, toolName: "write", content: [{ type: "text", text: `wrote ${p}:\n${text}` }], durationMs: 3 } },
+  ].map((e) => JSON.stringify(e)).join("\n") + "\n");
 }
 if (rule.error) {
   const failed = { role: "assistant", content: [], stopReason: "error", errorMessage: rule.error, usage: { input: 0, output: 0 } };

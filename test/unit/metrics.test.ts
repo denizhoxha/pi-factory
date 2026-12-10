@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { analyze, family, modelOf, signalsText } from "../../metrics.ts";
+import { analyze, family, modelOf, signalsText, figuresOnly } from "../../metrics.ts";
 
 test("family groups commands so repeats show up", () => {
   const cases: [string, string][] = [
@@ -209,4 +209,35 @@ test("#119 analyze counts the failed model calls of each model from the log, als
   assert.deepEqual(a.models.map((m) => [m.model, m.turns, m.output, m.failed]), [["acme/big", 1, 7, 1], ["local/qwen", 0, 0, 2], ["unknown", 0, 0, 1]]);
   assert.equal(a.harness.modelErrors, 4);
   assert.deepEqual([analyze([turn("big", 1000)]).models[0].failed, analyze([]).harness.modelErrors], [0, 0]);
+});
+
+test("#117 figuresOnly keeps who spoke when and what it cost, and nothing that was written", () => {
+  const at = (n: number) => new Date(Date.parse("2026-01-01T00:00:00Z") + n * 1000).toISOString();
+  const log: any[] = [
+    { type: "session", id: "s1", cwd: "/tmp/ref" },
+    { type: "message", timestamp: at(0), message: { role: "user", content: "Write the SECRET solver" } },
+    { type: "message", timestamp: at(5), message: { role: "assistant", provider: "local", model: "qwen", stopReason: "toolUse", usage: { input: 100, output: 40, cost: { total: 0.02 } },
+      content: [{ type: "thinking", thinking: "SECRET plan" }, { type: "toolCall", id: "c1", name: "write", arguments: { path: "js/cube.js", content: "SECRET source" } }] } },
+    { type: "message", timestamp: at(7), message: { role: "toolResult", toolCallId: "c1", toolName: "write", isError: false, durationMs: 12, content: [{ type: "text", text: "wrote SECRET source" }] } },
+    { type: "compaction", timestamp: at(8), summary: "SECRET summary" },
+    { type: "message", timestamp: at(9), message: { role: "assistant", provider: "local", model: "qwen", usage: { input: 150, output: 10, cost: { total: 0.01 } }, content: [{ type: "text", text: "DONE, the SECRET is out" }] } },
+    { type: "message" },
+  ];
+  const kept = figuresOnly(log);
+  assert.equal(JSON.stringify(kept).includes("SECRET"), false);
+  assert.deepEqual(kept, [
+    { type: "session" },
+    { type: "message", timestamp: at(0), message: { role: "user", content: "" } },
+    { type: "message", timestamp: at(5), message: { role: "assistant", content: [], usage: { input: 100, output: 40, cost: { total: 0.02 } }, model: "qwen", provider: "local", stopReason: "toolUse" } },
+    { type: "message", timestamp: at(7), message: { role: "toolResult", content: "", toolName: "write", isError: false, durationMs: 12 } },
+    { type: "compaction", timestamp: at(8) },
+    { type: "message", timestamp: at(9), message: { role: "assistant", content: [], usage: { input: 150, output: 10, cost: { total: 0.01 } }, model: "qwen", provider: "local" } },
+    { type: "message" },
+  ]);
+  // Metrics counts the same turns, tokens, cost, time, tool calls and models from it.
+  const a = analyze(log), b = analyze(kept);
+  for (const k of ["turns", "input", "output", "cost", "wallMs", "toolMs", "toolCalls", "toolErrors", "compactions"] as const) assert.equal(b.totals[k], a.totals[k], k);
+  assert.deepEqual(b.models, a.models);
+  assert.deepEqual(b.tools.map((t) => [t.name, t.calls, t.ms]), [["write", 1, 12]]);
+  assert.deepEqual(figuresOnly([]), []);
 });

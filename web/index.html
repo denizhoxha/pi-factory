@@ -930,7 +930,7 @@ function renderPlanning() {
   on('bTC', () => send({ type: 'testcheck' })); on('bPlanApprove', () => { tab = 'approval'; confirming = true; render(); ask('approval'); });
   on('bQuickFix', () => { tab = 'chat'; send({ type: 'chat', text: 'A check of the acceptance tests found tests that no correct product could pass. Fix each one so it agrees with factory/CONTRACT.md. Change only what is wrong and do not weaken any other test.\n- ' + S.planning.quick.findings.join('\n- ') }); render(); });
   on('bFixTests', () => { tab = 'chat'; send({ type: 'chat', text: 'The test check had a fresh worker build the product from the contract alone, and these acceptance tests fail on that reference:\n- ' + tc.failing.join('\n- ') + (tc.verdict ? '\n\nWhat the worker reported:\n' + tc.verdict.trim() : '') + '\n\nFor each one, say in one or two lines whether the test or the contract is wrong, then fix it. Do not weaken a test that is right. Where the contract must change, ask me first with ask_human.' }); render(); });
-  on('bSurv', () => { tab = 'chat'; send({ type: 'chat', text: 'The mutation check planted these small bugs in a reference implementation and no acceptance test failed. Add or sharpen tests so each one is caught. Do not weaken any test.\n- ' + tc.survivors.join('\n- ') }); render(); });
+  on('bSurv', () => { tab = 'chat'; send({ type: 'chat', text: gapsText(tc) }); render(); });
   on('bReplan', () => send({ type: 'replan', stage: 'contract' }));
 }
 function renderAttention() {
@@ -1039,13 +1039,23 @@ function tcVerdict() {
   return { kind: 'ok', cls: 'wait', title: `✓ The tests hold: ${tc.killed} of ${tc.mutants} planted bugs caught`, short: `${tc.rate}% caught, 80% needed. Next: go on to the plan.`,
     long: `All tests pass on the reference, and ${tc.rate}% of the planted bugs were noticed (80% needed). <b>Your next step: go on to the plan.</b>` + wait, act: 'next', label: 'Next stage: Plan', busy };
 }
+/**
+ * What "Ask pi to close the gaps" sends (#117). The reference the bugs were planted in is gone, and pi must not look for
+ * it or build one: each gap is said as a change the tests did not notice, and the fix is a sharper test of behaviour.
+ */
+function gapsText(tc) {
+  const items = (tc.survivors || []).map((x) => { const m = /^(\S+?):(\d+) (.+?) — (.*)$/.exec(x); return m ? `the tests did not notice this change: ${m[3]}, in the line \`${m[4].trim()}\` (the reference had it in ${m[1]})` : x; });
+  return 'The test check built a throwaway reference implementation from the contract, planted small bugs in it one at a time, and for the bugs below no acceptance test failed.\n\n'
+    + 'That reference no longer exists. It was deleted after the check, and its session is not kept. Do not look for it, and do not build an implementation to try these bugs on: the product is built later, by workers, from the contract.\n\n'
+    + 'The fix is a sharper test of behaviour, not a look at code. For each item, work out from the contract which behaviour such a change would break, then add or sharpen an acceptance test that fails when that behaviour is wrong. The file and line only hint at the area. Do not weaken any test.\n- ' + items.join('\n- ');
+}
 const tcDo = {
   open: () => { tab = 'testcheck'; render(); },
   run: () => { tab = 'testcheck'; send({ type: 'testcheck' }); render(); },
   next: () => { tab = 'chat'; send({ type: 'stage-next' }); },
   skip: () => { cache.skipAsk = true; render(); },
   fix: () => { const tc = S.planning.testcheck; tab = 'chat'; send({ type: 'chat', text: 'The test check had a fresh worker build the product from the contract alone, and these acceptance tests fail on that reference:\n- ' + tc.failing.join('\n- ') + (tc.verdict ? '\n\nWhat the worker reported:\n' + tc.verdict.trim() : '') + '\n\nFor each one, say in one or two lines whether the test or the contract is wrong, then fix it with the smallest change. Do not weaken a test that is right. Do not write analysis scripts for this. Where the contract must change, ask me first with ask_human.' }); render(); },
-  surv: () => { const tc = S.planning.testcheck; tab = 'chat'; send({ type: 'chat', text: 'The mutation check planted these small bugs in a reference implementation and no acceptance test failed. Add or sharpen tests so each one is caught. Do not weaken any test.\n- ' + tc.survivors.join('\n- ') }); render(); },
+  surv: () => { const tc = S.planning.testcheck; tab = 'chat'; send({ type: 'chat', text: gapsText(tc) }); render(); },
 };
 const bindTc = () => document.querySelectorAll('[data-tc]').forEach((b) => (b.onclick = () => { const f = tcDo[b.dataset.tc]; if (f) f(); }));
 function renderTestcheck(v) {

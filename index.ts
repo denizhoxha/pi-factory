@@ -19,7 +19,7 @@ import { APPROVED_COPY, SNAPSHOTS, approvalView, buildHtml, buildState, docsFor,
 import { CHECKS, PLANNING, STAGES, type StageId, packPrompt, promptPath, checkLight, checkStage, deriveWaves, nextRequirement, flowPreview, isSlow, listMutants, clearStaleChecks, promptList, PROMPTS, reviewRounds, TOOLS, sourceFiles, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinks } from "./planning.ts";
 import { mkdtempSync, renameSync } from "node:fs";
 import { DOWNLOADS, DOWNLOAD_LOCK, declaredDownloads, downloadFaults, downloadsOf, draftFaults, fetchDownloads, mergeDraft, readRecords, writeRecords } from "./downloads.ts";
-import { analyze, signalsText } from "./metrics.ts";
+import { analyze, figuresOnly, signalsText } from "./metrics.ts";
 import { families, fileHistory, forgetProject, snapshotDb, stats, syncDb, trend, whereSession } from "./db.ts";
 import { readEvents } from "./ui.ts";
 import { tmpdir } from "node:os";
@@ -860,6 +860,17 @@ export default async function (pi: any) {
   // ---------- metrics ----------
   let compactions = 0;
   const readSession = (file: string): any[] => { try { return readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch { return []; } };
+  /**
+   * The reference worker's session is not kept (#117): it holds the whole throwaway implementation, write by write, and the
+   * sessions that plan and build the real product must never be able to read it back. Its saved log is replaced by its
+   * figures (turns, tokens, cost, time, model), so Metrics counts it as before.
+   */
+  function forgetSession(rec: Rec) {
+    if (!rec.logFile) return;
+    const kept = figuresOnly(readSession(abs(rec.logFile)));
+    writeFileSync(abs(rec.logFile), [{ type: "factory-note", note: "The content of this session is not kept: it built the test check's throwaway reference. These are its figures only." }, ...kept].map((e) => JSON.stringify(e)).join("\n") + "\n");
+    log("session-forgotten", { session: rec.id, role: rec.role, why: "the test check's reference is thrown away" });
+  }
   /** Every session of this project: the main pi sessions (planning, building, also earlier pi starts) and every worker, reviewer, fixer and check. */
   function projectEntries(ctx: any): { entries: any[]; sessions: number } {
     const out: any[] = []; let n = 0;
@@ -1389,6 +1400,7 @@ export default async function (pi: any) {
     modelArg = ctx.model?.provider && ctx.model?.id ? `${ctx.model.provider}/${ctx.model.id}` : "";
     const given = declaredDownloads(plan, root).map((d) => d.to);
     const r = await runPi(stagePrompt("reference.md", { downloads: given.length ? `- These third-party files are already in the folder: ${given.join(", ")}. Use them as they are: do not fetch, rewrite or replace them.` : "" }, root), {}, "reference", tcLimit, tmp);
+    forgetSession(r.rec);
     // No reference, no check (#119): the tests are not run on an empty folder and blamed for failing there.
     if (r.end === "model-error") {
       rmSync(tmp, { recursive: true, force: true }); checking--; if (planning) { planning.testcheck = undefined; savePlanning(); } log("testcheck", { phase: "model-error", why: r.why });
@@ -2504,6 +2516,14 @@ export default async function (pi: any) {
   // every agent run is the real lock.
   pi.on("tool_call", async (event: any) => {
     const early = event.input || {};
+    // The saved sessions of the factory's agents are not reading matter for a model (#117): a session holds everything its
+    // agent wrote, and the test check's reference worker wrote a whole implementation. Refused for every session, in any phase.
+    // A shell command is judged by the path it names; that the reference's session keeps no content is the real guarantee.
+    const named = [early.path, early.file_path].filter((p) => typeof p === "string").map((p) => resolve(root, p));
+    if (named.some((p) => `${p}/`.includes("/factory/.sessions/")) || (event.toolName === "bash" && typeof early.command === "string" && /\.sessions\b|factory\/\.[\w-]*[*?[{]/.test(early.command))) {
+      log("blocked", { tool: event.toolName, path: "factory/.sessions" });
+      return { block: true, reason: "factory/.sessions/ holds the saved sessions of the factory's agents. No session reads them: what another agent wrote there is not yours to build on. Work from the contract, the tests and the code of the project." };
+    }
     // The prompts are the human's: the model cannot change them, with or without a plan.
     if (WRITE_TOOLS.has(event.toolName) && early.path && rel(early.path) === "factory/settings.json") return { block: true, reason: "factory/settings.json is the human's. You cannot change it." };
     if (WRITE_TOOLS.has(event.toolName) && early.path && rel(early.path).startsWith("factory/stages/")) return { block: true, reason: "factory/stages/ holds the prompts the human controls. You cannot change them." };

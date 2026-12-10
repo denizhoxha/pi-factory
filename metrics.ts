@@ -24,6 +24,21 @@ export function family(cmd: string): string {
 export const modelOf = (e: Entry): string =>
   (e.message?.model ? `${e.message.provider ? `${e.message.provider}/` : ""}${e.message.model}` : e.__model) || "unknown";
 
+/**
+ * A session's log with its figures and without its content (#117): who spoke when, the tokens, cost and model of each
+ * turn, and which tool ran how long. No prompt, no answer, no tool call and no tool result is kept, so nothing that was
+ * written in the session can be read back from it. analyze() counts the same turns, tokens, cost, time and models from it.
+ */
+export function figuresOnly(entries: Entry[]): Entry[] {
+  return entries.map((e) => {
+    const at = e.timestamp ? { timestamp: e.timestamp } : {}; const m = e.message;
+    if (e.type !== "message" || !m) return { type: e.type, ...at };
+    const keep: Record<string, unknown> = { role: m.role, content: m.role === "assistant" ? [] : "" };
+    for (const k of ["usage", "model", "provider", "stopReason", "toolName", "isError", "durationMs"]) if (m[k] !== undefined) keep[k] = m[k];
+    return { type: "message", ...at, message: keep };
+  });
+}
+
 export type Signal = { level: "high" | "medium" | "low"; title: string; evidence: string; suggest: string };
 
 export function analyze(entries: Entry[], events: any[] = [], contextPct = 0) {
