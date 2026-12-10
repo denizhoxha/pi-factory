@@ -222,9 +222,9 @@ acme-bmad: flow.json: pipeline.add stage "licence-header" has the key "checks", 
 
 <section class="step">
 <h2 id="plan">Plan with the pack</h2>
-<p>Start planning and name the pack:</p>
+<p>Start planning and name the pack. In the window, the <b>Flow</b> list next to <b>Start planning</b> has the pinned pack selected already. In the terminal:</p>
 <pre><code>/factory new --flow acme-bmad@1.0.0 A command-line unit converter in Node.js: km to miles and back, kg to pounds and back, with clear errors for bad input</code></pre>
-<p>The factory copies the BMad pack that ACME's pack extends into <code>tools/flow/bmad/</code>, resolves the chain, checks it against the rules again, and starts the first stage.</p>
+<p>The factory copies the BMad pack that ACME's pack extends into <code>tools/flow/bmad/</code>, resolves the chain, checks it against the rules again, and starts the first stage. It also writes <code>{ "extends": "acme-bmad@1.0.0" }</code> to <code>factory/flow.json</code> and says so, so the next idea in this project runs the pack without <code>--flow</code>. If you start without naming a flow, planning does not begin on the standard flow: the factory names the pinned pack and asks which flow you want (<a href="writing-flows.html#choose">Choosing the flow</a>).</p>
 <figure>
   <img src="img/25-adapt-planning.png" alt="The window with the tab bar above both columns and, on the left, the planning panel at step 1 of 10, Clarify (analyst, PM), with all steps shown. Under the idea: Flow acme-bmad@1.0.0, bmad@7.2.1, standard@1.0.0, 17 changes from standard@1.0.0. The stages: Clarify, then Architecture, Stories and Import the stories added by bmad@7.2.1, then Contract, Acceptance tests, Test the tests, Plan, Security sign-off by the security engineer added by acme-bmad@1.0.0, and Approve." width="2880" height="1800">
   <figcaption><b>You should see</b> "planning · step 1 of 10" at the top, the chain <code>acme-bmad@1.0.0 → bmad@7.2.1 → standard@1.0.0</code> under the idea, and the current stage with a line <b>9 more steps</b>. Click <b>show</b> on that line to see all ten, as in this picture. Each added stage names the pack that added it: three from BMad, and ACME's security sign-off as step 9. Click <b>17 changes from standard@1.0.0</b> to list them again.</figcaption>
@@ -372,7 +372,7 @@ ok("author reviewing own change exits 1", run("check-review.mjs", [join(rev, "se
 <p>Two limits. A draft that changed after it passed cannot be approved: the harness says <code>the draft changed after it passed: check it again with /factory adapt next</code>. And once a pack is pinned, <code>tools/flow/&lt;id&gt;/</code> is the copy that counts. To change it later, change it as you would a pack written by hand (<a href="writing-flows.html#packs">Packs</a>), or run adapt again under a new id.</p>
 
 <h2 id="use">Using and sharing it</h2>
-<p><b>In this project</b>, either name the pack when you start planning, or make it the project's flow in <code>factory/flow.json</code>, so that every planning run uses it:</p>
+<p><b>In this project</b>, name the pack once when you start planning, with <code>--flow</code> or in the window's <b>Flow</b> list. The factory then writes it into <code>factory/flow.json</code>, so that every planning run uses it. You can also write that file yourself:</p>
 <pre><code>/factory new --flow acme-bmad@1.0.0 &lt;idea&gt;</code></pre>
 <pre><code>{ "extends": "acme-bmad@1.0.0" }</code></pre>
 <p>With <code>factory/flow.json</code> you can also add a project's own checks on top of the pack, as <a href="writing-flows.html#file">Writing a flow</a> describes.</p>

@@ -62,7 +62,8 @@ export function flowView(layers: Flow[], where: Where): FlowView {
 /** What a flow changes from the flow it extends, one line each, in the order of its stages. */
 export function flowChanges(base: Flow, top: Flow, where: Where): string[] {
   if (base === top) return [];
-  const out: string[] = [];
+  // A stage the flow leaves out (#111) comes first: it changes what the person is asked.
+  const out: string[] = base.stages.filter((b) => !top.stages.some((s) => s.id === b.id)).map((b) => `leaves out the stage "${b.title}"`);
   for (const s of top.stages) {
     const b = base.stages.find((x) => x.id === s.id);
     if (!b) { out.push(`adds the ${s.kind} stage "${s.title}"${s.produces ? `, which writes ${s.produces}` : ""}`); continue; }
