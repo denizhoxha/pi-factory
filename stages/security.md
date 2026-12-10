@@ -6,4 +6,4 @@ Look for: input that reaches eval, innerHTML, a shell or a file path unchecked; 
 Answer with at most 8 lines, each one of:
 MUST-FIX: <file:line> — <high or medium risk, and how it could be used>
 NOTE: <file:line> — <low risk or hardening>
-If you found nothing, finish with the line: OK
+Your answer is your verdict, and the harness reads it. If you found nothing, finish with the line: VERDICT: no findings

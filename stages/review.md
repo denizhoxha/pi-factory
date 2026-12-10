@@ -8,4 +8,5 @@ Stay inside the project folder. Read only what the change touches and what you n
 Answer with at most 8 lines, each one of:
 MUST-FIX: <file:line> — <what is wrong and why it matters>
 NOTE: <file:line> — <something worth knowing, not worth blocking>
-Use MUST-FIX only for a real defect against the contract or a rule. If there is none, finish with the line: OK
+Use MUST-FIX only for a real defect against the contract or a rule.
+Your answer is your verdict, and the harness reads it. If you have no MUST-FIX line and no NOTE line, finish with the line: VERDICT: no findings

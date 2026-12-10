@@ -4,7 +4,8 @@
 // What it does comes from the script in FAKE_PI_SCRIPT, a JSON list of rules; the first rule whose `match` (a regex)
 // is found in the prompt and that still has uses left decides:
 //   { "match": "Step M1/a", "times": 1, "write": { "a.js": "…" }, "text": "DONE", "tokens": 100, "exit": 0, "sleepMs": 0,
-//     "think": 0, "tool": "write", "stopReason": "stop", "cost": 0.01 }
+//     "think": 0, "tool": "write", "stopReason": "stop", "cost": 0.01, "onTerm": 0 }
+// "onTerm": the exit code when the harness terminates it while it sleeps. pi itself exits with 0 then; without it the fake dies of the signal.
 // Uses are counted in FAKE_PI_SCRIPT + ".uses", so a rule with "times" applies to that many processes in a row.
 // Each run is appended to FAKE_PI_SCRIPT + ".log" (label, cwd, env flags), so a test can see who ran, where, and with what.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, writeFileSync } from "node:fs";
@@ -40,6 +41,7 @@ const sessionFile = dir && sid ? join(dir, `2026-01-01_${sid}.jsonl`) : "";
 const started = Date.now();
 if (sessionFile) { mkdirSync(dir, { recursive: true }); writeFileSync(sessionFile, JSON.stringify({ type: "message", timestamp: new Date(started).toISOString(), message: { role: "user", content: prompt.slice(0, 200) } }) + "\n"); }
 
+if (rule.onTerm !== undefined) process.on("SIGTERM", () => process.exit(rule.onTerm));
 out({ type: "agent_start" });
 out({ type: "message_update", assistantMessageEvent: { type: "thinking_start" } });
 if (rule.think) out({ type: "message_update", assistantMessageEvent: { type: "thinking_delta", delta: "x".repeat(rule.think) } });
