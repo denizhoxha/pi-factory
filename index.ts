@@ -2683,6 +2683,8 @@ export default async function (pi: any) {
       if (cmd === "validate") { const f = validatePlan(root); return ctx.ui.notify(f.length ? `factory: plan faults:\n- ${f.join("\n- ")}` : "factory: plan.json: no fault", f.length ? "warning" : "info"); }
       // A subcommand that does not exist is answered with the list of those that do, with or without a plan (#98).
       if (!["approve-approach", "approve", "signoff", "stop", "run", "status"].includes(cmd)) return ctx.ui.notify(`factory: unknown command "${cmd}". Use ${FACTORY_HELP.replace(/^factory /, "")}`, "warning");
+      // A sign-off asked for while planning has no plan yet is not a missing project: say when it will be asked (#113).
+      if (!plan && cmd === "signoff" && planning?.active) return ctx.ui.notify("factory: no sign-off is waiting yet. The flow's planning sign-offs are asked once the plan is written, at the Approve stage", "info");
       if (!plan) return ctx.ui.notify(`factory: no ${PLAN} here yet. Start with /factory new <idea>, or /factory ui`, "warning");
       if (cmd === "approve-approach") { if (running) return ctx.ui.notify("factory: stop the run first", "warning"); approveApproach(rest); return doRun(ctx); }
 
