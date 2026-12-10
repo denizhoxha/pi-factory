@@ -17,7 +17,7 @@
 <div class="kicker">Adapt</div>
 <h1>Adapt the factory to how you ship</h1>
 <p class="lead">You describe how your company ships software. A model reads the description and writes a flow pack: your steps as stages, checks and hooks on top of pi-factory. Code checks the pack against the eight rules. You read what came out, approve it, and it is pinned in your project as plain files. This page follows one real run from the first command to planning with the new pack.</p>
-<div class="toc"><b>On this page</b><a href="#when">When to use it</a> <a href="#need">What you need</a> <a href="#start">The steps</a> <a href="#check">What to check before you approve</a> <a href="#mapping">Reading MAPPING.md</a> <a href="#pack">What the pack is made of</a> <a href="#hand">Fixing a draft by hand</a> <a href="#use">Using and sharing it</a> <a href="#guard">What adapt does not guard</a> <a href="#trouble">If something goes wrong</a></div>
+<div class="toc"><b>On this page</b><a href="#when">When to use it</a> <a href="#need">What you need</a> <a href="#start">The steps</a> <a href="#questions">The model's questions</a> <a href="#check">What to check before you approve</a> <a href="#edit">Change the mapping</a> <a href="#mapping">Reading MAPPING.md</a> <a href="#pack">What the pack is made of</a> <a href="#hand">Fixing a draft by hand</a> <a href="#use">Using and sharing it</a> <a href="#guard">What adapt does not guard</a> <a href="#trouble">If something goes wrong</a></div>
 
 <div class="see"><b>What you will have at the end</b>
 A folder <code>tools/flow/&lt;id&gt;/</code> in your project with the pack, the mapping that explains it, and a record of its self-test. Planning with it calls no model to decide the flow.</div>
@@ -78,11 +78,22 @@ Rules we follow:
 
 <section class="step">
 <h2 id="start">Start adapt</h2>
-<p>Start pi with the window in the project folder, then give the command in pi. The first word is the id of the new pack. The rest are your files, folders and links.</p>
+<p>Every step of adapt can be done in the window. The terminal commands do the same and are named at each step.</p>
+<p>Start pi with the window in the project folder:</p>
 <pre><code>cd your-project
-pi "/factory ui"
-
-/factory adapt acme-bmad docs/how-we-ship.md</code></pre>
+pi "/factory ui"</code></pre>
+<p>On the <b>Start</b> tab, the card <b>Adapt the factory to how your team works</b> has the button <b>Adapt…</b>. Before a project has a plan, the same card is on the <b>Flow</b> tab. The button opens a small form:</p>
+<ul>
+  <li><b>Pack id.</b> The name of the new pack, for example <code>acme-bmad</code>.</li>
+  <li><b>Sources.</b> One per row: a file, a folder or a link. <b>Add a source</b> makes a new row, <b>Remove</b> takes one away.</li>
+  <li><b>Start.</b> If something is wrong, the form says so under the field, and nothing starts.</li>
+</ul>
+<figure>
+  <img src="img/26-adapt-start.png" alt="The Start tab with the form Adapt the factory to how your team works. Pack id: acme-bmad. Sources: one row with docs/how-we-ship.md and an empty row, each with a Remove button, and the button Add a source. A line says what a source can be: a link to a git repository, a link to a web page, or a file or folder of this project. Below: Start and Cancel." width="2880" height="1800">
+  <figcaption><b>You should see</b> the form above the box for your idea. The line under the sources says what a source can be.</figcaption>
+</figure>
+<p>From the terminal, the same start is one command in pi. The first word is the id of the new pack. The rest are your files, folders and links.</p>
+<pre><code>/factory adapt acme-bmad docs/how-we-ship.md</code></pre>
 <p>The id is lower-case letters, digits and dashes. It cannot be the id of a flow pi-factory ships, such as <code>bmad</code> or <code>standard</code>. An id that exists already gets its <a href="#versions">next version</a>. You can name several sources, for example a framework's documentation and your own file:</p>
 <pre><code>/factory adapt acme-bmad https://docs.bmad-method.org/ docs/how-we-ship.md</code></pre>
 <p>A source can also be a git repository, for example the repository a framework is written in:</p>
@@ -101,16 +112,43 @@ pi "/factory ui"
 </table>
 <p>A repository is fetched with your own <code>git</code>, so a private repository works when <code>git clone</code> works for you in a terminal without asking for a password. Only the newest commit is fetched. The <code>.git</code> folder, <code>node_modules</code>, files that are not text (pictures, archives), files over 1 MB and links that point somewhere else are left out. A source stops at 20 MB.</p>
 <p>A web page is one page, not a whole site. When the documentation has a repository, name the repository: the model then has every page as a file. A page on GitHub that is not a repository, a folder or a file, such as an issue or a wiki page, is read as a web page.</p>
-<p>A source that gives next to nothing stops the run before any model is called, and the message names the link. This happens with a page that a script draws in the browser, because the server sends no text for it, and with a repository or folder that holds no text file.</p>
-<div class="see"><b>You should see</b>a card <b>Adapt: acme-bmad@1.0.0</b> on the Start tab that says "Reading the sources and writing the mapping …", and the file <code>factory/adapt/sources/01-how-we-ship.md</code>. Under <b>Read</b> the card lists each source with what it was read as and how much there is, for example "repository, 214 files, 1.2 MB", "web page, 12 kB of text" or "file, 3 kB". <code>/factory adapt status</code> shows the same list. Check it: a repository that shows as a web page was not read as a repository.</div>
+<p>A source that gives next to nothing stops the run before any model is called, and the message names the link. This happens with a page that a script draws in the browser, because the server sends no text for it, and with a repository or folder that holds no text file. The card then says "A source could not be read", names the source and why, and has the button <b>Edit the sources and start again</b>: it opens the form with your id and your sources, so you change only the one that failed. <b>Try the same sources again</b> is for a link that was only out of reach. There is no draft to fix at this point.</p>
+<div class="see"><b>You should see</b>a card <b>Adapt: acme-bmad@1.0.0</b> on the Start tab. Its first line says what adapt is doing and for how long, for example "Reading the sources and writing the mapping … · 0:21". Under it is the line of steps, Sources › Read › Mapping › Write the pack › Check the pack › Approve › Pinned, with the current one marked. While a model session runs, a box shows its name, its model, its turns and tokens, its last actions, and the text it is writing. There is also the file <code>factory/adapt/sources/01-how-we-ship.md</code>. Under <b>Read</b> the card lists each source with what it was read as and how much there is, for example "repository, 214 files, 1.2 MB", "web page, 12 kB of text" or "file, 3 kB". <code>/factory adapt status</code> shows the same list. Check it: a repository that shows as a web page was not read as a repository.</div>
 </section>
 
 <section class="step">
 <h2 id="read">The model writes the mapping</h2>
 <p><b>What the harness does.</b> It starts a read-only session. The session reads the sources and the eight rules, and answers with a mapping: every step of your process, sorted into what the factory can do, what it cannot reach, and what it refuses. The prompt tells the session what each source was read as. With web pages, the session may fetch more pages with <code>curl</code>, but only from the hosts of the pages you gave. A repository needs no host, because its files are already copied. The answer is saved as <code>factory/adapt/MAPPING.md</code>.</p>
-<p>Then code checks the mapping. It must have the three sections <i>Covered</i>, <i>Not covered</i> and <i>Refused</i>. Every refused step must name the rule it would break and say what the pack does instead. The model gets three tries.</p>
-<p><b>What you do.</b> Nothing yet. In the example this took 21 seconds and passed on the first try.</p>
+<p>Then code checks the mapping. It must have the three sections <i>Covered</i>, <i>Not covered</i> and <i>Refused</i>. Every refused step must name the rule it would break and say what the pack does instead. A covered step where a person decides ("security sign-off by the security engineer", "validated by the product owner") must be given to a sign-off, not to a stage, a model session or a command. The model gets three tries.</p>
+<p><b>What you do.</b> Nothing, unless the model asks you something (the next step). In the example this took 21 seconds and passed on the first try.</p>
+<p>If the mapping is still refused after three tries, the card says "The mapping was refused" and shows its lines as a list you can change. <a href="#edit">Change the mapping</a> says how.</p>
 <div class="see"><b>You should see</b>the card change to "Writing the pack …". <code>factory/adapt/MAPPING.md</code> exists now, and you can read it while the model goes on. <a href="#mapping">How to read it</a> is further down.</div>
+</section>
+
+<section class="step">
+<h2 id="questions">Answer the model's questions</h2>
+<p>Your description may leave a step open. What is a "QA sign-off" in your team? Where do the release notes go? The model is told to ask you such things and not to guess. It asks at most five questions, each with two to four answers, and marks the answer it recommends.</p>
+<p><b>What the harness does.</b> The read session cannot wait for you: it runs on its own and ends. So it writes its questions at the end of its answer. The harness takes them out of the mapping, stops the run at the step <b>Questions</b>, and shows each question as a card.</p>
+<figure>
+  <img src="img/27-adapt-questions.png" alt="The Adapt card at the step Questions, with the title Questions for you. Question 1 of 2, about what a QA sign-off is in the team, is answered: Both, the suite is green and a person confirms, with a Change button. Question 2 of 2, Where do the release notes go, has three answers, the first marked recommended, a text box Or answer in your own words with an Answer button. Below: Continue with your answers, not yet active, Skip the questions: use your recommendations, and 1 of 2 without an answer." width="2880" height="1800">
+  <figcaption><b>You should see</b> one card for each question. The first is answered and can be changed. The second waits: click an answer, or write your own and click <b>Answer</b>. The questions in this picture were written for it: the example run is older than this step.</figcaption>
+</figure>
+<p><b>What you do.</b> Answer each question, then click <b>Continue with your answers</b>. The read session runs again with your answers and writes the mapping by them. If you have no opinion, click <b>Skip the questions: use your recommendations</b>. The model wrote the mapping as if its recommendations were chosen, so when that mapping passes the check, no model is called again.</p>
+<p>From the terminal, <code>/factory adapt status</code> prints the questions with their numbers:</p>
+<pre><code>factory: adapt has 2 questions for you before the mapping is final:
+1. What is a QA sign-off in your team?
+   1) A person of QA tests the milestone by hand and says yes (recommended)
+   2) The automated suite is green
+2. Where do the release notes go?
+   1) A file in the repository (CHANGELOG.md) (recommended)
+   2) A wiki outside the repository
+
+/factory adapt answer 1 2
+/factory adapt answer 2 In Confluence, by the QA lead
+/factory adapt next</code></pre>
+<p><code>answer</code> takes the number of the question, then the number of an answer or your own words. <code>/factory adapt skip</code> uses the recommendations.</p>
+<p>The harness keeps your answers in <code>factory/adapt/answers.json</code>, with who gave each one: you, or the recommendation. The model never writes that file. After your answers the model may ask once more. After two rounds of questions it must decide, and say in the mapping's line what it assumed.</p>
+<div class="see"><b>You should see</b>, after <b>Continue</b>, the card go back to "Reading the sources and writing the mapping …", and then on to the pack.</div>
 </section>
 
 <section class="step">
@@ -128,18 +166,19 @@ pi "/factory ui"
 - shape: stage "security-signoff" sends the prompt tools/flow/acme-bmad/stages/security-signoff.md, which does not exist
 Fix it (factory/adapt/pack/acme-bmad/) and run /factory adapt next, or start again</code></pre>
 <figure>
-  <img src="img/22-adapt-stopped.png" alt="The Start tab with the Adapt card for acme-bmad@1.0.0: Checking the pack (round 3 of 3). The engine refused: stage security-signoff sends the prompt tools/flow/acme-bmad/stages/security-signoff.md, which does not exist. Below it, the hint to fix factory/adapt/pack/acme-bmad/ by hand or let the model try three more rounds, and a Continue button." width="2880" height="1800">
-  <figcaption><b>You should see</b>, when the rounds are used up, the fault under "The engine refused", the folder that holds the draft, and a <b>Continue</b> button. Nothing was pinned.</figcaption>
+  <img src="img/22-adapt-stopped.png" alt="The Start tab with the Adapt card for acme-bmad@1.0.0: Checking the pack (round 3 of 3). The engine refused: stage security-signoff sends the prompt tools/flow/acme-bmad/stages/security-signoff.md, which does not exist. Below it, a line that names the folder of the draft, factory/adapt/pack/acme-bmad/, and three buttons: Let the model try three more rounds, Edit the mapping, Edit the sources and start again. Under them the mapping: Covered, Not covered, Refused." width="2880" height="1800">
+  <figcaption><b>You should see</b>, when the rounds are used up, "The pack was refused", the fault under "The engine refused", the folder that holds the draft, and the button <b>Let the model try three more rounds</b>. Nothing was pinned.</figcaption>
 </figure>
 <p>The cause was small. The file <code>stages/security-signoff.md</code> was in the draft, but the flow named it as <code>"prompt": "{pack}/stages/security-signoff.md"</code>. A prompt is named by its file name alone, and the factory looks for it in the pack's <code>stages/</code> folder. Today's pi-factory also reads <code>{pack}/stages/security-signoff.md</code> as that file, so this fault would not stop a run now.</p>
 </section>
 
 <section class="step">
 <h2 id="next">Continue, or fix the draft yourself</h2>
-<p>You have two choices, and they end in the same command:</p>
+<p>You have three choices:</p>
 <ul>
-  <li><b>Let the model try again.</b> Click <b>Continue</b>, or type <code>/factory adapt next</code>. The draft is checked once more, and if the fault is still there the model gets three fresh rounds, starting with that fault.</li>
+  <li><b>Let the model try again.</b> Click <b>Let the model try three more rounds</b>, or type <code>/factory adapt next</code>. The draft is checked once more, and if the fault is still there the model gets three fresh rounds, starting with that fault.</li>
   <li><b>Fix it by hand.</b> Edit the files in <code>factory/adapt/pack/acme-bmad/</code>, then run <code>/factory adapt next</code>. If your fix makes the draft pass, no model is called. <a href="#hand">More on fixing by hand</a></li>
+  <li><b>Change the mapping.</b> When the pack fails because it cannot carry a step, the step belongs under "Not covered". Click <b>Edit the mapping</b>, move the line, and click <b>Check again</b>: the model writes the pack again from your mapping. <a href="#edit">Change the mapping</a></li>
 </ul>
 <pre><code>/factory adapt next</code></pre>
 <p>In the example the first of the fresh rounds passed: the model wrote <code>"prompt": "security-signoff.md"</code>, and the self-test was green.</p>
@@ -153,9 +192,9 @@ See factory/adapt/MAPPING.md, then approve it with /factory adapt approve</code>
 
 <section class="step">
 <h2 id="approval">Read the approval view</h2>
-<p>The Start tab now shows everything you need to decide. The button <b>Approve and pin</b> is at the top of the card, so it is in view however long the lists are. Do not click it yet. Under it are four lists; read them from top to bottom.</p>
+<p>The Start tab now shows everything you need to decide. The button <b>Approve and pin</b> is at the top of the card, so it is in view however long the lists are. Next to it is <b>Edit the mapping</b>. Do not click either yet. Under it are four lists; read them from top to bottom.</p>
 <figure>
-  <img src="img/23-adapt-mapping.png" alt="The Adapt card, ready for approval. At its top the button Approve and pin acme-bmad@1.0.0, and a line saying the flow keeps every rule and the pack's self-test passed. Covered: ten steps, from the intake brief to the release notes line. Not covered: posting to the #acme-builds channel, and the tracker itself. Refused, with what the pack does instead: R3, QA sign-off by hand instead of automated tests when the team is in a hurry; R8, hotfixes skip code review; R4, a story is done when the developer says it is done." width="2880" height="1800">
+  <img src="img/23-adapt-mapping.png" alt="The Adapt card, ready for approval. At its top the button Approve and pin acme-bmad@1.0.0, the button Edit the mapping, and a line saying the flow keeps every rule and the pack's self-test passed. Covered: ten steps, from the intake brief to the release notes line. Not covered: posting to the #acme-builds channel, and the tracker itself. Refused, with what the pack does instead: R3, QA sign-off by hand instead of automated tests when the team is in a hurry; R8, hotfixes skip code review; R4, a story is done when the developer says it is done." width="2880" height="1800">
   <figcaption><b>You should see</b> the button and, next to it, that the flow keeps every rule and the self-test passed. Then the mapping. <b>Covered</b>: the steps the model says the pack handles, each with how. <b>Not covered</b>: what the factory cannot reach, here a chat channel and the ticket tracker. <b>Refused</b>: three of ACME's habits, each with the rule it would break and what the pack does instead.</figcaption>
 </figure>
 <p>The three refusals of the example:</p>
@@ -200,14 +239,34 @@ acme-bmad: flow.json: stage "contract" has the key "extraAsk", which the engine 
 acme-bmad: flow.json: stage "plan" has the key "extraAsk", which the engine does not know; a stage's keys are id, before, title, kind, prompt, run, produces, checks, skills, beforeAccept
 acme-bmad: flow.json: pipeline.add stage "licence-header" has the key "checks", which the engine does not know; a build stage's keys are id, title, kind, prompt, run, skills, blocking, only, needs, rounds, fixCycles</code></pre>
 <p>The first four are the keys named above, with the <code>skills</code> key that was meant to hand out the pack's skill. The fifth, <code>checks</code> on the build stage, only repeated the stage's own command, so nothing was lost there.</p>
-<p>So a pack like this one no longer reaches the approval view. The comparison stays your check all the same, because code still does not hold each line of "Covered" against the flow. A model can write a step into the mapping and leave it out of the pack with no unknown key at all, or build it in the wrong place: the security sign-off above uses only real keys, and no check would have moved it in front of the stories.</p>
+<p>So a pack like this one no longer reaches the approval view. Code now also holds each line of "Covered" against the flow: a line that names nothing in the flow is refused, and so is a person's decision that is not a declared sign-off (<a href="#covered">how Covered lines are checked</a>). The two sign-offs of this run would be refused today: "Security sign-off by the security engineer" as an ask stage, and "QA sign-off by a tester" as a model session. Each would have to be an entry of <code>signoffs</code>, which the window asks a person for (<a href="writing-flows.html#signoffs">sign-offs</a>).</p>
+<p>The comparison stays your check all the same. Code checks that a line names something. It does not check that the thing does the step well, or sits in the right place: no check would have moved the security sign-off in front of the stories.</p>
 <p>Three more things are worth a minute:</p>
 <ul>
   <li><b>Read the scripts.</b> They are short, and they run in your build. ACME's review hook, for example, passes only when a file <code>REVIEW.md</code> has an <code>Authored-by:</code> and a different <code>Reviewed-by:</code> line. Decide whether that is what you mean by a review.</li>
   <li><b>Read the self-test.</b> It proves what it tests and nothing more. ACME's runs each script on a good and a bad input. It does not test the stages.</li>
   <li><b>Read "Refused".</b> Each refusal changes how your team works. Make sure the people it affects know.</li>
 </ul>
-<p>If something is missing, do not approve yet. <a href="#hand">Fix the draft by hand</a>, or start adapt again with a clearer description.</p>
+<p>If something is missing, do not approve yet. <a href="#edit">Change the mapping</a>, <a href="#hand">fix the draft by hand</a>, or start adapt again with a clearer description.</p>
+</section>
+
+<section class="step">
+<h2 id="edit">Change the mapping</h2>
+<p>The mapping is yours to change, in the window. You can do it at three stops: when the mapping was refused, when the pack was refused, and at approval. At the first the list is open already. At the other two, click <b>Edit the mapping</b>.</p>
+<figure>
+  <img src="img/28-adapt-edit.png" alt="The Adapt card at approval with the mapping open for editing. At the top: Check again, Cancel, and a line saying the factory writes the lines to factory/adapt/MAPPING.md and checks them. Under Covered, each step is a text box with the buttons To Not covered and Delete, and at the end Add a line. Not covered follows, with To Covered and Delete." width="2880" height="1800">
+  <figcaption><b>You should see</b> every line of the mapping in a box of its own. <b>Check again</b> is at the top, so it is in view however long the lists are.</figcaption>
+</figure>
+<table class="wrapfirst">
+  <tr><th>To</th><th>Do this</th></tr>
+  <tr><td>Change what a line says</td><td>Type in its box.</td></tr>
+  <tr><td>Say the pack does not carry a step</td><td>Click <b>To Not covered</b> on its line, and add why.</td></tr>
+  <tr><td>Say the pack should carry a step after all</td><td>Click <b>To Covered</b>, and say where: a stage, a check, a skill, a build stage or a hook.</td></tr>
+  <tr><td>Take a line out, or add one</td><td><b>Delete</b>, or <b>Add a line</b> under the list.</td></tr>
+</table>
+<p>A line under <b>Refused</b> still needs the rule it would break (R1 to R8) and an "instead:", written as "their step — R7: why — instead: what the pack does". You cannot move a refused step to Covered with a button. That is on purpose: a step that breaks a rule stays refused.</p>
+<p><b>What the harness does</b> when you click <b>Check again</b>. It writes your three lists to <code>factory/adapt/MAPPING.md</code>. The file is your edit; the model does not touch it. Then code checks it, as it checks the model's mapping. If a line has a fault, the card says which, and you change it. If the mapping passes and it changed, the model writes the pack again from it and the pack is checked again. This takes some minutes. If nothing changed at approval, nothing happens: the pack that passed stands.</p>
+<p>From the terminal, the same is done by editing <code>factory/adapt/MAPPING.md</code> and running <code>/factory adapt next</code>. That works while adapt waits at the mapping. At approval the file is only your note: use the window to have the pack written again.</p>
 </section>
 
 <section class="step">
@@ -277,10 +336,17 @@ acme-bmad: flow.json: pipeline.add stage "licence-header" has the key "checks", 
 - …</code></pre>
 <table class="wrapfirst">
   <tr><th>Section</th><th>What a line says</th><th>What code checks</th></tr>
-  <tr><td><b>Covered</b></td><td>A step of yours, then how the pack does it: a stage, a check, a hook, a build stage, or a rule that already does it.</td><td>At least one line. Not whether the pack really does it: <a href="#check">you check that</a>.</td></tr>
+  <tr><td><b>Covered</b></td><td>A step of yours, then how the pack does it: a stage, a check, a hook, a build stage, or a rule that already does it.</td><td>At least one line. A line where a person decides gives the step to a sign-off. Once the pack is drafted, every line must name something the pack's flow has, and a person's decision must name a declared sign-off (<a href="#covered">below</a>). Whether that thing does the step well is still <a href="#check">yours to check</a>.</td></tr>
   <tr><td><b>Not covered</b></td><td>A step the factory cannot do, with the reason. Usually a tool outside the project: a tracker, a chat channel, a deployment.</td><td>The section exists.</td></tr>
   <tr><td><b>Refused</b></td><td>A step that would break a rule: the step, the rule's id, and <code>instead:</code> with the nearest thing that is allowed.</td><td>Every line names one of R1 … R8 and has an <code>instead:</code>.</td></tr>
 </table>
+<h3 id="covered">How Covered lines are checked</h3>
+<p>The mapping is what you approve the pack by, so code compares it with the draft. Two checks run after the flow passed the rules:</p>
+<ul>
+  <li><b>Every Covered line names something that exists.</b> The line must contain the id or title of a stage, a check (its name or its <code>about</code>), a skill, a hook, a build stage or a sign-off of the pack's resolved flow, or the pack it extends. "Licence header on every file — build stage licence-header" passes when the flow has that build stage. A line with nothing behind it is a fault: the generator gives the carrier the name the line uses, or you move the line to <i>Not covered</i>.</li>
+  <li><b>A person's decision is a sign-off.</b> A line that says <i>sign-off</i>, <i>signs off</i>, <i>approval by</i>, <i>approved by</i>, <i>validated by</i> or <i>accepted by</i> somebody must name a sign-off the flow declares under <code>signoffs</code>. An ask stage would let the model write down the answer, a model session would sign for the person, and a command that checks for a file cannot tell who wrote it. "Validated by the gate" is not a person and is left alone.</li>
+</ul>
+<p>The detector is a short list of words. A human step written in other words ("the tech lead gives the go-ahead") is not caught: read the Covered lines for those yourself. How a declared sign-off works is in <a href="writing-flows.html#signoffs">Writing flows</a>.</p>
 <p>The eight rules, in short. No flow, pack or hook can switch one off. <a href="how-it-works.html#rules">More on the rules</a></p>
 <table class="wrapfirst">
   <tr><th>Rule</th><th>A step is refused when it would</th></tr>
@@ -291,7 +357,7 @@ acme-bmad: flow.json: pipeline.add stage "licence-header" has the key "checks", 
   <tr><td><b>R5</b> Sessions get only what the plan allows</td><td>give workers tools, skills or network the plan does not name</td></tr>
   <tr><td><b>R6</b> A step writes only its files</td><td>let a worker write outside its step</td></tr>
   <tr><td><b>R7</b> Nothing is committed while red</td><td>commit with a red gate or a red blocking stage</td></tr>
-  <tr><td><b>R8</b> A person approves and accepts</td><td>build without approval, or leave a pause, skip or waiver unrecorded</td></tr>
+  <tr><td><b>R8</b> A person approves and accepts</td><td>build without approval, let a model give a person's sign-off, or leave a pause, skip or waiver unrecorded</td></tr>
 </table>
 <p>The model picks the rule, and it can pick a neighbour of the right one. "Hotfixes skip code review" came out under R8 in this run. The check only asks that a rule is named. If you disagree with a line, edit <code>factory/adapt/MAPPING.md</code> before the pack is approved; the mapping is copied into the pack as you left it.</p>
 
@@ -335,12 +401,14 @@ acme-bmad: flow.json: pipeline.add stage "licence-header" has the key "checks", 
 <p>These are all the keys a flow file may have. Anything else is refused. <a href="writing-flows.html#keys">Writing a flow</a> says what each one does.</p>
 <table class="wrapfirst">
   <tr><th>Where</th><th>Keys</th></tr>
-  <tr><td>The flow</td><td><code>id</code>, <code>version</code>, <code>title</code>, <code>description</code>, <code>extends</code>, <code>stages</code>, <code>flowSources</code>, <code>hooks</code>, <code>pipeline</code></td></tr>
-  <tr><td>A stage, in <code>stages</code></td><td><code>id</code>, <code>before</code>, <code>title</code>, <code>kind</code>, <code>prompt</code>, <code>run</code>, <code>produces</code>, <code>checks</code>, <code>skills</code>, <code>beforeAccept</code></td></tr>
+  <tr><td>The flow</td><td><code>id</code>, <code>version</code>, <code>title</code>, <code>description</code>, <code>extends</code>, <code>stages</code>, <code>flowSources</code>, <code>hooks</code>, <code>pipeline</code>, <code>signoffs</code></td></tr>
+  <tr><td>A stage, in <code>stages</code></td><td><code>id</code>, <code>before</code>, <code>remove</code>, <code>title</code>, <code>kind</code>, <code>prompt</code>, <code>run</code>, <code>produces</code>, <code>checks</code>, <code>skills</code>, <code>beforeAccept</code></td></tr>
   <tr><td>A check or a hook written as an object</td><td><code>run</code>, <code>about</code>, <code>timeoutSec</code></td></tr>
   <tr><td><code>hooks</code></td><td><code>beforeCommit</code>, <code>on</code></td></tr>
   <tr><td><code>pipeline</code></td><td><code>add</code></td></tr>
   <tr><td>A build stage, in <code>pipeline.add</code></td><td><code>id</code>, <code>title</code>, <code>kind</code>, <code>prompt</code>, <code>run</code>, <code>skills</code>, <code>blocking</code>, <code>only</code>, <code>needs</code>, <code>rounds</code>, <code>fixCycles</code></td></tr>
+  <tr><td>A sign-off, in <code>signoffs</code></td><td><code>id</code>, <code>title</code>, <code>when</code>, <code>role</code>, <code>fields</code>, <code>only</code></td></tr>
+  <tr><td>A field of a sign-off</td><td><code>id</code>, <code>label</code>, <code>required</code></td></tr>
 </table>
 <h3>stages/</h3>
 <p>One prompt file for each stage the pack adds or asks differently. A flow names a prompt by its file name; <code>{pack}/stages/</code> in front of it is accepted too. ACME's sign-off stage sends this:</p>
@@ -376,7 +444,7 @@ ok("author reviewing own change exits 1", run("check-review.mjs", [join(rev, "se
 <h2 id="hand">Fixing a draft by hand</h2>
 <p>The draft in <code>factory/adapt/pack/&lt;id&gt;/</code> is yours to edit until you approve. This is often faster than another round with the model, and it is the way to add what the mapping promised and the draft left out.</p>
 <ol>
-  <li>Edit the files in <code>factory/adapt/pack/&lt;id&gt;/</code>. To correct the mapping, edit <code>factory/adapt/MAPPING.md</code>.</li>
+  <li>Edit the files in <code>factory/adapt/pack/&lt;id&gt;/</code>. To correct the mapping, use <a href="#edit">Edit the mapping</a> in the window, or edit <code>factory/adapt/MAPPING.md</code>.</li>
   <li>Run <code>/factory adapt next</code>. The draft is checked again. If it passes, no model is called and the approval view shows the new list of changes. If it does not pass, the model gets three rounds with the fault.</li>
   <li>Compare "Covered" with "Changes from standard" again, then approve.</li>
 </ol>
@@ -464,7 +532,7 @@ Other projects get it with:
 <ul>
   <li><b>The read session's shell.</b> It runs with your user's rights. Only its network commands are checked, and the project folder is restored after it ends. Do not point adapt at sources you would not let a script read on this machine. An OS-level sandbox for sessions is tracked in <a href="https://github.com/denizhoxha/pi-factory/issues/66">issue #66</a>.</li>
   <li><b>What your sources say.</b> The model reads them as text. A page that tells the model to do something else can mislead the mapping. The rules still hold, because code checks the pack, but read the mapping with that in mind.</li>
-  <li><b>Whether the pack matches the mapping.</b> That is <a href="#check">your comparison</a>.</li>
+  <li><b>Whether the pack does what the mapping says.</b> Code checks that each Covered line names something in the flow, and that a person's decision is a sign-off. Whether that stage or check does the step well is <a href="#check">your comparison</a>.</li>
   <li><b>Whether the scripts are good checks.</b> The self-test was written by the same model as the scripts.</li>
 </ul>
 

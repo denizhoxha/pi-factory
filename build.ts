@@ -81,8 +81,11 @@ export function buildView(root: string, plan: any, live: Live) {
   const events = all.slice(from); const since = all[from]?.event === "approved" ? Date.parse(all[from].at) : 0;
   const custom = flowPipeline(pipelineOf(plan), live.flow || null);
   const hooks = (live.flow?.hooks?.beforeCommit || []).map(cmd);
+  // The flow's sign-offs before a milestone's commit (#113) get a row of their own, after the stages and before the hooks.
+  const asks = (live.flow?.signoffs || []).filter((a) => a.when === "milestone");
   const stages = [{ id: "build", title: "Build", kind: "workers" }, { id: "gate", title: "Gate", kind: "command" },
     ...custom.map((s) => ({ id: s.id, title: s.title, kind: s.kind, advisory: s.blocking === false, only: s.only })),
+    ...(asks.length ? [{ id: "signoff", title: "Sign-off", kind: "human", asks: asks.map((a) => `${a.title}${a.role ? ` (${a.role})` : ""}`) }] : []),
     ...(hooks.length ? [{ id: "beforeCommit", title: "Before commit", kind: "hook", runs: hooks.map((h) => h.run) }] : []), { id: "commit", title: "Commit", kind: "harness" }];
   const byId = new Map<string, Rec>();
   // Stage results, a milestone's sessions and its cost come from the current revision only. Work done under an earlier
@@ -126,6 +129,12 @@ export function buildView(root: string, plan: any, live: Live) {
       st[s.id] = { status: busy ? "run" : skipped ? "skip" : !e ? "none" : e.status === "waived" ? "waived" : e.pass ? "pass" : s.blocking === false ? "advisory" : "fail",
         note: e ? [e.mustFix ? `${e.mustFix} must-fix` : "", e.notes ? `${e.notes} note${e.notes > 1 ? "s" : ""}` : "", e.status === "waived" ? "accepted by you" : ""].filter(Boolean).join(", ") : "" };
     }
+    if (asks.length) {
+      const mine = asks.filter((a) => !a.only || a.only.includes(m.id)).length;
+      const a = lastOf((e) => (e.event === "signoff" || e.event === "signoff-needed") && e.milestone === m.id);
+      st.signoff = !mine ? { status: "skip", note: "" } : done ? { status: "pass", note: `${mine} sign-off${mine > 1 ? "s" : ""} given` } : !a ? { status: "none", note: "" }
+        : a.event === "signoff-needed" ? { status: "none", note: `waiting for you: ${a.title}` } : a.decision === "reject" ? { status: "fail", note: `${a.title}: rejected by ${a.user}` } : { status: "pass", note: `${a.title}: approved by ${a.user}` };
+    }
     if (hooks.length) {
       const no = lastOf((e) => e.event === "hook-refused" && e.hook === "beforeCommit" && e.milestone === m.id);
       st.beforeCommit = done ? { status: "pass", note: `${hooks.length} hook${hooks.length > 1 ? "s" : ""} passed` } : no ? { status: "fail", note: no.why || "refused" } : { status: "none", note: "" };
@@ -151,6 +160,13 @@ export function buildView(root: string, plan: any, live: Live) {
     return later ? null : { milestone: e.milestone, stage: e.stage, title: e.title, text: e.text || "" };
   })();
 
+  // A sign-off the run waits for (#113), until it is answered. The run is not broken: a person is asked to decide.
+  const signoff = (() => {
+    const e = lastOf((x) => x.event === "signoff-needed"); if (!e || live.running) return null;
+    const later = events.slice(events.lastIndexOf(e) + 1).some((x) => x.event === "signoff" && x.signoff === e.signoff && (x.milestone || "") === (e.milestone || ""));
+    return later ? null : { id: e.signoff, milestone: e.milestone || "", title: e.title, role: e.role || "" };
+  })();
+
   const escalate = (() => {
     const e = lastOf((x) => ["escalate", "run", "replan", "planning", "delivered"].includes(x.event));
     return e && e.event === "escalate" && !live.running ? { milestone: e.milestone, reasons: e.reasons || [] } : null;
@@ -173,7 +189,8 @@ export function buildView(root: string, plan: any, live: Live) {
       : { state: "run", title: curId ? `${curId} · ${live.working ? "the main session is building" : "the harness is checking"}` : "The harness is checking the gates", sub: live.working ? "See Chat for what it writes" : "No model call" };
   } else if (escalate) now = { state: "pause", title: "Paused for you · this is bigger than a light task", sub: "Switch to the full plan, or try once more as it is" };
   else if (health) now = { state: "pause", title: `Paused for you · ${health.milestone}: the plan may be wrong`, sub: "No worker starts until you decide" };
-  else if (blocked) now = { state: "pause", title: `Paused for you · ${blocked.milestone}: ${blocked.title} did not pass`, sub: blocked.stage === "beforeCommit" ? "Your flow's hook can only be passed: have the cause fixed, then Run" : "Send it back, or accept the findings and continue" };
+  else if (signoff) now = { state: "pause", title: `Your sign-off is needed · ${signoff.milestone ? `${signoff.milestone}: ` : ""}${signoff.title}`, sub: signoff.milestone ? "Approve to deliver the milestone, or reject to send it back with your reason" : "Approve to finish the run, or reject with your reason" };
+  else if (blocked) now = { state: "pause", title: `Paused for you · ${blocked.milestone}: ${blocked.title} did not pass`, sub: blocked.stage === "beforeCommit" ? "Your flow's hook can only be passed: do what its message names, then Run" : "Send it back, or accept the findings and continue" };
   else if (allDone) now = { state: "done", title: "Every milestone is delivered", sub: "Next: try the product yourself. Nothing is merged yet" };
   else if (lastStop && lastRun && Date.parse(lastStop.at) >= Date.parse(lastRun.at)) now = { state: "pause", title: `Stopped · ${String(lastStop.reason || "").split("\n")[0].slice(0, 140)}`, sub: "Run continues from the first milestone that is not delivered" };
   else now = { state: "idle", title: "The plan is locked. Nothing is running", sub: "Run starts the build. Delivered milestones are skipped" };
@@ -182,7 +199,7 @@ export function buildView(root: string, plan: any, live: Live) {
   const mineNow = recs.filter((r: any) => !r.rev); const before = recs.filter((r: any) => r.rev);
   const tot = (k: "tokensOut" | "cost", of = mineNow) => of.reduce((a, r) => a + (r[k] || 0), 0);
   return {
-    stages, milestones, now, health, blocked, escalate, runs, revision, stopped, light: !!plan.light,
+    stages, milestones, now, health, blocked, signoff, escalate, runs, revision, stopped, light: !!plan.light,
     sessions: recs.map((r) => ({ ...r, task: undefined, lines: r.ended ? r.lines.slice(-3) : r.lines })),
     totals: { tokensOut: tot("tokensOut"), cost: tot("cost"), cap: live.cap ?? (plan.cap?.runTokens || 0), planCap: plan.cap?.runTokens || 0, capUsed: tot("tokensOut"), ms: mineNow.filter((r) => r.role !== "main").reduce((a, r) => a + ((r.ended || Date.now()) - r.started), 0),
       sessions: mineNow.length, earlier: before.length ? { sessions: before.length, tokensOut: tot("tokensOut", before), cost: tot("cost", before) } : null },

@@ -26,7 +26,8 @@ const QUESTIONS = `
 
 test("#109: the window's form starts adapt; what is wrong is said in the form; every stop can be passed in the window", async () => {
   const dir = project({ "how.md": "We ship on Fridays.\n" });
-  const w = useFakeWorker([{ match: "^You are mapping a way of working", text: MAPPING_OK }, writer], dir);
+  // The first read session takes a second, so the window is told about it while it runs (agents are pushed at most every 0.7 s).
+  const w = useFakeWorker([{ match: "^You are mapping a way of working", times: 1, sleepMs: 1200, text: MAPPING_OK }, { match: "^You are mapping a way of working", text: MAPPING_OK }, writer], dir);
   const f = await loadHarness(); const win = await openWindow(f, dir);
   try {
     assert.equal(win.state().adapt, null);

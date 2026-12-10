@@ -26,12 +26,14 @@
 <p>A flow file, in a project or in a pack, may have these keys and no others. A key the engine does not know would do nothing, so the flow is refused and the message names the key and what is allowed in its place, for example <code>stage "plan" has the key "extraAsk", which the engine does not know; a stage's keys are id, before, remove, title, …</code>. A list written as a single object is refused the same way: <code>hooks.beforeCommit must be a list of commands, each a string or { run, about, timeoutSec }</code>.</p>
 <table class="wrapfirst">
   <tr><th>Where</th><th>Keys</th><th>Lists</th></tr>
-  <tr><td>The flow</td><td><code>id</code>, <code>version</code>, <code>title</code>, <code>description</code>, <code>extends</code>, <code>stages</code>, <code>flowSources</code>, <code>hooks</code>, <code>pipeline</code></td><td><code>stages</code></td></tr>
+  <tr><td>The flow</td><td><code>id</code>, <code>version</code>, <code>title</code>, <code>description</code>, <code>extends</code>, <code>stages</code>, <code>flowSources</code>, <code>hooks</code>, <code>pipeline</code>, <code>signoffs</code></td><td><code>stages</code>, <code>signoffs</code></td></tr>
   <tr><td>A stage</td><td><code>id</code>, <code>before</code>, <code>remove</code>, <code>title</code>, <code>kind</code>, <code>prompt</code>, <code>run</code>, <code>produces</code>, <code>checks</code>, <code>skills</code>, <code>beforeAccept</code></td><td><code>checks</code>, <code>skills</code>, <code>beforeAccept</code></td></tr>
   <tr><td>A check or a hook</td><td>The command as a string, or <code>run</code>, <code>about</code>, <code>timeoutSec</code></td><td></td></tr>
   <tr><td><code>hooks</code></td><td><code>beforeCommit</code>, <code>on</code> (an object: one list of commands per event)</td><td><code>beforeCommit</code>, each <code>on.&lt;event&gt;</code></td></tr>
   <tr><td><code>pipeline</code></td><td><code>add</code></td><td><code>add</code></td></tr>
   <tr><td>A build stage</td><td><code>id</code>, <code>title</code>, <code>kind</code>, <code>prompt</code>, <code>run</code>, <code>skills</code>, <code>blocking</code>, <code>only</code>, <code>needs</code>, <code>rounds</code>, <code>fixCycles</code></td><td><code>skills</code></td></tr>
+  <tr><td>A sign-off</td><td><code>id</code>, <code>title</code>, <code>when</code>, <code>role</code>, <code>fields</code>, <code>only</code></td><td><code>fields</code>, <code>only</code></td></tr>
+  <tr><td>A field of a sign-off</td><td><code>id</code>, <code>label</code>, <code>required</code></td><td></td></tr>
 </table>
 
 <h2 id="choose">Choosing the flow</h2>
@@ -109,6 +111,36 @@ The flow's file is tools/flow/sdlc/flow.json</code></pre>
   <tr><td><code>hooks.on</code></td><td><code>approved</code>, <code>delivered</code>, <code>stage-blocked</code>, <code>done</code>.</td><td>Logged as <code>hook-failed</code>; the run goes on. These hooks only observe.</td></tr></table>
 <p>Hooks run in order, in the project folder (a milestone's worktree for <code>beforeCommit</code>). The first one that exits non-zero, or runs past its <code>timeoutSec</code> (120 by default), refuses, and the rest do not run. They get <code>FACTORY_STAGE</code>, <code>FACTORY_MILESTONE</code>, or <code>FACTORY_EVENT</code> and <code>FACTORY_DATA</code> (the event as JSON). What they print is saved under <code>factory/evidence/</code>. A refusal from <code>beforeCommit</code> cannot be accepted away like a review finding: have the cause fixed, then run again. Approval has no <code>beforeAccept</code>; put such a hook on the plan stage, or observe <code>on.approved</code>.</p>
 
+<h2 id="signoffs">Sign-offs</h2>
+<p>Some steps need a person to decide: a security review, a product owner's validation, a release approval. A flow declares each one under <code>signoffs</code>. The factory asks for it in the window, and the harness writes the answer down. No model, stage or command can give it.</p>
+<pre><code>"signoffs": [
+  { "id": "security-review", "title": "Security review", "when": "milestone", "role": "security engineer",
+    "fields": [{ "id": "reviewer", "label": "Reviewer", "required": true }, { "id": "ticket", "label": "Ticket" }] },
+  { "id": "po-validation", "title": "Product owner validation", "when": "run", "role": "product owner" }
+]</code></pre>
+<table class="wrapfirst">
+  <tr><th>Key</th><th>What it means</th></tr>
+  <tr><td><code>id</code></td><td>Letters, digits and dashes. It is the name in <code>/factory signoff &lt;id&gt;</code> and in the record.</td></tr>
+  <tr><td><code>title</code></td><td>What the person is asked to sign. It is the headline of the card.</td></tr>
+  <tr><td><code>when</code></td><td><code>planning</code>: before the plan can be approved. <code>milestone</code>: before each milestone's delivery commit, after the gate and every build stage. <code>run</code>: once, when every milestone is delivered and before the run is reported done.</td></tr>
+  <tr><td><code>role</code></td><td>Optional. Who is asked, in your words: "security engineer". It is shown on the card and written into the record.</td></tr>
+  <tr><td><code>fields</code></td><td>Optional. Free-text inputs on the card, each <code>{ id, label, required }</code>: a reviewer's name, a ticket number. An approval without a required field is refused.</td></tr>
+  <tr><td><code>only</code></td><td>Optional, for <code>milestone</code>: the milestone ids it applies to. Without it, every milestone.</td></tr>
+</table>
+<p><b>What happens.</b> When a sign-off is due, the run pauses and the window shows a card: <b>Sign-off needed</b>, with what the person signs. For a milestone that is the files it changed, the gate result and what each stage found. The person fills in the fields, writes a note, and clicks <b>Approve</b> or <b>Reject</b>. A rejection needs a note.</p>
+<ul>
+  <li><b>Approve</b>: the run continues. A milestone is committed, with the answers in its evidence.</li>
+  <li><b>Reject</b>, for a milestone: the note goes to a fixer, as a review finding would. The fix must keep the gate green. The stages run again on the new code, and the person is asked again.</li>
+  <li><b>Reject</b>, for <code>planning</code>: the plan cannot be approved. The person may name a stage to reopen; pi is told the reason.</li>
+  <li><b>Reject</b>, for <code>run</code>: the run stays open. The next Run asks again.</li>
+</ul>
+<p><b>The record.</b> The harness appends every answer to <code>factory/signoffs.json</code>: the sign-off's id, the milestone, the decision, the fields, the note, the time, the OS user name of the person at the keyboard, and hashes of what was shown (the commit, the changes, each evidence file; for <code>planning</code>, every document to approve). A milestone's answers are also copied to <code>factory/evidence/&lt;milestone&gt;/signoffs.json</code> and committed with it. The model cannot write either file: its write tools and shell writes are refused, and a run stops if the record changes behind the harness.</p>
+<p>An approval is for exactly what was shown. If the code of the milestone changes afterwards, or a document of the plan does, the sign-off is asked again.</p>
+<p><b>Without the window.</b> <code>/factory signoff &lt;id&gt; approve|reject [note]</code> answers from the terminal of an interactive pi. It asks for the fields and for a confirmation. <code>&lt;id&gt;@&lt;milestone&gt;</code> names one milestone's sign-off when several wait. When you reject a planning sign-off, <code>stage=&lt;id&gt;</code> in front of the note reopens that stage. <code>pi -p</code> can never sign.</p>
+<p><b>With hooks.</b> A <code>beforeCommit</code> hook runs after the sign-offs. It finds the record at <code>$FACTORY_SIGNOFFS</code> and the milestone's answers in <code>factory/evidence/$FACTORY_MILESTONE/signoffs.json</code>. A pack whose hook checks for a file a person wrote keeps working as before. Such a file cannot show who wrote it; a sign-off can show at least who was at the keyboard.</p>
+<p><b>Through <code>extends</code>.</b> A child flow adds sign-offs after its parent's. It cannot drop or change one the parent declares.</p>
+<p><b>What it does not do.</b> The factory knows one person: the one at the keyboard. It does not check that the security engineer and the product owner are different people, and it has no single sign-on or signature. The <code>role</code> says who should answer; the record says which OS user did. The record is guarded against the model and checked while a run is going. It is still a file: a person with the same account can edit it between runs.</p>
+
 <h2 id="build">Build stages</h2>
 <p><code>pipeline.add</code> takes build stages in the same format as <code>pipeline</code> in the plan (<a href="reference.html">reference</a>). They run for every milestone after the plan's own stages. A plan stage with the same id gives way to the flow's, so a plan cannot drop or weaken a stage the company requires.</p>
 
@@ -118,6 +150,7 @@ The flow's file is tools/flow/sdlc/flow.json</code></pre>
   <li>The contract, tests, test check, plan and approval stages are there, in that order. Approval is last and is a human stage.</li>
   <li>The contract keeps <code>requirements-numbered</code> (R2), the tests keep coverage of every requirement (R2) and fail first (R3), and the plan keeps <code>plan-valid</code> (R1).</li>
   <li>Every named check, prompt and skill exists, every command stage has a command, and hooks name only the events above.</li>
+  <li>Every sign-off has an id, a title and a <code>when</code> the engine has.</li>
 </ul>
 <p>A flow without <code>extends</code> must list every stage itself, and the same checks apply. A refused flow starts nothing, and the window names each broken rule:</p>
 <figure><img src="img/17-flow-refused.png" alt="The Start tab with a box: the flow factory/flow.json was refused. R3, tests fail first and are tested: this flow has no testcheck stage, so no test would be tested." width="2880" height="1800"><figcaption><b>A flow without the test check.</b> Notice the rule's number and name, and that planning did not start.</figcaption></figure>
@@ -125,7 +158,7 @@ The flow's file is tools/flow/sdlc/flow.json</code></pre>
 <h2 id="window">In the window</h2>
 <p>The planning panel shows the flow's chain, for example <code>factory/flow.json → standard@1.0.0</code>, and how many changes it makes. Click the count to list them. Each stage says who works in it. <b>This stage in the flow</b> shows what the stage writes, where its prompt and skills come from, with its checks. Stages already accepted fold into one line, and so do the stages to come when there are more than two; <b>show</b> unfolds them. The engine's checks have a lock 🔒; added checks have a ＋ and name the flow that added them.</p>
 <figure><img src="img/16-flow-planning.png" alt="The planning panel under ACME's flow at the contract stage: the chain, seven changes from standard, the stage list, and the stage card with five locked engine checks and one added check." width="2880" height="1800"><figcaption><b>Planning under ACME's flow.</b> Notice the five locked engine checks of the contract stage and ACME's added check below them. It is the one that keeps this stage open.</figcaption></figure>
-<p>On the Build tab, a <code>beforeCommit</code> hook gets its own row before Commit, with its output as evidence. The flow's build stages appear with the plan's. The approval screen lists the flow files with the contract, tests and plan, and names the flow's hooks and build stages.</p>
+<p>On the Build tab, a <code>beforeCommit</code> hook gets its own row before Commit, with its output as evidence. The flow's build stages appear with the plan's. A flow's milestone sign-offs get a <b>Sign-off</b> row after the build stages, and its evidence lists the answers. The approval screen lists the flow files with the contract, tests and plan, and names the flow's hooks, build stages and sign-offs.</p>
 <figure><img src="img/18-flow-build.png" alt="The Build tab: M1 delivered; M2 stopped at Before commit, with the licence check's output: src/total.js has no ACME licence header." width="2880" height="1800"><figcaption><b>A build under ACME's flow.</b> Notice M2's red Before commit row. The worker forgot the licence header, so ACME's hook refused the delivery commit.</figcaption></figure>
 
 <h2 id="packs">Packs: one flow for many projects</h2>

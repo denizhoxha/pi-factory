@@ -39,7 +39,18 @@
 
 <h2 id="planning">While you plan</h2>
 <h3>Start, or New task</h3>
-<p>Where an idea goes in. The harness can suggest how much planning it needs; you choose. In an existing repository a card says what the folder is and offers <b>Change to this project</b>. The <b>Flow</b> list under the text box names the flow the full plan will run: the flows pi-factory ships and the ones in the project's <code>tools/flow/</code>. When the project holds a flow of its own and has not chosen yet, that flow is selected and a line asks whether to plan with it or with the standard flow; the factory remembers the answer (<a href="writing-flows.html#choose">Choosing the flow</a>). When a project's flow is refused, the box that names the broken rules is here, and so is the card of <code>/factory adapt</code> while a pack waits for your approval (<a href="adapt.html">Adapt</a>).</p>
+<p>Where an idea goes in. The harness can suggest how much planning it needs; you choose. In an existing repository a card says what the folder is and offers <b>Change to this project</b>. The <b>Flow</b> list under the text box names the flow the full plan will run: the flows pi-factory ships and the ones in the project's <code>tools/flow/</code>. When the project holds a flow of its own and has not chosen yet, that flow is selected and a line asks whether to plan with it or with the standard flow; the factory remembers the answer (<a href="writing-flows.html#choose">Choosing the flow</a>). When a project's flow is refused, the box that names the broken rules is here, and so is adapt (<a href="adapt.html">Adapt</a>).</p>
+<p><b>Adapt the factory to how your team works.</b> The card with the button <b>Adapt…</b> opens a form: a pack id, your sources one per row, and <b>Start</b>. The form says what is wrong under the field. While adapt runs, the card shows the step, how long it has run, each source with what it was read as, and the model session with its last actions. Where adapt waits for you, the card has one action first:</p>
+<table class="wrapfirst">
+  <tr><th>The card says</th><th>Its action</th></tr>
+  <tr><td>A source could not be read</td><td><b>Edit the sources and start again</b>: the form, with your id and sources.</td></tr>
+  <tr><td>Questions for you</td><td>A card for each question: click an answer or write your own, then <b>Continue with your answers</b>. Or <b>Skip the questions: use your recommendations</b>.</td></tr>
+  <tr><td>The mapping was refused</td><td>The mapping as a list you change, then <b>Check again</b>.</td></tr>
+  <tr><td>The pack was refused</td><td><b>Let the model try three more rounds</b>, or <b>Edit the mapping</b>.</td></tr>
+  <tr><td>Ready for your approval</td><td><b>Approve and pin</b>. <b>Edit the mapping</b> is next to it.</td></tr>
+  <tr><td>Pinned</td><td><b>Plan with</b> the pack: it selects the flow for your idea. <b>Adapt again…</b> and <b>Publish…</b> are there too.</td></tr>
+</table>
+<p>Before a project has a plan, the same card is on the <b>Flow</b> tab. On the other tabs, the Planning panel on the left says where adapt stands and has a button that opens the card.</p>
 <h3>Light plan</h3>
 <p>Shown instead of the planning stages when you chose the light plan: the one-page plan, its check, and the button to approve it.</p>
 <h3>The planning panel</h3>
@@ -73,6 +84,7 @@
 <figure><img src="img/05b-flow-running.png" alt="The Flow tab during a run: in milestone M2 the step shuffle has passed and history is running, joined by a dashed arrow labelled logic.js." width="2880" height="1800"><figcaption><b>Flow during a run.</b> Notice the dashed arrow labelled <code>logic.js</code>: shuffle and history write the same file, so code runs history second. history is <b>▶ running</b>, with its worker and time.</figcaption></figure>
 <h3>Approval</h3>
 <p>What your approval covers, and the button that gives it: <b>Approve and lock N documents</b>. The documents you judge are listed by the stage that wrote them. What a pack or a bundle brought into the project is one line each, which unfolds to its files; it is hashed and locked with the rest without asking you to read it. After an approval the tab shows the difference between what you approved last and what is there now. Approving is always a human click.</p>
+<p>When the flow declares a sign-off for planning, its card is on this tab, above the button: <b>Sign-off needed</b>, with the title, who is asked, the fields and a note. The Approve button of the plan stays off until each one is approved. Below the cards, <b>Sign-offs on record</b> lists the answers given so far.</p>
 
 <h2 id="building">While it builds</h2>
 <h3>Build</h3>
@@ -81,6 +93,8 @@
 <p>When milestones are built at the same time, each of them is marked <b>▶ in flight</b> on its tile, the headline names them all (<b>2 milestones in flight: M2, M3</b>), and a milestone that finished first and waits for its turn says <b>built, waits to merge</b>. A tile also says what the milestone comes <b>after</b>.</p>
 <figure><img src="img/12-build-parallel.png" alt="The Build tab during a run: M1 delivered; M2 and M3 both marked in flight, each with its worker running; M4 not started, after M2, M3. The headline says 2 milestones in flight: M2, M3." width="2880" height="1800"><figcaption><b>Build with two milestones running.</b> Notice the headline and the two tiles marked <b>▶ in flight</b>; the selected worker of M2 runs in its own worktree, <code>.worktrees/m2-store</code>, branched from M2's.</figcaption></figure>
 <figure><img src="img/06-build.png" alt="The Build tab after a finished run." width="2880" height="1800"><figcaption><b>Build, after the last milestone.</b> The selected row is the review of milestone five. A "!" marks a round that found something; the rows under it show the fix and its check.</figcaption></figure>
+<p><b>Sign-off needed.</b> When the flow asks a person to decide before a milestone is committed, or before the run is done, the run pauses and a card opens at the top of the tab. It shows the title and who is asked, the files the milestone changed, the changes line by line, the gate result and what each stage found. Fill in the fields, write a note, and click <b>Approve</b> or <b>Reject</b>. A rejection needs a note: it is the reason that goes back with the milestone. The harness records your answer, your user name and the time in <code>factory/signoffs.json</code>; the model cannot. The milestone's <b>Sign-off</b> row lists the answers under Evidence. More in <a href="writing-flows.html#signoffs">sign-offs</a>.</p>
+<p><b>A hook that refuses.</b> When a <code>beforeCommit</code> hook stops a delivery, the card shows what the hook printed. A hook can only be passed. It may ask for a fix in the code, or for something only a person can provide: do what its message names, then click Run.</p>
 <h3>Gate output, Code diff, Commands</h3>
 <p><b>Gate output</b> shows what the tests printed the last time a gate ran. <b>Code diff</b> shows what changed during a milestone. <b>Commands</b> runs the project's named commands, the same ones the model uses.</p>
 <h3>Pipeline</h3>

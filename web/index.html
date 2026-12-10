@@ -523,8 +523,52 @@ function openDoc(path) { docPath = path; send({ type: 'doc', path }); if (path &
 /** The flow on the approval screen: its chain, and the hooks that will run during the build. */
 function flowLine() {
   const FV = S.flowView; if (!FV || !FV.chain.length) return '';
-  const hooks = [...FV.beforeCommit.map((h) => `before each commit: <code>${esc(h.run)}</code>`), ...FV.on.map((h) => `on ${esc(h.event)}: <code>${esc(h.run)}</code>`), ...FV.pipeline.map((p) => `build stage <b>${esc(p.title)}</b>`)];
+  const hooks = [...FV.beforeCommit.map((h) => `before each commit: <code>${esc(h.run)}</code>`), ...FV.on.map((h) => `on ${esc(h.event)}: <code>${esc(h.run)}</code>`), ...FV.pipeline.map((p) => `build stage <b>${esc(p.title)}</b>`),
+    ...(FV.signoffs || []).map((x) => `sign-off <b>${esc(x.title)}</b>${x.role ? ` by the ${esc(x.role)}` : ''}, ${esc(x.at)}${x.only.length ? ` (${x.only.map(esc).join(', ')})` : ''}`)];
   return `<span class="note" style="margin:0">Flow</span><span><code>${FV.chain.map(esc).join(' → ')}</code>${FV.changes.length ? ` · ${FV.changes.length} change${FV.changes.length > 1 ? 's' : ''} from ${esc(FV.chain[FV.chain.length - 1])}` : ''}${hooks.length ? `<div class="note" style="margin:2px 0 0">${hooks.join(' · ')}</div>` : ''}</span>`;
+}
+/**
+ * A sign-off the flow asks a person for (#113): what it covers, its fields, a note, Approve and Reject. The harness writes
+ * the answer to factory/signoffs.json with the OS user, the time and hashes of what is shown here. No model can answer it.
+ */
+const SO = () => (S.signoffs && S.signoffs.due) || [];
+function signoffCard(x) {
+  const k = 'so:' + x.key, E = x.evidence || {}, val = (f) => esc(cache[`${k}:${f}`] || ''), files = E.files || [];
+  const inp = 'font:inherit;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text)';
+  const sum = files.reduce((a, f) => [a[0] + f.add, a[1] + f.del], [0, 0]);
+  const fileList = files.length ? `<details ${files.length <= 12 ? 'open' : ''}><summary>${files.length} file${files.length === 1 ? '' : 's'} changed · <span style="color:var(--green)">+${sum[0]}</span> <span style="color:var(--red)">−${sum[1]}</span></summary>
+      <table style="margin:4px 0">${files.map((f) => `<tr><td><code>${esc(f.file)}</code></td><td style="white-space:nowrap"><span style="color:var(--green)">+${f.add}</span> <span style="color:var(--red)">−${f.del}</span></td></tr>`).join('')}</table></details>` : '';
+  const stageTitle = (id) => ((S.build && S.build.stages.find((q) => q.id === id)) || {}).title || id;
+  const what = x.when === 'planning' ? `<p style="margin:6px 0">You sign the ${(E.documents || []).length} documents this screen lists, as they are now. If one of them changes, the sign-off is asked again.</p>`
+    : x.when === 'run' ? `<p style="margin:6px 0">Every milestone is delivered. You sign the whole run, before it is reported done.</p>
+        <table style="margin:4px 0">${(E.milestones || []).map((m) => `<tr><td><span class="pill green">${esc(m.id)}</span></td><td>${esc(m.goal)}</td><td><code>${esc(m.commit || '')}</code></td></tr>`).join('')}</table>${fileList}`
+    : `<p style="margin:6px 0">${esc(x.milestone)} passed its gate and every stage. It is committed only after this sign-off. What it changed and what the checks found:</p>${fileList || '<p class="note" style="margin:4px 0">No changed file was recorded.</p>'}
+        ${E.diff ? `<details><summary>The changes, line by line</summary><div style="max-height:340px;overflow:auto">${codeDiffHtml(E.diff)}</div></details>` : ''}
+        ${E.gate ? `<details><summary>Gate <span class="pill ${E.gate.pass ? 'green' : 'red'}">${E.gate.pass ? 'green' : 'red'}</span></summary><pre class="bout" style="min-height:0;max-height:220px">${esc(E.gate.out)}</pre></details>` : ''}
+        ${(E.stages || []).map((q) => `<details><summary>${esc(stageTitle(q.id))}: what it found</summary><pre class="bout" style="min-height:0;max-height:260px">${esc(q.text)}</pre></details>`).join('')}`;
+  return `<div class="bcard warn" data-socard="${esc(x.key)}"><div class="row" style="margin:0 0 4px"><b style="font-size:14px">Sign-off needed${x.milestone ? ` · ${esc(x.milestone)}` : ''}: ${esc(x.title)}</b>${x.role ? `<span class="pill amber">${esc(x.role)}</span>` : ''}</div>
+    ${what}
+    ${x.last ? `<p class="note" style="margin:6px 0">Last answer: ${x.last.decision === 'approve' ? 'approved' : 'rejected'} by ${esc(x.last.user)} at ${esc(String(x.last.at).slice(0, 16).replace('T', ' '))}${x.last.note ? `: ${esc(x.last.note)}` : ''}${x.last.decision === 'approve' ? '. What it covered has changed since, so it is asked again.' : ''}</p>` : ''}
+    <div style="display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 10px;align-items:center;margin:8px 0">
+      ${x.fields.map((f) => `<label for="so-${esc(x.key)}-${esc(f.id)}">${esc(f.label || f.id)}${f.required ? ' *' : ''}</label><input id="so-${esc(x.key)}-${esc(f.id)}" data-sok="${esc(k)}:${esc(f.id)}" value="${val(f.id)}" style="${inp}">`).join('')}
+      <label for="so-${esc(x.key)}-note">Note</label><textarea id="so-${esc(x.key)}-note" data-sok="${esc(k)}:note" rows="2" placeholder="Optional when you approve. Required when you reject: it is the reason that goes back." style="${inp}">${val('note')}</textarea>
+      ${x.when === 'planning' ? `<label for="so-${esc(x.key)}-stage">If you reject</label><select id="so-${esc(x.key)}-stage" data-sok="${esc(k)}:stage" style="${inp}"><option value="">Stay where planning is</option>${(S.stages || []).filter((q) => q.id !== 'approve').map((q) => `<option value="${esc(q.id)}" ${cache[`${k}:stage`] === q.id ? 'selected' : ''}>Reopen ${esc(q.title)}</option>`).join('')}</select>` : ''}</div>
+    ${cache.signoffFault ? `<p class="warn" style="margin:0 0 6px">${esc(cache.signoffFault)}</p>` : ''}
+    <div class="row" style="margin:0"><button class="primary" data-soapprove="${esc(x.key)}" ${busy === 'signoff' ? 'disabled' : ''}>Approve</button><button data-soreject="${esc(x.key)}" ${busy === 'signoff' ? 'disabled' : ''}>Reject</button>
+      <span class="note" style="margin:0;flex:1;min-width:220px">${x.when === 'milestone' ? 'Approve commits the milestone. Reject sends it back for rework with your note.' : x.when === 'run' ? 'Approve finishes the run. Reject keeps it open.' : 'Approve lets you approve the plan. Reject keeps planning open.'} The harness records your answer, your user name and the time in <code>factory/signoffs.json</code>.</span></div></div>`;
+}
+/** The sign-off cards' inputs keep what was typed across redraws; Approve and Reject send the answer. */
+function wireSignoffs() {
+  document.querySelectorAll('[data-sok]').forEach((el) => { el.oninput = el.onchange = () => { cache[el.dataset.sok] = el.value; }; });
+  const answer = (key, decision) => {
+    const x = SO().find((d) => d.key === key); if (!x) return; const k = 'so:' + key, got = (f) => String(cache[`${k}:${f}`] || '').trim();
+    const fields = Object.fromEntries(x.fields.map((f) => [f.id, got(f.id)])); const miss = decision === 'approve' ? x.fields.find((f) => f.required && !fields[f.id]) : null;
+    const focus = decision === 'reject' && !got('note') ? 'note' : miss ? miss.id : '';
+    if (focus) { cache.signoffFault = focus === 'note' ? 'A rejection needs a reason. Write it in the note.' : `“${miss.label || miss.id}” is required.`; render(); const el = document.getElementById(`so-${key}-${focus}`); if (el) el.focus(); return; }
+    cache.signoffFault = ''; busy = 'signoff'; send({ type: 'signoff', id: x.id, milestone: x.milestone, decision, fields, note: got('note'), stage: decision === 'reject' ? got('stage') : '' }); render();
+  };
+  document.querySelectorAll('[data-soapprove]').forEach((b) => (b.onclick = () => answer(b.dataset.soapprove, 'approve')));
+  document.querySelectorAll('[data-soreject]').forEach((b) => (b.onclick = () => answer(b.dataset.soreject, 'reject')));
 }
 /** The flow the project plans with (#48): its chain, and what it changes from the flow it extends. */
 function flowHead() {
@@ -1498,10 +1542,13 @@ function renderViewNow() {
       : `<div class="now-box you"><b>Revision ${(S.revision || 1) + 1}: changed since revision ${S.revision || 1}, which you approved</b>A run cannot start until you approve this revision. The exact lines are below.<ul>${S.approvals.problems.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>`;
     const how = `<div class="bcard" style="margin-top:10px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px"><span class="note" style="margin:0">Pipeline</span><span>${pipelineLine()}</span>
       <span class="note" style="margin:0">Limits</span><span>${limitsLine()}</span>${flowLine()}<span></span><span><a class="open" data-planctl="pipeline">Pipeline tab →</a> · <a class="open" data-planctl="limits">Limits in the plan →</a></span></div>`;
-    v.innerHTML = head + (S.approvals.ok ? '' : `<div class="row" style="margin:10px 0"><button class="primary" id="bConfirm" ${d ? '' : 'disabled'}>${first ? `Approve and lock ${nDocs}` : `Approve revision ${(S.revision || 1) + 1}`}</button>${confirming ? '<button id="bCancel">Not now</button>' : ''}</div>`) +
+    // The flow's planning sign-offs (#113) come before the approval: each is a card here, and the answers given are listed.
+    const soDue = SO().filter((x) => x.when === 'planning'), soGiven = ((S.signoffs && S.signoffs.given) || []).filter((x) => x.when === 'planning');
+    const soHtml = soDue.map(signoffCard).join('') + (soGiven.length ? `<div class="bcard"><span class="note" style="margin:0">Sign-offs on record</span>${soGiven.map((x) => `<div><span class="pill ${x.decision === 'approve' ? 'green' : 'red'}">${esc(x.title)}</span> ${esc(x.line)}</div>`).join('')}</div>` : '');
+    v.innerHTML = head + (soHtml ? `<div style="margin-top:10px">${soHtml}</div>` : '') + (S.approvals.ok ? '' : `<div class="row" style="margin:10px 0"><button class="primary" id="bConfirm" ${d && !soDue.length ? '' : 'disabled'}>${first ? `Approve and lock ${nDocs}` : `Approve revision ${(S.revision || 1) + 1}`}</button>${confirming ? '<button id="bCancel">Not now</button>' : ''}${soDue.length ? '<span class="note" style="margin:0">Answer the sign-off above first.</span>' : ''}</div>`) +
       (d ? `<div style="margin-top:6px">${table}${!first && d.text.trim() ? `<p class="note"><b>What changed since your approval</b></p>${diffHtml(d.text)}` : ''}</div>` : '<p class="note">Loading…</p>') +
       `<h2 style="margin-top:14px">How it will be built</h2><p class="note">Two parts of the plan that are easy to overlook: what each milestone must pass, and what the build may spend.</p>` + how;
-    linkDocs(v);
+    linkDocs(v); wireSignoffs();
     if ($('bConfirm')) { $('bConfirm').onclick = () => { confirming = false; send({ type: 'approve' }); }; if ($('bCancel')) $('bCancel').onclick = () => { confirming = false; tab = 'docs'; render(); }; }
   } else if (tab === 'diff' && !S.hasPlan) {
     v.innerHTML = '<p class="note">No code yet.</p>';
@@ -1941,7 +1988,7 @@ const recState = (r) => (!r.ended ? 'run' : r.role === 'reviewer' && /must-fix/.
 const recName = (r, runs) => (r.role === 'main' ? (r.approach ? 'main session · approach note' : 'main session') : r.role === 'worker' ? `${r.step || r.label}${r.rework ? ` · rework ${r.rework}` : ''}` : r.role === 'reviewer' || r.role === 'fixer' ? `${r.role}${r.step ? ' · ' + r.step : ''}` : r.role) + (r.rev ? ` · revision ${r.rev}` : runs > 1 && r.run < runs ? ` · run ${r.run}` : '');
 function renderBuild(v) {
   const B = S.build; if (!B) { v.innerHTML = '<p class="note">No plan yet. The build opens when the plan is approved.</p>'; return; }
-  const cur = S.currentId || (B.health && B.health.milestone) || (B.blocked && B.blocked.milestone) || (B.milestones.find((m) => !m.delivered) || B.milestones[B.milestones.length - 1] || {}).id;
+  const cur = S.currentId || (B.signoff && B.signoff.milestone) || (B.health && B.health.milestone) || (B.blocked && B.blocked.milestone) || (B.milestones.find((m) => !m.delivered) || B.milestones[B.milestones.length - 1] || {}).id;
   if (!cache.bmUser || !B.milestones.find((m) => m.id === cache.bm)) cache.bm = cur;
   const M = B.milestones.find((m) => m.id === cache.bm); if (!M) { v.innerHTML = '<p class="note">The plan has no milestones yet.</p>'; return; }
   // This revision's sessions are the milestone's. What an earlier revision did under the same id (#94) is folded under one line.
@@ -2010,7 +2057,9 @@ ${r.guard ? `<div>Stopped because</div><div style="color:var(--amber,#e0a030)">$
   } else {
     const st = R.st, info = R.info; const def = (S.pipeline || []).find((x) => x.id === st.id);
     head = `<b style="font-size:14px">${esc(st.advisory ? bareTitle(st.title) : st.title)}</b> <span class="pill ${STLABEL[info.status][0]}">${STLABEL[info.status][1]}</span>${st.advisory ? ' <span class="pill amber">advisory</span>' : ''}`;
-    const what = { build: 'Workers, one per step of the plan, each in its own git worktree. A milestone without steps is built by the main session.', gate: 'The milestone\'s acceptance tests, run by the harness. No model call.', commit: 'The harness commits the milestone on the run\'s branch when every blocking stage has passed.', beforeCommit: `Your flow's beforeCommit hook${(st.runs || []).length > 1 ? 's' : ''}, run by the harness after every other stage: ${(st.runs || []).join(' · ')}. A non-zero exit or a timeout stops the delivery; no fixer is sent, and it cannot be accepted away. Fix the cause, then click Run.` }[st.id]
+    const what = { build: 'Workers, one per step of the plan, each in its own git worktree. A milestone without steps is built by the main session.', gate: 'The milestone\'s acceptance tests, run by the harness. No model call.', commit: 'The harness commits the milestone on the run\'s branch when every blocking stage has passed.',
+      signoff: `Your flow asks a person to decide before this milestone is committed: ${(st.asks || []).join(' · ')}. The build pauses with a card; Approve continues, Reject sends the milestone back with your reason. The harness records each answer in factory/signoffs.json with your user name and the time. No model can answer it. Without the window: /factory signoff <id> approve|reject [note].`,
+      beforeCommit: `Your flow's beforeCommit hook${(st.runs || []).length > 1 ? 's' : ''}, run by the harness after every other stage: ${(st.runs || []).join(' · ')}. A non-zero exit or a timeout stops the delivery; no fixer is sent, and it cannot be accepted away. Its output says what it needs; provide that, then click Run.` }[st.id]
       || (def ? (def.kind === 'agent' ? `A read-only agent with the prompt ${def.prompt}.` : `The command ${def.run}`) + (def.blocking === false ? ' Advisory: it reports, it does not stop delivery.' : ' Blocking: it looks until a round finds nothing new, the build fixes every finding and the fix is checked again. You are asked only if findings stay open after the last fix cycle.') : 'Runs once, after the last milestone.');
     kv = `<div>Stage</div><div>${esc(what)}</div>
       <div>Sessions</div><div>${R.mine.length || 'none'}${R.mine.length ? ` · ${fmtTok(R.mine.reduce((a, r) => a + r.tokensOut, 0))} tokens · ${fmtCost(R.mine.reduce((a, r) => a + r.cost, 0))}` : ''}</div>
@@ -2063,6 +2112,7 @@ ${r.guard ? `<div>Stopped because</div><div style="color:var(--amber,#e0a030)">$
       if (st.kind === 'locked file changed') return `<div class="bcard warn"><b style="font-size:14px">A file you approved was changed</b><div style="margin:4px 0 0">${esc(st.reason)}</div>
         <div class="row" style="margin:8px 0 0"><button class="primary" data-goto="approval">See what changed</button></div></div>`;
       return ''; })()}
+    ${SO().filter((x) => x.when !== 'planning').map(signoffCard).join('')}
     ${B.health && !S.running ? `<div class="bcard warn"><div class="row" style="margin:0 0 6px"><b style="font-size:14px">${esc(B.health.milestone)}: the plan may be wrong, not the work</b><span class="pill amber">${B.health.signals.length} signals</span></div>
       <table>${B.health.signals.map((x) => `<tr><td style="white-space:nowrap"><b>${esc(x.title)}</b></td><td>${esc(x.detail)}</td></tr>`).join('')}</table>
       <div class="row" style="margin:8px 0 0"><button class="primary" id="bRework">Rework the plan</button><button id="bProceed" title="The main session takes over this milestone with the gate output. Use it when you think the plan is right.">Proceed anyway</button>
@@ -2071,8 +2121,9 @@ ${r.guard ? `<div>Stopped because</div><div style="color:var(--amber,#e0a030)">$
       <table>${B.escalate.reasons.map((x) => `<tr><td style="white-space:nowrap"><b>${esc(x.title)}</b></td><td>${esc(x.detail)}</td></tr>`).join('')}</table>
       <div class="row" style="margin:8px 0 0"><button class="primary" id="bEscFull">Switch to the full plan</button><button id="bEscRetry" title="Runs the same light plan again from the start">Try once more</button>
       <span class="note" style="margin:0">The build stopped instead of growing the task. The full plan starts with an interview and keeps what this attempt showed.</span></div></div>` : ''}
-    ${B.blocked && B.blocked.stage === 'beforeCommit' ? `<div class="bcard warn"><b style="font-size:14px">${esc(B.blocked.milestone)}: your flow's beforeCommit hook refused the delivery</b><pre class="bout" style="min-height:0;margin:8px 0">${esc(B.blocked.text)}</pre>
-      <div class="row" style="margin:0"><button data-goto="chat">Discuss in Chat</button><span class="note" style="margin:0">A flow's hook can only be passed, not accepted away. Have the cause fixed (tell pi in Chat), then click Run.</span></div></div>` : ''}
+    ${B.blocked && B.blocked.stage === 'beforeCommit' ? `<div class="bcard warn"><b style="font-size:14px">${esc(B.blocked.milestone)}: your flow's beforeCommit hook did not let the delivery through</b>
+      <div style="margin:4px 0 0">This is what the hook said:</div><pre class="bout" style="min-height:0;margin:6px 0 8px">${esc(B.blocked.text)}</pre>
+      <div class="row" style="margin:0"><button data-row="g:beforeCommit">See the hook&#39;s full output</button><button data-goto="chat">Discuss in Chat</button><span class="note" style="margin:0">A hook can only be passed, not accepted away. It may ask for a fix in the code, or for something only a person can provide. Do what its message names, then click Run.</span></div></div>` : ''}
     ${B.blocked && B.blocked.stage !== 'beforeCommit' ? `<div class="bcard warn"><b style="font-size:14px">${esc(B.blocked.milestone)}: ${esc(B.blocked.title)} still has open findings after every fix cycle</b><pre class="bout" style="min-height:0;margin:8px 0">${esc(B.blocked.text)}</pre>
       <div class="row" style="margin:0"><button id="bWaive" title="Record that you accept these findings, and continue with the next stage.">Accept the findings and continue</button><button data-goto="chat">Discuss in Chat</button><span class="note" style="margin:0">To have it fixed, tell pi in Chat what to change, then click Run.</span></div></div>` : ''}
     <div class="bcard"><div class="row" style="margin:0 0 8px"><span class="note" style="margin:0">Milestones · one bar per stage: ${B.stages.map((x) => esc(x.title.toLowerCase())).join(', ')}</span><span class="spacer"></span>
@@ -2113,6 +2164,7 @@ ${r.guard ? `<div>Stopped because</div><div style="color:var(--amber,#e0a030)">$
   on('#bRework', () => { send({ type: 'health-rework', milestone: B.health.milestone }); tab = 'chat'; render(); });
   on('#bProceed', () => send({ type: 'health-proceed', milestone: B.health.milestone }));
   on('#bEscFull', () => { send({ type: 'escalate-full' }); tab = 'chat'; render(); }); on('#bEscRetry', () => send({ type: 'run' }));
+  wireSignoffs();
   on('#bWaive', () => send({ type: 'stage-waive', milestone: B.blocked.milestone, stage: B.blocked.stage }));
 }
 function ask(type) { busy = type + ':' + sel; if (type === 'gate') renderView(); send({ type, id: sel }); }
@@ -2151,6 +2203,8 @@ window.__factory = (msg) => {
   if (msg.command) { cache.command = msg.command; busy = ''; }
   if (msg.approval) { cache.approval = msg.approval; busy = ''; }
   if (msg.planFault !== undefined) cache.planFault = msg.planFault;
+  // A sign-off that was recorded takes what was typed with it; one that was refused keeps it, with the reason.
+  if (msg.signoffFault !== undefined) { cache.signoffFault = msg.signoffFault; if (!msg.signoffFault) for (const k of Object.keys(cache)) if (k.startsWith('so:')) delete cache[k]; }
   if (msg.adaptPublish) cache.adaptPublish = msg.adaptPublish;
   if (msg.done) busy = '';
   if (msg.done && cache.checking) { cache.checking = false; cache.checkedAt = new Date().toLocaleTimeString(); }

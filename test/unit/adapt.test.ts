@@ -302,7 +302,7 @@ test("runAdapt: mapping, pack, engine check and self-test, then it waits for a p
   assert.match(calls[0].prompt, /^adapt-read\.md\nid=acme\nsources=- factory\/adapt\/sources\/01-docs-example.txt \(web page, 357 bytes of text, from https:\/\/docs.example\/\)\n- factory\/adapt\/sources\/02-how\.md \(file, 25 bytes, from docs\/how\.md\)\n/);
   assert.match(calls[1].prompt, /dir=factory\/adapt\/pack\/acme/);
   // #96: the generator is told every key there is, so it does not invent one.
-  assert.match(calls[1].prompt, /\nkeys=These are all the keys flow\.json may have\. The engine refuses any other key[^\n]*\n- the flow: id, version, title, description, extends, stages, flowSources, hooks, pipeline\n- a stage \(an entry of "stages"\): id, before, remove, title, kind, prompt, run, produces, checks, skills, beforeAccept\n/);
+  assert.match(calls[1].prompt, /\nkeys=These are all the keys flow\.json may have\. The engine refuses any other key[^\n]*\n- the flow: id, version, title, description, extends, stages, flowSources, hooks, pipeline, signoffs\n- a stage \(an entry of "stages"\): id, before, remove, title, kind, prompt, run, produces, checks, skills, beforeAccept\n/);
   assert.match(keysText(), /- a build stage \(an entry of "pipeline\.add"\): id, title, kind, prompt, run, skills, blocking, only, needs, rounds, fixCycles\n/);
   assert.match(readFileSync(join(import.meta.dirname, "../../stages/adapt-generate.md"), "utf8"), /^\{keys\}$/m);
   assert.deepEqual(s.chain, ["acme@1.0.0", "standard@1.0.0"]);
@@ -388,7 +388,7 @@ test("validateDraft: the pack, its flow against the rules, its self-test", async
   draft(packFiles("acme", "standard@1.0.0", { flow: { skills: ["x"], stages: [{ id: "contract", extraAsk: [{ title: "Intake brief" }] }], hooks: { beforeCommit: { run: "node {pack}/check.mjs", about: "x" } } } }));
   assert.deepEqual((await validateDraft(root, "acme", exec)).faults, [
     "acme: flow.json: hooks.beforeCommit must be a list of commands, each a string or { run, about, timeoutSec }",
-    'acme: flow.json: the flow has the key "skills", which the engine does not know; a flow\'s keys are id, version, title, description, extends, stages, flowSources, hooks, pipeline',
+    'acme: flow.json: the flow has the key "skills", which the engine does not know; a flow\'s keys are id, version, title, description, extends, stages, flowSources, hooks, pipeline, signoffs',
     'acme: flow.json: stage "contract" has the key "extraAsk", which the engine does not know; a stage\'s keys are id, before, remove, title, kind, prompt, run, produces, checks, skills, beforeAccept']);
   // A prompt written as {pack}/stages/<file> is the pack's own prompt.
   draft(packFiles("acme", "standard@1.0.0", { flow: { stages: [{ id: "interview", prompt: "{pack}/stages/acme-interview.md" }] } }));
