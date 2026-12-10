@@ -129,15 +129,17 @@ export function stageHint(st: { id: string; title: string; kind: string; prompt?
   return `factory: now in ${st.title}. Run /factory next when it is done.`;
 }
 /** The result of a test check, said to the human (#32): the window shows it, a terminal-only pi would not learn it otherwise. */
-export function testcheckNote(mode: string, quick: { findings?: string[]; state?: string } | null | undefined, full?: { ok?: boolean; rate?: number; mutants?: number; failing?: string[]; survivors?: string[] }): { text: string; level: "info" | "warning" } {
+export function testcheckNote(mode: string, quick: { findings?: string[]; state?: string } | null | undefined, full?: { ok?: boolean; rate?: number; mutants?: number; failing?: string[]; survivors?: string[]; skipped?: string[]; interrupted?: boolean }): { text: string; level: "info" | "warning" } {
   if (mode === "change" || !full) {
     if (!quick || quick.state !== "done") return { text: "factory: the quick test check gave no clear answer. Run /factory testcheck again.", level: "warning" };
     if (quick.findings?.length) return { text: `factory: the quick test check found tests that cannot pass:\n- ${quick.findings.join("\n- ")}\nFix the tests, then run /factory testcheck again.`, level: "warning" };
     return { text: "factory: the quick test check found no test that cannot pass. Continue with /factory next.", level: "info" };
   }
-  if (full.ok) return { text: `factory: the test check passed: the reference passes every test, and the tests caught ${full.rate}% of ${full.mutants} mutants. Continue with /factory next.`, level: "info" };
+  if (full.interrupted) return { text: "factory: the test check was interrupted: pi ended while it ran. Run /factory testcheck again.", level: "warning" };
+  const left = full.skipped?.length ? `\nNot read for bugs to plant:\n- ${full.skipped.join("\n- ")}` : "";
+  if (full.ok) return { text: `factory: the test check passed: the reference passes every test, and the tests caught ${full.rate}% of ${full.mutants} mutants. Continue with /factory next.${left}`, level: "info" };
   const why = [...(full.failing || []).map((f) => `the reference fails ${f}`), ...(full.survivors || []).slice(0, 5).map((s) => `a mutant survived: ${s}`)];
-  return { text: `factory: the test check did not pass (${full.rate ?? 0}% of ${full.mutants ?? 0} mutants caught; 80% needed)${why.length ? `:\n- ${why.join("\n- ")}` : ""}\nStrengthen the tests, or /factory next skip.`, level: "warning" };
+  return { text: `factory: the test check did not pass (${full.rate ?? 0}% of ${full.mutants ?? 0} mutants caught; 80% needed)${why.length ? `:\n- ${why.join("\n- ")}` : ""}${left}\nStrengthen the tests, or /factory next skip.`, level: "warning" };
 }
 export const isSlow = (root: string, file: string) => read(root, file).startsWith("// @slow");
 export const requirementIds = (contract: string) => [...new Set([...(section(contract, "Requirements") || "").matchAll(/^\s*(?:[-*]\s*)?\**(R\d+)\b/gm)].map((m) => m[1]))];
@@ -354,14 +356,28 @@ const MUTATORS: [string, RegExp, string][] = [
   ["true → false", /\btrue\b/, "false"], ["false → true", /\bfalse\b/, "true"], ["n → n+1", /\b(\d+)\b(?!\s*[:\]])/, "$INC"],
 ];
 export type Mutant = { file: string; line: number; name: string; before: string; after: string };
-export function listMutants(root: string, files: string[], max: number, seed = 1): Mutant[] {
+/** A line longer than this is not read for mutants (#112): it is minified code or data, and nobody can read a mutant in it. */
+export const MAX_MUTANT_LINE = 2000;
+/** A file larger than this is not read for mutants (#112). */
+export const MAX_MUTANT_FILE = 1_000_000;
+/**
+ * A line with its string literals blanked, at the same length. The two branches inside a literal are exclusive (an
+ * escape, or one character that is neither the quote nor a backslash), so a quote without its partner cannot make
+ * the engine try every way to read the backslashes after it (#112).
+ */
+export const maskStrings = (code: string) => code.replace(/(["'`])(?:\\.|(?!\1)[^\\])*\1/g, (m) => " ".repeat(m.length));
+export function listMutants(root: string, files: string[], max: number, seed = 1, skipped: string[] = []): Mutant[] {
   const all: Mutant[] = [];
   for (const file of files) {
-    read(root, file).split("\n").forEach((text, i) => {
+    const body = read(root, file);
+    if (body.length > MAX_MUTANT_FILE) { skipped.push(`${file}: larger than ${MAX_MUTANT_FILE / 1000} kB`); continue; }
+    let long = 0;
+    body.split("\n").forEach((text, i) => {
+      if (text.length > MAX_MUTANT_LINE) { long++; return; }
       const code = text.replace(/\/\/.*$/, "");
       if (!code.trim() || /^\s*(import|export\s+\{|\/\*|\*)/.test(code)) return;
       // Mask string literals and comments, so a mutant changes code, never the text of a message.
-      const masked = code.replace(/(["'`])(?:\\.|(?!\1).)*\1/g, (m) => " ".repeat(m.length)).padEnd(text.length, " ");
+      const masked = maskStrings(code).padEnd(text.length, " ");
       for (const [name, re, to] of MUTATORS) {
         const m = re.exec(masked); if (!m) continue;
         const piece = to === "$INC" ? String(+m[0] + 1) : m[0].replace(re, to);
@@ -369,17 +385,32 @@ export function listMutants(root: string, files: string[], max: number, seed = 1
         if (after !== text) all.push({ file, line: i + 1, name, before: text.trim(), after });
       }
     });
+    if (long) skipped.push(`${file}: ${long} line${long > 1 ? "s" : ""} longer than ${MAX_MUTANT_LINE} characters`);
   }
   let a = seed; const rnd = () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   for (let i = all.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [all[i], all[j]] = [all[j], all[i]]; }
   return all.slice(0, max);
 }
+/** Folders that hold other people's code or built output: never the product's own source, so never mutated (#112). */
+export const NOT_SOURCE = /^(\.|node_modules$|bower_components$|jspm_packages$|vendor$|vendors$|third[_-]?party$|dist$|build$|out$|coverage$|factory$|scratch$|tools$|tests?$|__tests__$|approach$)/i;
+/**
+ * A test check that was still running when pi ended (#112): no process is behind it any more, so it is marked
+ * interrupted instead of blocking the stage for good. Returns true when it changed something.
+ */
+export function clearStaleChecks(p: { testcheck?: any; quick?: any } | null | undefined): boolean {
+  let changed = false;
+  if (p?.testcheck && typeof p.testcheck.state === "string") {
+    p.testcheck = { ok: false, interrupted: true, mutants: 0, killed: 0, survivors: [], failing: ["The test check was interrupted: pi ended while it ran. Run it again."] }; changed = true;
+  }
+  if (p?.quick?.state === "running") { delete p.quick; changed = true; }
+  return changed;
+}
 /** The product's own script files, in any folder: not the tests, the harness files, tools, scratch work or dependencies. */
 export const sourceFiles = (dir: string, sub = ""): string[] =>
   readdirSync(join(dir, sub), { withFileTypes: true }).flatMap((e) => {
     const p = sub ? `${sub}/${e.name}` : e.name;
-    if (e.isDirectory()) return /^(\.|node_modules$|factory$|scratch$|tools$|tests?$|__tests__$|approach$)/.test(e.name) ? [] : sourceFiles(dir, p);
-    return e.isFile() && /\.(m?js)$/.test(e.name) && !/\.(test|spec)\./.test(e.name) ? [p] : [];
+    if (e.isDirectory()) return NOT_SOURCE.test(e.name) ? [] : sourceFiles(dir, p);
+    return e.isFile() && /\.(m?js)$/.test(e.name) && !/\.(test|spec|min)\./.test(e.name) ? [p] : [];
   }).sort();
 
 // ---------- flow: code derives the order from what each step writes and needs ----------

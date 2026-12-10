@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
 import { CONTRACT, REPO, fakeExec, project, read, validPlan, validProject, write } from "../helpers.ts";
-import { PROMPTS, STAGES, checkLight, promptFor, stagesFor, checkStage, deriveWaves, flowPreview, isSlow, listMutants, promptList, promptPath, nextRequirement, requirementDefs, requirementIds, reviewRounds, sourceFiles, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinkFaults, worktreeLinks } from "../../planning.ts";
+import { PROMPTS, STAGES, checkLight, promptFor, stagesFor, checkStage, deriveWaves, flowPreview, isSlow, listMutants, maskStrings, clearStaleChecks, MAX_MUTANT_LINE, MAX_MUTANT_FILE, promptList, promptPath, nextRequirement, requirementDefs, requirementIds, reviewRounds, sourceFiles, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinkFaults, worktreeLinks } from "../../planning.ts";
 
 const step = (id: string, files: string[], needs?: string[]) => ({ id, goal: `do ${id}`, files, ...(needs ? { needs } : {}) });
 const ids = (w: ReturnType<typeof deriveWaves>) => w.waves.map((wave) => wave.map((s) => s.id));
@@ -337,9 +337,34 @@ describe("listMutants", () => {
   });
 });
 
+describe("the mutant list cannot hang or wander into other people's code (#112)", () => {
+  test("a quote without its partner and many backslashes is masked in no time", () => {
+    const line = "x = /['" + "\\\\".repeat(5000) + "]/;";
+    const t = performance.now(); assert.equal(maskStrings(line), line); assert.ok(performance.now() - t < 500);
+    assert.equal(maskStrings('a = "x\\"y" + \'z\' + `q`;'), "a =        +     +    ;");
+  });
+  test("a line or a file that is too long is skipped, and the list says so", () => {
+    const long = "a = b === c; " + "x".repeat(MAX_MUTANT_LINE);
+    const dir = project({ "a.js": `if (a === b) {}\n${long}\n${long}`, "one.js": long, "big.js": "a === b;\n".repeat(MAX_MUTANT_FILE / 9 + 1) });
+    const skipped: string[] = [];
+    const all = listMutants(dir, ["a.js", "one.js", "big.js"], 1000, 1, skipped);
+    assert.deepEqual(all.map((m) => `${m.file}:${m.line}`), ["a.js:1"]);
+    assert.deepEqual(skipped, [`a.js: 2 lines longer than ${MAX_MUTANT_LINE} characters`, `one.js: 1 line longer than ${MAX_MUTANT_LINE} characters`, `big.js: larger than ${MAX_MUTANT_FILE / 1000} kB`]);
+  });
+  test("a check left running by a pi that ended is marked interrupted", () => {
+    const p: any = { testcheck: { state: "running mutants", startedAt: 1 }, quick: { state: "running" } };
+    assert.equal(clearStaleChecks(p), true);
+    assert.equal(p.testcheck.ok, false); assert.equal(p.testcheck.interrupted, true); assert.match(p.testcheck.failing[0], /interrupted/); assert.equal(p.quick, undefined);
+    const done: any = { testcheck: { ok: true, rate: 100 }, quick: { state: "done", findings: [] } };
+    assert.equal(clearStaleChecks(done), false); assert.equal(done.testcheck.ok, true);
+    assert.equal(clearStaleChecks(null), false); assert.equal(clearStaleChecks({}), false);
+  });
+});
+
 test("sourceFiles lists the product's script files only", () => {
   const dir = project({ "a.js": "", "b.mjs": "", "c.ts": "", "a.test.js": "", "x.spec.mjs": "", "src/d.js": "", "src/deep/e.mjs": "",
-    ".hidden/f.js": "", "node_modules/g.js": "", "factory/h.js": "", "scratch/i.js": "", "tools/j.js": "", "test/k.js": "", "tests/l.js": "", "__tests__/m.js": "", "approach/n.js": "" });
+    ".hidden/f.js": "", "node_modules/g.js": "", "factory/h.js": "", "scratch/i.js": "", "tools/j.js": "", "test/k.js": "", "tests/l.js": "", "__tests__/m.js": "", "approach/n.js": "",
+    "vendor/three.module.js": "", "src/vendor/o.js": "", "third_party/p.js": "", "third-party/q.js": "", "bower_components/r.js": "", "dist/s.js": "", "build/t.js": "", "lib.min.js": "" });
   assert.deepEqual(sourceFiles(dir), ["a.js", "b.mjs", "src/d.js", "src/deep/e.mjs"]);
 });
 
@@ -515,6 +540,10 @@ test("testcheckNote: the result of a test check, said to the human (#32)", () =>
   assert.match(red.text, /did not pass \(50% of 4 mutants caught; 80% needed\):\n- the reference fails a\.test\.mjs: boom\n- a mutant survived: src\/a\.js:3 x/);
   assert.equal(red.text.match(/a mutant survived/g)!.length, 5, "at most five survivors");
   assert.match(testcheckNote("new", null, { ok: false }).text, /\(0% of 0 mutants caught; 80% needed\)\nStrengthen/);
+  // #112: an interrupted check says so, and files left out of the bug planting are named, passed or not.
+  assert.deepEqual(testcheckNote("new", null, { ok: false, interrupted: true }), { text: "factory: the test check was interrupted: pi ended while it ran. Run /factory testcheck again.", level: "warning" });
+  assert.match(testcheckNote("new", null, { ok: true, rate: 90, mutants: 10, skipped: ["a.js: 1 line longer than 2000 characters"] }).text, /next\.\nNot read for bugs to plant:\n- a\.js: 1 line/);
+  assert.match(testcheckNote("new", null, { ok: false, skipped: ["big.js: larger than 1000 kB"] }).text, /needed\)\nNot read for bugs to plant:\n- big\.js: larger than 1000 kB\nStrengthen/);
 });
 
 test("testList: the quick check names the test files, for a change too (#31)", () => {

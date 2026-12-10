@@ -16,7 +16,7 @@ import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { APPROVED_COPY, SNAPSHOTS, approvalView, buildHtml, buildState, docsFor, projectStageDocs, readDoc, runAlive, snapshot, snapshotNames } from "./ui.ts";
-import { CHECKS, PLANNING, STAGES, type StageId, packPrompt, promptPath, checkLight, checkStage, deriveWaves, nextRequirement, flowPreview, isSlow, listMutants, promptList, PROMPTS, reviewRounds, TOOLS, sourceFiles, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinks } from "./planning.ts";
+import { CHECKS, PLANNING, STAGES, type StageId, packPrompt, promptPath, checkLight, checkStage, deriveWaves, nextRequirement, flowPreview, isSlow, listMutants, clearStaleChecks, promptList, PROMPTS, reviewRounds, TOOLS, sourceFiles, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinks } from "./planning.ts";
 import { mkdtempSync, renameSync } from "node:fs";
 import { analyze, signalsText } from "./metrics.ts";
 import { families, fileHistory, forgetProject, snapshotDb, stats, syncDb, trend, whereSession } from "./db.ts";
@@ -728,10 +728,14 @@ export default async function (pi: any) {
     if (running && !WORKER_FILES && !READ_ONLY) { running = false; for (const p of procs) { try { p.kill("SIGTERM"); } catch { /* gone */ } } saveMain(); rmSync(abs("factory/.run.lock"), { force: true }); try { log("stop", { reason: "pi was closed", turns, tokensIn, tokensOut }); } catch { /* no folder */ } } clearInterval(winTimer); try { win?.close(); } catch { /* already closed */ } win = null; });
   const tail = (s: string, n = 40) => s.split("\n").slice(-n).join("\n");
 
+  /** How many test checks this process is running now: their "running" state on disk is real, not left over (#112). */
+  let checking = 0;
   function loadPlan(cwd: string) {
     root = cwd;
     try { plan = existsSync(join(root, PLAN)) ? wholePlan(withBundles(JSON.parse(readFileSync(join(root, PLAN), "utf8")), root)) : null; } catch { plan = null; }
     try { planning = existsSync(join(root, PLANNING)) ? JSON.parse(readFileSync(join(root, PLANNING), "utf8")) : null; } catch { planning = null; }
+    // A test check that was running when pi ended has no process behind it now: mark it interrupted (#112).
+    if (!WORKER_FILES && !READ_ONLY && !checking && clearStaleChecks(planning)) { savePlanning(); log("testcheck", { phase: "interrupted" }); }
     // A run whose pi was killed (terminal closed, crash) never logged its stop. Say so now, so no window waits for a run that is gone.
     if (!WORKER_FILES && !READ_ONLY && plan) { try {
       const ev = readEvents(root); const names = ev.map((e) => e.event);
@@ -1080,9 +1084,9 @@ export default async function (pi: any) {
     const files = [...testFiles(root), "factory/CONTRACT.md"].filter((f) => existsSync(abs(f)));
     const hash = createHash("sha256").update(files.map((f) => hashFile(f)).join()).digest("hex");
     if (planning.quick?.state === "done" && planning.quick.hash === hash) return planning.quick;
-    planning.quick = { state: "running" }; savePlanning(); log("quickcheck", { phase: "start" });
+    planning.quick = { state: "running" }; checking++; savePlanning(); log("quickcheck", { phase: "start" });
     modelArg = ctx.model?.provider && ctx.model?.id ? `${ctx.model.provider}/${ctx.model.id}` : "";
-    const r = await runPi(stagePrompt("testsanity.md", { tests: testList(root) }, root), { PI_FACTORY_READONLY: "1" }, "quick test check", 8, root, { role: "testsanity", stage: "triage" });
+    const r = await runPi(stagePrompt("testsanity.md", { tests: testList(root) }, root), { PI_FACTORY_READONLY: "1" }, "quick test check", 8, root, { role: "testsanity", stage: "triage" }).finally(() => { checking--; });
     const lines = String(r.text || "").split("\n").map((l) => l.replace(/^[\s>*`-]+/, "").replace(/[*`]+/g, "").trim());
     const findings = lines.filter((l) => /^CANNOT-PASS:/i.test(l)).map((l) => l.replace(/^CANNOT-PASS:\s*/i, "").slice(0, 400));
     const clear = findings.length > 0 || lines.some((l) => /^NONE\.?$/i.test(l));
@@ -1103,7 +1107,7 @@ export default async function (pi: any) {
     cpSync(abs("factory"), join(tmp, "factory"), { recursive: true });
     for (const f of ["plan.json", "approvals.json", "planning.json", "progress.jsonl"]) rmSync(join(tmp, "factory", f), { force: true });
     const before = files.map((f) => createHash("sha256").update(readFileSync(join(tmp, f))).digest("hex")).join();
-    const tcStart = Date.now(); const tcLimit = plan?.budget?.minutes ?? 20;
+    const tcStart = Date.now(); const tcLimit = plan?.budget?.minutes ?? 20; checking++;
     planning.testcheck = { state: "building a reference", startedAt: tcStart, limitMin: tcLimit }; savePlanning(); log("testcheck", { phase: "reference" });
     modelArg = ctx.model?.provider && ctx.model?.id ? `${ctx.model.provider}/${ctx.model.id}` : "";
     const r = await runPi(stagePrompt("reference.md", {}, root), {}, "reference", tcLimit, tmp);
@@ -1112,7 +1116,10 @@ export default async function (pi: any) {
     planning.testcheck = { state: "running the tests on the reference", startedAt: tcStart, done: 0, total: files.length }; savePlanning();
     for (const f of files) { const t = await shell(`node '${f}'`, tmp, 120_000); planning.testcheck.done++; pushState(); if (t.code !== 0) res.failing.push(`${f}: ${(t.out.split("\n").filter((l) => /^\s*(FAIL|not ok|✗)/.test(l)).slice(0, 3).join(" | ") || tail(t.out.trim(), 2)).slice(0, 400)}`); }
     if (!res.failing.length) {
-      const mus = listMutants(tmp, sourceFiles(tmp), 24);
+      // Listing is the harness's own code: say so first, and let the window draw it before the work starts (#112).
+      planning.testcheck = { state: "listing the bugs to plant", startedAt: tcStart }; savePlanning(); pushState(); await new Promise((r) => setImmediate(r));
+      const skipped: string[] = []; const mus = listMutants(tmp, sourceFiles(tmp), 24, 1, skipped);
+      if (skipped.length) { res.skipped = skipped; log("testcheck", { phase: "mutants", skipped }); }
       planning.testcheck = { state: "running mutants", startedAt: tcStart, done: 0, total: mus.length, killed: 0 }; savePlanning();
       for (const mu of mus) {
         const path = join(tmp, mu.file); const original = readFileSync(path, "utf8"); const lines = original.split("\n"); lines[mu.line - 1] = mu.after;
@@ -1129,7 +1136,7 @@ export default async function (pi: any) {
     rmSync(tmp, { recursive: true, force: true });   // the reference is never shown to the builder
     res.rate = res.mutants ? Math.round((100 * res.killed) / res.mutants) : 0;
     res.ok = !res.failing.length && res.mutants > 0 && res.rate >= 80; res.at = Date.now();
-    planning.testcheck = res; log("testcheck", { ok: res.ok, rate: res.rate, mutants: res.mutants, failing: res.failing.length, tokensOut: res.tokensOut });
+    checking--; planning.testcheck = res; log("testcheck", { ok: res.ok, rate: res.rate, mutants: res.mutants, failing: res.failing.length, tokensOut: res.tokensOut });
     await refreshProblems();
     const note = testcheckNote(planning?.mode || "new", null, res); ctx.ui.notify(note.text, note.level);
   }
