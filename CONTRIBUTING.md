@@ -31,7 +31,7 @@ Node 22.18 or newer runs the `.ts` files directly; Node's built-in test runner a
 | `flows/` | The shipped flows (`standard`, `standard-change`) and the `bmad` pack, with its vendored BMad skills, its import script and its self-test. |
 | `stages/` | The prompts the stages and agents send, one file each. A project or pack can replace any of them. |
 | `web/index.html` | The whole window: one page, filled with the state `ui.ts` builds. |
-| `scripts/` | The documentation build, the picture scripts and their sample projects (below), coverage, mutation, and `self-host/`. |
+| `scripts/` | The documentation build (`build-docs.mjs`) and its link check (`check-docs.mjs`), the picture scripts and their sample projects (below), coverage, mutation, and `self-host/`. |
 
 ## The fake pi
 
@@ -106,6 +106,10 @@ A test may show a bug in the harness. Do not change behaviour in the same pull r
 test("bareWait sees `while :;` as an endless loop", { todo: "bug #11" }, () => { … });
 ```
 
+## Documentation pages
+
+Page bodies are in `docs/_src/`. After a change, run `node scripts/build-docs.mjs` (it wraps each body with the shared header and navigation; a new page is added to `NAV` there) and `node scripts/check-docs.mjs`, which fails when a built page names a picture, a page or an anchor that does not exist. Commit the bodies and the built pages together.
+
 ## Documentation pictures
 
 Every picture in `docs/img/` is the real window page (`web/index.html`), filled with state the harness's own code builds from a project's files. None is drawn by hand. They come from three kinds of source:
@@ -117,8 +121,9 @@ Every picture in `docs/img/` is the real window page (`web/index.html`), filled 
 | 11-flow-graph, 12-build-parallel, 13-flow-graph-running, 14-pipeline-graph | `scripts/sample-graph-project`: a real run of the harness with git, gates and stages, whose workers are the scripted fake pi. | `scripts/sample-graph.mjs`, then `scripts/doc-shots.mjs scripts/sample-graph-project <out>` |
 | 15 | The self-hosted run that fixed #11–#13 (project files of that run). | `scripts/self-host/shot.mjs` |
 | 16–21 | `scripts/sample-flow/`: real harness runs with company flows, the BMad pack, a pack fetched from a local git tag, and `/factory adapt`, with the scripted fake pi as the model. | `scripts/sample-flow.mjs`, then `scripts/flow-shots.mjs <out> --png [numbers]` |
+| 22–25 | `scripts/sample-adapt/`: the files of a real `/factory adapt` run on a Mac with a local model (the [Adapt](https://denizhoxha.github.io/pi-factory/adapt.html) page): the description that went in, `factory/adapt/` with the mapping, the draft and the state, the pinned pack in `tools/flow/acme-bmad/`, the resolved flow and the log. Copied from that project, with the home folder in `factory/progress.jsonl` written as `~`, without the session files, and without the BMad pack's vendored skills. The run ended pinned; 22 (the stop after three rounds) and 23–24 (the approval view) set the state's step back and, for 22, take the fault from the log. 25 unfolds the steps to come. The run is older than #96: its `flow.json` has keys the validator now refuses, on purpose, because the page shows them; do not plan with this sample. | `scripts/adapt-shots.mjs <out> --png [numbers]` |
 
-`doc-shots.mjs` also writes stand-ins for the real-run pictures (01, 02, …) from the sample project: never copy those over the real ones. `flow-shots.mjs --png` captures straight into `docs/img/`; for the others, open each page in Playwright at 1440×900, device scale 2, dark colour scheme, and screenshot it. Run the scripts with a `HOME` whose last folder name is not a common word: the pages replace the user name with "you", and a name like `user` also matches text in the page.
+`doc-shots.mjs` also writes stand-ins for the real-run pictures (01, 02, …) from the sample project: never copy those over the real ones. `flow-shots.mjs --png` and `adapt-shots.mjs --png` capture straight into `docs/img/` (Playwright is not a dependency: install it globally and set `NODE_PATH` to the global `node_modules`); for the others, open each page in Playwright at 1440×900, device scale 2, dark colour scheme, and screenshot it. Run the scripts with a `HOME` whose last folder name is not a common word: the pages replace the user name with "you", and a name like `user` also matches text in the page.
 
 ## Building pi-factory with pi-factory
 

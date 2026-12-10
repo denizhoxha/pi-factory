@@ -18,25 +18,25 @@
 <h2 id="frame">What is always there</h2>
 <table class="wrapfirst">
   <tr><td><b>Top bar</b></td><td>The project, whether the plan is approved, and whether pi is working or idle. On the right: <b>Approve…</b>, <b>Run</b>, <b>Stop</b>, and <b>Check all gates</b>, which runs every gate without calling the model.</td></tr>
-  <tr><td><b>Left column</b></td><td>Where you are in planning and the one next step for it; the milestones with their status, tokens and time; and what the harness enforces for this project.</td></tr>
-  <tr><td><b>Tabs</b></td><td>The rest of this page. Tabs that have nothing to show yet are left out, so a new project starts with few.</td></tr>
+  <tr><td><b>Tabs</b></td><td>One row under the top bar, across the whole window. Tabs that have nothing to show yet are left out, so a new project starts with few. The rest of this page goes through them.</td></tr>
+  <tr><td><b>Left column</b></td><td>Under the tabs, beside the open tab. Where you are in planning and the one next step for it; the milestones with their status, tokens and time; and what the harness enforces for this project.</td></tr>
 </table>
 <p>One rule holds on every screen: when something needs you, a box at the top says what happened, what it means, and offers the next step as a button.</p>
 
 <h2 id="planning">While you plan</h2>
 <h3>Start, or New task</h3>
-<p>Where an idea goes in. The harness can suggest how much planning it needs; you choose. In an existing repository a card says what the folder is and offers <b>Change to this project</b>. When a project's flow is refused, the box that names the broken rules is here, and so is the card of <code>/factory adapt</code> while a pack waits for your approval (<a href="writing-flows.html#adapt">Adapt</a>).</p>
+<p>Where an idea goes in. The harness can suggest how much planning it needs; you choose. In an existing repository a card says what the folder is and offers <b>Change to this project</b>. When a project's flow is refused, the box that names the broken rules is here, and so is the card of <code>/factory adapt</code> while a pack waits for your approval (<a href="adapt.html">Adapt</a>).</p>
 <h3>Light plan</h3>
 <p>Shown instead of the planning stages when you chose the light plan: the one-page plan, its check, and the button to approve it.</p>
 <h3>The planning panel</h3>
-<p>The left column during planning: the flow in use and its chain (for example <code>bmad@7.2.1 → standard@1.0.0</code>), how many changes it makes to the standard flow (click the count to list them), every stage with who works in it, and <b>This stage in the flow</b>: what the stage writes, where its prompt and skills come from, and its checks, with a lock 🔒 on the engine's own. Under it, the stage's problems or a green box, and <b>Accept and go on</b>.</p>
+<p>The left column during planning: the flow in use and its chain (for example <code>bmad@7.2.1 → standard@1.0.0</code>), how many changes it makes to the standard flow (click the count to list them), the current stage with who works in it, and <b>This stage in the flow</b>: what the stage writes, where its prompt and skills come from, and its checks, with a lock 🔒 on the engine's own. Under it, the stage's problems or a green box, and <b>Accept and go on</b>. The stages you accepted fold into one line, and so do the stages to come when there are more than two; <b>show</b> lists them all. The panel scrolls on its own, with the stage's buttons kept at its bottom.</p>
 <figure><img src="img/20-bmad-planning.png" alt="The planning panel under bmad@7.2.1 at the Stories stage, with the stage card and a green box." width="2880" height="1800"><figcaption><b>The planning panel under the BMad pack.</b> Notice the chain under the idea, and the stage card: the product owner's skill comes from the pack, and the pack added the import check.</figcaption></figure>
 <h3>Chat</h3>
 <p>Your conversation with pi. Questions arrive as cards with a recommended answer. You can also just write.</p>
 <figure><img src="img/02-interview.png" alt="The Chat tab with a question card." width="2880" height="1800"><figcaption><b>Chat during the interview.</b> One question, a few answers, pi's recommendation marked. Nothing is sent until you confirm.</figcaption></figure>
 <h3>Documents</h3>
-<p>Everything pi wrote for you to read: decisions, contract, plan, the acceptance tests, and the product's own files. Click a line to comment on it; your comments go to pi together.</p>
-<figure><img src="img/03-contract.png" alt="The Documents tab showing the contract." width="2880" height="1800"><figcaption><b>The contract in Documents.</b> The list on the left switches between documents and test files.</figcaption></figure>
+<p>Everything pi wrote for you to read, grouped by the stage of the flow that wrote it: each stage with its documents, whether each is written, accepted or changed, and the stage's checks. Under the stages: what is written after the build, the pinned packs and bundles with one line each, and the product's own files. Click a document to open it, and a line in it to comment; your comments go to pi together.</p>
+<figure><img src="img/03-contract.png" alt="The Documents tab showing the contract." width="2880" height="1800"><figcaption><b>The contract in Documents.</b> This picture is older than the grouping by stage: the list on the left is now one group per stage.</figcaption></figure>
 <h3>Test check</h3>
 <p>Shown during the test check stage. The result of testing the tests: one verdict, one next step, then the failing tests or the planted bugs that went unnoticed, and the rounds so far.</p>
 <figure><img src="img/04-testcheck.png" alt="The Test check tab with a passed result." width="2880" height="1800"><figcaption><b>A passed test check.</b> Two planted bugs still went unnoticed; they are listed so you can decide whether they matter.</figcaption></figure>
@@ -58,7 +58,7 @@
 <figure><img src="img/14-bundle-gate.png" alt="The gate of milestone M1 selected in the Flow tab: its details list the command, what happens when it is green or red, and an Architecture row with the bundle's layer check." width="2880" height="1800"><figcaption><b>A gate with a bundle.</b> Notice the Architecture row: after a green gate the layer check runs, and a forbidden import makes the milestone red.</figcaption></figure>
 <figure><img src="img/05b-flow-running.png" alt="The Flow tab during a run: in milestone M2 the step shuffle has passed and history is running, joined by a dashed arrow labelled logic.js." width="2880" height="1800"><figcaption><b>Flow during a run.</b> Notice the dashed arrow labelled <code>logic.js</code>: shuffle and history write the same file, so code runs history second. history is <b>▶ running</b>, with its worker and time.</figcaption></figure>
 <h3>Approval</h3>
-<p>The difference between what you approved last and what is there now. Approving is always a human click.</p>
+<p>What your approval covers, and the button that gives it: <b>Approve and lock N documents</b>. The documents you judge are listed by the stage that wrote them. What a pack or a bundle brought into the project is one line each, which unfolds to its files; it is hashed and locked with the rest without asking you to read it. After an approval the tab shows the difference between what you approved last and what is there now. Approving is always a human click.</p>
 
 <h2 id="building">While it builds</h2>
 <h3>Build</h3>

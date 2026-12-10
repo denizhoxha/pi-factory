@@ -61,6 +61,35 @@ describe("healthSignals", () => {
 });
 
 describe("buildView", () => {
+  test("#94: a new task's M1 shows only the sessions, tokens and cost of its own revision; the M1 before it is earlier work", () => {
+    const dir = project();
+    events(dir, [
+      { at: iso(0), event: "approved" }, { at: iso(1), event: "run" }, { at: iso(5), event: "gate", milestone: "M1", pass: true, out: "ok 1" },
+      { at: iso(6), event: "stage", milestone: "M1", stage: "review", pass: true, notes: 2 }, { at: iso(7), event: "delivered", milestone: "M1", commit: "aaa1111" },
+      { at: iso(100), event: "approved" },
+    ]);
+    // Revision 1: the first task's M1, with three workers and a reviewer. Revision 2: nothing has run yet, then one worker.
+    for (const [id, step, tokensOut] of [["old-a", "money-module", 5000], ["old-b", "cli-print", 900], ["old-c", "money-tests", 1800]] as const) saveRec(dir, rec({ id, step, started: T0 + 1000, ended: T0 + 4000, tokensOut, cost: 0.01 }));
+    saveRec(dir, rec({ id: "old-r", role: "reviewer", stage: "review", started: T0 + 5500, ended: T0 + 6000, tokensOut: 3000, cost: 0.02 }));
+    const p = plan({ budget: { tokens: 12000 }, milestones: [{ id: "M1", goal: "the --json flag", gate: "g", steps: [{ id: "json-output" }] }] });
+    const before = buildView(dir, p, live());
+    const m = before.milestones[0];
+    assert.equal(before.revision, 2);
+    assert.deepEqual([m.tokensOut, m.tokensIn, m.cost, m.ms, m.delivered, m.commit], [0, 0, 0, 0, false, ""], "the new M1 has spent nothing and is not delivered");
+    assert.deepEqual([m.stages.build.status, m.stages.gate.status, m.stages.review.status, m.stages.commit.status], ["none", "none", "none", "none"], "revision 1's gate, review and commit are not this M1's");
+    assert.deepEqual(m.earlier, { sessions: 4, tokensOut: 10700, cost: 0.05 });
+    assert.deepEqual(before.sessions.map((s: any) => [s.id, s.rev]), [["old-a", 1], ["old-b", 1], ["old-c", 1], ["old-r", 1]], "the earlier sessions stay in the list, marked with their revision");
+    assert.deepEqual([before.totals.tokensOut, before.totals.cost, before.totals.capUsed, before.totals.sessions, before.totals.ms], [0, 0, 0, 0, 0]);
+    assert.deepEqual(before.totals.earlier, { sessions: 4, tokensOut: 10700, cost: 0.05 });
+    // The new task's own worker is counted, and only it.
+    saveRec(dir, rec({ id: "new-a", step: "json-output", started: T0 + 101_000, ended: T0 + 103_000, tokensOut: 995, tokensIn: 40, cost: 0.004 }));
+    const after = buildView(dir, p, live());
+    assert.deepEqual([after.milestones[0].tokensOut, after.milestones[0].tokensIn, after.milestones[0].cost, after.milestones[0].ms], [995, 40, 0.004, 2000]);
+    assert.equal(after.milestones[0].stages.build.status, "fail", "a build session of this revision without a green gate");
+    assert.deepEqual(after.milestones[0].earlier, { sessions: 4, tokensOut: 10700, cost: 0.05 });
+    assert.deepEqual([after.totals.tokensOut, after.totals.capUsed, after.totals.sessions, after.totals.ms], [995, 995, 1, 2000]);
+  });
+
   test("an empty project: the stages, idle, nothing built", () => {
     const v = buildView(project(), plan(), live());
     assert.deepEqual(v.stages.map((s: any) => s.id), ["build", "gate", "review", "commit"]);
@@ -70,7 +99,8 @@ describe("buildView", () => {
     assert.deepEqual(v.milestones[0].stages.build, { status: "none", note: "2 steps" });
     assert.deepEqual(v.milestones[1].stages.build, { status: "none", note: "main session" });
     assert.deepEqual(v.milestones[2].stages.build, { status: "none", note: "1 step" });
-    assert.deepEqual(v.totals, { tokensOut: 0, cost: 0, cap: 9000, planCap: 9000, capUsed: 0, ms: 0 });
+    assert.deepEqual(v.totals, { tokensOut: 0, cost: 0, cap: 9000, planCap: 9000, capUsed: 0, ms: 0, sessions: 0, earlier: null });
+    assert.equal(v.milestones[0].earlier, null);
     assert.deepEqual(v.git, { branch: "", base: "", commits: [] }); assert.equal(v.mainId, "main-1");
     const bare = buildView(project(), { milestones: [] }, live({ cap: 5 }));
     assert.deepEqual([bare.totals.cap, bare.totals.planCap], [5, 0]);
@@ -126,7 +156,8 @@ describe("buildView", () => {
     assert.deepEqual(m1.stages.build, { status: "run", note: "2 steps" });
     assert.deepEqual(m1.stages.review, { status: "fail", note: "2 must-fix, 1 note" });
     assert.deepEqual(v.milestones[2].stages.review, { status: "waived", note: "3 notes, accepted by you" });
-    assert.equal(m1.tokensOut, 100 + 50 + 10 + 10); assert.equal(m1.gateOut, "PASS a\nFAIL b\nFAIL c");
+    assert.equal(m1.tokensOut, 50 + 10 + 10, "the worker of revision 1 is not counted"); assert.equal(m1.gateOut, "PASS a\nFAIL b\nFAIL c");
+    assert.deepEqual(m1.earlier, { sessions: 1, tokensOut: 100, cost: 1 });
     assert.match(v.now.title, /^M1 · Build · a: a+$/); assert.equal(v.now.title.length, 150);
     assert.match(v.now.sub, /^2 sessions working · rework round 1 of 2 · gate red \d s ago$/);
     assert.equal(v.git.branch, "factory/p"); assert.equal(v.git.base, "main");

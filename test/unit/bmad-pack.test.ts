@@ -166,6 +166,13 @@ describe("convert: stories → milestones and requirements", () => {
     assert.deepEqual(milestones(c)[0], { id: "M1", goal: "日本", gate: "node factory/acceptance/m1-story.test.mjs", needs: [], requirements: ["R1"], source: `${OUT}/epic-one/tickets/a.md` });
     assert.equal(c.stories[0].reqs[0].line, "- **R1** [M1] WHEN x, the tool shall y. Example: story check: run it");
   });
+  test("#98: a table cell with code spans of its own becomes one code span, not a nested one", () => {
+    const c = convert(project(epic({ "a.md": story(1, { rows: ["| [S1-REQ-01] | `tip 74.15 20` | tip is `$14.83` and total `$88.98` | Automated test |"] }) }, entry(1))));
+    assert.deepEqual(c.problems, []);
+    assert.equal(c.stories[0].reqs[0].line, "- **R1** [M1 · S1-REQ-01] WHEN asked, the tool shall answer `ok`. Example: `tip 74.15 20` → `tip is $14.83 and total $88.98` (Automated test)");
+    // Every backtick in the example is one that opens or closes a span.
+    assert.equal(c.stories[0].reqs[0].line.split("Example: ")[1].split("`").length - 1, 4);
+  });
   test("unknown prerequisites, spikes, and more than one container", () => {
     const dir = project(epic({ "a.md": story(1, { after: '[9, "epic-nope", 2]' }) }, entry(1) + entry(2, { type: "spike", title: "Find out" })));
     const c = convert(dir);
@@ -295,6 +302,12 @@ describe("the pack: vendored skills, self-test, flow", () => {
     for (const s of f.stages) for (const k of s.skills || []) assert.ok(inProject(k), k);
     assert.deepEqual(f.pipeline!.add.map((p: any) => [p.id, p.kind, p.blocking, p.skills]), [["bmad-review", "agent", false, ["tools/flow/bmad/skills/bmad-code-review"]]]);
     assert.ok(!JSON.stringify(f).includes("bmad-build-auto"), "BMad's builder is not used");
+    // #98: the Stories prompt says the factory builds, so the skill's "start bmad-build next" is not passed on; the Plan
+    // prompt asks for what a person judges at the end, which is where BMad's "a person marks the story done" lives.
+    assert.match(readFileSync(join(PACK, "stages/bmad-stories.md"), "utf8"), /The factory builds these stories itself[^\n]*\. Do not tell the human to run `bmad-build`/);
+    assert.match(readFileSync(join(PACK, "stages/bmad-plan.md"), "utf8"), /^- List in `humanGates` what only a person can judge when the build is done, at least one entry\./m);
+    // The copy the documentation's sample project holds is the pack as it ships.
+    for (const file of ["import.mjs", "stages/bmad-stories.md", "stages/bmad-plan.md"]) assert.equal(readFileSync(join(REPO, "scripts/sample-flow/pack/tools/flow/bmad", file), "utf8"), readFileSync(join(PACK, file), "utf8"), file);
     assert.deepEqual(flowFaults({ ...f, pipeline: { add: [{ ...f.pipeline!.add[0], skills: ["tools/nope"] }] } }, Object.keys(CHECKS), () => true, inProject),
       ['pipeline.add stage "bmad-review" uses the skill tools/nope, which does not exist']);
   });

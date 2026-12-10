@@ -1,0 +1,79 @@
+{
+  "id": "acme-bmad",
+  "version": "1.0.0",
+  "extends": "bmad@7.2.1",
+  "stages": [
+    {
+      "id": "contract",
+      "extraAsk": [
+        {
+          "title": "Intake brief",
+          "prompt": "{pack}/stages/intake-brief.md"
+        },
+        {
+          "title": "PRD requirements trace to the brief and ticket",
+          "prompt": "{pack}/stages/prd-requirements.md"
+        }
+      ]
+    },
+    {
+      "id": "plan",
+      "extraAsk": [
+        {
+          "title": "Architecture note with a Data protection section",
+          "prompt": "{pack}/stages/arch-note.md"
+        },
+        {
+          "title": "Stories with acceptance checks",
+          "prompt": "{pack}/stages/stories.md"
+        }
+      ]
+    },
+    {
+      "id": "security-signoff",
+      "before": "approve",
+      "title": "Security sign-off by the security engineer",
+      "kind": "ask",
+      "prompt": "security-signoff.md"
+    }
+  ],
+  "skills": [
+    "{pack}/skills/brief-to-requirements"
+  ],
+  "beforeAccept": {
+    "title": "QA sign-off by a tester",
+    "prompt": "{pack}/stages/qa-signoff.md"
+  },
+  "hooks": {
+    "beforeCommit": [
+      {
+        "run": "node {pack}/scripts/check-review.mjs",
+        "about": "The delivery commit is blocked until a second-person review record exists (REVIEW.md)."
+      }
+    ],
+    "on": {
+      "delivered": [
+        {
+          "run": "node {pack}/scripts/release-notes.mjs",
+          "about": "Append one release-notes line for each delivered story."
+        }
+      ]
+    }
+  },
+  "pipeline": {
+    "add": [
+      {
+        "id": "licence-header",
+        "title": "ACME licence header on every touched source file",
+        "kind": "command",
+        "run": "node {pack}/scripts/check-licence.mjs",
+        "checks": [
+          {
+            "run": "node {pack}/scripts/check-licence.mjs",
+            "about": "Exits non-zero if a touched source file lacks the ACME licence header."
+          }
+        ]
+      }
+    ]
+  }
+}

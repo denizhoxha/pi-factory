@@ -17,7 +17,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statS
 import { tmpdir } from "node:os";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import { parseRef } from "./bundles.ts";
-import { FLOWS, INSTALLED_FLOWS, resolveFor, validateFlow } from "./flow.ts";
+import { BUILD_STAGE_KEYS, COMMAND_KEYS, FLOWS, FLOW_KEYS, HOOK_KEYS, INSTALLED_FLOWS, STAGE_KEYS, resolveFor, validateFlow } from "./flow.ts";
 import { flowChanges } from "./flowview.ts";
 import { type Exec, FACTORY_VERSION, ORIGIN, PACK, TESTED, type Git, installPacks, packFaults, packHash, runGit, testPack } from "./packs.ts";
 import { CHECKS, packPrompt, promptPath } from "./planning.ts";
@@ -152,6 +152,17 @@ export async function collectSources(root: string, links: string[], fetchText: A
 }
 
 const rulesText = () => RULES.map((r) => `- ${r.id} (${r.title}): ${r.text}`).join("\n");
+/** Every key a flow file may have (#96): the engine refuses any other, so the generator is told the whole list. */
+export const keysText = () => [
+  "These are all the keys flow.json may have. The engine refuses any other key, because a key it does not know does nothing:",
+  `- the flow: ${FLOW_KEYS.join(", ")}`,
+  `- a stage (an entry of "stages"): ${STAGE_KEYS.join(", ")}`,
+  `- a check, a beforeAccept hook or a hook written as an object: ${COMMAND_KEYS.join(", ")} (or just the command as a string)`,
+  `- "hooks": ${HOOK_KEYS.join(", ")}; "pipeline": add`,
+  `- a build stage (an entry of "pipeline.add"): ${BUILD_STAGE_KEYS.join(", ")}`,
+  `"stages", "checks", "skills", "beforeAccept", "hooks.beforeCommit", every "hooks.on.<event>" and "pipeline.add" are lists.`,
+  "Every step the mapping lists under Covered must be carried by one of these: a stage, a check, a skill, a hook or a build stage. There is no other place to put it.",
+].join("\n");
 const sourcesText = (s: AdaptState) => s.sources.map((x) => `- ${x.file} (from ${x.link})`).join("\n");
 const faultsText = (f: string[]) => (f.length ? `\n\nYour last answer was refused by the engine. Fix exactly this:\n- ${f.join("\n- ")}\n` : "");
 
@@ -160,7 +171,7 @@ async function readStep(root: string, s: AdaptState, deps: AdaptDeps) {
   let faults: string[] = [];
   for (let round = 1; round <= MAX_ROUNDS; round++) {
     s.step = "read"; s.round = round; save(root, s, deps);
-    const r = await deps.agent(deps.prompt("adapt-read.md", { id: s.id, sources: sourcesText(s), hosts: s.hosts.join(", ") || "none", rules: rulesText(), faults: faultsText(faults) }), { label: "adapt-read", hosts: s.hosts });
+    const r = await deps.agent(deps.prompt("adapt-read.md", { id: s.id, sources: sourcesText(s), hosts: s.hosts.join(", ") || "none", rules: rulesText(), keys: keysText(), faults: faultsText(faults) }), { label: "adapt-read", hosts: s.hosts });
     const text = r.text.slice(Math.max(0, r.text.search(/^#/m)));
     writeFileSync(join(root, MAPPING), text.trim() + "\n");
     faults = r.code === 0 ? mappingFaults(text) : [`the read session ended with exit ${r.code}`];
@@ -177,7 +188,7 @@ async function buildStep(root: string, s: AdaptState, deps: AdaptDeps) {
   if (!faults.length) rmSync(join(root, draftDir(s.id)), { recursive: true, force: true });
   for (let round = 1; round <= MAX_ROUNDS; round++) {
     s.step = "generate"; s.round = round; s.faults = []; save(root, s, deps);
-    const r = await deps.agent(deps.prompt("adapt-generate.md", { id: s.id, version: ADAPT_VERSION, dir: draftDir(s.id), mapping, sources: sourcesText(s), rules: rulesText(), faults: faultsText(faults) }),
+    const r = await deps.agent(deps.prompt("adapt-generate.md", { id: s.id, version: ADAPT_VERSION, dir: draftDir(s.id), mapping, sources: sourcesText(s), rules: rulesText(), keys: keysText(), faults: faultsText(faults) }),
       { label: "adapt-generate", files: [`${draftDir(s.id)}/`], hosts: [] });
     s.step = "validate"; save(root, s, deps);
     const v = r.code === 0 ? await validateDraft(root, s.id, deps.exec, deps.git) : { faults: [`the generate session ended with exit ${r.code}`] };

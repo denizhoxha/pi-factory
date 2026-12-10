@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
 import { CONTRACT, REPO, fakeExec, project, read, validPlan, validProject, write } from "../helpers.ts";
-import { PROMPTS, STAGES, checkLight, promptFor, stagesFor, checkStage, deriveWaves, flowPreview, isSlow, listMutants, promptList, promptPath, requirementIds, sourceFiles, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinkFaults, worktreeLinks } from "../../planning.ts";
+import { PROMPTS, STAGES, checkLight, promptFor, stagesFor, checkStage, deriveWaves, flowPreview, isSlow, listMutants, promptList, promptPath, nextRequirement, requirementDefs, requirementIds, reviewRounds, sourceFiles, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinkFaults, worktreeLinks } from "../../planning.ts";
 
 const step = (id: string, files: string[], needs?: string[]) => ({ id, goal: `do ${id}`, files, ...(needs ? { needs } : {}) });
 const ids = (w: ReturnType<typeof deriveWaves>) => w.waves.map((wave) => wave.map((s) => s.id));
@@ -114,6 +114,12 @@ describe("checkStage", () => {
       'CONTRACT.md has no "## Solution" section', 'CONTRACT.md has no "## Seams" section', 'CONTRACT.md has no "## Decisions" section', 'CONTRACT.md has no "## Out of scope" section',
       "Requirement numbering jumps at R3 (expected R2)", "Requirement numbering jumps at R4 (expected R3)",
       'CONTRACT.md:2 is vague: "- R1. it works TBD"', 'CONTRACT.md:6 is vague: "as needed"', "R1 has no concrete example (input → output)"]);
+    // #95: a number names one requirement in the whole contract, also in the `### Requirements` a light change appends.
+    const twice = `${CONTRACT}\n## Change: json flag\n### Task\nx\n### Requirements\n- R1. \`--json\` → \`{}\`\n- **R4** \`--x\` → 1\n- R4. again → 2\n### Not doing\n- R2. this line is not a requirement\n`;
+    assert.deepEqual(await checkStage(project({ "factory/CONTRACT.md": twice }), "contract", ex), [
+      "Requirement R1 is numbered twice in CONTRACT.md: every requirement has its own number, so number the new ones from R5",
+      "Requirement R4 is numbered twice in CONTRACT.md: every requirement has its own number, so number the new ones from R5"]);
+    assert.deepEqual(await checkStage(project({ "factory/CONTRACT.md": `${CONTRACT}\n## Change: json flag\n### Requirements\n- R4. \`--json\` → \`{}\`\n` }), "contract", ex), []);
     const few = "## Requirements\n- R1. a → b\n";
     assert.ok((await checkStage(project({ "factory/CONTRACT.md": few }), "contract", ex)).includes("Only 1 numbered requirements (R1., R2., …)"));
     const vague = "x\n".repeat(0) + ["TBD", "TODO", "etc.", "and so on", "if possible", "as needed"].map((w) => `line ${w}`).join("\n");
@@ -242,6 +248,14 @@ describe("checkLight", () => {
     assert.deepEqual(await checkLight(validProject(light(), { "factory/CONTRACT.md": LIGHT_CONTRACT }), fakeExec({ m1: { code: 1, out: "AssertionError: 1 !== 2" } }, calls)), []);
     assert.deepEqual(calls, ["node factory/acceptance/m1.test.mjs"]);
   });
+  test("#95: a change whose requirements reuse a number is refused, and the first free number is named", async () => {
+    const reused = `${CONTRACT}\n## Change: flag\n### Task\nx\n### Not doing\ny\n### Requirements\n- R1. \`--json\` → \`{}\`\n`;
+    assert.deepEqual(await checkLight(validProject(light(), { "factory/CONTRACT.md": reused }), fakeExec({ m1: { code: 1, out: "" } })),
+      ["Requirement R1 is numbered twice in CONTRACT.md: every requirement has its own number, so number the new ones from R4"]);
+    assert.deepEqual(await checkLight(validProject(light(), { "factory/CONTRACT.md": reused.replace("- R1. `--json`", "- R4. `--json`") }), fakeExec({ m1: { code: 1, out: "" } })), []);
+    assert.deepEqual([nextRequirement(""), nextRequirement(CONTRACT), nextRequirement(reused), nextRequirement("## Requirements\n- R2. a\n# Other\n- R9. not one\n### requirements\n* **R12** b\n  R7 c\nR x\n")], [1, 4, 4, 13]);
+    assert.deepEqual(requirementDefs("- R1. outside\n## Requirements\n- R1. a\n- R1x no\n# Top\n- R8. no\n## Requirements of others\n- R5. no\n### Requirements\nR2: b\n#### deeper\n- R3. c\n"), ["R1", "R2", "R3"]);
+  });
   test("a gate that already passes, or fails because the test is broken, is refused", async () => {
     const dir = validProject(light(), { "factory/CONTRACT.md": LIGHT_CONTRACT });
     assert.deepEqual(await checkLight(dir, fakeExec({ m1: { code: 0, out: "" } })), ["The gate already passes. The new test must fail until the behaviour is built"]);
@@ -340,6 +354,8 @@ describe("flowPreview", () => {
     assert.deepEqual(f.lines, [
       "RUN  cap: 5000 output tokens · per milestone: 10 min / 20 turns / 3000 tokens · 3 attempts · up to 2 workers at once",
       "     every gate is run first: a green milestone is skipped with no model call",
+      "     after a green gate every milestone passes these, then it is committed:",
+      "       1. Review: agent, 3 looks at most; blocking: up to 3 fix cycles, then it stops for you",
       "", "M1  core",
       "  1. main session writes approach/M1.md  →  ⏸ waits for your approval",
       "  wave 1: 2 workers in parallel",
@@ -381,6 +397,26 @@ describe("flowPreview", () => {
     assert.deepEqual(empty.data.milestones, []);
     const noFiles = flowPreview({ milestones: [{ id: "M", goal: "g", gate: "x", steps: [{ id: "s", goal: "g", files: ["a"] }] }] });
     assert.deepEqual(noFiles.data.milestones[0].waves[0][0].files, ["a"]);
+  });
+  test("#98: the text lists what runs between the gate and the commit: the plan's stages, the flow's, and its hooks", () => {
+    const after = (plan: any, flow?: any) => { const l = flowPreview(plan, flow).lines; return l.slice(2, l.indexOf("")); };
+    const flow = { pipeline: { add: [{ id: "bmad-review", title: "BMad code review (advisory)", kind: "agent", prompt: "bmad-review.md", blocking: false }] },
+      hooks: { beforeCommit: ["node tools/licences.mjs", { run: "node tools/secrets.mjs", about: "no secret is committed" }] } };
+    const pipeline = [{ id: "review", title: "Review", kind: "agent", prompt: "review.md", rounds: 1, fixCycles: 1 }, { id: "e2e", title: "End to end", kind: "command", run: "node tools/e2e.mjs {milestone}", only: ["M1", "M2"] },
+      { id: "sec", title: "Security", kind: "agent", blocking: false, rounds: 2 }];
+    assert.deepEqual(after({ pipeline, milestones: [] }, flow), [
+      "     after a green gate every milestone passes these, then it is committed:",
+      "       1. Review: agent, 1 look at most; blocking: up to 1 fix cycles, then it stops for you",
+      "       2. End to end: command `node tools/e2e.mjs {milestone}`; blocking: up to 3 fix cycles, then it stops for you; only M1, M2",
+      "       3. Security: agent, 2 looks at most; advisory: it only reports",
+      "       4. BMad code review (advisory): agent, 1 look at most; advisory: it only reports  (added by the flow)",
+      "       before the commit: `node tools/licences.mjs`  (the flow's hook: it can only refuse)",
+      "       before the commit: `node tools/secrets.mjs` (no secret is committed)  (the flow's hook: it can only refuse)"]);
+    assert.deepEqual(after({ pipeline: [] }, null), ["     after a green gate a milestone is committed: the plan has no build stage"]);
+    assert.deepEqual(after({ pipeline: [] }, { hooks: { beforeCommit: ["true"] } }), ["     after a green gate every milestone passes these, then it is committed:", "       before the commit: `true`  (the flow's hook: it can only refuse)"]);
+    assert.deepEqual(after({ pipeline: [] }, { pipeline: { add: [{ id: "x", title: "X", kind: "command", run: "true", blocking: false }] }, hooks: {} }).length, 2);
+    assert.deepEqual([reviewRounds({}), reviewRounds({ blocking: true }), reviewRounds({ blocking: false }), reviewRounds({ blocking: false, rounds: 4 }), reviewRounds({ rounds: 0 })], [3, 3, 1, 4, 1]);
+    assert.deepEqual(flowPreview({ pipeline: [{ id: "sec", title: "S", kind: "agent", blocking: false }] }).data.pipeline[0].rounds, 1, "an advisory stage looks once");
   });
 });
 

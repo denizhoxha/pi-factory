@@ -1,0 +1,9 @@
+{
+ "active": true,
+ "idea": "A command-line unit converter in Node.js: km to miles and back, kg to pounds and back, with clear errors for bad input",
+ "stage": "interview",
+ "problems": [
+  "factory/draft/DECISIONS.md does not exist yet"
+ ],
+ "autostart": false
+}

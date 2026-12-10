@@ -94,3 +94,89 @@ export function refusalView(faults: string[]): { rule: string; title: string; te
     return rule ? { rule: rule.id, title: rule.title, text: m![2] } : { rule: "", title: "", text: m ? m[2] : f };
   });
 }
+
+// ---------- The Documents tab (#89): what every stage of the flow writes, where each document stands, and the stage's checks ----------
+export type DocState = "missing" | "written" | "accepted" | "changed";
+export type DocItem = { path: string; name: string; state: DocState; locked: boolean; since: string };
+export type DocGroup = {
+  id: string; n: number; title: string; kind: string; from: string; status: "done" | "now" | "todo";
+  docs: DocItem[]; checks: (CheckView & { pass: boolean | null })[]; beforeAccept: { run: string; from: string }[]; evidence: string[];
+};
+export type DocsView = { stages: DocGroup[]; open: string; changed: string[] };
+
+/** Which stage planning was in at a moment: from the log's `planning` events. An approval ends planning. */
+export function stageAt(events: Record<string, any>[]): (t: number) => string {
+  const marks = events.filter((e) => e.event === "planning" || e.event === "approved").map((e) => [Date.parse(e.at), e.event === "planning" ? String(e.stage) : ""] as const);
+  return (t) => marks.reduce((s, [at, id]) => (at <= t ? id : s), "");
+}
+
+/**
+ * The documents of each stage, by stage id. A stage lists the file it `produces`. A folder (`_bmad-output/`) is listed file by
+ * file: when several stages write into the same folder, a file belongs to the one of them that was running when the file was
+ * made, else to the first of them. A command stage also lists what a later stage produces when it made that file (an import
+ * that writes the plan). `extra` adds a stage's other documents (the tests list of a change, the project's own lint rules).
+ */
+export function stageDocs(stages: { id: string; kind: string; produces: string }[],
+  w: { files: (folder: string) => string[]; madeIn: (path: string) => string; extra?: Record<string, string[]> }): Record<string, string[]> {
+  const out: Record<string, string[]> = Object.fromEntries(stages.map((s) => [s.id, []]));
+  const add = (id: string, f: string) => { if (!out[id].includes(f)) out[id].push(f); };
+  const writers = (p: string) => stages.filter((s) => s.produces === p);
+  for (const s of stages) {
+    if (!s.produces) continue;
+    if (!s.produces.endsWith("/")) {
+      const by = stages.find((x) => x.id === w.madeIn(s.produces));
+      if (by?.kind === "command" && stages.indexOf(by) < stages.indexOf(s)) add(by.id, s.produces);
+      add(s.id, s.produces);
+    } else if (writers(s.produces)[0] === s) for (const f of w.files(s.produces)) add((writers(s.produces).find((x) => x.id === w.madeIn(f)) || s).id, f);
+  }
+  for (const [id, files] of Object.entries(w.extra || {})) if (out[id]) for (const f of files) add(id, f);
+  return out;
+}
+
+const DOC_NAMES: Record<string, string> = { "factory/DISCOVERY.md": "Discovery", "factory/draft/DECISIONS.md": "Decisions", "factory/CONTRACT.md": "Contract", "factory/tests.json": "Tests list", "factory/plan.json": "Plan" };
+/** How documents read in a list: the well-known ones by their name, the others by file name, with the folder in front where two share a name. */
+export function docNames(paths: string[]): string[] {
+  const base = (p: string) => p.split("/").pop()!;
+  return paths.map((p) => DOC_NAMES[p] || (paths.filter((x) => base(x) === base(p)).length > 1 ? p.split("/").slice(-2).join("/") : base(p)));
+}
+
+export type DocsIn = {
+  stages: StageView[];
+  /** Where planning stands: the index of the stage it is in, `stages.length` when it is over, -1 when it has not started. */
+  at: number;
+  /** What the last check of the current stage found; null when that is not known (the model is still working). */
+  problems: string[] | null;
+  /** stageDocs: each stage's documents. */
+  files: Record<string, string[]>;
+  exists: (path: string) => boolean;
+  /** Documents that are not what the person accepted any more. */
+  changed: string[];
+  /** Is this document approved and locked now? */
+  locked: (path: string) => boolean;
+  /** What differs from the last approval: path → "new", "changed" or "deleted". */
+  since: Record<string, string>;
+  /** The evidence files a stage left (its command's output, its beforeAccept hooks). */
+  evidence: (stage: string) => string[];
+};
+/**
+ * The Documents list: one group per stage of the flow, in order. A document is `missing` (not written yet), `written`,
+ * `accepted` (its stage was left) or `changed` since it was accepted. A check is green once its stage was left; in the
+ * current stage it is green when the last check found nothing, red when its own command failed, and unknown otherwise.
+ */
+export function docsView(i: DocsIn): DocsView {
+  const cur = i.stages[i.at]; const now = cur ? i.files[cur.id] : [];
+  const hit = (p: string, label: string) => p.startsWith(`${label} failed (exit `);   // how checkStage reports a check that is a command
+  const stages = i.stages.map((s, k): DocGroup => {
+    const status = k < i.at ? "done" : k === i.at ? "now" : "todo"; const paths = i.files[s.id]; const names = docNames(paths);
+    return {
+      id: s.id, n: k + 1, title: s.title, kind: s.kind, from: s.from, status, beforeAccept: s.beforeAccept, evidence: i.evidence(s.id),
+      docs: paths.map((path, j) => ({ path, name: names[j], locked: i.locked(path), since: i.since[path] || "",
+        state: !i.exists(path) ? "missing" : i.changed.includes(path) && !now.includes(path) ? "changed" : status === "done" ? "accepted" : "written" })),
+      checks: s.checks.map((c) => ({ ...c, pass: status === "done" ? true : status === "todo" || !i.problems ? null
+        : i.problems.some((p) => hit(p, c.label)) ? false : i.problems.every((p) => s.checks.some((x) => hit(p, x.label))) ? true : null })),
+    };
+  });
+  const there = stages.flatMap((g) => g.docs).filter((d) => d.state !== "missing");
+  const open = stages[i.at]?.docs.find((d) => d.state !== "missing") || (cur ? undefined : there.find((d) => d.path === "factory/CONTRACT.md")) || there.at(-1);
+  return { stages, open: open?.path || "", changed: [...new Set(there.filter((d) => d.state === "changed").map((d) => d.path))] };
+}

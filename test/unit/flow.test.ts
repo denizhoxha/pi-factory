@@ -50,7 +50,7 @@ test("an unknown need is a fault at the step that has it", () => {
 test("the pipeline comes with its limits, and a stage limited by only is listed only where it runs", () => {
   const f = flowPreview({ ...plan([]), milestones: [{ id: "M1", goal: "g", gate: "x" }, { id: "M2", goal: "h", gate: "y" }],
     pipeline: [{ id: "review", title: "Review", kind: "agent", fixCycles: 2 }, { id: "sec", title: "Security", kind: "agent", blocking: false, only: ["M2"] }, { id: "e2e", title: "E2E", kind: "command", run: "x" }] });
-  assert.deepEqual(f.data.pipeline.map((s: any) => [s.id, s.blocking, s.rounds, s.fixCycles]), [["review", true, 3, 2], ["sec", false, 3, 3], ["e2e", true, 0, 3]]);
+  assert.deepEqual(f.data.pipeline.map((s: any) => [s.id, s.blocking, s.rounds, s.fixCycles]), [["review", true, 3, 2], ["sec", false, 1, 3], ["e2e", true, 0, 3]]);
   assert.deepEqual(f.data.milestones.map((m: any) => m.stages), [["review", "e2e"], ["review", "sec", "e2e"]]);
   assert.deepEqual(flowPreview(plan([])).data.pipeline.map((s: any) => s.id), ["review"]);
 });
@@ -65,7 +65,7 @@ test("a graph plan: milestone waves, derived edges and stage waves are described
     "     milestones run as a graph: those in one wave are built at the same time, each in its own worktree; they merge in listed order",
     "     milestone wave 1: M1, M4", "     milestone wave 2: M2, M3",
     "     order derived by code: M2 after M1: both write x.js",
-    "     stages run as a graph: review + sec → e2e", ""]);
+    "     stages run as a graph: review + sec → e2e", "     after a green gate every milestone passes these, then it is committed:"]);
   assert.ok(f.lines.includes("M3  c  (after M1)")); assert.ok(f.lines.includes("M1  a"));
   assert.deepEqual(f.faults, []);
   assert.deepEqual(f.data.graph.waves, [["M1", "M4"], ["M2", "M3"]]);

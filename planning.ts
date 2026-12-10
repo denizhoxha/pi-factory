@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { tryoutFaults } from "./tryout.ts";
 import { pipelineOf } from "./build.ts";
 import { milestoneGraph, stageGraph } from "./graph.ts";
-import { INSTALLED_FLOWS, RESOLVED, flowFor, projectFlow } from "./flow.ts";
+import { type Flow, INSTALLED_FLOWS, RESOLVED, cmd, flowFor, flowPipeline, projectFlow } from "./flow.ts";
 import { bundleFaults, bundlePrompt, catalog, installBundles, installedBundles, selfTest } from "./bundles.ts";
 import { type Mode, baselineFaults, changeContractFaults, changePlanFaults, changeTestFiles, checkChangeTests, checkDiscovery, projectMode } from "./brownfield.ts";
 
@@ -142,6 +142,28 @@ export function testcheckNote(mode: string, quick: { findings?: string[]; state?
 export const isSlow = (root: string, file: string) => read(root, file).startsWith("// @slow");
 export const requirementIds = (contract: string) => [...new Set([...(section(contract, "Requirements") || "").matchAll(/^\s*(?:[-*]\s*)?\**(R\d+)\b/gm)].map((m) => m[1]))];
 
+/**
+ * Every requirement id a contract defines, in order, with repeats: the lines of each `## Requirements` or `### Requirements`
+ * section (a light plan appends `## Change: …` with its own `### Requirements`, #95).
+ */
+export function requirementDefs(contract: string): string[] {
+  const out: string[] = []; let inside = false;
+  for (const l of contract.split("\n")) {
+    if (/^#{1,3}\s/.test(l)) { inside = /^#{2,3}\s+Requirements\s*$/i.test(l); continue; }
+    const m = inside ? /^\s*(?:[-*]\s*)?\**(R\d+)\b/.exec(l) : null;
+    if (m) out.push(m[1]);
+  }
+  return out;
+}
+const num = (id: string) => Number(id.slice(1));
+/** The first requirement number a contract has not used yet: 1 for a new contract, 13 after R1 to R12. */
+export const nextRequirement = (contract: string): number => Math.max(0, ...requirementDefs(contract).map(num)) + 1;
+/** A requirement id names one requirement in the whole contract (#95): a test's `[R1]` must not mean two things. */
+export function duplicateRequirements(contract: string): string[] {
+  const ids = requirementDefs(contract); const twice = [...new Set(ids.filter((id, i) => ids.indexOf(id) !== i))];
+  return twice.map((id) => `Requirement ${id} is numbered twice in CONTRACT.md: every requirement has its own number, so number the new ones from R${nextRequirement(contract)}`);
+}
+
 type Exec = (cmd: string, cwd: string, timeoutMs: number) => Promise<{ code: number; out: string }>;
 
 type Ctx = { root: string; exec: Exec };
@@ -172,11 +194,11 @@ export const CHECKS: Record<string, Check> = {
   "contract-sections-change": { about: "CONTRACT.md has Problem, Requirements, Seams, Decisions and Out of scope",
     run: ({ root }) => sectionFaults(contract(root), ["Problem", "Requirements", "Seams", "Decisions", "Out of scope"]) },
   "contract-change": { about: "CONTRACT.md says what changes and what must not change", run: ({ root }) => changeContractFaults(contract(root)) },
-  "requirements-numbered": { about: "At least 3 requirements, numbered R1, R2, … without gaps", run: ({ root }) => {
+  "requirements-numbered": { about: "At least 3 requirements, numbered R1, R2, … without gaps, and no number used twice", run: ({ root }) => {
     const ids = requirementIds(contract(root)); const p: string[] = [];
     if (ids.length < 3) p.push(`Only ${ids.length} numbered requirements (R1., R2., …)`);
     ids.forEach((id, i) => { if (id !== `R${i + 1}`) p.push(`Requirement numbering jumps at ${id} (expected R${i + 1})`); });
-    return p;
+    return [...p, ...duplicateRequirements(contract(root))];
   } },
   "contract-not-vague": { about: "No TBD, TODO, etc. or as needed in CONTRACT.md", run: ({ root }) => contract(root).split("\n").map((l, i) => [l, i + 1] as const)
     // A placeholder is written TBD or TODO in capitals (#38): "todo" is an ordinary word, and nothing inside a code span is prose.
@@ -244,6 +266,7 @@ export async function checkLight(root: string, exec: Exec): Promise<string[]> {
   const c = read(root, "factory/CONTRACT.md");
   if (!c) p.push("factory/CONTRACT.md does not exist yet");
   else for (const h of ["Task", "Not doing", "Requirements"]) if (!new RegExp(`^#{2,3}\\s+${h}\\b`, "m").test(c)) p.push(`CONTRACT.md has no "${h}" section`);
+  p.push(...duplicateRequirements(c));
   const ms = plan.milestones || [];
   if (ms.length !== 1) p.push(`A light plan has exactly one milestone (found ${ms.length})`);
   const m = ms[0]; if (!m) return p;
@@ -404,7 +427,13 @@ export function deriveWaves(m: { id: string; steps?: PlanStep[] }): Waves {
 /** A red gate after the workers: only the blamed steps run again, at most this many rounds; then the main session takes over (index.ts). */
 export const REWORK_ROUNDS = 2;
 /** What a run will do, in order, before anything runs: the equivalent of reading a generated workflow script. */
-export function flowPreview(plan: any): { lines: string[]; faults: string[]; data: any } {
+/** How many looks an agent stage of the pipeline gets at most: a blocking stage 3, an advisory one 1 (#92), unless it says `rounds`. */
+export const reviewRounds = (s: { rounds?: number; blocking?: boolean }) => Math.max(1, s.rounds ?? (s.blocking === false ? 1 : 3));
+/**
+ * What a run will do, as text (`/factory flow`) and as data for the window. `flow`: the project's resolved flow, whose build
+ * stages and beforeCommit hooks every milestone passes too (#98): the text then lists them between the gate and the commit.
+ */
+export function flowPreview(plan: any, flow?: Pick<Flow, "pipeline" | "hooks"> | null): { lines: string[]; faults: string[]; data: any } {
   const lines: string[] = []; const faults: string[] = []; const par = Math.max(1, plan.parallel ?? 3); const b = plan.budget || {};
   const limits = [b.minutes && `${b.minutes} min`, b.turns && `${b.turns} turns`, b.tokens && `${b.tokens} tokens`].filter(Boolean).join(" / ");
   lines.push(`RUN  cap: ${plan.cap?.runTokens ? plan.cap.runTokens + " output tokens" : "none"} · per milestone: ${limits || "no budget"} · ${plan.maxAttempts} attempts · up to ${par} workers at once`);
@@ -416,6 +445,15 @@ export function flowPreview(plan: any): { lines: string[]; faults: string[]; dat
     for (const e of mg.edges.filter((x) => x.kind !== "needs")) lines.push(`     order derived by code: ${e.to} after ${e.from}: ${e.kind === "file" ? "both write" : "both gates run"} ${e.file}`);
   }
   if (sg.graph) lines.push(`     stages run as a graph: ${sg.waves.map((w) => w.join(" + ")).join(" → ")}`);
+  // Between a green gate and the commit: the plan's pipeline, the build stages the flow adds, then the flow's hooks.
+  const build = flowPipeline(pipelineOf(plan), flow || null); const hooks = (flow?.hooks?.beforeCommit || []).map(cmd);
+  lines.push(build.length || hooks.length ? "     after a green gate every milestone passes these, then it is committed:" : "     after a green gate a milestone is committed: the plan has no build stage");
+  build.forEach((st, i) => {
+    const what = st.kind === "command" ? `command \`${st.run}\`` : `agent, ${reviewRounds(st)} look${reviewRounds(st) > 1 ? "s" : ""} at most`;
+    const how = st.blocking === false ? "advisory: it only reports" : `blocking: up to ${st.fixCycles ?? 3} fix cycles, then it stops for you`;
+    lines.push(`       ${i + 1}. ${st.title}: ${what}; ${how}${Array.isArray(st.only) ? `; only ${st.only.join(", ")}` : ""}${(flow?.pipeline?.add || []).includes(st) ? "  (added by the flow)" : ""}`);
+  });
+  for (const h of hooks) lines.push(`       before the commit: \`${h.run}\`${h.about ? ` (${h.about})` : ""}  (the flow's hook: it can only refuse)`);
   for (const m of plan.milestones || []) {
     lines.push(""); lines.push(`${m.id}  ${m.goal}${mg.graph && mg.needs[m.id]?.length ? `  (after ${mg.needs[m.id].join(", ")})` : ""}`);
     if (m.approach) lines.push(`  1. main session writes approach/${m.id}.md  →  ⏸ waits for your approval`);
@@ -440,7 +478,7 @@ export function flowPreview(plan: any): { lines: string[]; faults: string[]; dat
   for (const g of plan.humanGates || []) lines.push(`     human gate: ${g}`);
   const stepOf = (st: PlanStep) => ({ id: st.id, goal: st.goal, files: st.files || [], needs: st.needs || [], check: st.check || "" });
   const pipeline = pipelineOf(plan).map((s) => ({ id: s.id, title: s.title, kind: s.kind, blocking: s.blocking !== false, only: Array.isArray(s.only) ? s.only : null,
-    rounds: s.kind === "agent" ? Math.max(1, s.rounds ?? 3) : 0, fixCycles: s.fixCycles ?? 3, ...(sg.graph ? { needs: sg.needs[s.id] || [] } : {}) }));
+    rounds: s.kind === "agent" ? reviewRounds(s) : 0, fixCycles: s.fixCycles ?? 3, ...(sg.graph ? { needs: sg.needs[s.id] || [] } : {}) }));
   const data = {
     run: { cap: plan.cap?.runTokens || 0, budget: b, maxAttempts: plan.maxAttempts, parallel: par, checker: !!plan.checker, humanGates: plan.humanGates || [],
       tryout: plan.tryout ? String(plan.tryout.kind || "none") : "", reworkRounds: REWORK_ROUNDS },
