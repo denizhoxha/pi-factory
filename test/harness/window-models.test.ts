@@ -41,7 +41,8 @@ test("#94: under a second approval the Result pane of M1's Build stage does not 
   try {
     await approveAndRun(f, dir);
     await win.msg({ type: "evidence", milestone: "M1", stage: "build" });
-    assert.match(win.pushed().at(-1).evidence.text, /^a: done\nDONE: wrote a\.js\n\nb: done\nDONE: wrote b\.js$/);
+    // The two workers run at the same time, so either may be listed first.
+    assert.deepEqual(win.pushed().at(-1).evidence.text.split("\n\n").sort(), ["a: done\nDONE: wrote a.js", "b: done\nDONE: wrote b.js"]);
     await f.factory("approve", f.ctx(dir, { hasUI: true }));
     await win.msg({ type: "evidence", milestone: "M1", stage: "build" });
     assert.deepEqual(win.pushed().at(-1).evidence, { key: "M1/build", text: "No session has worked on this milestone yet." });
