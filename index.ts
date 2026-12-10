@@ -34,7 +34,8 @@ import { type Rec, type StageDef, STAGE_TEMPLATES, buildView, gatePassCount, hea
 import { flowView, layersFor, refusalView } from "./flowview.ts";
 import { mayWrite, restoreOutside, snapshot as guardTree } from "./treeguard.ts";
 import { adaptView, continueAdapt, fetchBlock, parseAdapt, pinAdapted, readAdapt, runAdapt, type AdaptDeps, type AdaptState } from "./adapt.ts";
-import { type Command, type Flow, type FlowStage, HOOK_EVENTS, INSTALLED_FLOWS, MODE_FLOWS, PROJECT_FLOW, RESOLVED, cmd as asCommand, flowPipeline, projectFlow, projectRaw, startFlow, validateFlow } from "./flow.ts";
+import { type Command, type Flow, type FlowStage, HOOK_EVENTS, INSTALLED_FLOWS, MODE_FLOWS, PROJECT_FLOW, RESOLVED, type Signoff, type SignoffField, cmd as asCommand, flowPipeline, projectFlow, projectRaw, startFlow, validateFlow } from "./flow.ts";
+import { SIGNOFFS, type Shown, type SignoffRecord, answerFaults, answerLine, cleanFields, diffStat, isSignoffFile, lastAnswer, osUser, parseAnswer, readSignoffs, recordSignoff, sha256, signoffsAt, splitWords, stands, writeJson } from "./signoff.ts";
 import { installPacks, testPacks } from "./packs.ts";
 import { type StageState, blockedBy, limiter, milestoneGraph, nextInLine, readyToStart, stageGraph, stagesReady } from "./graph.ts";
 
@@ -136,6 +137,7 @@ export default async function (pi: any) {
   let tokensIn = 0;
   let tokensOut = 0;
   let approvalsAtStart = "";
+  let signoffsSeen: string | null = null;   // factory/signoffs.json as the harness last wrote or read it in this run (#113)
   let scanning = false;
   let msTurns = 0;      // turns spent in the current budget window
   let msStart = 0;      // start of the current budget window
@@ -190,7 +192,7 @@ export default async function (pi: any) {
     pattern.endsWith("/**") ? p === pattern.slice(0, -3) || p.startsWith(pattern.slice(0, -2)) : p === pattern;
   // Nothing is locked while the human and the model are still planning: locks protect what was approved.
   // The model may never edit the prompts it is given, in any phase.
-  const isLocked = (p: string) => rel(p).startsWith("factory/stages/") || rel(p).startsWith(`${INSTALLED_FLOWS}/`) || rel(p) === "factory/settings.json" || rel(p) === RESOLVED || rel(p) === PROJECT_FLOW || (!!plan && !planning?.active && (plan.locked || []).some((pat) => matches(rel(p), pat)));
+  const isLocked = (p: string) => rel(p).startsWith("factory/stages/") || rel(p).startsWith(`${INSTALLED_FLOWS}/`) || rel(p) === "factory/settings.json" || rel(p) === RESOLVED || rel(p) === PROJECT_FLOW || isSignoffFile(rel(p)) || (!!plan && !planning?.active && (plan.locked || []).some((pat) => matches(rel(p), pat)));
 
   function listFiles(pattern: string): string[] {
     if (!pattern.endsWith("/**")) return existsSync(abs(pattern)) ? [pattern] : [];
@@ -220,6 +222,8 @@ export default async function (pi: any) {
     if (!existsSync(abs(APPROVALS))) return { ok: false, problems: ["not approved yet: run /factory approve"] };
     const raw = readFileSync(abs(APPROVALS), "utf8");
     if (running && approvalsAtStart && raw !== approvalsAtStart) return { ok: false, problems: [`${APPROVALS} changed during the run`] };
+    // The record of sign-offs is written by the harness alone (#113): a change it did not make stops the run.
+    if (running && signoffsSeen !== null && signoffsRaw() !== signoffsSeen) return { ok: false, problems: [`${SIGNOFFS} changed during the run`] };
     const want: Record<string, string> = JSON.parse(raw).files;
     const have = approvedHashes();
     const problems: string[] = [];
@@ -231,6 +235,7 @@ export default async function (pi: any) {
     return { ok: problems.length === 0, problems };
   }
 
+  const signoffsRaw = () => (existsSync(abs(SIGNOFFS)) ? readFileSync(abs(SIGNOFFS), "utf8") : "");
   async function gate(m: Milestone, dir = root): Promise<GateResult> {
     const t = Date.now();
     const r = await pi.exec("bash", ["-c", m.gate], { cwd: dir, timeout: 600_000 });
@@ -363,7 +368,7 @@ export default async function (pi: any) {
     ...buildState(root, plan || EMPTY_PLAN, { running, scanning, current, approvals: plan ? checkApprovals() : { ok: false, problems: ["no plan yet"] } }),
     hasPlan: !!plan, planning, tcStamp: tcStamp(), tcRuns: planning?.active && planning.stage === "testcheck" ? readEvents(root).filter((e) => e.event === "testcheck" && e.ok !== undefined).slice(-12).map((e) => ({ at: e.at, ok: !!e.ok, rate: e.rate || 0, mutants: e.mutants || 0, failing: e.failing || 0 })) : [], revision: readEvents(root).filter((e) => e.event === "approved").length, ideaDraft, gateWatch, triage, light: lightView(),
     build: plan ? buildView(root, plan, { running, current, working, agents, branch, gateWatch, mainId: session.id, awaiting, cap: capNow(), inFlight: [...inFlight], flow: existsSync(abs(RESOLVED)) ? projectFlow(root, modeNow()) : null }) : null,
-    flowView: windowFlow(), flowRefused, adapt: adaptView(root), adapting,
+    flowView: windowFlow(), flowRefused, adapt: adaptView(root), adapting, signoffs: signoffView(),
     pipelineEditable: !running, stageTemplates: Object.values(STAGE_TEMPLATES).map((t) => { const sc = t.kind === "command" ? (String(t.run || "").match(/\btools\/[\w./-]+/) || [])[0] : ""; return sc && !existsSync(abs(sc)) ? { ...t, missing: sc } : t; }), pipeline: plan ? pipelineNow() : [],
     agents: agents.filter((a) => a.role !== "main").slice(-12).map((a) => ({ ...a, task: undefined, seconds: Math.round(((a.ended || Date.now()) - a.started) / 1000) })), changed: changedSinceAccepted(), tests: testFiles(root), product: productFiles(),
     exists: Object.fromEntries(["factory/draft/DECISIONS.md", "factory/CONTRACT.md", "factory/plan.json", "factory/IMPROVEMENTS.md", DISCOVERY, TESTS, CHANGE].map((f) => [f, existsSync(abs(f))])), session, sessions: sessionList(), question: pending ? { id: pending.id, question: pending.question, options: pending.options, recommended: pending.recommended } : null, flow: plan ? flowPreview(plan) : null, bundles: plan ? bundleView(root, plan) : [], stages: projectFlow(root, modeNow()).stages.map((st) => ({ id: st.id, title: st.title, prompt: st.prompt })), flowRef: planning?.flow || plan?.flow || MODE_FLOWS[modeNow()], mode: modeNow(), repo: repoInfo ? { ...repoInfo, tracked: repoInfo.tracked.length } : null, chat: chat.slice(-200), working, awaiting,
@@ -509,7 +514,10 @@ export default async function (pi: any) {
     if (!existsSync(abs(RESOLVED))) return "";
     const f = flowRefusal(projectFlow(root, modeNow()));
     if (f.length) log("flow-refused", { at: "approve", faults: f });
-    return f.length ? `factory: cannot approve, the flow would break the factory's rules:\n- ${f.join("\n- ")}` : "";
+    if (f.length) return `factory: cannot approve, the flow would break the factory's rules:\n- ${f.join("\n- ")}`;
+    // The flow's planning sign-offs come first (#113): each is given by a person, for the documents as they are now.
+    const open = planningDue();
+    return open.length ? `factory: cannot approve yet. The flow asks for ${open.length === 1 ? "a sign-off" : "sign-offs"} on these documents first: ${open.map((x) => `"${x.title}"${x.role ? ` (${x.role})` : ""}`).join(", ")}. Answer in the window (Approval), or with /factory signoff ${open[0].id} approve|reject [note]` : "";
   }
   function doApprove(): number {
     const files = approvedHashes();
@@ -537,7 +545,7 @@ export default async function (pi: any) {
     }
     tryStop("a new run started");
     scanning = true; pushState(); ctx.ui.notify("factory: scanning gates… (a browser gate can take ~15 s)", "info");
-    approvalsAtStart = readFileSync(abs(APPROVALS), "utf8");
+    approvalsAtStart = readFileSync(abs(APPROVALS), "utf8"); signoffsSeen = signoffsRaw(); waiting.clear();
     // The cap covers all work under the plan as it is approved now, not one click of Run: stopping and running again does not refill it.
     // Approving a new revision does, because that is the human deciding to spend more.
     turns = 0; tokensIn = 0; tokensOut = 0;
@@ -552,7 +560,7 @@ export default async function (pi: any) {
     await gitSetup();
     const next = await advance(0).finally(() => { scanning = false; });
     if (!running) return;
-    if (next.index === -1) { const why = await finishChange(); if (why) return stop(ctx, why, "warning"); if (plan!.checker) await runChecker(); log("done", { milestones: plan!.milestones.length }); return stop(ctx, `all ${plan!.milestones.length} gates are green`); }
+    if (next.index === -1) { const why = (await runSignoffs()) || (await finishChange()); if (why) return stop(ctx, why, "warning"); if (plan!.checker) await runChecker(); log("done", { milestones: plan!.milestones.length }); return stop(ctx, `all ${plan!.milestones.length} gates are green`); }
     startMilestone(next.index);
     pi.sendUserMessage(enter(plan!.milestones[current], next.result!));
   }
@@ -717,6 +725,7 @@ export default async function (pi: any) {
           pushState({ done: true, planFault: fault });
         }
         else if (msg.type === "approval") pushState({ approval: await approvalDiff() });
+        else if (msg.type === "signoff") { const no = await answerSignoff(ctx, msg); if (no) ctx.ui.notify(`factory: ${no}`, "warning"); pushState({ done: true, signoffFault: no }); }
         else if (msg.type === "adapt-approve") { const no = pinCheck(); if (no) ctx.ui.notify(`factory: ${no}`, "error"); else approveAdapt(ctx); }
         else if (msg.type === "adapt-next") await adaptCommand("next", ctx);
       } catch (e: any) { ctx.ui.notify(`factory window: ${e?.message || e}`, "error"); pushState({ done: true }); }
@@ -1344,11 +1353,12 @@ export default async function (pi: any) {
   const isDelivered = (m: Milestone) => !!lastEvent((e) => e.event === "delivered" && e.milestone === m.id);
   const healthWaived = (id: string) => lastEvent((e) => (e.event === "plan-health" || e.event === "plan-health-waived") && e.milestone === id)?.event === "plan-health-waived";
   /** How a reviewer sees what this milestone changed. */
-  function changeRange(m: Milestone, pl: Place = home()): string {
+  /** `whole`: from where the build of this revision started, not from where the last run did, so the range is the same in every run (#113). */
+  function changeRange(m: Milestone, pl: Place = home(), whole = false): string {
     if (pl.base) return `git diff ${pl.base} -- . ':!factory'`;
     const ids = plan!.milestones.map((x) => x.id); const before = ids.slice(0, ids.indexOf(m.id)).reverse();
     if (gitOn) {
-      const base = before.map((id) => lastEvent((e) => e.event === "delivered" && e.milestone === id)?.commit).find(Boolean) || lastEvent((e) => e.event === "git" && e.on)?.commit;
+      const base = before.map((id) => lastEvent((e) => e.event === "delivered" && e.milestone === id)?.commit).find(Boolean) || (whole ? sinceApproved().find((e) => e.event === "git" && e.on) : lastEvent((e) => e.event === "git" && e.on))?.commit;
       if (base) return `git diff ${base} -- . ':!factory'`;
     }
     const have = new Set(snapshotNames(root)); const snap = ["base", ...ids.slice(0, ids.indexOf(m.id))].reverse().find((n) => have.has(n));
@@ -1434,6 +1444,133 @@ export default async function (pi: any) {
     }
     return { pass: !open.length, text: open.length ? `Still open after ${cycles} fix cycle${cycles > 1 ? "s" : ""}:\n${open.join("\n")}` : report };
   }
+  // ---------- sign-offs (#113): a decision the flow asks a person for, recorded by the harness ----------
+  /** A sign-off that is asked for now: what the person is shown, and the hashes of it that go into the record. */
+  type Due = { key: string; id: string; title: string; role: string; when: Signoff["when"]; fields: SignoffField[]; milestone: string; evidence: Record<string, unknown>; shown: Shown; last: SignoffRecord | null };
+  /** The sign-offs a paused run waits for, by `<id>@<milestone>`. A new run asks again for what is still open. */
+  const waiting = new Map<string, Due>();
+  const flowSignoffs = (): Signoff[] => (existsSync(abs(RESOLVED)) ? projectFlow(root, modeNow()).signoffs || [] : []);
+  /** Answers count from the last approval on: a new revision is signed anew. */
+  const approvedSince = () => Date.parse(lastEvent((e) => e.event === "approved")?.at || "") || 0;
+  const dueOf = (d: Signoff, milestone: string, evidence: Record<string, unknown>, shown: Shown, last: SignoffRecord | null): Due =>
+    ({ key: `${d.id}@${milestone}`, id: d.id, title: d.title, role: d.role || "", when: d.when, fields: d.fields || [], milestone, evidence, shown, last });
+  /** The run waits for this sign-off: the window shows its card. Returns the line that says how to answer. */
+  function ask(x: Due): string {
+    waiting.set(x.key, x);
+    log("signoff-needed", { signoff: x.id, title: x.title, role: x.role || undefined, milestone: x.milestone || undefined, when: x.when, shown: x.shown });
+    return `the sign-off "${x.title}"${x.role ? ` (${x.role})` : ""} is needed. Answer it in the window, or with /factory signoff ${x.id}${x.milestone ? `@${x.milestone}` : ""} approve|reject [note]`;
+  }
+  /** What a person is shown before a milestone's commit: the files it changed, the gate, and what every stage left behind. */
+  async function milestoneEvidence(m: Milestone, pl: Place): Promise<{ evidence: Record<string, unknown>; shown: Shown }> {
+    await commitAll(`${m.id}: before sign-off`, false, pl.dir);   // so the changes include files that are new
+    const range = changeRange(m, pl, true);
+    const diff = range.startsWith("(") ? "" : (await pi.exec("bash", ["-c", range], { cwd: pl.dir, timeout: 60_000 })).stdout || "";
+    const g = lastEvent((e) => e.event === "gate" && e.milestone === m.id);
+    const dir = join(pl.dir, evDir(m)); const files: Record<string, string> = {}; const stages: { id: string; text: string }[] = [];
+    for (const n of existsSync(dir) ? readdirSync(dir).filter((x) => x.endsWith(".txt")).sort() : []) {
+      const text = readFileSync(join(dir, n), "utf8"); files[`${evDir(m)}/${n}`] = sha256(text); stages.push({ id: n.replace(/\.txt$/, ""), text: text.slice(0, 20_000) });
+    }
+    const commit = gitOn ? (await git(["rev-parse", "--short", "HEAD"], pl.dir)).out : "";
+    return { evidence: { files: diffStat(diff).slice(0, 300), diff: diff.slice(0, 60_000), gate: g ? { pass: !!g.pass, out: g.out || "" } : null, stages },
+      shown: { ...(commit ? { commit } : {}), diff: sha256(diff), files } };
+  }
+  /**
+   * The flow's sign-offs before a milestone's commit. "ok": each is approved for the changes as they are now. "rework": a
+   * rejection was sent back as a fix (the same fixer a review finding gets) and merged, so the stages run again and the
+   * person is asked again. "halt": the run waits for the person.
+   */
+  async function milestoneSignoffs(m: Milestone, pl: Place, pause: (why: string) => void): Promise<"ok" | "rework" | "halt"> {
+    const defs = signoffsAt(flowSignoffs(), "milestone", m.id);
+    if (!defs.length) return "ok";
+    const lock = checkApprovals();   // the record is read now: it must be as the harness left it
+    if (!lock.ok) { log("lock-violation", { problems: lock.problems }); pause(`${m.id}: approved files changed, stopping for the human: ${lock.problems.join("; ")}`); return "halt"; }
+    const ev = await milestoneEvidence(m, pl); const since = approvedSince();
+    for (const d of defs) {
+      const last = lastAnswer(readSignoffs(root), d.id, m.id, since);
+      if (stands(last, { diff: ev.shown.diff, files: {} })) continue;
+      const reworked = last && lastEvent((e) => e.event === "signoff-rework" && e.milestone === m.id && e.signoff === d.id && Date.parse(e.at) >= Date.parse(last.at));
+      if (last?.decision === "reject" && !reworked) {
+        if (!budgetLeft(m)) { pause(budgetStop(m, `the sign-off "${d.title}" was rejected`)); return "halt"; }
+        const n = sinceApproved().filter((e) => e.event === "signoff-rework" && e.milestone === m.id).length + 1;
+        const fx = await runFix(m, { id: `signoff-${d.id}`, title: `Sign-off: ${d.title}`, kind: "agent" }, `${d.role || "The person who was asked"} rejected the sign-off "${d.title}" and gave this reason:\n${last.note}`, n, "", pl);
+        if (!running) return "halt";
+        log("signoff-rework", { milestone: m.id, signoff: d.id, merged: fx.merged });
+        if (!fx.merged) { pause(`${m.id}: the rework after the rejected sign-off "${d.title}" did not pass the gate, so it needs the human`); return "halt"; }
+        return "rework";
+      }
+      pause(`${m.id}: ${ask(dueOf(d, m.id, ev.evidence, ev.shown, last))}`); return "halt";
+    }
+    return "ok";
+  }
+  /** The flow's sign-offs before the run is done: asked once every milestone is delivered. Returns why the run waits, or "". */
+  async function runSignoffs(): Promise<string> {
+    const defs = signoffsAt(flowSignoffs(), "run"); if (!defs.length) return "";
+    const delivered = sinceApproved().filter((e) => e.event === "delivered");
+    // An approval stands until something more is delivered.
+    const since = Math.max(approvedSince(), Date.parse(delivered.at(-1)?.at || "") || 0);
+    for (const d of defs) {
+      const last = lastAnswer(readSignoffs(root), d.id, "", since);
+      if (stands(last, { files: {} })) continue;
+      const commit = gitOn ? (await git(["rev-parse", "--short", "HEAD"])).out : "";
+      const start = gitOn ? sinceApproved().find((e) => e.event === "git" && e.on)?.commit || "" : "";
+      const stat = start ? (await git(["diff", "--numstat", start, "HEAD", "--", ".", ":(exclude)factory"])).out.split("\n").filter(Boolean).map((l) => { const [add, del, file] = l.split("\t"); return { file, add: Number(add) || 0, del: Number(del) || 0 }; }) : [];
+      return ask(dueOf(d, "", { files: stat.slice(0, 300), milestones: plan!.milestones.map((m) => ({ id: m.id, goal: m.goal, commit: delivered.findLast((e) => e.milestone === m.id)?.commit || "" })) },
+        { ...(commit ? { commit } : {}), files: {} }, lastAnswer(readSignoffs(root), d.id, "", approvedSince())));
+    }
+    return "";
+  }
+  /** The flow's planning sign-offs that are not given for the documents as they are now. They are asked on the approval screen. */
+  function planningDue(): Due[] {
+    if (!plan || running) return [];
+    const defs = signoffsAt(flowSignoffs(), "planning");
+    if (!defs.length || checkApprovals().ok) return [];
+    const files = approvedHashes(); const recs = readSignoffs(root); const since = approvedSince();
+    return defs.map((d) => dueOf(d, "", { documents: Object.keys(files) }, { files }, lastAnswer(recs, d.id, "", since))).filter((x) => !stands(x.last, x.shown));
+  }
+  const signoffView = () => ({
+    due: [...waiting.values(), ...planningDue()].map((x) => ({ ...x, shown: undefined, last: x.last ? { decision: x.last.decision, note: x.last.note, user: x.last.user, at: x.last.at } : null })),
+    given: readSignoffs(root).filter((r) => Date.parse(r.at) >= approvedSince()).slice(-40).map((r) => ({ id: r.id, title: r.title, when: r.when, milestone: r.milestone || "", decision: r.decision, line: answerLine(r) })),
+  });
+  /** The sign-off that is asked for under this id (and milestone, when one is named). */
+  const dueSignoff = (id: string, milestone = "") => [...waiting.values(), ...planningDue()].find((w) => w.id === id && (!milestone || w.milestone === milestone));
+  /**
+   * A person's answer to a sign-off, from the window or from `/factory signoff`. No tool reaches this, and a session
+   * without a person at the keyboard is refused, so a model cannot sign. The harness writes the record itself; then the run
+   * continues (approve), the milestone goes back with the reason (reject), or planning stays open. Returns why not, or "".
+   */
+  async function answerSignoff(ctx: any, a: { id?: unknown; milestone?: unknown; decision?: unknown; fields?: unknown; note?: unknown; stage?: unknown }): Promise<string> {
+    if (!ctx.hasUI || SPAWNED || WORKER_FILES || READ_ONLY) return "a sign-off is given by a person at the keyboard (interactive pi, or the window). It cannot be given with pi -p, or by a session the factory started";
+    const x = dueSignoff(String(a.id || ""), String(a.milestone || ""));
+    const open = [...waiting.values(), ...planningDue()].map((w) => `${w.id}${w.milestone ? `@${w.milestone}` : ""}`);
+    if (!x) return open.length ? `no sign-off "${a.id}" is waiting. Waiting now: ${open.join(", ")}` : `no sign-off is waiting. ${flowSignoffs().length ? "A sign-off is asked for when its moment comes: before the approval, before a milestone's commit, or before the run is done" : "This project's flow declares none"}`;
+    const def: Signoff = { id: x.id, title: x.title, when: x.when, fields: x.fields };
+    const fields = cleanFields(def, a.fields); const note = String(a.note ?? "").trim().slice(0, 4000);
+    const faults = answerFaults(def, a.decision, fields, note);
+    if (faults.length) return `the sign-off "${x.title}" is not recorded: ${faults.join("; ")}`;
+    const rec: SignoffRecord = { id: x.id, title: x.title, when: x.when, ...(x.role ? { role: x.role } : {}), ...(x.milestone ? { milestone: x.milestone } : {}),
+      decision: a.decision as SignoffRecord["decision"], fields, note, at: new Date().toISOString(), user: osUser(), shown: x.shown };
+    recordSignoff(root, rec); signoffsSeen = signoffsRaw(); waiting.delete(x.key);
+    log("signoff", { signoff: x.id, title: x.title, milestone: x.milestone || undefined, when: x.when, decision: rec.decision, user: rec.user, note: note.slice(0, 300) || undefined, by: "human" });
+    const said = `factory: the sign-off "${x.title}"${x.milestone ? ` for ${x.milestone}` : ""} is recorded: ${answerLine(rec)}`;
+    if (x.when === "planning") {
+      const left = planningDue().length;
+      // A rejection may name the stage to reopen; pi is told the reason. Without one, planning stays where it is.
+      const stage = rec.decision === "reject" ? projectFlow(root, modeNow()).stages.find((st) => st.id === a.stage && st.id !== "approve") : undefined;
+      if (stage) {
+        planning = { idea: plan?.name || "", ...(planning || {}), active: true, stage: stage.id as StageId, problems: [], autoFix: undefined }; savePlanning();
+        log("replan", { stage: stage.id, why: "signoff-rejected", signoff: x.id });
+        say(`${x.role || "The person who was asked"} rejected the sign-off "${x.title}" on the plan and gave this reason:\n${note}\n\nPlanning is open again at ${stage.title}. Do not change any file yet. Say in a few lines what you would change, and ask me with ask_human where the decision is mine.`, ctx);
+      }
+      ctx.ui.notify(`${said}${rec.decision === "reject" ? (stage ? `. Planning is open again at ${stage.title}` : ". The plan is not approved; change what the reason names, then the sign-off is asked again") : left ? `. ${left} more to answer before the approval` : ". You can approve now"}`, "info");
+      return "";
+    }
+    if (running) { ctx.ui.notify(`${said}. Other milestones are still building; it takes effect when the run is started again`, "info"); return ""; }
+    if (x.when === "run" && rec.decision === "reject") { ctx.ui.notify(`${said}. The run is not done. Tell pi in Chat what to change or reopen planning; Run asks for the sign-off again`, "warning"); return ""; }
+    ctx.ui.notify(`${said}. ${rec.decision === "approve" ? "The run continues" : `${x.milestone} goes back for rework with this reason`}`, "info");
+    await doRun(ctx);
+    return "";
+  }
+
   /**
    * Take a milestone with a green gate through the pipeline and commit it. false: the run paused for the human.
    * Stages run as their graph allows (stageGraph): those whose needs have passed run at the same time; a pipeline without
@@ -1444,35 +1581,46 @@ export default async function (pi: any) {
   async function deliver(m: Milestone, pl: Place = home(), pause = (why: string) => stop(lastCtx, why, "warning")): Promise<boolean> {
     if (isDelivered(m)) return true;
     const stages = pipelineNow(); const sg = stageGraph(stages); const byId = new Map(stages.map((x) => [x.id, x]));
-    const done: Record<string, StageState> = {}; const texts: Record<string, string> = {};
-    for (const st of stages) {
-      if (st.only && !st.only.includes(m.id)) { done[st.id] = "skip"; continue; }
-      const prev = lastEvent((e) => e.event === "stage" && e.milestone === m.id && e.stage === st.id);
-      if (prev && (prev.pass || prev.status === "waived" || st.blocking === false)) done[st.id] = prev.status === "waived" ? "waived" : prev.pass ? "pass" : "advisory";
+    // The stages run again after a rejected sign-off was reworked (#113): the code they passed is not the code that is there now.
+    for (let again = true; again;) {
+      const done: Record<string, StageState> = {}; const texts: Record<string, string> = {};
+      const ev = sinceApproved(); const since = ev.slice(ev.findLastIndex((e) => e.event === "signoff-rework" && e.milestone === m.id) + 1);
+      for (const st of stages) {
+        if (st.only && !st.only.includes(m.id)) { done[st.id] = "skip"; continue; }
+        const prev = since.findLast((e) => e.event === "stage" && e.milestone === m.id && e.stage === st.id);
+        if (prev && (prev.pass || prev.status === "waived" || st.blocking === false)) done[st.id] = prev.status === "waived" ? "waived" : prev.pass ? "pass" : "advisory";
+      }
+      while (true) {
+        let { ready } = stagesReady(sg, done, new Set());
+        if (!ready.length) break;
+        if (!gitOn) ready = ready.slice(0, 1);   // without git there is one folder: fixers must not write it at the same time
+        await commitAll(`${m.id}: before ${ready.map((id) => byId.get(id)!.title).join(", ")}`, false, pl.dir);
+        const results = await Promise.all(ready.map((id) => runStage(m, byId.get(id)!, pl)));
+        if (!running) return false;
+        if (overCap()) { log("cap", { tokensOut, cap: capNow() }); stop(lastCtx, `the run reached its cap of ${capNow()} output tokens, so it needs the human`, "warning"); return false; }
+        ready.forEach((id, i) => { texts[id] = results[i].text; done[id] = results[i].pass ? "pass" : byId.get(id)!.blocking === false ? "advisory" : "fail"; });
+      }
+      // The human is asked only when the build could not settle it: every fix cycle is used up and something is still open.
+      const failed = sg.order.filter((id) => done[id] === "fail");
+      if (failed.length) {
+        for (const id of failed) { const st = byId.get(id)!; log("stage-blocked", { milestone: m.id, stage: st.id, title: st.title, text: tail(texts[id], 30) }); }
+        const first = byId.get(failed[0])!;
+        const titles = `${failed.map((id) => byId.get(id)!.title).join(" and ")} still ${failed.length > 1 ? "have" : "has"} open findings`;
+        pause(budgetLeft(m) ? `${m.id}: ${titles} after ${first.fixCycles ?? 3} fix cycles, so it needs the human` : budgetStop(m, titles));
+        return false;
+      }
+      // The flow's sign-offs (#113): a person decides, after every engine check and before the hooks and the commit.
+      const signed = await milestoneSignoffs(m, pl, pause);
+      if (signed === "halt") return false;
+      again = signed === "rework";
     }
-    while (true) {
-      let { ready } = stagesReady(sg, done, new Set());
-      if (!ready.length) break;
-      if (!gitOn) ready = ready.slice(0, 1);   // without git there is one folder: fixers must not write it at the same time
-      await commitAll(`${m.id}: before ${ready.map((id) => byId.get(id)!.title).join(", ")}`, false, pl.dir);
-      const results = await Promise.all(ready.map((id) => runStage(m, byId.get(id)!, pl)));
-      if (!running) return false;
-      if (overCap()) { log("cap", { tokensOut, cap: capNow() }); stop(lastCtx, `the run reached its cap of ${capNow()} output tokens, so it needs the human`, "warning"); return false; }
-      ready.forEach((id, i) => { texts[id] = results[i].text; done[id] = results[i].pass ? "pass" : byId.get(id)!.blocking === false ? "advisory" : "fail"; });
-    }
-    // The human is asked only when the build could not settle it: every fix cycle is used up and something is still open.
-    const failed = sg.order.filter((id) => done[id] === "fail");
-    if (failed.length) {
-      for (const id of failed) { const st = byId.get(id)!; log("stage-blocked", { milestone: m.id, stage: st.id, title: st.title, text: tail(texts[id], 30) }); }
-      const first = byId.get(failed[0])!;
-      const titles = `${failed.map((id) => byId.get(id)!.title).join(" and ")} still ${failed.length > 1 ? "have" : "has"} open findings`;
-      pause(budgetLeft(m) ? `${m.id}: ${titles} after ${first.fixCycles ?? 3} fix cycles, so it needs the human` : budgetStop(m, titles));
-      return false;
-    }
+    // The answers go into the milestone's evidence, where they are committed with it and where a hook can read them.
+    const answers = readSignoffs(root).filter((r) => r.milestone === m.id && Date.parse(r.at) >= approvedSince());
+    if (answers.length) writeJson(join(pl.dir, evDir(m), "signoffs.json"), answers);
     // Hook 11 (#47): the flow's commands run after every engine check, before the delivery commit, and can only refuse.
     const beforeCommit = existsSync(abs(RESOLVED)) ? projectFlow(root, modeNow()).hooks?.beforeCommit || [] : [];
     if (beforeCommit.length) {
-      const no = await runHooks(beforeCommit, pl.dir, { FACTORY_MILESTONE: m.id }, join(pl.dir, `${evDir(m)}/beforeCommit.txt`));
+      const no = await runHooks(beforeCommit, pl.dir, { FACTORY_MILESTONE: m.id, FACTORY_SIGNOFFS: abs(SIGNOFFS) }, join(pl.dir, `${evDir(m)}/beforeCommit.txt`));
       if (no) {
         log("hook-refused", { hook: "beforeCommit", milestone: m.id, why: no }); log("stage-blocked", { milestone: m.id, stage: "beforeCommit", title: "beforeCommit hook", text: no });
         pause(`${m.id}: the beforeCommit hook refused the delivery (${no}), so it needs the human`); return false;
@@ -1493,6 +1641,8 @@ export default async function (pi: any) {
     if (stage === "gate") { const g = lastEvent((e) => e.event === "gate" && e.milestone === id); return g ? `$ ${m.gate}\n${g.out || ""}\n\n${g.pass ? "passed" : "failed"} · last checked ${String(g.at).slice(11, 19)} UTC` : "The gate has not run yet."; }
     if (stage === "commit") { const d = lastEvent((e) => e.event === "delivered" && e.milestone === id); if (!d) return "Not committed yet. The commit happens when every blocking stage has passed."; return d.commit ? (await git(["show", "--stat", "--format=%h  %s%n%ad", "--date=format:%Y-%m-%d %H:%M", d.commit])).out : "Delivered. Git is off for this project, so there is no commit."; }
     if (stage === "build") { const rs = [...new Map([...readRecs(root), ...agents].map((r) => [r.id, r])).values()].filter((r) => r.milestone === id && r.stage === "build"); return rs.map((r) => `${r.step || r.label}${r.rework ? ` · rework ${r.rework}` : ""}: ${r.verdict || (r.ended ? "ended" : "running")}\n${(r.summary || "").trim()}`).join("\n\n") || "No session has worked on this milestone yet."; }
+    if (stage === "signoff") { const rs = readSignoffs(root).filter((r) => r.milestone === id && Date.parse(r.at) >= approvedSince());
+      return rs.map((r) => `${r.title}\n${answerLine(r)}\nwhat was shown: ${r.shown.commit ? `commit ${r.shown.commit}, ` : ""}changes sha256 ${String(r.shown.diff).slice(0, 12)}, ${Object.keys(r.shown.files).length} evidence file${Object.keys(r.shown.files).length === 1 ? "" : "s"}`).join("\n\n") || "No sign-off has been answered for this milestone yet. The answers are recorded in factory/signoffs.json by the harness."; }
     const f = join(placeOf.get(id)?.dir || root, `${evDir(m)}/${stage}.txt`); return existsSync(f) ? readFileSync(f, "utf8") : "This stage has not run for this milestone yet.";
   }
   async function changesText(recId: string): Promise<string> {
@@ -2001,6 +2151,11 @@ export default async function (pi: any) {
     // The project's own flow is the human's too (#47).
     if ((WRITE_TOOLS.has(event.toolName) && early.path && rel(early.path) === PROJECT_FLOW) || (event.toolName === "bash" && typeof early.command === "string" && /factory\/flow\.json/.test(early.command) && (BASH_WRITES.test(early.command) || />/.test(early.command.replace(/2>&1|2>\/dev\/null/g, "")))))
       return { block: true, reason: `${PROJECT_FLOW} is the flow the human wrote for this project. You cannot change it.` };
+    // The record of sign-offs is the harness's own (#113): a person answers, the harness writes. No session may write it, in any phase.
+    if ((WRITE_TOOLS.has(event.toolName) && early.path && isSignoffFile(rel(early.path))) || (event.toolName === "bash" && typeof early.command === "string" && early.command.includes("signoffs.json") && (BASH_WRITES.test(early.command) || />/.test(early.command.replace(/2>&1|2>\/dev\/null/g, ""))))) {
+      log("blocked", { tool: event.toolName, path: early.path ? rel(early.path) : SIGNOFFS });
+      return { block: true, reason: `${SIGNOFFS} records what a person signed. Only the harness writes it: you cannot give, change or remove a sign-off.` };
+    }
     if (READ_ONLY && WRITE_TOOLS.has(event.toolName)) return { block: true, reason: "You read and report; you write nothing." };
     // An adapt session reads only from the hosts the person named, and saves nothing it fetched (#50).
     if (FETCH_HOSTS && event.toolName === "bash" && typeof early.command === "string") {
@@ -2224,7 +2379,7 @@ export default async function (pi: any) {
       const next = await advance(current);   // starts at this milestone: its green gate still has to pass the pipeline
       if (!running) return;
       if (next.index === -1) {
-        const why = await finishChange(); if (why) { stop(ctx, why, "warning"); return; }
+        const why = (await runSignoffs()) || (await finishChange()); if (why) { stop(ctx, why, "warning"); return; }
         if (plan.checker) await runChecker();
         log("done", { milestones: plan.milestones.length });
         const human = (plan.humanGates || []).map((g) => `- ${g}`).join("\n");
@@ -2294,7 +2449,7 @@ export default async function (pi: any) {
       }
       if (cmd === "validate") { const f = validatePlan(root); return ctx.ui.notify(f.length ? `factory: plan faults:\n- ${f.join("\n- ")}` : "factory: plan.json: no fault", f.length ? "warning" : "info"); }
       // A subcommand that does not exist is answered with the list of those that do, with or without a plan (#98).
-      if (!["approve-approach", "approve", "stop", "run", "status"].includes(cmd)) return ctx.ui.notify(`factory: unknown command "${cmd}". Use ${FACTORY_HELP.replace(/^factory /, "")}`, "warning");
+      if (!["approve-approach", "approve", "signoff", "stop", "run", "status"].includes(cmd)) return ctx.ui.notify(`factory: unknown command "${cmd}". Use ${FACTORY_HELP.replace(/^factory /, "")}`, "warning");
       if (!plan) return ctx.ui.notify(`factory: no ${PLAN} here yet. Start with /factory new <idea>, or /factory ui`, "warning");
       if (cmd === "approve-approach") { if (running) return ctx.ui.notify("factory: stop the run first", "warning"); approveApproach(rest); return doRun(ctx); }
 
@@ -2307,6 +2462,24 @@ export default async function (pi: any) {
         return ctx.ui.notify(`factory: approved ${doApprove()} files`, "info");
       }
 
+      if (cmd === "signoff") {
+        // The terminal path of a sign-off (#113), for a session without the window. It needs a person: pi -p is refused.
+        const p = parseAnswer(rest); const x = p ? dueSignoff(p.id, p.milestone) : undefined;
+        if (!p) { const s = signoffView(); return ctx.ui.notify(`factory: use /factory signoff <id>[@<milestone>] approve|reject [field=value …] [note…]. Rejecting a planning sign-off, stage=<id> in front of the note reopens that stage\n${s.due.length ? `Waiting now:\n${s.due.map((d) => `- ${d.id}${d.milestone ? `@${d.milestone}` : ""}: ${d.title}${d.role ? ` (${d.role})` : ""}${d.fields.length ? `, fields: ${d.fields.map((f) => f.id).join(", ")}` : ""}`).join("\n")}` : "No sign-off is waiting."}`, "info"); }
+        const w = x ? splitWords({ id: x.id, title: x.title, when: x.when, fields: x.fields }, p.words) : { fields: {}, note: p.words.join(" ") };
+        // Rejecting a planning sign-off may name the stage to reopen: `stage=contract` in front of the reason.
+        const reopen = x?.when === "planning" && p.decision === "reject" ? (/^stage=(\S+)\s*/.exec(w.note) || [])[1] : undefined;
+        if (reopen) w.note = w.note.replace(/^stage=\S+\s*/, "");
+        if (x && ctx.hasUI) {
+          // Fields that were not typed are asked for, and the decision is confirmed with what it covers in view.
+          for (const f of x.fields) if (!w.fields[f.id] && p.decision === "approve" && ctx.ui.input) w.fields[f.id] = String((await ctx.ui.input(`${f.label || f.id}${f.required ? "" : " (optional)"}`)) || "");
+          const ev: any = x.evidence; const about = [x.milestone ? `Milestone ${x.milestone}` : x.when === "planning" ? `${(ev.documents || []).length} documents to approve` : "The whole run",
+            ...(ev.files || []).slice(0, 30).map((f: any) => `${f.file}  +${f.add} -${f.del}`), ev.gate ? `gate: ${ev.gate.pass ? "green" : "red"}` : "", w.note ? `note: ${w.note}` : ""].filter(Boolean).join("\n");
+          if (!(await ctx.ui.confirm(`${p.decision === "reject" ? "Reject" : "Approve"} the sign-off "${x.title}"${x.role ? ` as ${x.role}` : ""}?`, about))) return ctx.ui.notify("factory: the sign-off was not answered", "warning");
+        }
+        const no = await answerSignoff(ctx, { id: p.id, milestone: p.milestone, decision: p.decision, fields: w.fields, note: w.note, stage: reopen });
+        return no ? ctx.ui.notify(`factory: ${no}`, "error") : undefined;
+      }
       if (cmd === "stop") return stop(ctx, "stopped by the human");
       if (cmd === "run") return doRun(ctx);
 

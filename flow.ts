@@ -43,8 +43,28 @@ export type Hooks = {
   /** Hook 12: commands told about an event. They observe: a failure is logged, never fatal. */
   on?: Partial<Record<(typeof HOOK_EVENTS)[number], (string | Command)[]>>;
 };
+/** When a sign-off is asked (#113), and how each moment reads in a message. */
+export const SIGNOFF_WHEN = ["planning", "milestone", "run"] as const;
+export const SIGNOFF_AT: Record<(typeof SIGNOFF_WHEN)[number], string> = {
+  planning: "before the plan is approved", milestone: "before each milestone's delivery commit", run: "once, before the run is done",
+};
+/** A free-text input of a sign-off: the reviewer's name, a ticket number. */
+export type SignoffField = { id: string; label?: string; required?: boolean };
+/**
+ * A decision only a person can make (#113): a security review, a product owner's validation. The window asks for it (or
+ * `/factory signoff`), and the harness records the answer in factory/signoffs.json. No model, stage or command can give it.
+ */
+export type Signoff = {
+  id: string; title: string; when: (typeof SIGNOFF_WHEN)[number];
+  /** Who is asked, in the flow's own words: "security engineer", "product owner". */
+  role?: string; fields?: SignoffField[];
+  /** `when: "milestone"`: only these milestones. Without it, every milestone. */
+  only?: string[];
+};
 export type Flow = {
   id: string; version: string; title: string; description?: string; extends?: string; stages: FlowStage[];
+  /** Decisions a person must give during planning, before a milestone's commit, or before the run is done (#113). */
+  signoffs?: Signoff[];
   /** Where packs this flow extends come from, by id: "git:github.com/acme/factory-packs#v1.0.0" (#51). */
   flowSources?: Record<string, string>;
   hooks?: Hooks;
@@ -90,7 +110,10 @@ export function readFlow(ref: string, dir = FLOWS, compatible = false): Raw {
  * Every key the engine reads in a flow file (#96). A key that is not here does nothing, so a flow that has one is refused:
  * what a flow says it does must be what runs.
  */
-export const FLOW_KEYS = ["id", "version", "title", "description", "extends", "stages", "flowSources", "hooks", "pipeline"] as const;
+export const FLOW_KEYS = ["id", "version", "title", "description", "extends", "stages", "flowSources", "hooks", "pipeline", "signoffs"] as const;
+/** A sign-off (an entry of "signoffs"), and one of its fields. */
+export const SIGNOFF_KEYS = ["id", "title", "when", "role", "fields", "only"] as const;
+export const SIGNOFF_FIELD_KEYS = ["id", "label", "required"] as const;
 /** A planning stage, as a flow or a patch of one writes it. */
 export const STAGE_KEYS = ["id", "before", "title", "kind", "prompt", "run", "produces", "checks", "skills", "beforeAccept"] as const;
 /** A check or a hook written as an object. */
@@ -122,6 +145,10 @@ export function unknownKeys(raw: unknown): string[] {
   }
   see(flow.pipeline, ["add"], "pipeline", "its only key is");
   for (const st of list(isObject(flow.pipeline) ? flow.pipeline.add : []).filter(isObject)) see(st, BUILD_STAGE_KEYS, `pipeline.add stage "${st.id}"`, "a build stage's keys are");
+  for (const so of list(flow.signoffs).filter(isObject)) {
+    see(so, SIGNOFF_KEYS, `sign-off "${so.id}"`, "a sign-off's keys are");
+    for (const f of list(so.fields)) see(f, SIGNOFF_FIELD_KEYS, `a field of sign-off "${so.id}"`, "a field's keys are");
+  }
   return out;
 }
 
@@ -138,9 +165,13 @@ function readable(raw: Raw): { flow: Raw; faults: string[] } {
     for (const [k, of] of Object.entries(objects)) if (o[k] != null && !isObject(o[k])) { faults.push(`${where}${k} must be an object with ${of}`); delete out[k]; }
     return out;
   };
-  const flow = keep(raw, "", { stages: "stages" }, { hooks: "beforeCommit and on", pipeline: "add" });
-  flow.stages = list(flow.stages).filter((st, i) => isObject(st) || (faults.push(`stages[${i}] must be a stage: an object with an id`), false))
+  const flow = keep(raw, "", { stages: "stages", signoffs: "sign-offs" }, { hooks: "beforeCommit and on", pipeline: "add" });
+  const objects = (v: unknown, where: string, what: string) => list(v).filter((x, i) => isObject(x) || (faults.push(`${where}[${i}] must be ${what}: an object with an id`), false));
+  flow.stages = objects(flow.stages, "stages", "a stage")
     .map((st: any) => keep(st, `stage "${st.id}": `, { checks: `check names or ${COMMANDS}`, beforeAccept: COMMANDS, skills: "paths" }));
+  if (flow.signoffs) flow.signoffs = objects(flow.signoffs, "signoffs", "a sign-off")
+    .map((so: any) => keep(so, `sign-off "${so.id}": `, { fields: "fields, each { id, label, required }", only: "milestone ids" }))
+    .map((so: any) => (so.fields ? { ...so, fields: objects(so.fields, `sign-off "${so.id}": fields`, "a field") } : so));
   if (flow.hooks) {
     flow.hooks = keep(flow.hooks, "hooks.", { beforeCommit: COMMANDS }, { on: "a list of commands for each event" });
     if (flow.hooks.on) flow.hooks.on = keep(flow.hooks.on, "hooks.on.", Object.fromEntries(Object.keys(flow.hooks.on).map((e) => [e, COMMANDS])));
@@ -181,6 +212,13 @@ export function resolveFlow(written: Raw, load: Loader = (ref, compatible) => re
   if (!raw.extends) return { ...head, chain: [me], ...(mine.length ? { shape: mine } : {}), stages: patches.map(full) };
   const parent = resolveFlow(load(raw.extends, true), load, [...seen, me]);
   head.chain = [me, ...parent.chain!];
+  // A child's sign-offs come after its parent's. It can add one; it cannot drop or rewrite one the parent declares.
+  const signoffs = [...(parent.signoffs || [])];
+  for (const so of raw.signoffs || []) {
+    if (signoffs.some((x) => x.id === so.id)) mine.push(`${seen.length ? `in ${me}: ` : ""}sign-off "${so.id}" is declared by a flow this one extends; a flow can add sign-offs, it cannot change one`);
+    else signoffs.push(so);
+  }
+  if (signoffs.length) head.signoffs = signoffs;
   const shape = [...mine, ...(parent.shape || [])];
   if (shape.length) head.shape = shape;
   const stages = parent.stages.map((s) => ({ ...s, checks: [...s.checks] }));
@@ -304,6 +342,17 @@ export function flowFaults(flow: Flow, checks: string[], promptExists: (file: st
     if (p?.kind === "command" ? badCommand(p.run || "") : p?.kind === "agent" ? !p.prompt || !promptExists(p.prompt) : true)
       out.push(`pipeline.add stage "${p?.id}" needs kind "command" with run, or kind "agent" with a prompt that exists${p?.kind === "agent" && p.prompt ? asPath(String(p.prompt)) : ""}`);
     for (const k of p?.skills || []) if (!skillExists(k)) out.push(`pipeline.add stage "${p.id}" uses the skill ${k}, which does not exist`);
+  }
+  const sids = new Set<string>(); const name = (v: unknown) => typeof v === "string" && /^[\w-]+$/.test(v);
+  for (const so of flow.signoffs || []) {
+    const what = `sign-off "${so.id}"`;
+    if (!name(so.id) || sids.has(so.id)) out.push(`signoffs has a sign-off without an id (letters, digits, dashes), or the id "${so.id}" twice`);
+    sids.add(so.id);
+    if (typeof so.title !== "string" || !so.title.trim()) out.push(`${what} needs a title: what the person is asked to sign`);
+    if (!(SIGNOFF_WHEN as readonly string[]).includes(so.when)) out.push(`${what} has when "${so.when}"; a sign-off is asked at ${SIGNOFF_WHEN.join(", ")}`);
+    const fids = (so.fields || []).map((f) => f.id);
+    if (fids.some((id, i) => !name(id) || fids.indexOf(id) !== i)) out.push(`${what} has a field without an id (letters, digits, dashes), or a field id twice`);
+    if (so.only && so.when !== "milestone") out.push(`${what} has "only", which names milestones: it fits when "milestone" alone`);
   }
   return out;
 }

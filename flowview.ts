@@ -6,7 +6,7 @@
  * (for `acme@1 → standard@1.0.0`: [standard, acme]). Every stage, check, skill and hook is credited to the first layer
  * that has it, so the window can tell the engine's own checks from the ones a pack or the project added.
  */
-import { cmd, type Flow, resolveFor, type StageCheck } from "./flow.ts";
+import { cmd, type Flow, resolveFor, SIGNOFF_AT, type StageCheck } from "./flow.ts";
 import { RULES } from "./rules.ts";
 
 export type Where = {
@@ -25,6 +25,8 @@ export type StageView = {
 export type FlowView = {
   chain: string[]; changes: string[]; stages: StageView[];
   beforeCommit: { run: string; from: string }[]; on: { event: string; run: string; from: string }[]; pipeline: { id: string; title: string; from: string }[];
+  /** The decisions the flow asks a person for (#113): who, and at which moment. */
+  signoffs: { id: string; title: string; role: string; when: string; at: string; fields: string[]; only: string[]; from: string }[];
 };
 
 /** How a flow reference reads in the window: the project's own flow file by its file name. */
@@ -36,7 +38,7 @@ const checkLabel = (c: StageCheck, where: Where) => (typeof c === "string" ? whe
 /** The window's view of a resolved flow, from its layers (base first). An empty list gives an empty view. */
 export function flowView(layers: Flow[], where: Where): FlowView {
   const top = layers.at(-1);
-  if (!top) return { chain: [], changes: [], stages: [], beforeCommit: [], on: [], pipeline: [] };
+  if (!top) return { chain: [], changes: [], stages: [], beforeCommit: [], on: [], pipeline: [], signoffs: [] };
   const base = layers[0];
   // The first layer that has a thing is where it comes from; the base flow's own things come from nowhere in particular ("").
   const origin = (has: (f: Flow) => boolean) => { const i = layers.findIndex(has); return i <= 0 ? "" : refOf(layers[i]); };
@@ -56,7 +58,9 @@ export function flowView(layers: Flow[], where: Where): FlowView {
   const on = Object.entries(top.hooks?.on || {}).flatMap(([event, hs]) => (hs || []).map(cmd).map((h) => ({ event, run: h.run,
     from: origin((f) => !!((f.hooks?.on as any)?.[event] || []).some((x: any) => cmd(x).run === h.run)) })));
   const pipeline = (top.pipeline?.add || []).map((p) => ({ id: p.id, title: p.title || p.id, from: origin((f) => !!f.pipeline?.add.some((x) => x.id === p.id)) }));
-  return { chain: (top.chain || [`${top.id}@${top.version}`]).map(flowName), changes: flowChanges(base, top, where), stages, beforeCommit, on, pipeline };
+  const signoffs = (top.signoffs || []).map((so) => ({ id: so.id, title: so.title, role: so.role || "", when: so.when, at: SIGNOFF_AT[so.when], fields: (so.fields || []).map((f) => f.label || f.id),
+    only: so.only || [], from: origin((f) => !!f.signoffs?.some((x) => x.id === so.id)) }));
+  return { chain: (top.chain || [`${top.id}@${top.version}`]).map(flowName), changes: flowChanges(base, top, where), stages, beforeCommit, on, pipeline, signoffs };
 }
 
 /** What a flow changes from the flow it extends, one line each, in the order of its stages. */
@@ -77,6 +81,7 @@ export function flowChanges(base: Flow, top: Flow, where: Where): string[] {
   for (const [e, hs] of Object.entries(top.hooks?.on || {})) for (const h of (hs || []).map(cmd))
     if (!((base.hooks?.on as any)?.[e] || []).some((x: any) => cmd(x).run === h.run)) out.push(`on ${e}, runs ${h.run}`);
   for (const p of top.pipeline?.add || []) if (!base.pipeline?.add.some((x) => x.id === p.id)) out.push(`adds the build stage "${p.title || p.id}" to every milestone`);
+  for (const so of top.signoffs || []) if (!base.signoffs?.some((x) => x.id === so.id)) out.push(`asks a person${so.role ? ` (${so.role})` : ""} for the sign-off "${so.title}", ${SIGNOFF_AT[so.when]}`);
   return out;
 }
 

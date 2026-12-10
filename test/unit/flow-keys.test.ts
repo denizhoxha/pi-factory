@@ -29,13 +29,13 @@ describe("unknown keys", () => {
       hooks: { beforeCommit: [{ run: "true", about: "b" }], on: { done: ["true", { run: "true", timeoutSec: 1 }] } },
       pipeline: { add: [{ id: "p", title: "P", kind: "agent", prompt: "review.md", run: "", skills: ["k"], blocking: false, only: ["M1"], needs: [], rounds: 1, fixCycles: 0 }] } };
     assert.deepEqual(writtenFaults(all), []);
-    assert.deepEqual([FLOW_KEYS, STAGE_KEYS, COMMAND_KEYS, HOOK_KEYS, BUILD_STAGE_KEYS].map((k) => k.length), [9, 10, 3, 2, 11]);
+    assert.deepEqual([FLOW_KEYS, STAGE_KEYS, COMMAND_KEYS, HOOK_KEYS, BUILD_STAGE_KEYS].map((k) => k.length), [10, 10, 3, 2, 11]);
     for (const odd of [null, undefined, "x", 3, []]) assert.deepEqual([writtenFaults(odd), unknownKeys(odd)], [[], []]);
   });
   test("each is refused, with where it is and what is allowed there", () => {
     assert.deepEqual(unknownKeys(INVENTED), [
-      'the flow has the key "skills", which the engine does not know; a flow\'s keys are id, version, title, description, extends, stages, flowSources, hooks, pipeline',
-      'the flow has the key "beforeAccept", which the engine does not know; a flow\'s keys are id, version, title, description, extends, stages, flowSources, hooks, pipeline',
+      'the flow has the key "skills", which the engine does not know; a flow\'s keys are id, version, title, description, extends, stages, flowSources, hooks, pipeline, signoffs',
+      'the flow has the key "beforeAccept", which the engine does not know; a flow\'s keys are id, version, title, description, extends, stages, flowSources, hooks, pipeline, signoffs',
       `stage "contract" has the key "extraAsk", which the engine does not know; ${STAGE}`,
       `a check of stage "contract" has the key "title", which the engine does not know; ${COMMAND}`,
       `a beforeAccept hook of stage "contract" has the key "why", which the engine does not know; ${COMMAND}`,

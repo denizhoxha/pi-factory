@@ -17,7 +17,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statS
 import { tmpdir } from "node:os";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import { parseRef } from "./bundles.ts";
-import { BUILD_STAGE_KEYS, COMMAND_KEYS, FLOWS, FLOW_KEYS, HOOK_KEYS, INSTALLED_FLOWS, STAGE_KEYS, resolveFor, validateFlow } from "./flow.ts";
+import { BUILD_STAGE_KEYS, COMMAND_KEYS, type Flow, FLOWS, FLOW_KEYS, HOOK_KEYS, INSTALLED_FLOWS, SIGNOFF_FIELD_KEYS, SIGNOFF_KEYS, SIGNOFF_WHEN, STAGE_KEYS, cmd, resolveFor, validateFlow } from "./flow.ts";
 import { flowChanges } from "./flowview.ts";
 import { type Exec, FACTORY_VERSION, ORIGIN, PACK, TESTED, type Git, installPacks, packFaults, packHash, runGit, testPack } from "./packs.ts";
 import { CHECKS, packPrompt, promptPath } from "./planning.ts";
@@ -67,13 +67,28 @@ export function section(text: string, name: string): string[] {
 }
 const RULE_IDS = RULES.map((r) => r.id);
 /**
- * The engine's check of MAPPING.md: its three sections exist, and every Refused entry names the rule it would break
- * (R1 … R8) and the nearest allowed alternative (`instead: …`). Empty: the mapping may go to the person.
+ * Does a Covered line say that a person decides (#113)? The detector is a short list of words, on purpose: "sign-off",
+ * "sign off", "signs off", "signed off", and "approval by", "approved by", "validation by", "validated by", "accepted by"
+ * or "acceptance by" somebody. A line where that somebody is the engine, a command, a test or a model ("validated by the
+ * gate") is not a person's decision.
+ */
+const BY = "(?:approval|approved|validation|validated|accepted|acceptance) by";
+const PERSON_DECIDES = new RegExp(`\\bsign(?:s|ed|ing)?[ -]?offs?\\b|\\b${BY}\\b`, "i");
+const BY_A_MACHINE = new RegExp(`\\b${BY} (?:the |an? )?(?:engine|harness|factory|code|command|script|hook|gate|check|checks|tests?|linter|model|agent)\\b`, "gi");
+export const personDecides = (line: string) => PERSON_DECIDES.test(line.replace(BY_A_MACHINE, ""));
+/** What a Covered line says carries the step: the text after its first dash ("<their step> — <carrier>"), or "" without one. */
+export const carrierOf = (line: string) => { const m = /\s[—–-]\s+/.exec(line); return m ? line.slice(m.index + m[0].length) : ""; };
+/**
+ * The engine's check of MAPPING.md: its three sections exist, every Refused entry names the rule it would break
+ * (R1 … R8) and the nearest allowed alternative (`instead: …`), and every Covered step where a person decides is given to
+ * a sign-off, not to a stage, a session or a command (#113). Empty: the mapping may go to the person.
  */
 export function mappingFaults(text: string): string[] {
   const p: string[] = [];
   for (const s of SECTIONS) if (!new RegExp(`^##\\s+${s}\\s*$`, "im").test(text)) p.push(`MAPPING.md has no "## ${s}" section`);
   if (!p.length && !section(text, "Covered").length) p.push(`"## Covered" lists no step: the pack would change nothing`);
+  for (const e of section(text, "Covered")) if (personDecides(e) && !/\bsign-?offs?\b/i.test(carrierOf(e)))
+    p.push(`Covered: "${e.slice(0, 80)}" has a person decide, but gives the step to something else. Only a sign-off carries a person's decision: write "<their step> — sign-off <id> (planning, milestone or run)"`);
   for (const e of section(text, "Refused")) {
     const rule = (/\b(R\d+)\b/.exec(e) || [])[1];
     if (!rule || !RULE_IDS.includes(rule as any)) p.push(`Refused: "${e.slice(0, 80)}" names no rule of the factory (${RULE_IDS.join(", ")})`);
@@ -96,6 +111,48 @@ export function draftFaults(m: any, flow: any, id: string): string[] {
   if (m?.version !== ADAPT_VERSION || flow?.version !== ADAPT_VERSION) p.push(`an adapted pack starts at version ${ADAPT_VERSION} in pack.json and flow.json`);
   if (!m?.extends) p.push("the pack must extend a flow (standard@1.0.0, or a pack such as bmad@7.2.1)");
   if (!m?.selfTest && !(m?.examples || []).length) p.push("the pack needs a selfTest or examples: a pack proves itself before it is used");
+  return p;
+}
+
+/** How a name is written when it is compared: lower case, with every run of other characters as one space. */
+const plain = (t: string) => ` ${t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()} `;
+/**
+ * Everything in a resolved flow that a Covered line can name: stage ids and titles, the prompts and documents of stages,
+ * check names and what they say they check, skills, hooks, build stages, sign-offs, and the flows it extends. A command also goes by the files it
+ * names (`node tools/flow/acme/checks/licence.mjs` by `licence.mjs`), a skill by its folder.
+ */
+export function flowNames(flow: Flow): { signoffs: string[]; all: string[] } {
+  const out: unknown[] = [];
+  const command = (c: string | { run: string; about?: string }) => { const x = cmd(c); out.push(x.about, x.run, ...String(x.run).split(/\s+/).filter((w) => /[\w-]\.\w+$/.test(w)).map((w) => w.split("/").pop())); };
+  for (const s of flow.stages) {
+    out.push(s.id, s.title, s.prompt, s.produces, s.run, ...(s.skills || []), ...(s.skills || []).map((k) => k.replace(/\/SKILL\.md$/, "").split("/").pop()));
+    for (const c of s.checks) if (typeof c === "string") out.push(c); else command(c);
+    (s.beforeAccept || []).forEach(command);
+  }
+  (flow.hooks?.beforeCommit || []).forEach(command);
+  if (flow.hooks?.beforeCommit?.length) out.push("beforeCommit");
+  for (const [e, hs] of Object.entries(flow.hooks?.on || {})) { (hs || []).forEach(command); out.push(`on ${e}`); }
+  for (const b of flow.pipeline?.add || []) out.push(b.id, b.title, b.prompt, b.run, ...(b.skills || []));
+  // A step the flow leaves to a pack it extends is carried by that pack: the line names it ("the bmad@7.2.1 pack's stages").
+  for (const ref of flow.chain || []) out.push(ref, ref.split("@")[0]);
+  const signoffs = (flow.signoffs || []).flatMap((so) => [so.id, so.title]);
+  const names = (list: unknown[]) => [...new Set(list.filter((n): n is string => typeof n === "string").map(plain).filter((n) => n.length > 4))];
+  return { signoffs: names(signoffs), all: names([...out, ...signoffs]) };
+}
+/**
+ * The engine's check of the mapping against the draft (#107, #113). Every Covered line must name something the pack's
+ * resolved flow has: a line with nothing behind it promises the person a step that does not run. And a line where a
+ * person decides must name a declared sign-off, so the decision is asked for and recorded by the harness.
+ */
+export function coveredFaults(mapping: string, flow: Flow): string[] {
+  const names = flowNames(flow); const p: string[] = [];
+  for (const e of section(mapping, "Covered")) {
+    const line = plain(e); const named = (list: string[]) => list.some((n) => line.includes(n));
+    if (personDecides(e) && !named(names.signoffs))
+      p.push(`Covered: "${e.slice(0, 80)}" has a person decide, but the flow declares no sign-off that the line names. Add an entry to "signoffs" in flow.json (id, title, when, role) whose id or title is in the line. A person's decision is never an ask or agent stage, a beforeAccept hook or a command that checks a file`);
+    else if (!named(names.all))
+      p.push(`Covered: "${e.slice(0, 80)}" names nothing the pack's flow has. Give the stage, check, skill, hook, build stage or sign-off that carries it an id or title that is in the line; a step with nothing behind it belongs under "Not covered"`);
+  }
   return p;
 }
 
@@ -160,8 +217,10 @@ export const keysText = () => [
   `- a check, a beforeAccept hook or a hook written as an object: ${COMMAND_KEYS.join(", ")} (or just the command as a string)`,
   `- "hooks": ${HOOK_KEYS.join(", ")}; "pipeline": add`,
   `- a build stage (an entry of "pipeline.add"): ${BUILD_STAGE_KEYS.join(", ")}`,
-  `"stages", "checks", "skills", "beforeAccept", "hooks.beforeCommit", every "hooks.on.<event>" and "pipeline.add" are lists.`,
-  "Every step the mapping lists under Covered must be carried by one of these: a stage, a check, a skill, a hook or a build stage. There is no other place to put it.",
+  `- a sign-off (an entry of "signoffs"): ${SIGNOFF_KEYS.join(", ")}; "when" is ${SIGNOFF_WHEN.join(", ")}; a field (an entry of its "fields"): ${SIGNOFF_FIELD_KEYS.join(", ")}`,
+  `"stages", "checks", "skills", "beforeAccept", "hooks.beforeCommit", every "hooks.on.<event>", "pipeline.add", "signoffs" and a sign-off's "fields" and "only" are lists.`,
+  "Every step the mapping lists under Covered must be carried by one of these: a stage, a check, a skill, a hook, a build stage or a sign-off. There is no other place to put it, and the engine checks that each Covered line names the id or title of what carries it.",
+  "A step where a person decides (a security review, a product owner's validation, a QA sign-off) is a sign-off and nothing else: the window asks that person and the harness records the answer. Never an ask or agent stage, a beforeAccept hook or a command that looks for a file.",
 ].join("\n");
 const sourcesText = (s: AdaptState) => s.sources.map((x) => `- ${x.file} (from ${x.link})`).join("\n");
 const faultsText = (f: string[]) => (f.length ? `\n\nYour last answer was refused by the engine. Fix exactly this:\n- ${f.join("\n- ")}\n` : "");
@@ -253,6 +312,9 @@ export async function validateDraft(root: string, id: string, exec: Exec, git: G
     const skill = (p: string) => existsSync(join(scratch, p.endsWith(".md") ? p : join(p, "SKILL.md")));
     const refused = validateFlow(flow, Object.keys(CHECKS), (f) => existsSync(promptPath(f, scratch, flow.chain)), skill);
     if (refused.length) return { faults: refused };
+    // The mapping is what the person approves the pack by: each Covered line must be carried by the flow (#107, #113).
+    const loose = existsSync(join(root, MAPPING)) ? coveredFaults(readFileSync(join(root, MAPPING), "utf8"), flow) : [];
+    if (loose.length) return { faults: loose };
     const tested = await testPack(scratch, id, exec);
     if (tested.length) return { faults: tested };
     const where = { projectPrompt: () => false, about: (c: string) => CHECKS[c].about, packPrompt: (f: string) => { const p = packPrompt(scratch, f, flow.chain); return p ? p.slice(scratch.length + 1) : ""; } };
