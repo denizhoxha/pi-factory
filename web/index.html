@@ -561,7 +561,9 @@ function adaptBox() {
   // The decision comes first, the reasons under it: the button is in view however long the mapping is (#91).
   const ask = A.step === 'approve' ? `<div class="row" style="margin:6px 0 2px"><button class="primary" id="bAdaptApprove" data-adapt="approve">Approve and pin ${esc(A.ref)}</button><span class="note" style="margin:0;flex:1;min-width:200px">✓ The flow keeps every rule and the pack's self-test passed. Approving copies it to <code>tools/flow/${esc(A.id)}/</code>; planning with it then calls no model to decide the flow. What it covers and changes is below.</span></div>` : '';
   const tail = A.step === 'pinned' ? `<p class="note" style="margin:6px 0 0">Plan with it: <code>/factory new --flow ${esc(A.ref)} &lt;idea&gt;</code>, or <code>"extends": "${esc(A.ref)}"</code> in <code>factory/flow.json</code>.</p>` : '';
-  return `<div class="now-box ${A.step === 'approve' || A.faults.length ? 'you' : ''}" id="adaptBox">${head}${ask}${faults}${mapping}${tail}</div>`;
+  // What each source was read as, and how much (#108): "repository, 214 files", "web page, 12 kB of text".
+  const read = list('Read', (A.sources || []).map((x) => `${esc(x.link)}${x.read ? `: ${esc(x.read)}` : ''}`));
+  return `<div class="now-box ${A.step === 'approve' || A.faults.length ? 'you' : ''}" id="adaptBox">${head}${ask}${faults}${read}${mapping}${tail}</div>`;
 }
 function wireAdapt() {
   // The box is drawn twice, in the left panel and on the Start tab: every copy of a button is wired, not the first in the page (#91).
