@@ -471,17 +471,18 @@ export default async function (pi: any) {
     return { files, text, view };
   }
   /**
-   * A change to the plan made by the human in the window (limits, pipeline). The click is the approval: only this change is written,
-   * a change that would make the plan invalid is refused, and the lock on plan.json is renewed for exactly this change.
-   * The model has no way to call this.
+   * A change to the plan made by the human in the window (limits, pipeline). Only this change is written, and a change that
+   * would make the plan invalid is refused. For the pipeline the click is the approval: the lock on plan.json is renewed for
+   * exactly this change. For the limits (`renew` false, #123) it is not: the plan then differs from what was approved, and
+   * the person approves it as a new revision, with the change shown as a diff. The model has no way to call this.
    */
-  function humanPlanChange(what: string, change: (pj: any) => void, detail: any = {}): string[] {
+  function humanPlanChange(what: string, change: (pj: any) => void, detail: any = {}, renew = true): string[] {
     const wasOk = checkApprovals().ok; const raw = readFileSync(abs(PLAN), "utf8"); const before = new Set(validatePlan(root));
     const pj = JSON.parse(raw); change(pj); writeFileSync(abs(PLAN), JSON.stringify(pj, null, 2) + "\n");
     const faults = validatePlan(root).filter((f) => !before.has(f));
     if (faults.length) { writeFileSync(abs(PLAN), raw); loadPlanOnly(); return faults; }
     loadPlanOnly();
-    if (wasOk) { const a = readApprovals(); a.files = { ...(a.files || {}), [PLAN]: hashFile(PLAN) }; writeFileSync(abs(APPROVALS), JSON.stringify(a, null, 1) + "\n");
+    if (wasOk && renew) { const a = readApprovals(); a.files = { ...(a.files || {}), [PLAN]: hashFile(PLAN) }; writeFileSync(abs(APPROVALS), JSON.stringify(a, null, 1) + "\n");
       try { mkdirSync(dirname(abs(join(APPROVED_COPY, PLAN))), { recursive: true }); cpSync(abs(PLAN), abs(join(APPROVED_COPY, PLAN))); } catch { /* no copy yet */ } }
     if (planning?.accepted?.[PLAN]) { planning.accepted[PLAN] = hashFile(PLAN); try { cpSync(abs(PLAN), abs(join(ACCEPTED, PLAN))); } catch { /* no copy */ } savePlanning(); }
     log(what, { by: "human", ...detail });
@@ -551,6 +552,8 @@ export default async function (pi: any) {
     log("evidence-archived", { to: dest, of: old });
   }
   function doApprove(): number {
+    // What is approved is what is on disk now, and it is what runs (#123): the plan is read again before it is hashed.
+    loadPlanOnly();
     const docs = flowDocs(); const files = approvedHashes(docs); archiveEvidence();
     writeFileSync(abs(APPROVALS), JSON.stringify({ by: "human", at: new Date().toISOString(), files, ...(docs.length ? { docs } : {}), approaches: readApprovals().approaches || {} }, null, 1) + "\n");
     if (planning?.active) { planning.active = false; planning.stage = "approve"; savePlanning(); }
@@ -561,6 +564,9 @@ export default async function (pi: any) {
   }
   async function doRun(ctx: any) {
     if (holdsSelf(root, SELF)) return ctx.ui.notify(SELF_REFUSAL, "error");
+    // A run uses the plan that is on disk and approved (#123): it is read again here, and the hashes below refuse a file that
+    // is not the approved one. So the plan in memory, the file and the approval are the same thing when the run starts.
+    if (!running && !scanning) loadPlanOnly();
     const lock = checkApprovals();
     if (!lock.ok) return ctx.ui.notify(`factory: cannot run. approvals: ${lock.problems.join("; ")}`, "error");
     if (running || scanning) return ctx.ui.notify("factory: a run is already active (use /factory stop first)", "warning");
@@ -618,9 +624,12 @@ export default async function (pi: any) {
     win.on("closed", () => { clearInterval(winTimer); win = null; metricsWatch = ""; });
     win.on("message", async (msg: any) => {
       try {
+        // The plan on disk is the plan (#123): a person may have edited the file since it was read. Every message from the window
+        // reads it again first. Not during a run: that plan is the approved one, and its lock stops the run when the file changes.
+        if (!running && !scanning) loadPlanOnly();
         if (!plan && ["approve", "run", "scan", "gate", "diff", "approval", "approve-approach", "command"].includes(msg.type)) { pushState({ done: true, approval: { files: [], text: "" } }); return; }
         if (msg.type === "approve") { const no = approveRefusal(); if (no) { ctx.ui.notify(no, "error"); return; } if (!running && !liveState().elsewhere) doApprove(); pushState({ approval: await approvalDiff() }); }
-        else if (msg.type === "run") await doRun(ctx);
+        else if (msg.type === "run") { await doRun(ctx); pushState(); }
         else if (msg.type === "stop") stop(ctx, "stopped by the human");
         else if (msg.type === "scan") { for (const m of plan!.milestones) { const r = await gate(m); log("gate", { milestone: m.id, pass: r.pass, ms: r.ms, by: "harness-scan", out: tail(r.output, 30) }); } pushState({ done: true }); }
         else if (msg.type === "gate") { const m = plan!.milestones.find((x) => x.id === msg.id)!; const r = await gate(m); log("gate", { milestone: m.id, pass: r.pass, ms: r.ms, by: "harness-scan", out: tail(r.output, 30) }); pushState({ gate: { id: m.id, out: r.output } }); }
@@ -683,18 +692,21 @@ export default async function (pi: any) {
         else if (msg.type === "file-history") { recordMetrics(ctx); pushState({ fileHistory: { path: msg.path, rows: fileHistory(root, msg.path) } }); }
         else if (msg.type === "doc") pushState({ doc: { path: msg.path, text: readDoc(root, msg.path) } });
         else if (msg.type === "limits-set") {
-          // Limits are money and time, so they are the human's to set, at any time, from the window. The click is the approval:
-          // only these numbers change in the plan, and the lock on plan.json is renewed for exactly that change.
+          // Limits are money and time, so they are the human's to set, from the window (#123). Only these numbers change in the
+          // plan. The harness writes the file; the approval is not renewed, so the change is approved as a new revision.
           if (running || !plan) ctx.ui.notify("factory: stop the run before changing its limits", "warning");
           else {
-            const num = (v: any, lo: number, hi: number) => (v === null || v === "" || v === undefined ? undefined : Math.max(lo, Math.min(hi, Math.round(Number(v)))));
-            const cap = num(msg.cap, 0, 20_000_000), tokens = num(msg.tokens, 1000, 5_000_000), minutes = num(msg.minutes, 1, 600);
-            const was = { cap: plan.cap?.runTokens || 0, tokens: plan.budget?.tokens || 0, minutes: plan.budget?.minutes || 0 };
-            const faults = humanPlanChange("limits", (pj) => {
+            const num = (v: any, lo: number, hi: number) => (v === null || v === "" || v === undefined || !Number.isFinite(Number(v)) ? undefined : Math.max(lo, Math.min(hi, Math.round(Number(v)))));
+            const cap = num(msg.cap, 0, 20_000_000), tokens = num(msg.tokens, 1000, 5_000_000), minutes = num(msg.minutes, 1, 600), turns = num(msg.turns, 1, 1000);
+            const was = { cap: plan.cap?.runTokens || 0, tokens: plan.budget?.tokens || 0, minutes: plan.budget?.minutes || 0, turns: plan.budget?.turns || 0 };
+            const after = { cap: cap ?? was.cap, tokens: tokens ?? was.tokens, minutes: minutes ?? was.minutes, turns: turns ?? was.turns };
+            const approved = checkApprovals().ok;
+            const faults = JSON.stringify(after) === JSON.stringify(was) ? [] : humanPlanChange("limits", (pj) => {
               if (cap !== undefined) { if (cap === 0) delete pj.cap; else pj.cap = { ...(pj.cap || {}), runTokens: cap }; }
-              pj.budget = { ...(pj.budget || {}), ...(tokens !== undefined ? { tokens } : {}), ...(minutes !== undefined ? { minutes } : {}) };
-            }, { before: was, after: { cap: cap ?? was.cap, tokens: tokens ?? was.tokens, minutes: minutes ?? was.minutes } });
+              pj.budget = { ...(pj.budget || {}), ...(tokens !== undefined ? { tokens } : {}), ...(minutes !== undefined ? { minutes } : {}), ...(turns !== undefined ? { turns } : {}) };
+            }, { before: was, after, ...(approved ? { needsApproval: true } : {}) }, false);
             if (faults.length) ctx.ui.notify(`factory: these limits were not saved:\n- ${faults.join("\n- ")}`, "warning");
+            else if (approved && !checkApprovals().ok) ctx.ui.notify(`factory: the limits are saved in ${PLAN}. The plan now differs from what you approved: approve it as a new revision (Approval tab, or /factory approve), then Run`, "info");
           }
           pushState({ done: true });
         }

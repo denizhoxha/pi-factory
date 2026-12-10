@@ -1240,7 +1240,7 @@ function renderViewNow() {
     // Its own place, like Prompts: how every milestone is taken from built to delivered, and what a build may spend. Not tied to one milestone.
     v.innerHTML = S.hasPlan ? `<p class="note" style="margin:0 0 10px">This applies to the whole project, to every milestone alike. It is stored in the plan (<code>factory/plan.json</code>) and approved with it.</p>
       <div class="bcard">${pipelineHtml()}</div>
-      <p class="note">What a build may spend (token cap, budgets, time) is not part of the pipeline. It is in the plan: <a class="open" data-planctl="limits">Documents → Plan → Limits</a>.</p>` : '<p class="note">There is no plan yet. The pipeline is written with the plan.</p>';
+      <div class="bcard" id="limitsCard" style="margin-top:10px">${limitsHtml()}</div>` : '<p class="note">There is no plan yet. The pipeline is written with the plan.</p>';
     return;
   }
   if (tab === 'prompts') {
@@ -1460,8 +1460,7 @@ function renderViewNow() {
         ${isTest ? `<button id="bExplain" ${S.working ? 'disabled' : ''} title="pi explains in Chat, test by test, what this file checks and what it misses. It changes nothing.">Explain this file</button>` : ''}
         <button id="bDocR">Refresh</button></div>
       ${(cache['fh:' + docPath] || []).length ? `<div class="note" style="margin:0 0 8px"><b>Changed by</b> ${cache['fh:' + docPath].map((x) => `<a class="open" data-sess="${esc(x.id)}" data-ms="${esc(x.milestone)}" title="${esc([x.role, x.verdict, x.commit_sha ? 'commit ' + x.commit_sha : '', 'revision ' + x.revision].filter(Boolean).join(' · '))}">${esc([x.milestone, x.step || x.stage].filter(Boolean).join('/') || x.role)}${x.off_plan ? ' (off plan)' : ''}</a>`).join(' → ')} <span style="opacity:.7">· the sessions whose commits changed this file, oldest first</span></div>` : ''}
-      ${docPath === 'factory/plan.json' && S.hasPlan ? (cache.showLimits ? `<div class="bcard" style="margin:0 0 8px">${limitsHtml()}<div class="row" style="margin:6px 0 0"><a class="open" id="limClose">Close</a></div></div>`
-        : `<div class="note" style="margin:0 0 8px"><b>Limits</b> ${limitsLine()} · <a class="open" data-planctl="limits">Change…</a></div>`) : ''}
+      ${docPath === 'factory/plan.json' && S.hasPlan ? `<div class="note" style="margin:0 0 8px"><b>Limits</b> ${limitsLine()} · <a class="open" data-planctl="limits">Change…</a></div>` : ''}
       ${apOf(docPath) && !apOf(docPath).approved ? `<div class="now-box you" style="margin:0 0 8px"><b>This approach waits for your approval</b>No worker starts on ${esc(apOf(docPath).id)} before you approve it.
           ${(apOf(docPath).departs || []).length ? `<div style="margin-top:6px;color:var(--amber)"><b>It departs from the contract:</b><ul style="margin:2px 0 0">${apOf(docPath).departs.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
           <div class="row" style="margin:8px 0 0"><button class="primary" id="bDocApOk" ${S.running ? 'disabled' : ''}>Approve and build</button><button id="bDocApBack">Send back… (on the Build tab)</button></div></div>`
@@ -1481,7 +1480,6 @@ function renderViewNow() {
     }
     if (cache.flash && Date.now() < cache.flash.until) { const f = document.querySelector(`[data-msid="${cache.flash.id}"]`); if (f) f.closest('.blk').classList.add('flash'); }
     document.querySelectorAll('[data-sess]').forEach((a) => (a.onclick = () => { cache.bm = a.dataset.ms; cache.bmUser = true; cache.bs = 's:' + a.dataset.sess; cache.bsUser = true; tab = 'build'; render(); }));
-    if ($('limClose')) $('limClose').onclick = () => { cache.showLimits = false; cache.lim = null; render(); };
     if ($('bDocApOk')) $('bDocApOk').onclick = () => { send({ type: 'approve-approach', id: apOf(docPath).id }); tab = 'build'; render(); };
     if ($('bDocApBack')) $('bDocApBack').onclick = () => { cache.redoAp = apOf(docPath).id; tab = 'build'; render(); };
     if ($('bAccDiff')) { $('bAccDiff').onclick = () => { if (cache.accDiff && cache.accDiff.path === docPath) { cache.accDiff = null; renderView(); } else send({ type: 'accepted-diff', path: docPath }); }; $('bAccOk').onclick = () => { cache.accDiff = null; send({ type: 'accept-again', path: docPath }); }; }
@@ -1552,7 +1550,7 @@ function renderViewNow() {
           Click a document's name to read it first.</div>`
       : `<div class="now-box you"><b>Revision ${(S.revision || 1) + 1}: changed since revision ${S.revision || 1}, which you approved</b>A run cannot start until you approve this revision. The exact lines are below.<ul>${S.approvals.problems.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>`;
     const how = `<div class="bcard" style="margin-top:10px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px"><span class="note" style="margin:0">Pipeline</span><span>${pipelineLine()}</span>
-      <span class="note" style="margin:0">Limits</span><span>${limitsLine()}</span>${flowLine()}<span></span><span><a class="open" data-planctl="pipeline">Pipeline tab →</a> · <a class="open" data-planctl="limits">Limits in the plan →</a></span></div>`;
+      <span class="note" style="margin:0">Limits</span><span>${limitsLine()}</span>${flowLine()}<span></span><span><a class="open" data-planctl="pipeline">Pipeline tab: stages and limits →</a></span></div>`;
     // The flow's planning sign-offs (#113) come before the approval: each is a card here, and the answers given are listed.
     const soDue = SO().filter((x) => x.when === 'planning'), soGiven = ((S.signoffs && S.signoffs.given) || []).filter((x) => x.when === 'planning');
     const soHtml = soDue.map(signoffCard).join('') + (soGiven.length ? `<div class="bcard"><span class="note" style="margin:0">Sign-offs on record</span>${soGiven.map((x) => `<div><span class="pill ${x.decision === 'approve' ? 'green' : 'red'}">${esc(x.title)}</span> ${esc(x.line)}</div>`).join('')}</div>` : '');
@@ -1691,7 +1689,7 @@ const stageWhat = (x) => {
 };
 const pipelineLine = () => ['Build', 'Gate', ...(S.pipeline || []).map((x) => (x.blocking === false ? `${esc(bareTitle(x.title))} <span class="note" style="margin:0">(advisory)</span>` : esc(x.title))), 'Commit'].map((t) => `<b>${t}</b>`).join(' <span style="opacity:.5">→</span> ');
 const limitsLine = () => { const b = S.budget || {}, cap = S.build ? S.build.totals.planCap : (S.spent || {}).cap;
-  return `${cap ? fmtTok(cap) + ' tokens for the whole build' : '<span class="warn">no cap on the whole build</span>'} · ${b.tokens ? fmtTok(b.tokens) + ' per milestone' : 'no milestone budget'} · ${b.minutes || '?'} min per worker`; };
+  return `${cap ? fmtTok(cap) + ' tokens for the whole build' : '<span class="warn">no cap on the whole build</span>'} · ${b.tokens ? fmtTok(b.tokens) + ' per milestone' : 'no milestone budget'} · ${b.minutes || '?'} min per worker${b.turns ? ` · ${b.turns} turns` : ''}`; };
 // ---------- Flow graph: hand-written SVG of what a run does, drawn from flowPreview() and, during a run, from the Build data ----------
 // Every state has a glyph and a word as well as a colour. Every arrow kind and every loop is named on the screen.
 const GSTATE = { none: ['·', 'not started'], run: ['▶', 'running'], pass: ['✓', 'passed'], fail: ['✗', 'failed'], back: ['↺', 'sent back'], wait: ['⏸', 'waiting for you'],
@@ -1962,28 +1960,36 @@ function pipelineHtml() {
 }
 function limitsHtml() {
   const bu = S.budget || {}, T = S.build ? S.build.totals : { planCap: (S.spent || {}).cap || 0, capUsed: 0 }, can = !S.running;
-  const opt = (cur, list, fmt) => [...new Set([...list, cur])].sort((a, b) => a - b).map((x) => `<option value="${x}" ${x === cur ? 'selected' : ''}>${fmt(x)}</option>`).join('');
-  const sel = (id, label, help, cur, list, fmt) => `<tr><td style="white-space:nowrap"><b>${label}</b></td><td><select id="${id}" data-lim="${id}" ${can ? '' : 'disabled'}>${opt((cache.lim || {})[id] ?? cur, [...list, cur], fmt)}</select></td><td class="note" style="white-space:normal">${help}</td></tr>`;
-  const dirty = cache.lim && Object.keys(cache.lim).length;
-  return `<div class="row" style="margin:0 0 6px"><b style="font-size:14px">Limits</b><span class="note" style="margin:0">What a build may spend before it stops and asks you. Part of the plan; yours to set at any time. The model cannot change them.</span></div>
+  const cur = { lCap: T.planCap || 0, lTok: bu.tokens || 0, lMin: bu.minutes || 0, lTurns: bu.turns || 0 };
+  const row = (id, label, unit, step, help) => `<tr><td style="white-space:nowrap"><b>${label}</b></td><td style="white-space:nowrap"><input type="number" id="${id}" data-lim="${id}" min="0" step="${step}" value="${(cache.lim || {})[id] ?? cur[id]}" ${can ? '' : 'disabled'} style="width:110px"> ${unit}</td><td class="note" style="white-space:normal">${help}</td></tr>`;
+  const dirty = cache.lim && Object.keys(cache.lim).some((k) => Number(cache.lim[k]) !== cur[k]);
+  const open = S.hasPlan && S.approvals && !S.approvals.ok && !(S.planning && S.planning.active);
+  return `<div class="row" style="margin:0 0 6px"><b style="font-size:14px">Limits</b><span class="note" style="margin:0">What a build may spend before it stops and asks you. Part of the plan. You set them here; the model cannot.</span></div>
     <table>
-      ${sel('lCap', 'Whole build', `Output tokens for all work under one approved revision. At the cap the build stops and asks you.${T.capUsed ? ` Used so far: ${fmtTok(T.capUsed)}.` : ''}`, T.planCap || 0, [0, 150000, 300000, 600000, 1000000, 2000000], (x) => (x ? fmtTok(x) + ' tokens' : 'no cap'))}
-      ${sel('lTok', 'One milestone', 'Output tokens before the harness checks the gate and steers; twice over and still red stops the build.', bu.tokens || 40000, [20000, 40000, 80000, 160000, 320000], (x) => fmtTok(x) + ' tokens')}
-      ${sel('lMin', 'One worker', 'Minutes a single worker session may run before it is stopped.', bu.minutes || 20, [10, 20, 40, 60, 120], (x) => x + ' min')}
+      ${row('lTok', 'One milestone', 'tokens', 10000, 'Output tokens of a milestone, all its sessions together, before the harness checks the gate and steers.')}
+      ${row('lCap', 'Whole build', 'tokens', 50000, `Output tokens for all work under one approved revision. At the cap the build stops and asks you.${T.capUsed ? ` Used so far: ${fmtTok(T.capUsed)}.` : ''}`)}
+      ${row('lMin', 'One worker', 'minutes', 5, 'How long a single worker session may run before it is stopped.')}
+      ${row('lTurns', 'Turns', 'turns', 5, 'Model turns of the main session on one milestone before the harness checks the gate.')}
     </table>
-    <div class="row" style="margin:8px 0 0"><button class="${dirty ? 'primary' : ''}" id="lSave" ${can ? '' : 'disabled title="Stop the run first"'}>Save limits</button><span class="note" style="margin:0">${dirty ? 'Not saved yet.' : 'The starting values (300k, 40k, 20 min) are the factory’s defaults for every new plan.'}</span></div>`;
+    <div class="row" style="margin:8px 0 0"><button class="${dirty ? 'primary' : ''}" id="lSave" ${can ? '' : 'disabled title="Stop the run first"'}>Save limits</button><span class="note" style="margin:0">${dirty ? 'Not saved yet.' : 'Saving writes the numbers into the plan. A plan you approved then needs your approval again, as a new revision.'}</span></div>
+    ${open ? '<p class="warn" style="margin:6px 0 0">The plan differs from what you approved. <a class="open" data-planctl="approval">Approve the new revision →</a></p>' : ''}`;
+}
+/** The Limits form's numbers go to the harness, which writes them into factory/plan.json (#123). An empty field is left as it is. */
+function saveLimits() {
+  const g = (id) => { const el = document.getElementById(id); return el && String(el.value).trim() !== '' ? Number(el.value) : ''; };
+  send({ type: 'limits-set', cap: g('lCap'), tokens: g('lTok'), minutes: g('lMin'), turns: g('lTurns') }); cache.lim = null;
 }
 const setPipe = (p2) => { cache.planFault = ''; send({ type: 'pipeline-set', pipeline: p2 }); };
 document.addEventListener('click', (ev) => {
   const t = ev.target.closest && ev.target.closest('[data-planctl],[data-pdel],[data-pblock],[data-padd],[data-pmove],#lSave'); if (!t) return;
   const P = S.pipeline || [];
-  if (t.dataset.planctl === 'limits') { cache.showLimits = true; tab = 'docs'; render(); openDoc('factory/plan.json'); }
+  if (t.dataset.planctl === 'approval') { tab = 'approval'; render(); ask('approval'); }
   else if (t.dataset.planctl) { tab = 'pipeline'; render(); }
   else if (t.dataset.pdel !== undefined) setPipe(P.filter((_, i) => i !== +t.dataset.pdel));
   else if (t.dataset.pblock !== undefined) setPipe(P.map((x, i) => (i === +t.dataset.pblock ? { ...x, blocking: x.blocking === false } : x)));
   else if (t.dataset.padd) setPipe([...P, (S.stageTemplates || []).find((x) => x.id === t.dataset.padd)]);
   else if (t.dataset.pmove !== undefined) { const i = +t.dataset.pmove, j = i + +t.dataset.d, q = P.slice(); if (j >= 0 && j < q.length) { [q[i], q[j]] = [q[j], q[i]]; setPipe(q); } }
-  else if (t.id === 'lSave' && !t.disabled) { const g = (id) => Number(document.getElementById(id).value); send({ type: 'limits-set', cap: g('lCap'), tokens: g('lTok'), minutes: g('lMin') }); cache.lim = null; cache.showLimits = false; setTimeout(() => send({ type: 'doc', path: 'factory/plan.json' }), 400); render(); }
+  else if (t.id === 'lSave' && !t.disabled) { saveLimits(); render(); }
 });
 document.addEventListener('click', (ev) => { const t = ev.target.closest && ev.target.closest('[data-prompt]'); if (!t) return; cache.pfile = t.dataset.prompt; tab = 'prompts'; send({ type: 'prompts' }); render(); });
 document.addEventListener('change', (ev) => {

@@ -64,7 +64,7 @@ test("the window, with a plan: the diff, the approval view, a stage's evidence, 
     await win.msg({ type: "limits-set", cap: 250000, tokens: 50000, minutes: "" });
     const p = JSON.parse(read(dir, "factory/plan.json"));
     assert.deepEqual([p.cap.runTokens, p.budget.tokens, p.budget.minutes, win.pushed().at(-1).done], [250000, 50000, 10, true]);
-    assert.deepEqual(events(dir, "limits").map((e) => [e.by, e.after]), [["human", { cap: 250000, tokens: 50000, minutes: 10 }]]);
+    assert.deepEqual(events(dir, "limits").map((e) => [e.by, e.after]), [["human", { cap: 250000, tokens: 50000, minutes: 10, turns: 50 }]]);
     await win.msg({ type: "pipeline-set", pipeline: [{ title: "no id" }] });
     assert.equal(win.pushed().at(-1).planFault, "That is not a valid pipeline.");
     await win.msg({ type: "pipeline-set", pipeline: [{ id: "review", title: "Review", kind: "agent", prompt: "review.md", blocking: false, rounds: 9 }] });
