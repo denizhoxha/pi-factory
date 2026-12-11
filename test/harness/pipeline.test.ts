@@ -77,3 +77,21 @@ test("the token cap stops the workers before the gate", async () => {
   assert.match(events(dir, "stop").at(-1).reason, /reached its cap of 60 output tokens/);
   assert.equal(events(dir, "stop").at(-1).kind, "token cap", "#127: the stop says its kind where it is raised");
 });
+
+test("#127 a fixer that Stop ended is not gated and merged: its half-made fix is dropped with its worktree", async () => {
+  const dir = makeProject(plan({ pipeline: [review({ fixCycles: 2, rounds: 1 })] }));
+  useFakeWorker([...workersOk,
+    { match: "^You are the reviewer", text: "MUST-FIX: a.js has no error handling" },
+    { match: "^You fix findings", write: { "a.js": "A\n\n" }, text: "", sleepMs: 20_000, onTerm: 0 },   // the gate would still be green with it
+  ], dir);
+  const f = await loadHarness(); const c = f.ctx(dir);
+  await f.factory("approve", f.ctx(dir, { hasUI: true }));
+  const going = f.factory("run", c);
+  const half = join(dir, ".worktrees/m1-fix-review-1/a.js");
+  while (!(existsSync(half) && readFileSync(half, "utf8") === "A\n\n")) await new Promise((r) => setTimeout(r, 20));
+  await f.factory("stop", c); await going;
+  assert.deepEqual(events(dir, "fix").map((e) => [e.merged, e.why]), [[false, "the run was stopped"]]);
+  assert.equal(readFileSync(join(dir, "a.js"), "utf8"), "A\n", "the fix did not reach the run's branch");
+  assert.equal(existsSync(join(dir, ".worktrees/m1-fix-review-1")), false);
+  assert.equal(events(dir, "delivered").length, 0);
+});

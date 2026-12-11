@@ -1798,6 +1798,8 @@ export default async function (pi: any) {
     log("off-plan-reverted", { branch: wt.branch, paths: off });
     return off;
   }
+  /** Throw a worker's worktree away with what is in it: nothing of it reaches the run's branch. */
+  const dropWorktree = (wt: Worktree) => serial(async () => { await git(["worktree", "remove", "--force", wt.dir]); await git(["branch", "-D", wt.branch]); });
   let mergeChain: Promise<unknown> = Promise.resolve();
   /** Commit what the worker wrote in its worktree and merge it into the run's branch. Merges run one at a time. */
   function mergeWorktree(wt: Worktree, msg: string, allowed: string[], into = root): Promise<{ ok: boolean; commit: string; offPlan: string[]; changed: string[] }> {
@@ -1875,13 +1877,15 @@ export default async function (pi: any) {
     const r = await slots.run(() => runPi(prompt, files.length ? { PI_FACTORY_WORKER_FILES: JSON.stringify(files) } : {}, `${m.id}/fix-${st.id}`, plan!.budget?.minutes ?? 20, wt?.dir || pl.dir,
       { role: "fixer", milestone: m.id, stage: st.id, step: `fix ${cycle}`, files, worktree: wt?.dir, branch: wt?.branch }));
     tokensOut += r.tokensOut; sessionBudget(m.id);
+    // A fixer the run's stop ended is treated as a stopped worker (#127): its half-made fix is dropped, not gated and merged.
+    if (wt && r.end === "stopped" && !running) { await dropWorktree(wt); r.rec.verdict = "interrupted"; saveRec(root, r.rec); log("fix", { milestone: m.id, stage: st.id, cycle, merged: false, session: r.rec.id, why: "the run was stopped" }); return { merged: false, text: r.text, why: "the run was stopped" }; }
     if (wt) await dropOffList(wt, files);   // the gate judges only what can be merged
     const g = await pi.exec("bash", ["-c", m.gate], { cwd: wt?.dir || pl.dir, timeout: 600_000 });
     const gateOut = tail(`${g.stdout || ""}${g.stderr || ""}`.trim(), 20);
     let merged = g.code === 0, why = "";
     if (wt) {
       if (merged) { const mr = await mergeWorktree(wt, `${rv()}${m.id}: fix ${st.title} findings (${cycle})`, files.length ? files : [], pl.dir); merged = mr.ok; r.rec.commit = mr.commit; r.rec.changed = mr.ok ? mr.changed : []; r.rec.offPlan = files.length ? mr.offPlan : []; if (!mr.ok) why = "the fix could not be merged"; }
-      else { why = gateOut; await git(["worktree", "remove", "--force", wt.dir]); await git(["branch", "-D", wt.branch]); }
+      else { why = gateOut; await dropWorktree(wt); }
     } else if (!merged) why = gateOut;
     r.rec.verdict = r.end === "model-error" ? "model error" : !merged ? "rejected: gate red" : /BLOCKED:/.test(r.text) ? "blocked" : /DEVIATION:/.test(r.text) ? "deviation" : "done"; saveRec(root, r.rec);
     log("fix", { milestone: m.id, stage: st.id, cycle, merged, session: r.rec.id, ...(merged ? {} : { why: why.slice(0, 300) }) });
@@ -2291,10 +2295,15 @@ export default async function (pi: any) {
     const wt = await makeWorktree(`${m.id}-${st.id}${round ? `-r${round}` : ""}`.toLowerCase().replace(/[^a-z0-9-]/g, "-"), pl.dir);
     const r = await runPi(prompt, { PI_FACTORY_WORKER_FILES: JSON.stringify(st.files) }, `${m.id}/${st.id}`, plan!.budget?.minutes ?? 20, wt?.dir || pl.dir,
       { role: "worker", milestone: m.id, stage: "build", step: st.id, rework: round, files: st.files, worktree: wt?.dir, branch: wt?.branch, tokenCap: plan!.light ? plan!.budget?.tokens : undefined });
-    const merged = wt ? await mergeWorktree(wt, `${rv()}${m.id}/${st.id}: ${st.goal}`.slice(0, 120), st.files, pl.dir) : { ok: true, commit: "", offPlan: [] as string[], changed: [] as string[] };
+    // A worker that Stop (or pi closing) ended did not finish its step (#127): what it wrote so far is dropped with its worktree
+    // and never merged. The steps that finished before the stop are merged already and stay; the next Run builds this step
+    // again on them. A worker ended by an early green gate is another case: the run goes on, and its work is merged as before.
+    const cut = r.end === "stopped" && !running;
+    if (cut && wt) await dropWorktree(wt);
+    const merged = wt && !cut ? await mergeWorktree(wt, `${rv()}${m.id}/${st.id}: ${st.goal}`.slice(0, 120), st.files, pl.dir) : { ok: true, commit: "", offPlan: [] as string[], changed: [] as string[] };
     const stoppedGreen = r.code !== 0 && !!gateWatches.get(m.id)?.pass;
     // "done" is something the worker has to say or the gate has to show. A worker that ended without a report did not finish.
-    const verdict = r.end === "model-error" ? "model error" : r.rec.verdict === "over budget" ? "over budget" : (r.rec.verdict === "thinking loop" || r.rec.verdict === "hung") && !stoppedGreen ? r.rec.verdict : r.rec.verdict === "timed out" && !stoppedGreen ? "timed out" : !merged.ok ? "merge-conflict" : /BLOCKED:/.test(r.text) ? "blocked" : /DEVIATION:/.test(r.text) ? "deviation"
+    const verdict = r.end === "model-error" ? "model error" : cut ? "interrupted" : r.rec.verdict === "over budget" ? "over budget" : (r.rec.verdict === "thinking loop" || r.rec.verdict === "hung") && !stoppedGreen ? r.rec.verdict : r.rec.verdict === "timed out" && !stoppedGreen ? "timed out" : !merged.ok ? "merge-conflict" : /BLOCKED:/.test(r.text) ? "blocked" : /DEVIATION:/.test(r.text) ? "deviation"
       : stoppedGreen || (r.code === 0 && /\bDONE\b/.test(r.text)) ? "done" : r.code === 0 ? "no report" : "failed";
     tokensOut += r.tokensOut; sessionBudget(m.id); verdicts.set(`${m.id}/${st.id}`, verdict); lastGuard.set(`${m.id}/${st.id}`, r.rec.guard && verdict === r.rec.verdict ? r.rec.guard : verdict === "timed out" || verdict === "no report" ? `it ${verdict === "timed out" ? "ran out of time" : "ended"} without changing its files` : "");
     r.rec.verdict = verdict; r.rec.commit = merged.commit; r.rec.offPlan = merged.offPlan; r.rec.changed = merged.ok ? merged.changed : []; saveRec(root, r.rec);

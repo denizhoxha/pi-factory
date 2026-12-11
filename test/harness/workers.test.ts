@@ -117,3 +117,31 @@ for (const graph of [false, true]) {
     assert.equal(existsSync(join(dir, "factory/.run.lock")), false);
   });
 }
+
+test("#127 a worker that Stop ended leaves nothing behind: its worktree is dropped, finished steps stay, the next Run builds the step again", async () => {
+  const dir = makeProject();
+  const w = useFakeWorker([
+    { match: "^Step M1/a:", write: { "a.js": "A\n" }, text: "DONE" },
+    { match: "^Step M1/b:", times: 1, write: { "b.js": "half\n" }, text: "", sleepMs: 20_000, onTerm: 0 },   // pi exits with 0 when it is terminated
+    { match: "^Step M1/b:", write: { "b.js": "B\n" }, text: "DONE" },
+  ], dir);
+  const f = await loadHarness(); const c = f.ctx(dir);
+  await f.factory("approve", f.ctx(dir, { hasUI: true }));
+  const first = f.factory("run", c);
+  const half = join(dir, ".worktrees/m1-b/b.js");
+  while (!(events(dir, "worker").length === 1 && existsSync(half))) await new Promise((r) => setTimeout(r, 20));
+  await f.factory("stop", c); await first;
+  assert.deepEqual(events(dir, "worker").map((e) => [e.step, e.verdict]), [["a", "done"], ["b", "interrupted"]]);
+  assert.equal(existsSync(join(dir, "b.js")), false, "the half-written file did not reach the run's branch");
+  assert.equal(existsSync(join(dir, ".worktrees/m1-b")), false, "its worktree is gone");
+  const log = async () => (await run("git", ["log", "--format=%s", "factory/demo-app"], { cwd: dir })).stdout;
+  assert.doesNotMatch(await log(), /M1\/b/, "nothing of the stopped worker was committed");
+  assert.match(await log(), /^M1\/a: write a\.js$/m, "the step that finished before the stop stays");
+  assert.equal(readFileSync(join(dir, "a.js"), "utf8"), "A\n");
+  assert.equal((await run("git", ["branch", "--list", "factory/wt-*"], { cwd: dir })).stdout.trim(), "", "and so is its branch");
+
+  await f.factory("run", c);
+  assert.equal(readFileSync(join(dir, "b.js"), "utf8"), "B\n", "the next Run built the step again");
+  assert.equal(events(dir, "delivered").length, 1);
+  assert.ok(w.log().length >= 3);
+});
