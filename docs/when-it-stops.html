@@ -46,6 +46,8 @@
   <tr><td><b>your flow's beforeCommit hook did not let the delivery through</b>, or a stage that is not accepted because of its hook</td><td><a href="#hooks">14. A hook of your flow refuses</a></td></tr>
   <tr><td>You want to change the plan, or begin planning again</td><td><a href="#replan">15. Reopen planning, and start over</a></td></tr>
   <tr><td>The window is gone, or pi was closed during a run</td><td><a href="#closed">16. The window or pi was closed</a></td></tr>
+  <tr><td>A planning stage whose <b>Accept and go on</b> is off, with <b>pi is being asked to finish this</b> or <b>pi could not fix this in 3 tries</b></td><td><a href="#stage">17. A planning stage that does not close</a></td></tr>
+  <tr><td>A coloured bar under the tabs that starts with <b>factory:</b></td><td><a href="#notice">18. A notice from the harness</a></td></tr>
 </table>
 <p>The pictures 43 to 51 on this page come from <code>scripts/sample-flow/stops</code>: one small project, a word counter with two milestones, run once for each case. The harness, git, the gates and the stages are the real ones. The workers, reviewers and fixers are the scripted stand-in the tests use instead of a model, so the numbers are small. The other pictures are from the samples the captions name.</p>
 
@@ -321,6 +323,24 @@
 <p><b>What to do.</b> Start pi in the project folder again and type <code>/factory ui</code>. The headline of Build says <b>Stopped · pi was closed</b>, or <b>Stopped · pi ended without stopping the run (its terminal was closed, or it crashed)</b>. Click <b>Run</b>: it goes on as after a Stop (<a href="#stop">section 1</a>). To come back to the same conversation with pi, the left column's <b>Session</b> box has the command, <code>pi --session &lt;id&gt;</code>.</p>
 <p>A test check that was running when pi ended is marked as interrupted: <code>factory: the test check was interrupted: pi ended while it ran. Run /factory testcheck again.</code></p>
 <p><b>In the log.</b> <code>stop</code> with the reason <code>pi was closed</code>, or <code>pi ended without stopping the run (its terminal was closed, or it crashed)</code>. For a test check: <code>testcheck</code> with <code>phase: "interrupted"</code>.</p>
+
+<h2 id="stage">17. A planning stage that does not close</h2>
+<p><b>What you see.</b> In the left column the box of the stage says <b>pi is being asked to finish this</b>, with the list of what the check misses, for example <code>DECISIONS.md has no "## Out of scope" section</code> or <code>CONTRACT.md names a data owner failed (exit 1)</code>. <b>Accept and go on</b> is refused while the list is not empty.</p>
+<p><b>Why.</b> Every planning stage ends with checks that code runs on the stage's file: the engine's own, and the ones your flow adds. A model's word that it is done does not count. This holds for the interview too: it is open while pi asks, and from the moment pi has written <code>factory/draft/DECISIONS.md</code> the file is checked like any other.</p>
+<p><b>What to do.</b></p>
+<ul>
+  <li><b>Wait.</b> The harness sends the list back to pi by itself, up to three times. You do not need to do anything.</li>
+  <li>After the third time the box says <b>pi could not fix this in 3 tries</b>. Read the list. If pi needs a decision from you (open questions, a choice between two readings), say it in Chat. <b>Try again</b> sends the list once more.</li>
+  <li>If you corrected the file yourself, click <b>Check again</b>.</li>
+  <li>Click <b>Accept and go on</b> once. A second click while the first is still being checked is answered with <code>factory: this stage is still being checked; wait for its result</code>, and changes nothing.</li>
+</ul>
+<p><b>In the log.</b> <code>auto-fix</code> with the stage, the number of the try and the problems; <code>planning</code> with the stage that opens next.</p>
+
+<h2 id="notice">18. A notice from the harness</h2>
+<p><b>What you see.</b> A bar under the tabs, on every tab, with a text that starts with <code>factory:</code> and a <b>Close</b> button. It is red for a refusal and amber for a warning.</p>
+<p><b>Why.</b> The harness answered something you clicked or typed with a refusal or a warning: a run that cannot start, a stage whose hook refused, limits that were not saved, a test check that did not pass. The same text is in pi's terminal, in Chat and in the Log tab.</p>
+<p><b>What to do.</b> Read it: it names the file, the hook or the command and the reason. Follow the section of this page that fits the reason, then click <b>Close</b>. The bar stays until you close it or a newer notice takes its place.</p>
+<p><b>In the log.</b> <code>notice</code> with the level and the text.</p>
 <div class="next"><a href="window.html">← The window</a><a href="reference.html">Reference →</a></div>
 </main>
 <footer><div class="in"><span>pi-factory · MIT licence</span><a href="https://github.com/denizhoxha/pi-factory">Source on GitHub</a><a href="acknowledgements.html">Built on the work of others</a><a href="https://github.com/denizhoxha/pi-factory/issues">Report a problem</a></div></footer>
