@@ -311,7 +311,7 @@ test("#94 buildResult: the Result pane of a milestone's Build stage shows the se
     rec({ id: "c", label: "main session", started: since + 30 }),
     rec({ id: "other", milestone: "M2", started: since }), rec({ id: "rev", stage: "review", started: since }),
   ];
-  assert.equal(buildResult(recs, "M1", since), "json-output: done\nwrote the flag, and its test\n\njson-output · rework 2: ended\n\n\nmain session: running\n");
+  assert.equal(buildResult(recs, "M1", since), "json-output: done\nwrote the flag, and its test\n\njson-output · attempt 2: ended\n\n\nmain session: running\n");
   assert.doesNotMatch(buildResult(recs, "M1", since), /old task/);
   assert.match(buildResult(recs, "M1", 0), /^money-module: done\nthe old task's worker text\n\njson-output: done/, "without an approval on record every session counts");
   assert.equal(buildResult(recs, "M3", since), "No session has worked on this milestone yet.");
@@ -340,4 +340,15 @@ test("#122 buildView: a stage that was interrupted is not started yet, and one w
   const st = now([{ at: iso(0), event: "approved" }, stage({ status: "not-run", why: "the reviewer ended without a verdict", mustFix: 1 }), stage({ stage: "security", status: "not-run", why: "its session ended with exit 3" })]);
   assert.deepEqual(st.review, { status: "fail", note: "1 must-fix, did not run: the reviewer ended without a verdict", ran: "not-run" });
   assert.deepEqual(st.security, { status: "advisory", note: "did not run: its session ended with exit 3", ran: "not-run" });
+});
+
+test("buildView numbers a worker's attempts at its step over every Run of the approval (#141)", () => {
+  const dir = project();
+  events(dir, [{ event: "approved", at: iso(0) }, { event: "run", at: iso(1) }, { event: "run", at: iso(50) }]);
+  const w = (id: string, s: number, step = "a", over: Partial<Rec> = {}) => rec({ id, step, started: T0 + s * 1000, ended: T0 + s * 1000 + 500, report: "long answer", ...over });
+  for (const r of [w("w1", 2), w("w2", 10, "b"), w("w3", 20, "a", { run: 1, rework: 1 }), w("w4", 60, "a", { run: 2 }), rec({ id: "m", role: "main", started: T0 + 70_000 }), w("w5", 80, "")]) saveRec(dir, r);
+  const v = buildView(dir, plan(), live());
+  const by = Object.fromEntries(v.sessions.map((r: any) => [r.id, r.attempt]));
+  assert.deepEqual(by, { w1: undefined, w2: undefined, w3: 2, w4: 3, m: undefined, w5: undefined });
+  assert.ok(v.sessions.every((r: any) => r.report === undefined), "the report stays out of what the window is sent");
 });

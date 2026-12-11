@@ -60,6 +60,10 @@ export type Rec = {
   model: string; started: number; ended?: number; turns: number; tokensIn: number; tokensOut: number; cost: number;
   verdict?: string; guard?: string; /** The provider's error, when the last model call of the session failed (#119). */ error?: string; worktree?: string; branch?: string; commit?: string; files?: string[]; offPlan?: string[];
   task?: string; lines: string[]; now: string; summary?: string;
+  /** The session's last answer, longer than the summary (#141): what the next attempt at the same work can be told. */
+  report?: string;
+  /** Why this attempt was stopped, as the next attempt at the same step is told (#141). Empty when it ended by itself. */
+  retryNote?: string;
   /** Where this session lives: its saved pi session log, the folder it ran in, the pi session id (main sessions), and the files its commit changed. */
   logFile?: string; cwd?: string; piSession?: string; changed?: string[];
   /** What pi had loaded into this session: tools, skills, prompt templates, extensions, and what of it is beyond pi and pi-factory (capabilities.ts). */
@@ -97,8 +101,11 @@ const failCount = (out: string) => (out.match(/^\s*(?:(?:FAIL|not ok)\b|✗)/gm)
  * the task before it.
  */
 export function buildResult(recs: Rec[], id: string, since: number): string {
-  return [...new Map(recs.map((r) => [r.id, r])).values()].filter((r) => r.milestone === id && r.stage === "build" && r.started >= since)
-    .map((r) => `${r.step || r.label}${r.rework ? ` · rework ${r.rework}` : ""}: ${r.verdict || (r.ended ? "ended" : "running")}\n${(r.summary || "").trim()}`).join("\n\n") || "No session has worked on this milestone yet.";
+  // A worker's attempts at its step are counted as the session list counts them (#141): "attempt 2" is the step's second worker.
+  const tries = new Map<string, number>();
+  return [...new Map(recs.map((r) => [r.id, r])).values()].filter((r) => r.milestone === id && r.stage === "build" && r.started >= since).sort((a, b) => a.started - b.started)
+    .map((r) => { const n = r.role === "worker" && r.step ? (tries.set(r.step, (tries.get(r.step) || 0) + 1), tries.get(r.step)!) : 0;
+      return `${r.step || r.label}${n > 1 ? ` · attempt ${n}` : ""}: ${r.verdict || (r.ended ? "ended" : "running")}\n${(r.summary || "").trim()}`; }).join("\n\n") || "No session has worked on this milestone yet.";
 }
 
 export function buildView(root: string, plan: any, live: Live) {
@@ -123,6 +130,10 @@ export function buildView(root: string, plan: any, live: Live) {
   for (const r of live.agents) byId.set(r.id, r);
   const recs = [...byId.values()].filter((r) => r.role !== "triage" && r.stage !== "triage" && r.stage !== "planning").sort((a, b) => a.started - b.started)
     .map((r) => { const rev = approvedAt.filter((t) => t <= r.started).length; return rev && rev < revision ? { ...r, rev } : r; });
+  // A worker's attempt at its step, counted over every Run of this approval (#141): "attempt 3" says the step failed twice before.
+  const tries = new Map<string, number>();
+  for (let i = 0; i < recs.length; i++) { const r: any = recs[i]; if (r.role !== "worker" || r.rev || !r.step) continue;
+    const k = `${r.milestone}/${r.step}`; tries.set(k, (tries.get(k) || 0) + 1); if (tries.get(k)! > 1) recs[i] = { ...r, attempt: tries.get(k) }; }
   const curMs = live.running && live.current >= 0 ? plan.milestones[live.current]?.id : "";
   // The main session's record is closed after every turn. While pi is still working on the current milestone it is not finished.
   for (let i = recs.length - 1; i >= 0; i--) { const r: any = recs[i];
@@ -231,7 +242,7 @@ export function buildView(root: string, plan: any, live: Live) {
   const tot = (k: "tokensOut" | "cost", of = mineNow) => of.reduce((a, r) => a + (r[k] || 0), 0);
   return {
     stages, milestones, now, health, blocked, signoff, escalate, runs, revision, stopped, light: !!plan.light,
-    sessions: recs.map((r) => ({ ...r, task: undefined, lines: r.ended ? r.lines.slice(-3) : r.lines })),
+    sessions: recs.map((r) => ({ ...r, task: undefined, report: undefined, lines: r.ended ? r.lines.slice(-3) : r.lines })),
     totals: { tokensOut: tot("tokensOut"), cost: tot("cost"), cap: live.cap ?? (plan.cap?.runTokens || 0), planCap: plan.cap?.runTokens || 0, capUsed: tot("tokensOut"), ms: mineNow.filter((r) => r.role !== "main").reduce((a, r) => a + ((r.ended || Date.now()) - r.started), 0),
       sessions: mineNow.length, earlier: before.length ? { sessions: before.length, tokensOut: tot("tokensOut", before), cost: tot("cost", before) } : null },
     git: { branch: live.branch || lastOf((e) => e.event === "git")?.branch || "", base: lastOf((e) => e.event === "git" && e.base)?.base || "", commits: milestones.filter((m: any) => m.commit).map((m: any) => ({ id: m.id, hash: m.commit })) },
