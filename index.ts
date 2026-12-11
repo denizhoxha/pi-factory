@@ -1983,7 +1983,9 @@ export default async function (pi: any) {
     for (const d of defs) {
       const last = lastAnswer(readSignoffs(root), d.id, m.id, since);
       if (stands(last, { diff: ev.shown.diff, files: {} })) continue;
-      const reworked = last && lastEvent((e) => e.event === "signoff-rework" && e.milestone === m.id && e.signoff === d.id && Date.parse(e.at) >= Date.parse(last.at));
+      // A rejection is answered by a rework that was merged. One that failed the gate changed nothing (#127): the person is
+      // not asked again about the code they rejected; the next Run starts with the rework.
+      const reworked = last && lastEvent((e) => e.event === "signoff-rework" && e.merged && e.milestone === m.id && e.signoff === d.id && Date.parse(e.at) >= Date.parse(last.at));
       if (last?.decision === "reject" && !reworked) {
         if (!budgetLeft(m)) { pause(budgetStop(m, `the sign-off "${d.title}" was rejected`), "budget used up"); return "halt"; }
         const n = sinceApproved().filter((e) => e.event === "signoff-rework" && e.milestone === m.id).length + 1;
@@ -2090,7 +2092,7 @@ export default async function (pi: any) {
     // The stages run again after a rejected sign-off was reworked (#113): the code they passed is not the code that is there now.
     for (let again = true; again;) {
       const done: Record<string, StageState> = {}; const texts: Record<string, string> = {};
-      const ev = sinceApproved(); const since = ev.slice(ev.findLastIndex((e) => e.event === "signoff-rework" && e.milestone === m.id) + 1);
+      const ev = sinceApproved(); const since = ev.slice(ev.findLastIndex((e) => e.event === "signoff-rework" && e.merged && e.milestone === m.id) + 1);   // a rework that was thrown away changed no code
       for (const st of stages) {
         if (st.only && !st.only.includes(m.id)) { done[st.id] = "skip"; continue; }
         const prev = since.findLast((e) => e.event === "stage" && e.milestone === m.id && e.stage === st.id);
