@@ -1035,7 +1035,7 @@ export default async function (rawPi: any) {
     if (!planning) return;
     const p = planning; const stage = p.stage;
     // A download that cannot be fetched is a problem of the stage that is open, in every stage that is checked by its files.
-    const withDownloads = async () => { loadPlanOnly(); const dl = await downloadProblems(again); if (planning && planning.stage === stage) planning.problems = [...planning.problems, ...dl]; savePlanning(); };
+    const withDownloads = async () => { loadPlanOnly(); const dl = await downloadProblems(again); if (planning && planning.stage === stage) planning.problems = [...planning.problems.filter((x) => !dl.includes(x)), ...dl]; savePlanning(); };   // two checks at once say it once
     // A rework repairs an approved plan: it is checked as a whole and goes straight back to approval, no planning stage is repeated.
     if (planning.rework && planning.stage !== "approve") { planning.problems = [...await checkStage(root, "contract", shell), ...await checkStage(root, "plan", shell)]; return withDownloads(); }
     const found = planning.light && planning.stage === "light" ? await checkLight(root, shell) : planning.stage === "testcheck" && planning.mode === "change"
