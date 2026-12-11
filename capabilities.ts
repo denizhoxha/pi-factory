@@ -14,6 +14,8 @@ export type Loaded = {
   /** Extensions seen through the tools or commands they register. An extension that only listens to events cannot be seen. */
   extensions: string[];
   contextFiles: string[];
+  /** How many characters each context file put into the system prompt, in the order of `contextFiles` (#141). */
+  contextChars?: number[];
   /** Everything that is neither built into pi, nor part of pi-factory, nor allowed by the approved plan. */
   extra: string[];
 };
@@ -52,7 +54,8 @@ export function inventory(pi: any, options: any, self: string, given: Given = {}
     .map((x) => [origin(x.sourceInfo, self), String(x.sourceInfo?.path || "")])
     .filter(([from]) => from !== "builtin").map(([from, path]) => (from === FACTORY ? FACTORY : path || from)))].sort();
   const contextFiles = (options?.contextFiles || []).map((c: any) => String(c.path));
-  return { tools, skills, prompts, extensions, contextFiles, extra: extra({ tools, skills, prompts, extensions }, given) };
+  const contextChars = (options?.contextFiles || []).map((c: any) => String(c.content ?? "").length);
+  return { tools, skills, prompts, extensions, contextFiles, contextChars, extra: extra({ tools, skills, prompts, extensions }, given) };
 }
 
 /** What a session had beyond pi's built-ins, pi-factory and what the plan gave it, one line each, e.g. "tool fake_tool (npm:foo)". */

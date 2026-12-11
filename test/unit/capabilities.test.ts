@@ -24,12 +24,13 @@ test("origin names builtin, pi-factory and other sources", () => {
 });
 
 test("inventory records what an installed package added, and flags it", () => {
-  const l = inventory(fakePi, { skills: [{ name: "fake-skill", filePath: "/x" }], contextFiles: [{ path: "/p/AGENTS.md", content: "" }] }, SELF);
+  const l = inventory(fakePi, { skills: [{ name: "fake-skill", filePath: "/x" }], contextFiles: [{ path: "/p/AGENTS.md", content: "# rules" }] }, SELF);
   assert.deepEqual(l.tools.map((t) => `${t.name}:${t.from}`), ["read:builtin", "check:pi-factory", "fake_tool:npm:fake"]);
   assert.deepEqual(l.skills, [{ name: "fake-skill", from: "npm:fake" }]);
   assert.deepEqual(l.prompts, [{ name: "tidy", from: "/home/u/.pi/agent/prompts/tidy.md" }]);
   assert.deepEqual(l.extensions, ["/home/u/fake/ext.ts", "/home/u/hooks.ts", "pi-factory"]);
   assert.deepEqual(l.contextFiles, ["/p/AGENTS.md"]);
+  assert.deepEqual(l.contextChars, [7]);
   assert.deepEqual(l.extra, ["tool fake_tool (npm:fake)", "skill fake-skill (npm:fake)", "prompt tidy (/home/u/.pi/agent/prompts/tidy.md)", "extension /home/u/fake/ext.ts", "extension /home/u/hooks.ts"]);
 });
 
@@ -47,7 +48,7 @@ test("origin falls back to the path, then to unknown, when pi leaves fields out"
 });
 
 test("inventory of a pi without getAllTools or getCommands and without prompt options is empty", () => {
-  assert.deepEqual(inventory({}, undefined, SELF), { tools: [], skills: [], prompts: [], extensions: [], contextFiles: [], extra: [] });
+  assert.deepEqual(inventory({}, undefined, SELF), { tools: [], skills: [], prompts: [], extensions: [], contextFiles: [], contextChars: [], extra: [] });
 });
 
 test("inventory names skills from the prompt options and extensions without a path by their source", () => {
@@ -60,6 +61,8 @@ test("inventory names skills from the prompt options and extensions without a pa
   assert.deepEqual(l.skills, [{ name: "listed", from: "npm:p" }, { name: "own", from: "/q/own/SKILL.md" }, { name: "unlisted", from: "npm:p" }]);
   assert.deepEqual(l.extensions, ["npm:nopath"]);
   assert.deepEqual(l.contextFiles, []);
+  // A context file pi listed without its text counts 0 characters.
+  assert.deepEqual(inventory({}, { contextFiles: [{ path: "/p/AGENTS.md" }] }, SELF).contextChars, [0]);
 });
 
 test("origin names what was given on the command line by its path, and a local item without a path as local", () => {

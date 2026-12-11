@@ -40,6 +40,7 @@ import { installIfEndsAt, installPacks, installedPack, newerPacks, newerText, ne
 import { adaptedPacks, publish, publishPlan, publishPreview, publishedText } from "./publish.ts";
 import { addUserSource, flowOrigin, knownSources, readUserConfig, setUserDefault, sourcesText, userConfigFile, userHome, userOffers } from "./userconfig.ts";
 import { SIGNOFFS, type Shown, type SignoffRecord, answerFaults, answerLine, cleanFields, diffStat, isSignoffFile, lastAnswer, osUser, parseAnswer, readSignoffs, recordSignoff, sha256, signoffsAt, splitWords, stands, writeJson } from "./signoff.ts";
+import { type Context, type RunRecord, DEFAULT_POLICY, type Where, contextFor } from "./context.ts";
 import { type StageState, blockedBy, limiter, milestoneGraph, nextInLine, readyToStart, stageGraph, stagesReady } from "./graph.ts";
 
 /** `needs`: steps of the same milestone that must finish first. `check`: a command that tells whether this step alone is done. */
@@ -590,6 +591,7 @@ export default async function (rawPi: any) {
       return stagePrompt("approach.md", { id: m.id, goal: m.goal }, root) + (back ? `\n\nThe human sent your previous note back. Their reason:\n${back.why}\n\nFirst check their reason against the contract. An approach note cannot change what the contract decides or what the acceptance tests check. If doing what they ask would break a contract decision, a requirement or an acceptance test, do NOT write a note that quietly keeps the contract's way: write approach/${m.id}.md with a single line \`CONTRACT-CONFLICT: <what they ask> conflicts with <the decision or requirement, quoted>; it needs a change to the contract and tests\` and stop.\n\nYour previous note, for reference (do not copy what they rejected):\n${back.text.slice(0, 3000)}` : "");
     }
     const approach = m.approach ? `\n\nThe human approved this approach (approach/${m.id}.md). Follow it. If it cannot work, stop and say why; do not switch methods on your own.\n${readFileSync(abs(`approach/${m.id}.md`), "utf8")}` : "";
+    mainContext.set(m.id, shadow("main", { milestone: m.id }));
     return brief(m, r) + approach;
   }
   /** The flow is checked again at approval: what the human approves must keep every rule (#46). */
@@ -835,7 +837,7 @@ export default async function (rawPi: any) {
         }
         else if (msg.type === "try-agent") { if (plan && !running && !tryAgentState) await tryAgent(); }
         else if (msg.type === "diff") pushState({ diff: await diffFor(msg.id) });
-        else if (msg.type === "session") { const r = agents.find((a) => a.id === msg.id) || readRecs(root).find((a) => a.id === msg.id); pushState({ sessionDetail: r ? { id: r.id, task: r.task || "", lines: r.lines, summary: r.summary || "" } : { id: msg.id, task: "", lines: [], summary: "" } }); }
+        else if (msg.type === "session") { const r = agents.find((a) => a.id === msg.id) || readRecs(root).find((a) => a.id === msg.id); pushState({ sessionDetail: r ? { id: r.id, task: r.task || "", lines: r.lines, summary: r.summary || "", context: r.context || null } : { id: msg.id, task: "", lines: [], summary: "", context: null } }); }
         else if (msg.type === "session-open") {
           // Read-only: export the saved session to a page and open it. Works while the session runs and after its worktree is gone.
           const dir = abs("factory/.sessions"); const f = /^[0-9a-f-]{36}$/.test(String(msg.id)) && existsSync(dir) ? readdirSync(dir).find((n) => n.endsWith(`_${msg.id}.jsonl`)) : undefined;
@@ -1701,7 +1703,7 @@ export default async function (rawPi: any) {
   const settings = (): { models?: Record<string, string>; flow?: string; testcheck?: unknown } => { try { return JSON.parse(readFileSync(abs(SETTINGS), "utf8")); } catch { return {}; } };
   const roleOf = (label: string) => (label === "reference" || label === "checker" ? label : "worker");
   const modelRole = (role: string) => (role === "fixer" ? "worker" : role);
-  type Meta = { role: string; milestone?: string; stage?: string; step?: string; rework?: number; files?: string[]; worktree?: string; branch?: string; tokenCap?: number; skills?: string[] };
+  type Meta = { role: string; milestone?: string; stage?: string; step?: string; rework?: number; files?: string[]; worktree?: string; branch?: string; tokenCap?: number; skills?: string[]; /** What the context layer had for this session (#141). */ context?: Context };
   /**
    * Run one fresh `pi -p` process. Deterministic orchestration: code decides who runs, when, and with which files.
    * Each one is a saved pi session with its own id, recorded with its task, tokens and cost in factory/agents.jsonl.
@@ -1724,7 +1726,7 @@ export default async function (rawPi: any) {
       let thinkChars = 0, lastEvent = Date.now(), guard = "", lastErr = "";   // lastErr: the provider's error, when the last model call failed
       const stopFor = (verdict: string, why: string) => { if (guard || rec.verdict) return; guard = verdict; rec.verdict = verdict; rec.guard = why; note(`stopped: ${why}`); proc.kill("SIGTERM"); setTimeout(() => { try { proc.kill("SIGKILL"); } catch { /* gone */ } }, 5000); };
       const rec: Rec = { id, run: runNo, label, role: meta.role, milestone: meta.milestone || "", stage: meta.stage || "", step: meta.step, rework: meta.rework, model: model || "", started: t0, parent: session.id, allowed,
-        turns: 0, tokensIn: 0, tokensOut: 0, cost: 0, worktree: meta.worktree ? relative(root, meta.worktree) : "", branch: meta.branch || branch, files: meta.files, task: prompt, lines: [], now: "starting…" };
+        turns: 0, tokensIn: 0, tokensOut: 0, cost: 0, worktree: meta.worktree ? relative(root, meta.worktree) : "", branch: meta.branch || branch, files: meta.files, task: prompt, lines: [], now: "starting…", ...(meta.context ? { context: meta.context } : {}) };
       agents.push(rec); if (agents.length > 120) agents.splice(0, agents.length - 120);
       const note = (line: string) => { rec.now = line; rec.lines.push(`${new Date().toTimeString().slice(0, 8)}  ${line}`); if (rec.lines.length > 14) rec.lines.shift(); pushAgents(); };
       const onLine = (line: string) => {
@@ -1930,7 +1932,7 @@ export default async function (rawPi: any) {
   async function look(m: Milestone, st: StageDef, label: string, pl: Place, extra: string): Promise<{ why: string; text: string; must: string[]; notes: string[] }> {
     const prompt = stagePrompt(st.prompt || "review.md", { id: m.id, goal: m.goal, contract: plan!.contract, gate: m.gate, range: changeRange(m, pl) }, root) + extra
       + `\n\nEnd your answer with the line \`${NO_FINDINGS}\` when you have no MUST-FIX line and no NOTE line. An answer without findings and without that line counts as no review.`;
-    const r = await slots.run(() => runPi(prompt, { PI_FACTORY_READONLY: "1" }, `${m.id}/${st.id}`, 15, pl.dir, { role: "reviewer", milestone: m.id, stage: st.id, step: label, skills: st.skills }));
+    const r = await slots.run(() => runPi(prompt, { PI_FACTORY_READONLY: "1" }, `${m.id}/${st.id}`, 15, pl.dir, { role: "reviewer", milestone: m.id, stage: st.id, step: label, skills: st.skills, context: shadow("reviewer", { milestone: m.id, stage: st.id }) }));
     tokensOut += r.tokensOut; sessionBudget(m.id);
     const v = reviewVerdict(r.text); const must = v.must.length, notes = v.notes.length;
     const why = r.why || (v.verdict ? "" : "the reviewer ended without a verdict: no findings, and no line that says there are none");
@@ -1948,7 +1950,7 @@ export default async function (rawPi: any) {
       + (rejected ? `\n\nAn earlier fix attempt was thrown away because it turned the gate red:\n\`\`\`\n${rejected}\n\`\`\`\nDo not repeat that.` : "");
     const wt = await makeWorktree(`${m.id}-fix-${st.id}-${cycle}`.toLowerCase().replace(/[^a-z0-9-]/g, "-"), pl.dir);
     const r = await slots.run(() => runPi(prompt, files.length ? { PI_FACTORY_WORKER_FILES: JSON.stringify(files) } : {}, `${m.id}/fix-${st.id}`, plan!.budget?.minutes ?? 20, wt?.dir || pl.dir,
-      { role: "fixer", milestone: m.id, stage: st.id, step: `fix ${cycle}`, files, worktree: wt?.dir, branch: wt?.branch }));
+      { role: "fixer", milestone: m.id, stage: st.id, step: `fix ${cycle}`, context: shadow("fixer", { milestone: m.id, stage: st.id }), files, worktree: wt?.dir, branch: wt?.branch }));
     tokensOut += r.tokensOut; sessionBudget(m.id);
     // A fixer the run's stop ended is treated as a stopped worker (#127): its half-made fix is dropped, not gated and merged.
     if (wt && r.end === "stopped" && !running) { await dropWorktree(wt); r.rec.verdict = "interrupted"; saveRec(root, r.rec); log("fix", { milestone: m.id, stage: st.id, cycle, merged: false, session: r.rec.id, why: "the run was stopped" }); return { merged: false, text: r.text, why: "the run was stopped" }; }
@@ -2398,10 +2400,12 @@ export default async function (rawPi: any) {
       behind: lightBehind() };
   }
   /** The main session's own share of a milestone is a record too, so its tokens and cost show beside the workers'. */
+  /** What the context layer had for the main session as it entered each milestone (#141), attached to its record. */
+  const mainContext = new Map<string, Context | undefined>();
   function mainUse(u: any, ctx?: any) {
     const mid = plan?.milestones[current]?.id; if (!mid) return;
     const k = `main-${runNo}-${mid}`; let r = mainRecs.get(k);
-    if (!r) { r = { id: k, run: runNo, label: "main session", role: "main", milestone: mid, stage: "build", model: mainModel(ctx), started: msStart || Date.now(), turns: 0, tokensIn: 0, tokensOut: 0, cost: 0, branch, worktree: "", lines: [], now: "", cwd: ".", piSession: session.id, logFile: session.file }; mainRecs.set(k, r); agents.push(r); }
+    if (!r) { r = { id: k, run: runNo, label: "main session", role: "main", milestone: mid, stage: "build", model: mainModel(ctx), started: msStart || Date.now(), turns: 0, tokensIn: 0, tokensOut: 0, cost: 0, branch, worktree: "", lines: [], now: "", cwd: ".", piSession: session.id, logFile: session.file, ...(mainContext.get(mid) ? { context: mainContext.get(mid) } : {}) }; mainRecs.set(k, r); agents.push(r); }
     r.turns++; r.tokensIn += u?.input || 0; r.tokensOut += u?.output || 0; r.cost += u?.cost?.total || 0; r.ended = Date.now(); r.now = awaiting ? "wrote the approach note" : "built in the main session";
   }
   /** While planning there is no milestone yet, but the conversation still costs: one record per pi session, stage "planning". */
@@ -2426,6 +2430,10 @@ export default async function (rawPi: any) {
    * Why the last attempt at this step was stopped, told to the next attempt (#141). Read from the run record, not kept in
    * memory: a new Run, or pi started again, still knows. Only attempts under the approval in force count; one that a stop cut short says nothing about the step.
    */
+  /** The run record the context layer reads (#141): every session record, the log, and when the approval in force was given. */
+  const runRecord = (): RunRecord => ({ recs: [...new Map([...readRecs(root), ...agents].map((r) => [r.id, r])).values()], events: readEvents(root), since: approvedSince() });
+  /** Shadow mode (#141 step 2): what the layer would tell this session, recorded and shown, not yet given to the model. */
+  const shadow = (role: string, w: Where): Context | undefined => { try { return contextFor(role, w, runRecord(), DEFAULT_POLICY, false); } catch { return undefined; } };
   const lastGuard = (key: string): string => {
     const [ms, step] = [key.slice(0, key.indexOf("/")), key.slice(key.indexOf("/") + 1)];
     const mine = [...new Map([...readRecs(root), ...agents].map((r) => [r.id, r])).values()]
@@ -2439,7 +2447,7 @@ export default async function (rawPi: any) {
       rework: (lastGuard(`${m.id}/${st.id}`) ? `The previous attempt at this step was stopped: ${lastGuard(`${m.id}/${st.id}`)}. Do not plan the whole thing in your head. Work in small steps: write a small piece of code to a file, run it, read the result, then the next piece. Your first action must be a tool call within a minute.\n` : "") + (rework ? `This is a rework. Your step did not pass. Evidence:\n\`\`\`\n${rework}\n\`\`\`\nDecide first whether your code is wrong, then fix only your files.` : "") }, root).replace(/\n\n+/g, "\n") + approach;
     const wt = await makeWorktree(`${m.id}-${st.id}${round ? `-r${round}` : ""}`.toLowerCase().replace(/[^a-z0-9-]/g, "-"), pl.dir);
     const r = await runPi(prompt, { PI_FACTORY_WORKER_FILES: JSON.stringify(st.files) }, `${m.id}/${st.id}`, plan!.budget?.minutes ?? 20, wt?.dir || pl.dir,
-      { role: "worker", milestone: m.id, stage: "build", step: st.id, rework: round, files: st.files, worktree: wt?.dir, branch: wt?.branch, tokenCap: plan!.light ? plan!.budget?.tokens : undefined });
+      { role: "worker", milestone: m.id, stage: "build", step: st.id, rework: round, context: shadow("worker", { milestone: m.id, step: st.id }), files: st.files, worktree: wt?.dir, branch: wt?.branch, tokenCap: plan!.light ? plan!.budget?.tokens : undefined });
     // A worker that Stop (or pi closing) ended did not finish its step (#127): what it wrote so far is dropped with its worktree
     // and never merged. The steps that finished before the stop are merged already and stay; the next Run builds this step
     // again on them. A worker ended by an early green gate is another case: the run goes on, and its work is merged as before.
@@ -2498,7 +2506,7 @@ export default async function (rawPi: any) {
   async function runChecker(): Promise<void> {
     const prompt = stagePrompt("checker.md", { contract: plan!.contract }, root);
     const last = plan!.milestones[plan!.milestones.length - 1];
-    const r = await runPi(prompt, { PI_FACTORY_READONLY: "1" }, "checker", 15, root, { role: "checker", milestone: last.id, stage: "checker" });
+    const r = await runPi(prompt, { PI_FACTORY_READONLY: "1" }, "checker", 15, root, { role: "checker", milestone: last.id, stage: "checker", context: shadow("checker", { milestone: last.id }) });
     // The checker's report counts only when it ended by itself with a verdict (#122): a stop or an empty answer is "not run", not "0 problems".
     const v = checkerVerdict(r.text); const why = r.why || (v.verdict ? "" : "the checker ended without a verdict: no OK and no PROBLEM: line");
     tokensOut += r.tokensOut; r.rec.verdict = why ? (r.end === "stopped" ? "interrupted" : "no verdict") : `${v.problems} problems`; saveRec(root, r.rec); sessionBudget(last.id);
