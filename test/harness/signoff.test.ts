@@ -101,6 +101,31 @@ test("a rejection is recorded with its reason and sends the milestone back; the 
   assert.match(lastNote(f), /no sign-off is waiting\. A sign-off is asked for when its moment comes/);
 });
 
+test("#127 a rework that failed the gate is not a rework: the next Run reworks again and does not ask for the same sign-off on the same code", async () => {
+  const review = { id: "review", title: "Review", kind: "agent", prompt: "review.md", blocking: true, rounds: 1 };
+  const dir = makeProject(plan({ pipeline: [review] }), resolved({ signoffs: [{ id: "po", title: "PO", when: "milestone" }] }));
+  const w = useFakeWorker([...WORKERS, { match: "^You are the reviewer", text: "VERDICT: no findings" },
+    { match: "^You fix findings from the Sign-off: PO stage", times: 1, write: { "a.js": "broken\n" }, text: "DONE" },   // turns the gate red: thrown away
+    { match: "^You fix findings from the Sign-off: PO stage", write: { "a.js": "A\n", "b.js": "B\n\n" }, text: "DONE" }], dir);
+  const f = await loadHarness();
+  await approveAndRun(f, dir);
+  const reviews = () => w.log().filter((l: any) => l.readonly).length;
+  assert.deepEqual([events(dir, "signoff-needed").length, reviews()], [1, 1]);
+  await f.factory("signoff po reject the empty state is missing", person(f, dir));
+  assert.deepEqual(events(dir, "signoff-rework").map((e) => e.merged), [false]);
+  assert.match(lastNote(f), /M1: the rework after the rejected sign-off "PO" did not pass the gate, so it needs the human/);
+  assert.equal(readFileSync(join(dir, "a.js"), "utf8"), "A\n", "the code is as the person rejected it");
+
+  await f.factory("run", f.ctx(dir));
+  assert.deepEqual(events(dir, "signoff-rework").map((e) => e.merged), [false, true], "the Run starts with the rework, with the person's reason");
+  assert.equal(events(dir, "signoff-needed").length, 2, "the person is asked once more, and only after the code changed");
+  assert.equal(reviews(), 2, "the review ran again for the reworked code, and not for the rework that was thrown away");
+  assert.notEqual(events(dir, "signoff-needed")[1].shown.diff, events(dir, "signoff-needed")[0].shown.diff, "what is shown now is other code");
+  assert.deepEqual(record(dir).map((r: any) => r.decision), ["reject"]);
+  await f.factory("signoff po approve", person(f, dir));
+  assert.equal(events(dir, "delivered").length, 1);
+});
+
 test("pi -p cannot sign, a model cannot write the record, and a record changed behind the harness stops the run", async () => {
   const dir = makeProject(plan(), resolved({ signoffs: [{ id: "po", title: "Product owner validation", when: "milestone" }] }));
   useFakeWorker(WORKERS, dir);
@@ -148,7 +173,8 @@ test("a record changed while workers build is noticed before any sign-off is rea
   assert.deepEqual(events(dir, "lock-violation").map((e) => e.problems), [["factory/signoffs.json changed during the run"]]);
   assert.equal(events(dir, "delivered").length, 0);
   assert.equal(events(dir, "signoff-needed").length, 0);
-  assert.match(lastNote(f), /M1: approved files changed, stopping for the human: factory\/signoffs\.json changed during the run/);
+  // #127: the workers' gate comes before the sign-offs, and the lock is compared before every gate.
+  assert.match(lastNote(f), /^factory: approved files changed, stopping for the human: factory\/signoffs\.json changed during the run/);
 });
 
 test("a planning sign-off blocks the approval until a person gives it, for the documents as they are", async () => {

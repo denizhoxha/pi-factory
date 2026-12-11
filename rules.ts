@@ -12,7 +12,7 @@ export type Rule = { id: RuleId; title: string; text: string; enforcedBy: string
 export const RULES: readonly Rule[] = [
   { id: "R1", title: "Approved files are locked",
     text: "Approved files are hashed and locked; the run stops if one changes.",
-    enforcedBy: ["index.ts: doApprove", "index.ts: checkApprovals", "index.ts: isLocked"] },
+    enforcedBy: ["index.ts: doApprove", "index.ts: checkApprovals", "index.ts: lockBroken", "index.ts: isLocked"] },
   { id: "R2", title: "Every requirement has a test",
     text: "The contract has numbered requirements, and each one has a test.",
     enforcedBy: ["planning.ts: checkStage", "planning.ts: requirementIds"] },

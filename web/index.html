@@ -55,6 +55,9 @@
   .bar { height: 5px; border-radius: 3px; background: var(--blue); min-width: 2px; }
   .barrow { grid-column: 1 / -1; display: grid; grid-template-columns: 62px 1fr 56px; margin-top: 3px; gap: 6px; align-items: center; font-size: 11px; color: var(--muted); }
   /* The tab bar spans the window, above both columns: a tab is at the same place whether the left column shows or not (#98), and a row that is too long wraps (#91). */
+  .notice { flex: none; margin: 10px 16px 0; padding: 8px 12px; border: 1px solid; border-radius: 8px; display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; line-height: 1.5; }
+  .notice.error { color: var(--red); background: var(--red-bg); border-color: var(--red); } .notice.warning { color: var(--amber); background: var(--amber-bg); border-color: var(--amber); }
+  .notice > div { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 30vh; overflow: auto; } .notice > button { flex: none; }
   .tabs { display: flex; gap: 4px; padding: 10px 16px 0; flex-wrap: wrap; flex: none; } .tabs button { white-space: nowrap; }
   .tabs button.on { background: var(--blue-bg); color: var(--blue); border-color: var(--blue); font-weight: 600; }
   pre { margin: 0; padding: 10px; background: var(--code); border-radius: 6px; overflow: auto; flex: 1; min-height: 120px; font: 12px/1.45 ui-monospace, Menlo, monospace; white-space: pre; }
@@ -230,6 +233,7 @@
   <button id="bScan" title="Run every gate now. No model call.">Check all gates</button>
 </header>
 <div class="tabs" id="tabs"></div>
+<div class="notice" id="notice" style="display:none"></div>
 <main>
   <section id="left">
     <div class="panel attn" id="attnPanel" style="display:none"><h2>Needs you</h2><div id="attn"></div></div>
@@ -493,6 +497,11 @@ function renderNow() {
     ...(S.hasPlan ? [['build', 'Build'], ...(S.tryout ? [['try', 'Try it']] : []), ['gate', 'Gate output'], ['diff', 'Code diff'], ['approval', 'Approval'], ['commands', 'Commands']] : []),
     ['metrics', 'Metrics'], ['pipeline', 'Pipeline'], ['prompts', 'Prompts'], ['log', 'Log']];
   if (!tabs.some(([k]) => k === tab)) tab = lightNow ? 'light' : 'chat';
+  // What the harness refused or warned about (#125), on every tab, in its own words, until it is closed or a newer one comes.
+  const N = S.notice, nb = $('notice');
+  nb.style.display = N ? '' : 'none'; nb.className = 'notice ' + (N && N.level === 'error' ? 'error' : 'warning');
+  nb.innerHTML = N ? `<b>${N.level === 'error' ? '✗' : '⚠'}</b><div>${esc(N.text)}</div><button id="bNoticeClose" title="Close this message. It stays in Chat and in the Log.">Close</button>` : '';
+  if (N) $('bNoticeClose').onclick = () => { send({ type: 'notice-close', n: N.n }); S.notice = null; render(); };
   $('tabs').innerHTML = tabs.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('');
   document.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { const was = tab; tab = b.dataset.tab; if (was === 'metrics' && tab !== 'metrics') send({ type: 'metrics-watch', on: false }); render(); if (tab === 'diff' || tab === 'approval') ask(tab); if (tab === 'docs') openDoc(docPath || DOCS().open); if (tab === 'prompts') send({ type: 'prompts' }); if (tab === 'metrics') send({ type: 'metrics', scope: cache.mScope || 'project' }); }));
   document.querySelector('main').classList.toggle('wide', tab === 'build' || tab === 'start' || tab === 'light' || tab === 'flow');
@@ -907,7 +916,8 @@ function renderPlanning() {
         ${srk.length ? `Changed since revision ${S.revision}, which you approved:<ul>${srk.map((f) => `<li><span style="font:12px ui-monospace,Menlo,monospace">${esc(f.replace('factory/acceptance/', '').replace('factory/', ''))}</span> · ${sr[f]}</li>`).join('')}</ul>Everything else is as you approved it. The next screen shows the exact lines.` : `Nothing differs from revision ${S.revision}.`}</div>`
       : '<p class="note">Planning is done. Review the Documents tab, then approve. After that the model cannot change the contract, tests or plan.</p>';
     act = `<div class="row"><button class="primary" id="bPlanApprove">${S.revision ? 'See the changes and approve…' : 'Review and approve…'}</button></div>`;
-  } else if (P.active && P.stage === 'interview' && (P.problems.length || S.question || S.working)) {
+  } else if (P.active && P.stage === 'interview' && (S.question || S.working || P.problems.some((x) => /does not exist yet|has not finished yet/.test(x)))) {
+    // The interview is open until the decisions are written down. After that its file is checked like any stage's, and what is missing is shown.
     body = `<p class="note">${S.question ? '▶ pi asked you a question. Answer it in Chat.' : S.working ? '⟳ pi is thinking…' : 'pi is interviewing you in Chat. When it has no more questions it writes the decisions down, and you can go on.'}</p>`;
     act = interviewAct();
   } else if (P.active) {
@@ -1073,7 +1083,9 @@ function tcVerdict() {
   const n = (tc.failing || []).length;
   if (n) return { kind: 'failing', cls: 'you', title: `${n} test${n === 1 ? '' : 's'} fail${n === 1 ? 's' : ''} on a correct-looking product`, short: 'Probably the test is wrong. Next: let pi look at it.',
     long: (tc.reference && tc.reference.kept ? `This round used the reference of round ${tc.reference.round} again. If you think the reference is wrong and not the test, click <b>New reference</b>. ` : '') + `A worker built the product from the contract alone, and ${n === 1 ? 'this test still fails' : 'these tests still fail'} on it. That almost always means the test is wrong; sometimes the contract can be read two ways. Nothing is broken in your project. <b>Your next step: hand it to pi.</b> pi must say which one is wrong, fix it, and ask you before it changes the contract. Afterwards this page tells you to run the check again.` + wait, act: 'fix', label: n === 1 ? 'Ask pi to fix this test' : 'Ask pi to fix these tests', busy };
-  if (!tc.mutants) return { kind: 'empty', cls: 'you', title: 'No bugs could be planted', short: 'The fast tests run no code a bug could be planted in. Next: run again.', long: 'All tests passed on the reference, but the check found no line that the fast tests run and that it could change. <b>Your next step: run the check again.</b>' + wait, act: 'run', label: 'Run again', busy };
+  // Nothing could be planted (#126): the same check again gives the same result, so the text names what does change it.
+  if (!tc.mutants) return { kind: 'empty', cls: 'you', title: 'No bugs could be planted', short: 'The check says nothing about the tests yet. Next: choose one of three ways on.',
+    long: `All tests passed on the reference, but no bug could be planted in it, so the check says nothing about the tests. ${esc(tc.noPlant || 'The check found no line that the fast tests run and that it could change.')} Running the same check again gives the same result. Your choices: <b>ask pi</b> to move the behaviour into a <code>.js</code> file that the fast tests run, so that the check has something to test; build a <b>new reference</b>, which another worker may write with such a file; or <b>skip this check</b>, which is recorded and shown with the approval.` + wait, act: 'movejs', label: 'Ask pi to move the behaviour into a .js file', busy };
   const missed = tc.mutants - tc.killed;
   if (!tc.ok) return { kind: 'gaps', cls: 'you', title: `The tests miss ${missed} of ${tc.mutants} planted bugs`, short: `${tc.rate}% caught, ${need}% needed. Next: ask pi for sharper tests${tcCanAccept() ? ', or accept this rate' : ''}.`,
     long: `All tests pass on the reference. Then ${tc.mutants} small bugs were planted in it, one at a time, and ${missed} of them went unnoticed: ${tc.rate}% caught, ${need}% needed. A product with such a bug would pass your tests. <b>Your next step: ask pi for tests that catch them.</b> Afterwards this page tells you to run the check again.${tcCanAccept() ? ' If you have read the bugs below and this is enough for this product, you can accept the rate instead; the approval will show it.' : ''}` + wait, act: 'surv', label: 'Ask pi to close the gaps', busy };
@@ -1101,6 +1113,7 @@ const tcDo = {
   acceptYes: () => { cache.acceptAsk = false; tab = 'chat'; send({ type: 'testcheck-accept', note: cache.acceptNote || '' }); cache.acceptNote = ''; render(); },
   fix: () => { const tc = S.planning.testcheck; tab = 'chat'; send({ type: 'chat', text: 'The test check had a fresh worker build the product from the contract alone, and these acceptance tests fail on that reference:\n- ' + tc.failing.join('\n- ') + (tc.verdict ? '\n\nWhat the worker reported:\n' + tc.verdict.trim() : '') + '\n\nFor each one, say in one or two lines whether the test or the contract is wrong, then fix it with the smallest change. Do not weaken a test that is right. Do not write analysis scripts for this. Where the contract must change, ask me first with ask_human.' }); render(); },
   surv: () => { const tc = S.planning.testcheck; tab = 'chat'; send({ type: 'chat', text: gapsText(tc) }); render(); },
+  movejs: () => { const tc = S.planning.testcheck; tab = 'chat'; send({ type: 'chat', text: 'The test check could plant no bug: every fast test passes on the reference, but there is no code it can change. ' + (tc.noPlant || '') + '\n\nThe check plants bugs only in .js and .mjs files of the product that the fast tests run; it leaves HTML and fetched files as they are. Change the contract and the acceptance tests so that the behaviour the tests check lives in a .js file of the product, which the page loads and the fast tests import or run. Keep what the product does the same. Say in a few lines what you will change, and ask me with ask_human before you change a requirement.' }); render(); },
 };
 const bindTc = () => { document.querySelectorAll('[data-tc]').forEach((b) => (b.onclick = () => { const f = tcDo[b.dataset.tc]; if (f) f(); })); const n = document.getElementById('tcNote'); if (n) n.oninput = () => (cache.acceptNote = n.value); };
 /** Whether the person may accept the rate of the last round (#121): a finished round with a rate, under the required one and not under the floor, and not out of date. */
@@ -1124,7 +1137,7 @@ function testcheckHtml() {
   const hm = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const btn = (act, label, primary) => `<button ${primary ? 'class="primary"' : ''} data-tc="${act}" ${V.busy || V.kind === 'running' ? 'disabled' : ''}>${label}</button>`;
   let html = `<div class="now-box ${V.cls}" style="margin-top:0"><b style="font-size:15px">${V.title}</b>${V.kind === 'running' ? tcLiveView(tc) : `<div style="margin-top:4px;max-width:760px">${V.long}</div>`}
-    <div class="row" style="margin-top:10px">${V.act ? btn(V.act, V.label, true) : ''}${here && V.kind !== 'running' && V.kind !== 'none' && V.act !== 'run' ? btn('run', 'Run the check again') : ''}${tcCanAccept() ? btn('accept', `Accept ${tc.rate}% and go on`) : ''}${here && tc && !tc.state && tc.reference ? `<button data-tc="fresh" ${V.busy ? 'disabled' : ''} title="Builds a new reference and plants new bugs. The rate then does not compare with the rounds before.">New reference</button>` : ''}</div>
+    <div class="row" style="margin-top:10px">${V.act ? btn(V.act, V.label, true) : ''}${here && V.kind !== 'running' && V.kind !== 'none' && V.kind !== 'empty' && V.act !== 'run' ? btn('run', 'Run the check again') : ''}${tcCanAccept() ? btn('accept', `Accept ${tc.rate}% and go on`) : ''}${here && tc && !tc.state && tc.reference ? `<button data-tc="fresh" ${V.busy ? 'disabled' : ''} title="Builds a new reference and plants new bugs. The rate then does not compare with the rounds before.">New reference</button>` : ''}${here && V.kind === 'empty' ? btn('skip', 'Skip this check') : ''}</div>
     ${cache.acceptFault ? `<p class="warn" style="margin:8px 0 0">Not accepted: ${esc(cache.acceptFault)}</p>` : ''}</div>`;
   if (cache.acceptAsk && tcCanAccept()) { const sv = tc.survivors || [], sl = (tc.slow && tc.slow.survivors) || [];
     html += `<div class="now-box you" style="margin-top:10px"><b>Accept ${tc.rate}% and go on?</b>
@@ -1681,7 +1694,7 @@ function renderViewNow() {
     document.querySelectorAll('[data-cmd]').forEach((b) => (b.onclick = () => { const name = b.dataset.cmd; busy = 'cmd:' + name; renderView(); send({ type: 'command', name, args: cache['args:' + name] || '' }); }));
   } else {
     v.innerHTML = `<table>${S.events.slice().reverse().map((e) => {
-      const cls = e.event === 'gate' ? (e.pass ? 'green' : 'red') : /blocked|regulated|lock|budget|lint|fault|refused|hook-failed|download-failed/.test(e.event) ? 'amber' : e.event === 'worker' ? (e.verdict === 'done' ? 'green' : 'amber') : /approved|run|fanout|checker/.test(e.event) ? 'blue' : 'grey';
+      const cls = e.event === 'gate' ? (e.pass ? 'green' : 'red') : /blocked|regulated|lock|budget|lint|fault|refused|hook-failed|download-failed|notice/.test(e.event) ? 'amber' : e.event === 'worker' ? (e.verdict === 'done' ? 'green' : 'amber') : /approved|run|fanout|checker/.test(e.event) ? 'blue' : 'grey';
       const what = e.event === 'worker' ? `worker ${e.milestone}/${e.step}: ${e.verdict}` : e.event === 'gate' ? `${e.pass ? '✓' : '✗'} gate ${e.milestone}${e.attempt ? ` (attempt ${e.attempt})` : e.by === 'harness-scan' ? ' (scan)' : ''}` : `${e.event}${e.milestone ? ' ' + e.milestone : ''}`;
       return `<tr><td class="t">${esc(e.at.slice(11, 19))}</td><td><span class="pill ${cls}">${esc(what)}</span></td><td>${esc(e.text)}</td></tr>`;
     }).join('')}</table>`;
@@ -1805,6 +1818,8 @@ const stageWhat = (x) => {
   return base + how + after;
 };
 const pipelineLine = () => ['Build', 'Gate', ...(S.pipeline || []).map((x) => (x.blocking === false ? `${esc(bareTitle(x.title))} <span class="note" style="margin:0">(advisory)</span>` : esc(x.title))), 'Commit'].map((t) => `<b>${t}</b>`).join(' <span style="opacity:.5">→</span> ');
+/** How often a milestone may use up its budget before the run stops (the plan's budget.maxOverruns; 2 when the plan names none), in words. */
+const timesWord = (n) => { n = Number(n) > 0 ? Number(n) : 2; return n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`; };
 const limitsLine = () => { const b = S.budget || {}, cap = S.build ? S.build.totals.planCap : (S.spent || {}).cap;
   return `${cap ? fmtTok(cap) + ' tokens for the whole build' : '<span class="warn">no cap on the whole build</span>'} · ${b.tokens ? fmtTok(b.tokens) + ' per milestone' : 'no milestone budget'} · ${b.minutes || '?'} min per worker${b.turns ? ` · ${b.turns} turns` : ''}`; };
 // ---------- Flow graph: hand-written SVG of what a run does, drawn from flowPreview() and, during a run, from the Build data ----------
@@ -2243,7 +2258,7 @@ ${r.guard ? `<div>Stopped because</div><div style="color:var(--amber,#e0a030)">$
         <div style="margin:4px 0 0">${fmtTok(T.capUsed)} of ${fmtTok(T.cap)} tokens are spent${T.cap > T.planCap ? ` (the plan’s ${fmtTok(T.planCap)} plus ${fmtTok(T.cap - T.planCap)} you added)` : ''}. ${big && big.tokensOut ? `${esc(big.id)} alone used ${fmtTok(big.tokensOut)}${big.delivered ? '' : ' and is not delivered'}.` : ''} Nothing runs until you decide.</div>
         <div class="row" style="margin:8px 0 0"><button class="${ms && !ms.delivered && ms.tokensOut > T.planCap / 2 ? '' : 'primary'}" data-capadd="100000">Add 100k tokens and continue</button><button data-capadd="300000">Add 300k and continue</button><button data-planctl="limits">Change the limits…</button>${rework.replace('<button ', `<button ${ms && !ms.delivered && ms.tokensOut > T.planCap / 2 ? 'class="primary" ' : ''}`)}</div>
         <div class="note" style="margin:6px 0 0">${ms && !ms.delivered && ms.tokensOut > T.planCap / 2 ? `${esc(ms.id)} took more than half of the cap without being delivered, so more tokens alone will probably not finish it. Reworking the plan is the safer choice.` : 'Adding tokens is recorded as your decision. The plan and its approval stay as they are.'}</div></div>`;
-      if (st.kind === 'budget used up' || st.kind === 'gate still red') return `<div class="bcard warn"><b style="font-size:14px">${esc(st.milestone || 'The milestone')} is still red after ${st.kind === 'budget used up' ? 'using its time and token budget twice' : 'every allowed attempt'}</b>
+      if (st.kind === 'budget used up' || st.kind === 'gate still red') return `<div class="bcard warn"><b style="font-size:14px">${esc(st.milestone || 'The milestone')} is still red after ${st.kind === 'budget used up' ? `using its time and token budget ${timesWord((S.budget || {}).maxOverruns)}` : 'every allowed attempt'}</b>
         <div style="margin:4px 0 0">${ms ? `${fmtTok(ms.tokensOut)} tokens and ${fmtDur(ms.ms)} went into it; the gate shows ${esc(ms.stages.gate.note || 'red')}.` : ''} The harness stopped so it does not keep spending.</div>
         <div class="row" style="margin:8px 0 0">${rework.replace('<button ', '<button class="primary" ')}<button id="stRun" title="Runs the milestone again with a fresh budget">Give it one more try</button><button data-goto="gate">See the gate output</button></div></div>`;
       if (st.kind === 'locked file changed') return `<div class="bcard warn"><b style="font-size:14px">A file you approved was changed</b><div style="margin:4px 0 0">${esc(st.reason)}</div>

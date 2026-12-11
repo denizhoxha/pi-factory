@@ -2,6 +2,8 @@
 // message, and what the harness pushes back. Here the messages that need no model.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { makeProject } from "./setup.ts";
 import { project, read } from "../helpers.ts";
 import { events, loadHarness, openWindow } from "./fake-pi.ts";
@@ -126,5 +128,53 @@ test("#118 the interview's buttons answer the question that waits: Enough questi
     const stop = new AbortController(); const q4 = asks("q4", stop.signal); stop.abort();
     assert.equal((await q4).details.answer, "(the human stopped the question)"); assert.equal(planning().answers, 0);
     assert.deepEqual(events(dir, "answer").map((e) => e.answer.slice(0, 12)), ["B", "I am not ans", "my own words", "Use your rec", "(the human s"]);
+  } finally { win.close(); }
+});
+
+test("#125 what the harness refuses or warns about is shown in the window: a notice on every tab, a line in Chat and in the Log, until it is closed", async () => {
+  const dir = makeProject();
+  const f = await loadHarness(); const win = await openWindow(f, dir);
+  try {
+    // "The window is already open" was an info: it is no notice.
+    assert.deepEqual([f.notes.at(-1)!.level, win.state().notice], ["info", null]);
+    // Run is clicked before anything is approved: the terminal is told, and now the window too, in the same words.
+    await win.msg({ type: "run" });
+    const NO = "factory: cannot run. approvals: not approved yet: run /factory approve";
+    assert.deepEqual([f.notes.at(-1)!.text, f.notes.at(-1)!.level], [NO, "error"]);
+    const n = win.state().notice;
+    assert.deepEqual([n.text, n.level, n.n, typeof n.at], [NO, "error", 1, "string"]);
+    assert.deepEqual([win.state().chat.at(-1).role, win.state().chat.at(-1).text], ["tool", NO], "a harness line in Chat");
+    assert.deepEqual(events(dir, "notice").map((e) => [e.level, e.summary]), [["error", NO]]);
+    assert.deepEqual(win.state().events.at(-1).text, NO, "the Log tab's line");
+    // An info does not take its place, and does not become one.
+    await f.factory("ui", win.ctx);
+    assert.equal(win.state().notice.n, 1);
+    // A command typed in the terminal while the window is open is shown the same way: the newer notice replaces the older.
+    await f.factory("where zzzz", f.ctx(dir));
+    const WARN = 'factory: no session starts with "zzzz" (give at least 4 characters of its id)';
+    assert.deepEqual([win.state().notice.text, win.state().notice.level, win.state().notice.n], [WARN, "warning", 2]);
+    // Closing an older notice than the one that is shown closes nothing; closing the one that is shown does.
+    await win.msg({ type: "notice-close", n: 1 });
+    assert.equal(win.state().notice.n, 2);
+    await win.msg({ type: "notice-close", n: 2 });
+    assert.equal(win.state().notice, null);
+    assert.deepEqual(win.state().chat.slice(-2).map((m: any) => m.text), [NO, WARN], "closed, it stays in Chat");
+    await win.msg({ type: "notice-close" });
+    assert.equal(win.state().notice, null);
+  } finally { win.close(); }
+  // With the window closed nothing is kept for it.
+  await f.factory("where zzzz", f.ctx(dir));
+  assert.equal(events(dir, "notice").length, 2);
+  const again = await openWindow(f, dir);
+  try { assert.equal(again.state().notice, null); } finally { again.close(); }
+});
+
+test("#125 a notice in a folder that is not a factory project yet does not make it one", async () => {
+  const dir = project();
+  const f = await loadHarness(); const win = await openWindow(f, dir);
+  try {
+    await win.msg({ type: "session-open", id: "not-an-id" });
+    assert.deepEqual([win.state().notice.text, win.state().notice.level], ["factory: this session has no saved file", "warning"]);
+    assert.equal(existsSync(join(dir, "factory")), false);
   } finally { win.close(); }
 });

@@ -211,6 +211,9 @@ describe("buildView", () => {
     const s = pausedFor([{ at: iso(2), event: "stop", reason: "M3 used its budget 2 times and is still red, so it needs the human\nmore" }]);
     assert.deepEqual(s.stopped, { kind: "budget used up", reason: "M3 used its budget 2 times and is still red, so it needs the human", milestone: "M3" });
     assert.equal(s.now.title, "Stopped · M3 used its budget 2 times and is still red, so it needs the human");
+    const kind = pausedFor([{ at: iso(2), event: "stop", kind: "other", reason: "the model did not answer (fake/m): the monthly budget cap is reached" }]);
+    assert.equal(kind.stopped!.kind, "other", "#127: the kind the stop carries decides, not words in its text");
+    assert.equal(pausedFor([{ at: iso(2), event: "stop", reason: "approved files changed, stopping for the human: src/budget.js: changed after approval" }]).stopped!.kind, "locked file changed");
     const noReason = pausedFor([{ at: iso(2), event: "delivered", milestone: "M1" }, { at: iso(3), event: "stop" }]);
     assert.deepEqual(noReason.stopped, { kind: "other", reason: "", milestone: "M2" });
     const allDel = [{ at: iso(2), event: "delivered", milestone: "M1", commit: "abc" }, { at: iso(3), event: "delivered", milestone: "M2", commit: "" }, { at: iso(4), event: "delivered", milestone: "M3", commit: "def" }];

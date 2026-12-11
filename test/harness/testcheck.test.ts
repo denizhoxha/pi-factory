@@ -213,5 +213,47 @@ test("#121: an acceptance is refused under the floor, when the reference failed 
   assert.match(lastNote(f), /is not accepted: the reference failed a test in the last round, so no rate was measured/);
   assert.equal(planning(dir).stage, "testcheck");
   assert.equal(events(dir, "testcheck-accepted").length, 0);
+  // Nor can it be skipped past (#131): the test is known to fail on a correct product. Once the test changed, the skip is open again.
+  await f.factory("next skip", c);
+  assert.match(lastNote(f), /^factory: the skip is refused\. The last test check showed tests that fail on a product built from the contract: factory\/acceptance\/m1-calc\.test\.mjs\./);
+  assert.deepEqual([planning(dir).stage, events(dir, "testcheck-skipped").length], ["testcheck", 0]);
   win.close();
+});
+
+test("#126: when no bug can be planted, the note and the window say why and name the real choices, not \"run it again\"", async () => {
+  // A product that is one page with an inline script: every test passes on the reference, and there is no .js file to change.
+  const PAGE_TEST = `// [R1] [R2] [R3]
+import { readFileSync } from "node:fs";
+const ok = /<script>/.test(readFileSync("index.html", "utf8")); console.log(ok ? "PASS the page has its script" : "FAIL the page has its script"); process.exit(ok ? 0 : 1);
+`;
+  const dir = project();
+  const w = useFakeWorker([{ match: "^You are writing a reference implementation", write: { "index.html": "<!doctype html><script>const add = (a, b) => a + b; document.title = add(1, 2);</script>\n" }, text: "DONE" }, { match: "CANNOT-PASS", text: "NONE" }], dir);
+  const f = await loadHarness(); const c = f.ctx(dir);
+  await f.factory("new --product a one-page calculator", c);
+  write(dir, { "factory/draft/DECISIONS.md": DECISIONS }); await f.factory("next", c);
+  write(dir, { "factory/CONTRACT.md": CONTRACT }); await f.factory("next", c);
+  write(dir, { "factory/acceptance/m1-page.test.mjs": PAGE_TEST }); await f.factory("next", c);
+  assert.equal(planning(dir).stage, "testcheck", lastNote(f));
+  await f.factory("testcheck", f.ctx(dir, { hasUI: true }));
+  const tc = planning(dir).testcheck; const why = "The reference has no .js file of its own: its code is in HTML (index.html), which the check does not change.";
+  assert.deepEqual([tc.failing, tc.mutants, tc.ok, tc.noPlant], [[], 0, false, why]);
+  assert.equal(lastNote(f), `factory: the test check could plant no bug, so it says nothing about the tests. Every fast test passes on the reference. ${why} Running the same check again gives the same result. Your choices:\n`
+    + "- ask pi to move the behaviour into a .js file that the fast tests run (the contract and the tests say so), so that the check has something to test; then /factory testcheck\n"
+    + "- build a new reference, which another worker may write with such a file: /factory testcheck new\n- skip this check, which is recorded and shown with the approval: /factory next skip");
+  assert.equal(events(dir, "testcheck").at(-1).noPlant, why);
+  assert.equal(references(w), 1);
+
+  // The window: the same sentence, the three choices as buttons, and no button or advice to run the same check again.
+  const win = await openWindow(f, dir);
+  try {
+    const p = loadPage(win.state()); const html = p.view("testcheckHtml()", "bindTc()"); const text = p.text().replace(/ ([,;])/g, "$1");   // a tag's end reads as a space
+    assert.match(text, new RegExp(`^No bugs could be planted All tests passed on the reference, but no bug could be planted in it, so the check says nothing about the tests\\. ${why.replace(/[.()]/g, "\\$&")} Running the same check again gives the same result\\. Your choices: ask pi to move the behaviour into a \\.js file that the fast tests run, so that the check has something to test; build a new reference, which another worker may write with such a file; or skip this check, which is recorded and shown with the approval\\.`));
+    assert.doesNotMatch(text, /Your next step: run the check again|Run again|Run the check again/);
+    assert.deepEqual([...html.matchAll(/data-tc="(\w+)"/g)].map((m) => m[1]), ["movejs", "fresh", "skip"]);
+    assert.match(text, /Planted bugs caught none could be planted/);
+    p.click('[data-tc="movejs"]');
+    assert.equal(p.sent.at(-1).type, "chat"); assert.match(p.sent.at(-1).text, new RegExp(`^The test check could plant no bug: .* ${why.replace(/[.()]/g, "\\$&")}\\n\\nThe check plants bugs only in \\.js and \\.mjs files`));
+    const side = loadPage(win.state()); side.view("(() => { const V = tcVerdict(); return V.title + ' | ' + V.short + ' | ' + V.label; })()");
+    assert.equal(side.text(), "No bugs could be planted | The check says nothing about the tests yet. Next: choose one of three ways on. | Ask pi to move the behaviour into a .js file");
+  } finally { win.close(); }
 });

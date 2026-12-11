@@ -117,11 +117,23 @@ export function snapshotDb(root: string, reason: string, a: any, extra: { revisi
 
 // ---------- value: what the factory delivered, what it cost, and what it caught ----------
 const NOT_CLEAN = (v: string) => !!v && !/^(done|ok)$/.test(v) && !/note/.test(v) && !/^0 /.test(v) && !/must-fix/.test(v);
-export const stopKind = (reason: string): string =>
-  /conflicts with the contract/.test(reason) ? "contract conflict" : /approach note is ready/.test(reason) ? "approach approval" : /approach note took too long/.test(reason) ? "approach too long" : /plan may be wrong/.test(reason) ? "plan health"
+/** Why a run stopped, as a kind. The harness sets it where the stop is raised (#127); the window's cards and the metrics read it. */
+export const STOP_KINDS = ["contract conflict", "approach approval", "approach too long", "plan health", "review findings left", "light task escalated", "budget used up", "token cap", "gate still red",
+  "locked file changed", "you stopped it", "pi was closed", "finished", "other"] as const;
+export type StopKind = (typeof STOP_KINDS)[number];
+/**
+ * The kind of a stop in a log written before stops carried one: read from its text. "approved files changed" is tested first,
+ * because that text ends with file names and those can hold any of the other words (`src/budget.js`, `docs/cap.md`).
+ */
+export const stopKind = (reason: string): StopKind =>
+  /approved files changed|approach note changed/.test(reason) ? "locked file changed"
+  : /conflicts with the contract/.test(reason) ? "contract conflict" : /approach note is ready/.test(reason) ? "approach approval" : /approach note took too long/.test(reason) ? "approach too long" : /plan may be wrong/.test(reason) ? "plan health"
   : /open findings|did not pass/.test(reason) ? "review findings left" : /bigger than a light task/.test(reason) ? "light task escalated" : /budget/.test(reason) ? "budget used up" : /\bcap\b/.test(reason) ? "token cap"
-  : /still red after/.test(reason) ? "gate still red" : /approved files changed|approach note changed/.test(reason) ? "locked file changed" : /stopped by the human/.test(reason) ? "you stopped it"
+  : /still red after/.test(reason) ? "gate still red" : /stopped by the human/.test(reason) ? "you stopped it"
   : /pi was closed|ended without stopping/.test(reason) ? "pi was closed" : /gates are green|every milestone/i.test(reason) ? "finished" : "other";
+/** The kind of a logged stop: the one it carries, else (an older log) the one its text shows. */
+export const stopKindOf = (e: { kind?: unknown; reason?: unknown }): StopKind =>
+  (STOP_KINDS as readonly unknown[]).includes(e.kind) ? (e.kind as StopKind) : stopKind(String(e.reason || ""));
 const NEEDS_YOU = new Set(["contract conflict", "approach approval", "approach too long", "plan health", "review findings left", "light task escalated", "budget used up", "token cap", "gate still red", "locked file changed", "other"]);
 
 /** The numbers that say whether the factory is worth it, for one project. Counted from the stored events and sessions. */
@@ -144,7 +156,7 @@ export function value(root: string): any {
     for (const k of keys) { const mine = stages.filter((e) => `${e.milestone}/${e.stage}` === k); const f = Math.max(...mine.map((e) => e.found ?? e.mustFix ?? 0)); const last = mine[mine.length - 1];
       found += f; left += last.mustFix || 0; if (f > 0) withFindings++; }
     // the human: how often asked, for what, and how long the build then waited
-    const stops = ev.filter((e) => e.event === "stop").map((e) => ({ at: e.at, kind: stopKind(String(e.reason || "")) }));
+    const stops = ev.filter((e) => e.event === "stop").map((e) => ({ at: e.at, kind: stopKindOf(e) }));
     const kinds = new Map<string, number>(); for (const s of stops) kinds.set(s.kind, (kinds.get(s.kind) || 0) + 1);
     let waitMs = 0, waits = 0;
     for (const s of stops) { if (!NEEDS_YOU.has(s.kind)) continue;

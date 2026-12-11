@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { project } from "../helpers.ts";
-import { TESTCHECK_DEFAULTS, acceptRefusal, acceptedLine, executedLines, listMutants, reachedLines, slowLine, testcheckNote, testcheckSettings, unreachedCode, unreachedLines } from "../../planning.ts";
+import { NO_PLANT_CHOICES, htmlFiles, noPlantWhy, TESTCHECK_DEFAULTS, acceptRefusal, acceptedLine, executedLines, listMutants, reachedLines, slowLine, testcheckNote, testcheckSettings, unreachedCode, unreachedLines } from "../../planning.ts";
 
 const range = (startOffset: number, endOffset: number, count: number) => ({ startOffset, endOffset, count });
 const fn = (...ranges: ReturnType<typeof range>[]) => ({ ranges });
@@ -151,4 +151,31 @@ test("testcheckNote and slowLine: the two kinds are said apart, and what the per
   assert.deepEqual(same, { level: "info", text: "factory: the test check passed: the reference passes every test, and the tests caught 100% of 4 mutants. Continue with /factory next.\n" +
     "Same reference as round 1: the same bugs were planted, so the rate compares with that round.\nNode's coverage saw no product file run by the fast tests, so bugs were planted in every file." });
   assert.doesNotMatch(testcheckNote("new", null, { ok: true, rate: 100, mutants: 4, reference: { kept: false, round: 2 }, reach: "coverage" }).text, /Same reference|coverage saw|Not counted|Not checked/);
+});
+
+test("#126 noPlantWhy: why no bug could be planted, from what the reference is made of", () => {
+  assert.equal(noPlantWhy({ own: 0, html: ["index.html"], fetched: ["vendor/three.module.js"] }),
+    "The reference has no .js file of its own: its code is in HTML (index.html), which the check does not change, and in fetched files (vendor/three.module.js), which are other people's code and are left out.");
+  assert.equal(noPlantWhy({ own: 0, html: ["a.html", "b.html", "c.html", "d.html", "e.html", "f.html"], fetched: [] }), "The reference has no .js file of its own: its code is in HTML (a.html, b.html, c.html, d.html and 2 more), which the check does not change.");
+  assert.equal(noPlantWhy({ own: 0, html: [], fetched: ["vendor/x.js"] }), "The reference has no .js file of its own: its code is in fetched files (vendor/x.js), which are other people's code and are left out.");
+  assert.equal(noPlantWhy({ own: 0, html: [], fetched: [] }), "The reference has no .js file of its own, and bugs are planted only in .js and .mjs files.");
+  assert.equal(noPlantWhy({ own: 1, html: ["index.html"], fetched: [] }), "The fast tests run no line that the check could change in the reference's 1 script file.");
+  assert.equal(noPlantWhy({ own: 3, html: [], fetched: [] }), "The fast tests run no line that the check could change in the reference's 3 script files.");
+});
+
+test("#126 testcheckNote: nothing planted is said with the reason and the three choices, never \"run it again\"", () => {
+  const why = noPlantWhy({ own: 0, html: ["index.html"], fetched: [] });
+  const n = testcheckNote("new", null, { ok: false, rate: 0, mutants: 0, failing: [], noPlant: why, reach: "all", skipped: ["big.js: larger than 1000 kB"] });
+  assert.equal(n.level, "warning");
+  assert.equal(n.text, `factory: the test check could plant no bug, so it says nothing about the tests. Every fast test passes on the reference. ${why} Running the same check again gives the same result. Your choices:\n`
+    + `- ${NO_PLANT_CHOICES[0]}; then /factory testcheck\n- ${NO_PLANT_CHOICES[1]}: /factory testcheck new\n- ${NO_PLANT_CHOICES[2]}: /factory next skip\nNot read for bugs to plant:\n- big.js: larger than 1000 kB`);
+  assert.doesNotMatch(n.text, /Strengthen the tests|planted in every file/);
+  // A reference that fails a test is that case, whatever else the result carries.
+  assert.match(testcheckNote("new", null, { ok: false, rate: 0, mutants: 0, failing: ["a.test.mjs: boom"], noPlant: why }).text, /^factory: the test check did not pass/);
+  assert.match(testcheckNote("new", null, { ok: false, rate: 0, mutants: 0, noPlant: why }).text, /^factory: the test check could plant no bug/);
+});
+
+test("#126 htmlFiles lists the product's pages, as sourceFiles lists its scripts", () => {
+  const dir = project({ "index.html": "", "pages/about.htm": "", "pages/deep/x.html": "", "a.js": "", "vendor/doc.html": "", "node_modules/p/readme.html": "", "notes.htmlx": "" });
+  assert.deepEqual(htmlFiles(dir), ["index.html", "pages/about.htm", "pages/deep/x.html"]);
 });

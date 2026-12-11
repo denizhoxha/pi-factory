@@ -2,6 +2,9 @@
 // What a part says in each state, and what a click sends. Run: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { REPO } from "../helpers.ts";
 import { loadPage } from "../page.ts";
 
 const BASE = { adapt: null, adapting: false, adaptSince: 0, adaptSessions: [], running: false, hasPlan: false, question: null, working: false, milestones: [], build: null, signoffs: { due: [], given: [] }, approvals: { ok: true, problems: [] } };
@@ -107,4 +110,19 @@ test("#122 the pill of a stage that gave no verdict says Not run or Interrupted,
   assert.deepEqual(pill({ status: "none", note: "interrupted · runs again at the next Run", ran: "interrupted" }), ["grey", "Interrupted"]);
   // A stage with a verdict keeps the word of its status, and one that is running again says so.
   assert.deepEqual([pill({ status: "fail", note: "1 must-fix" }), pill({ status: "pass", note: "" }), pill({ status: "run", note: "" }), pill(undefined)], [["red", "Failed"], ["green", "Done"], ["blue", "Running"], ["grey", "Not reached"]]);
+});
+
+test("#127 the budget card says how often the budget was used: the plan's maxOverruns, not always twice", () => {
+  // The state the harness sent the window when a sample run had used its budget up (scripts/sample-flow/stops).
+  const sent = JSON.parse(readFileSync(join(REPO, "scripts/sample-flow/stops/window/budget.json"), "utf8"))[0].state;
+  const card = (maxOverruns: unknown) => {
+    const p = loadPage({ ...sent, budget: { ...sent.budget, maxOverruns } });
+    const h: string = p.run("(() => { const v = { innerHTML: '', querySelectorAll: () => [] }; renderBuild(v); return v.innerHTML; })()");
+    return (h.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").match(/M1 is still red after [^.]*?budget (once|twice|\d+ times)/) || [])[0];
+  };
+  assert.equal(sent.build.stopped.kind, "budget used up");
+  assert.equal(card(2), "M1 is still red after using its time and token budget twice");
+  assert.equal(card(1), "M1 is still red after using its time and token budget once");
+  assert.equal(card(3), "M1 is still red after using its time and token budget 3 times");
+  assert.equal(card(undefined), "M1 is still red after using its time and token budget twice", "a plan that names none has the harness's own two");
 });

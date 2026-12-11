@@ -164,3 +164,39 @@ test("the window feed handlers run without a window", async () => {
   assert.equal(f.sessionName(), "factory · Demo App");
   assert.equal(JSON.parse(readFileSync(join(dir, "factory/sessions.jsonl"), "utf8").split("\n")[0]).id, "main-session");
 });
+
+test("planning: two clicks on Accept at once leave one stage, never two: the test check is not passed unseen", async () => {
+  const dir = project();
+  useFakeWorker([], dir);
+  const f = await loadHarness(); const c = f.ctx(dir);
+  await f.emit("session_start", { reason: "startup" }, c);
+  await f.factory("new a calculator", c);
+  write(dir, { "factory/draft/DECISIONS.md": DECISIONS }); await f.factory("next", c);
+  write(dir, { "factory/CONTRACT.md": CONTRACT }); await f.factory("next", c);
+  write(dir, { "factory/acceptance/m1.test.mjs": "// [R1] [R2] [R3]\n" + GATE_M1 });
+  const stage = () => JSON.parse(readFileSync(join(dir, "factory/planning.json"), "utf8")).stage;
+  assert.equal(stage(), "tests");
+  await Promise.all([f.factory("next", c), f.factory("next", c)]);
+  assert.equal(stage(), "testcheck", "the second click did not accept the stage the first one opened");
+  assert.ok(f.notes.some((n: any) => /this stage is still being checked/.test(n.text)));
+  await f.factory("next", c);
+  assert.equal(stage(), "testcheck"); assert.match(lastNote(f), /The tests have not been checked yet/);
+});
+
+test("interview: while pi asks, nothing is sent back; once the decisions are written and incomplete, the check goes back to pi (#130)", async () => {
+  const dir = project();
+  useFakeWorker([], dir);
+  const f = await loadHarness(); const c = f.ctx(dir);
+  await f.factory("new a todo list", c);
+  const before = f.sent.length;
+  await f.emit("message_end", { message: { role: "assistant", content: "Noted." } }, c);
+  await f.emit("agent_settled", {}, c);
+  assert.equal(f.sent.length, before, "no decisions file yet: the interview is the person's and pi's, the harness stays out");
+  // A company prompt that does not name the sections: pi writes its own headings.
+  write(dir, { "factory/draft/DECISIONS.md": "## Decisions\n1. a\n2. b\n3. c\n## Open items\nNone\n" });
+  await f.emit("message_end", { message: { role: "assistant", content: "Written to factory/draft/DECISIONS.md." } }, c);
+  await f.emit("agent_settled", {}, c);
+  assert.equal(f.sent.length, before + 1);
+  assert.match(f.sent.at(-1)!.text, /automatic check 1 of 3\). Fix these, then stop:\n- DECISIONS\.md has no "## Out of scope" section/);
+  assert.deepEqual(events(dir, "auto-fix").map((e) => [e.stage, e.try]), [["interview", 1]]);
+});

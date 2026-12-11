@@ -119,6 +119,8 @@ test("#123: the limits cannot be changed during a run, and a plan in planning ta
     await win.msg({ type: "limits-set", tokens: 99000 });
     assert.equal(lastNote(f), "factory: stop the run before changing its limits");
     assert.equal(JSON.parse(read(dir, "factory/plan.json")).budget.tokens, 20000);
+    const before = f.aborted();
     await win.msg({ type: "stop" }); await running;
+    assert.equal(f.aborted(), before + 1, "#127: the window's Stop interrupts the main session's turn too");
   } finally { win.close(); }
 });

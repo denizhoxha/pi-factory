@@ -7,7 +7,7 @@ import { join } from "node:path";
 import "./setup.ts";
 import { approveAndRun, makeProject, plan } from "./setup.ts";
 import { CONTRACT, fakeWeb, project, tgzOf, write } from "../helpers.ts";
-import { events, loadHarness, run, useFakeWorker } from "./fake-pi.ts";
+import { events, loadHarness, openWindow, run, useFakeWorker } from "./fake-pi.ts";
 import { DOWNLOADS, DRAFT_DOWNLOADS, sha256 } from "../../downloads.ts";
 
 const URL_TGZ = "https://registry.npmjs.org/lib/-/lib-1.2.3.tgz";
@@ -187,13 +187,22 @@ const ok = add && add(1, 2) === 3 && add(2, 2) === 4; console.log(ok ? "PASS" : 
   write(dir, { "factory/CONTRACT.md": CONTRACT, [DRAFT_DOWNLOADS]: JSON.stringify([{ url: "http://registry.npmjs.org/lib/-/lib-1.2.3.tgz", to: "factory/dl.js" }]) });
   await f.factory("next", c);
   assert.equal(lastNote(f), `factory: this stage is not done:\n- ${DRAFT_DOWNLOADS}: download 1 (factory/dl.js): "url" must be an https:// address\n- ${DRAFT_DOWNLOADS}: download 1 (factory/dl.js): "to" must not be under factory/, tools/, .git or .worktrees`);
+  assert.deepEqual(web.calls, [], "a list that is not valid is not fetched from");
+  // A valid entry whose archive has no such file is found here too (#125), not first at the test check.
+  write(dir, { [DRAFT_DOWNLOADS]: JSON.stringify([{ url: URL_TGZ, to: "lib/dl.js", unpack: "package/dist/lib.js" }]) });
+  await f.factory("next", c);
+  assert.equal(lastNote(f), `factory: this stage is not done:\n- A declared download cannot be fetched: could not fetch ${URL_TGZ} for lib/dl.js: the archive has no file "package/dist/lib.js". Nothing was written. Correct its "url" or "unpack" in ${DRAFT_DOWNLOADS} (the list of downloads). If the address is right and the network was not, Check again tries once more`);
+  assert.equal(JSON.parse(readFileSync(join(dir, "factory/planning.json"), "utf8")).stage, "contract");
   write(dir, { [DRAFT_DOWNLOADS]: JSON.stringify([{ url: URL_TGZ, to: "lib/dl.js", unpack: "package/build/lib.js" }]) });
   await f.factory("next", c);
+  assert.deepEqual(web.calls, [URL_TGZ, URL_TGZ], "each list was tried once");
+  assert.deepEqual([existsSync(join(dir, "lib")), existsSync(join(dir, DOWNLOADS))], [false, false], "the try put nothing into the project");
   write(dir, { "factory/acceptance/m1.test.mjs": TEST }); await f.factory("next", c);
   assert.equal(JSON.parse(readFileSync(join(dir, "factory/planning.json"), "utf8")).stage, "testcheck");
+  assert.deepEqual(web.calls, [URL_TGZ, URL_TGZ], "the same list is not fetched again by the next stage's check");
 
   // The test check: nothing is approved and no plan is written, and the reference still gets the file.
-  const top = readdirSync(dir).sort();
+  const top = readdirSync(dir).sort(); web.calls.length = 0;
   await f.factory("testcheck", c);
   assert.deepEqual(web.calls, [URL_TGZ]);
   const tc = JSON.parse(readFileSync(join(dir, "factory/planning.json"), "utf8")).testcheck;
@@ -219,4 +228,53 @@ const ok = add && add(1, 2) === 3 && add(2, 2) === 4; console.log(ok ? "PASS" : 
   const pj = JSON.parse(readFileSync(join(dir, "factory/plan.json"), "utf8"));
   assert.deepEqual(pj.downloads, [{ url: URL_TGZ, to: "lib/dl.js", unpack: "package/build/lib.js" }]);
   assert.deepEqual(events(dir, "downloads-declared").map((e) => e.downloads), [1]);
+});
+
+test("#125 a declared download that cannot be fetched is a problem of the planning stage: tried once per list, again on Check again, and nothing is written", async () => {
+  const GONE = "https://cdn.example/gone.js"; const OK = "https://cdn.example/lib.js";
+  const draft = (url: string) => JSON.stringify([{ url, to: "vendor/lib.js" }]);
+  const dir = project({ "factory/CONTRACT.md": CONTRACT, [DRAFT_DOWNLOADS]: draft(GONE),
+    "factory/planning.json": JSON.stringify({ active: true, idea: "a page", stage: "contract", problems: [] }) });
+  serve({ [GONE]: 404, [OK]: LIB });
+  const f = await loadHarness(); const win = await openWindow(f, dir);
+  const problems = () => win.state().planning.problems as string[];
+  const WHY = `A declared download cannot be fetched: could not fetch ${GONE} for vendor/lib.js: HTTP 404. Nothing was written. Correct its "url" or "unpack" in ${DRAFT_DOWNLOADS} (the list of downloads). If the address is right and the network was not, Check again tries once more`;
+  try {
+    await f.emit("agent_settled", {}, win.ctx);   // pi finished a turn: the stage is checked
+    assert.deepEqual(problems(), [WHY]);
+    assert.deepEqual(web.calls, [GONE]);
+    assert.deepEqual(events(dir, "download-failed").map((e) => [e.during, e.why]), [["planning", `could not fetch ${GONE} for vendor/lib.js: HTTP 404. Nothing was written.`]]);
+    assert.match(f.sent.at(-1)!.text, /Fix these, then stop:\n- A declared download cannot be fetched: could not fetch https:\/\/cdn\.example\/gone\.js/, "pi is asked to correct it, as with any problem of a stage");
+    // The same list is not fetched again by a later check; the person's Check again tries it once more.
+    await f.emit("agent_settled", {}, win.ctx);
+    assert.deepEqual(web.calls, [GONE]);
+    await win.msg({ type: "stage-check" });
+    assert.deepEqual([web.calls, problems(), win.pushed().at(-1).done], [[GONE, GONE], [WHY], true]);
+    // The address answers now (the network was down): Check again finds it, and a list that was fetched is not fetched again.
+    web.pages[GONE] = LIB;
+    await win.msg({ type: "stage-check" });
+    assert.deepEqual([web.calls, problems()], [[GONE, GONE, GONE], []]);
+    await win.msg({ type: "stage-check" });
+    assert.equal(web.calls.length, 3);
+    // A corrected list is tried once.
+    write(dir, { [DRAFT_DOWNLOADS]: draft(OK) });
+    await f.emit("agent_settled", {}, win.ctx); await f.emit("agent_settled", {}, win.ctx);
+    assert.deepEqual([web.calls.slice(3), problems()], [[OK], []]);
+    assert.match(events(dir, "downloads-checked").at(-1).summary, /^vendor\/lib\.js: fetched as a check, nothing was put into the project$/);
+    assert.deepEqual([existsSync(join(dir, "vendor")), existsSync(join(dir, DOWNLOADS))], [false, false], "the project got no file and no record");
+  } finally { win.close(); }
+});
+
+test("#125 a plan's download that changed since it was recorded is found when a rework of the plan is checked", async () => {
+  const URL_JS = "https://cdn.example/lib.js";
+  const dir = makeProject(plan({ downloads: [{ url: URL_JS, to: "vendor/lib.js" }] }), {
+    [DOWNLOADS]: JSON.stringify([{ to: "vendor/lib.js", url: URL_JS, sha256: HASH, bytes: LIB.length, at: "2026-01-01T00:00:00.000Z" }]),
+    "factory/planning.json": JSON.stringify({ active: true, idea: "a page", stage: "plan", problems: [], rework: { milestone: "M1" } }) });
+  serve({ [URL_JS]: "export const lib = 'something else';\n" });
+  const f = await loadHarness(); const c = f.ctx(dir);
+  await f.emit("session_start", { reason: "startup" }, c);
+  await f.emit("agent_settled", {}, c);
+  const problems = JSON.parse(readFileSync(join(dir, "factory/planning.json"), "utf8")).problems as string[];
+  assert.match(problems.at(-1)!, new RegExp(`^A declared download cannot be fetched: vendor/lib\\.js: the file at ${URL_JS.replace(/[.]/g, "\\.")} changed since it was first fetched \\(sha256 then ${HASH}, now [0-9a-f]{64}\\)\\. .* in factory/plan\\.json \\(the list of downloads\\)`));
+  assert.deepEqual(web.calls, [URL_JS]);
 });
