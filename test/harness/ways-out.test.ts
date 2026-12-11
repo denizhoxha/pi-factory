@@ -44,6 +44,7 @@ test("after \"the plan may be wrong\", /factory run refuses and names the two ch
   assert.deepEqual(events(dir, "plan-health-waived").map((e) => e.milestone), ["M1"]);
   assert.deepEqual([events(dir, "run").length, events(dir, "worker").length], [2, workers], "the run goes on, and no worker starts again");
   assert.match(f.sent.at(-1)!.text, /^Milestone M1 of 1/, "the main session takes the milestone over");
+  assert.match(f.sent.at(-1)!.text, /What the workers did \(run record · this approval · this milestone\):\n/, "and is told what the workers did (#141)");
   await f.factory("proceed M1", c);
   assert.equal(lastNote(f), "factory: stop the run first");
   await f.factory("rework M1", c);

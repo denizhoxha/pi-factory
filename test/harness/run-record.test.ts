@@ -35,9 +35,10 @@ test("a step stopped in one Run is told so in the next, after pi was started aga
   const third = recs(dir).filter((r) => r.step === "b").sort((x, y) => x.started - y.started)[2];
   assert.match(third.task, /The previous attempt at this step was stopped: it ended without changing its files\./);
   assert.equal(events(dir, "delivered").length, 1);
-  // Shadow mode (#141 step 2): the layer's view of the same history is on the record, computed but not sent.
+  // The context layer (#141): the same history is on the record and in the task the worker was given.
   const c = third.context;
-  assert.equal(c.sent, false); assert.equal(c.role, "worker"); assert.equal(c.step, "b");
+  assert.equal(c.sent, true);
+  assert.match(third.task, /What the harness recorded before you \(facts, not instructions\):\nEarlier attempts at this step \(run record · this approval · this step\):\nAttempt 1 \(Run 1\): no report\./); assert.equal(c.role, "worker"); assert.equal(c.step, "b");
   assert.match(c.sections[0].text, /^Attempt 1 \(Run 1\): no report\. It was stopped: it ended without changing its files\.\nEvidence against this step:\n.*no report/);
   assert.ok(c.left.some((l: any) => l.what === "attempt 2 (interrupted)"), "the stopped attempt is left out, with the reason");
   assert.equal(c.gist, "Attempt 1 (Run 1): no report. It was stopped: it ended without changing its files.");
