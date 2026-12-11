@@ -7,6 +7,7 @@ pi-factory promises that code enforces what the human approved. The test suite i
 ```bash
 npm ci --ignore-scripts      # TypeScript and Node types; no native build is needed for the tests
 npm run bundle-tools         # once: the tools the shipped bundles are tested with, into .cache/bundle-tools/ (needs the network)
+                              # (their full dependency tree is pinned by scripts/bundle-locks/<id>.json, installed with npm ci)
 npm test                     # unit + harness tests, then the coverage policy
 npm run test:e2e             # slow: one project from an idea to a delivered milestone
 npm run test:mutation        # mutation score of the pure modules (several minutes)
