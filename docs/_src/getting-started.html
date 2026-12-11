@@ -122,7 +122,9 @@ pi "/factory ui"</code></pre>
   <tr><th>The banner says</th><th>What it means</th></tr>
   <tr><td>Review did not pass</td><td>A reviewer found something and the fixer could not repair it in its rounds. Send it back, or accept the findings and continue.</td></tr>
   <tr><td>The plan may be wrong</td><td>Several signs point at the plan rather than the work, for example workers that report blockers. Rework the plan, or go on.</td></tr>
-  <tr><td>A limit was reached</td><td>The milestone's budget or the run's cap is used up. Grant more, or stop.</td></tr>
+  <tr><td>A limit was reached</td><td>The milestone's budget or the run's cap is used up. Grant more, or stop. To change the limits themselves, use <b>Limits</b> on the Pipeline tab, then approve the new revision.</td></tr>
+  <tr><td>The model did not answer</td><td>The provider answered a model call with an error. Nothing was tried and nothing was counted. Check the model server or choose another model, then <b>Try again</b>.</td></tr>
+  <tr><td>A review did not run to a verdict</td><td>The reviewer was stopped or ended without findings and without the line <code>VERDICT: no findings</code>. The review is not passed. <b>Run</b> starts it again.</td></tr>
   <tr><td>Your sign-off is needed</td><td>Only with a flow that declares <a href="writing-flows.html#signoffs">sign-offs</a>; the standard flow has none. A person must decide before the milestone is committed. Fill in the card on the Build tab, then <b>Approve</b>, or <b>Reject</b> with a reason.</td></tr>
 </table>
 <div class="see"><b>You should see</b>, at the end, a green banner: "Every milestone is delivered", with a <b>Try it</b> button.</div>

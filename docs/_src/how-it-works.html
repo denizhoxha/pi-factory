@@ -85,7 +85,9 @@
   <li>The harness plants small bugs in the reference, one at a time: a flipped comparison, an off-by-one, a swapped constant. This is known as mutation testing. For each bug the tests run again. At least 80% of the planted bugs must make some test fail.</li>
 </ol>
 <p>Bugs are planted only in the product's own code. Folders that hold other people's code or built output are left out: <code>node_modules</code>, <code>vendor</code>, <code>third_party</code>, <code>bower_components</code>, <code>dist</code>, <code>build</code> and files named <code>*.min.js</code>. A line longer than 2,000 characters or a file larger than 1 MB is not read either, and the result names what was left out. If pi ends while the check runs, the next start says the check was interrupted, and you run it again.</p>
-<p>The reference is thrown away afterwards. The workers who later build the real product never see it.</p>
+<p>The reference is thrown away afterwards, and it is not kept anywhere. Its folder is deleted. The saved session of the worker that built it is replaced by its figures: turns, tokens, cost, time and model, so Metrics still counts it. Nothing it wrote can be read back. What stays is the result: for each planted bug the tests missed, the one line that was changed.</p>
+<p>No session reads <code>factory/.sessions/</code>, where the factory saves the sessions of its agents. A model that tries, with the read tool or a shell command that names the folder, is refused and told why. So pi, which plans with you, and the workers who later build the real product never see the reference.</p>
+<p>When the tests miss too many bugs, <b>Ask pi to close the gaps</b> tells pi that the reference no longer exists, that it must not look for one or build one, and that the fix is a sharper test of the behaviour the contract asks for.</p>
 <p>In the example project this stage took five rounds. It found three wrong tests, and a group of tests that would have let a product with a broken "is it solved?" check pass. One round was lost to a fault in the harness itself, since fixed.</p>
 
 <h2 id="build">The build: one pipeline for every milestone</h2>
@@ -94,7 +96,7 @@
   <tr><th>Stage</th><th>What happens</th><th>Who</th></tr>
   <tr><td>Build</td><td>One fresh worker per step. Steps that do not depend on each other run in parallel, each in its own git worktree, so they cannot overwrite each other.</td><td>Model</td></tr>
   <tr><td>Gate</td><td>The milestone's acceptance tests run. If they are red, only the steps the failure points at are sent back, with the test output.</td><td>Code</td></tr>
-  <tr><td>Review</td><td>A read-only agent reads the change against the contract. A must-fix goes to a fixer, and another reviewer checks the fix. You are asked only if findings stay open.</td><td>Model</td></tr>
+  <tr><td>Review</td><td>A read-only agent reads the change against the contract. A must-fix goes to a fixer, and another reviewer checks the fix. You are asked only if findings stay open, or if a reviewer gave no verdict.</td><td>Model</td></tr>
   <tr><td>Commit</td><td>One commit per delivered milestone, on the branch <code>factory/&lt;project&gt;</code>. From your second approval on, the commit names start with the revision (<code>r2 M1: …</code>), so the M1 of a later task is not mistaken for the first one.</td><td>Code</td></tr>
 </table>
 <p>The <b>Flow</b> tab draws this pipeline for every milestone, with its steps, the order code derived for them, and both loops: a red gate sends only the blamed steps back to the build, and a finding goes to a fixer and is checked again, each with its limit.</p>
@@ -118,6 +120,25 @@
 <p><b>What is still fixed.</b> The two bounded loops (rework after a red gate, fix and check after a finding) are unchanged. Edges carry no conditions. A <code>needs</code> may only name a milestone or stage listed before it. Without git there is one folder, so a graph plan runs one milestone at a time, in listed order, and its stages one at a time. A light plan has one milestone.</p>
 <p>The run also watches itself. Two or more signs that the <i>plan</i> is wrong, rather than the work, pause it before another worker starts: workers that report blockers, rework rounds without a single new passing test, files changed that no step lists.</p>
 
+<h3 id="verdict">A review counts only with a verdict</h3>
+<p>A blocking stage run by an agent passes only when the agent ended by itself with a verdict the harness can read. For a review that is its findings (<code>MUST-FIX:</code> or <code>NOTE:</code> lines), or the line <code>VERDICT: no findings</code>. The harness asks for that line in every review prompt, also in one your project or a pack replaced.</p>
+<table class="wrapfirst">
+  <tr><th>What happened</th><th>What the harness records</th></tr>
+  <tr><td>The reviewer ended with findings or the verdict line</td><td>The stage ran. No must-fix: passed.</td></tr>
+  <tr><td>You pressed <b>Stop</b>, or pi was closed, while the stage worked</td><td><b>Interrupted</b>. The next Run starts the stage again.</td></tr>
+  <tr><td>The reviewer printed nothing, was cut off by its time limit, or its session failed</td><td><b>Not run</b>. The milestone waits for you, and the next Run starts the stage again.</td></tr>
+  <tr><td>The model call failed</td><td><b>Interrupted</b>, and the run stops (see <a href="#model-error">below</a>).</td></tr>
+</table>
+<p>None of these is "passed", so nothing is committed without its review (rule R7). The stage's evidence file says <code>Interrupted</code> or <code>Not run</code> and why. The same holds for the check after a fix, for agent stages a flow adds, and for the checker at the end: a checker that was stopped or said neither <code>OK</code> nor <code>PROBLEM:</code> did not check, and a run stopped during it is not done. A <code>beforeAccept</code> or <code>beforeCommit</code> command that is killed or runs out of time refuses.</p>
+<h3 id="model-error">When the model does not answer</h3>
+<p>Sometimes the provider answers a model call with an error: the server is down, a request is refused. Then the model did no work, and the harness does not treat it as work that failed.</p>
+<ul>
+  <li>The window says so where the answer would be: <b>The model did not answer</b>, with the first line of the provider's error, the model and the session, and <b>Try again</b>.</li>
+  <li>In planning, the automatic check that was running is not counted as one of pi's three tries, and no further one is sent.</li>
+  <li>In a run, the run stops at once. No gate attempt, rework round or fix cycle is spent, and a worker is recorded as <code>model error</code>, not as unfinished.</li>
+  <li>The test check and adapt stop the same way: no test is judged on a reference that was never built, and adapt spends no further round.</li>
+  <li>Every failed call is logged as <code>model-error</code>. Metrics counts them per model.</li>
+</ul>
 <h2 id="bundles">Bundles: checks that fit the kind of project</h2>
 <p>The plan stage offers <b>bundles</b>: the checks a kind of project needs, written and tested once instead of invented per run. The planner proposes one that fits the contract (and, in an existing project, its files); you approve it with the plan. It is copied into <code>tools/bundle/</code> and locked, so a later version of the bundle cannot change an approved run.</p>
 <table class="wrapfirst">
