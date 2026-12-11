@@ -182,3 +182,21 @@ test("planning: two clicks on Accept at once leave one stage, never two: the tes
   await f.factory("next", c);
   assert.equal(stage(), "testcheck"); assert.match(lastNote(f), /The tests have not been checked yet/);
 });
+
+test("interview: while pi asks, nothing is sent back; once the decisions are written and incomplete, the check goes back to pi (#130)", async () => {
+  const dir = project();
+  useFakeWorker([], dir);
+  const f = await loadHarness(); const c = f.ctx(dir);
+  await f.factory("new a todo list", c);
+  const before = f.sent.length;
+  await f.emit("message_end", { message: { role: "assistant", content: "Noted." } }, c);
+  await f.emit("agent_settled", {}, c);
+  assert.equal(f.sent.length, before, "no decisions file yet: the interview is the person's and pi's, the harness stays out");
+  // A company prompt that does not name the sections: pi writes its own headings.
+  write(dir, { "factory/draft/DECISIONS.md": "## Decisions\n1. a\n2. b\n3. c\n## Open items\nNone\n" });
+  await f.emit("message_end", { message: { role: "assistant", content: "Written to factory/draft/DECISIONS.md." } }, c);
+  await f.emit("agent_settled", {}, c);
+  assert.equal(f.sent.length, before + 1);
+  assert.match(f.sent.at(-1)!.text, /automatic check 1 of 3\). Fix these, then stop:\n- DECISIONS\.md has no "## Out of scope" section/);
+  assert.deepEqual(events(dir, "auto-fix").map((e) => [e.stage, e.try]), [["interview", 1]]);
+});

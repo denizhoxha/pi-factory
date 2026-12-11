@@ -916,7 +916,8 @@ function renderPlanning() {
         ${srk.length ? `Changed since revision ${S.revision}, which you approved:<ul>${srk.map((f) => `<li><span style="font:12px ui-monospace,Menlo,monospace">${esc(f.replace('factory/acceptance/', '').replace('factory/', ''))}</span> · ${sr[f]}</li>`).join('')}</ul>Everything else is as you approved it. The next screen shows the exact lines.` : `Nothing differs from revision ${S.revision}.`}</div>`
       : '<p class="note">Planning is done. Review the Documents tab, then approve. After that the model cannot change the contract, tests or plan.</p>';
     act = `<div class="row"><button class="primary" id="bPlanApprove">${S.revision ? 'See the changes and approve…' : 'Review and approve…'}</button></div>`;
-  } else if (P.active && P.stage === 'interview' && (P.problems.length || S.question || S.working)) {
+  } else if (P.active && P.stage === 'interview' && (S.question || S.working || P.problems.some((x) => /does not exist yet|has not finished yet/.test(x)))) {
+    // The interview is open until the decisions are written down. After that its file is checked like any stage's, and what is missing is shown.
     body = `<p class="note">${S.question ? '▶ pi asked you a question. Answer it in Chat.' : S.working ? '⟳ pi is thinking…' : 'pi is interviewing you in Chat. When it has no more questions it writes the decisions down, and you can go on.'}</p>`;
     act = interviewAct();
   } else if (P.active) {
