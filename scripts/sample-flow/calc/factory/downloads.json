@@ -1,0 +1,17 @@
+[
+ {
+  "to": "vendor/big.mjs",
+  "url": "https://registry.npmjs.org/big.js/-/big.js-6.2.1.tgz",
+  "unpack": "package/big.mjs",
+  "sha256": "b4253fdfab62ec8a69e64c56a05ad3ba86106f4491fcb0f23636e02288e42e34",
+  "bytes": 53,
+  "at": "2026-12-11T11:39:20.752Z"
+ },
+ {
+  "to": "assets/digits.woff2",
+  "url": "https://fonts.example.com/digits/1.2.0/digits.woff2",
+  "sha256": "0cfb31c09e5688d8abb4e667ccea35be9c9f1866f01069b568c31d2faff3ca7b",
+  "bytes": 32,
+  "at": "2026-12-11T11:39:20.753Z"
+ }
+]

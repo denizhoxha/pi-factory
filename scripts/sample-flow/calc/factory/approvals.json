@@ -1,0 +1,38 @@
+{
+ "by": "human",
+ "at": "2026-12-11T11:39:20.716Z",
+ "files": {
+  "factory/CONTRACT.md": "3de999fbe9638a4a8d336dcdceb4266d78cd88aa1de1d091872cff1d27de48e7",
+  "factory/plan.json": "08b945f543cf1d0045134560802cd53f0996c569d1cdb813879f7d08ff5db4dd",
+  "factory/acceptance/m1-calc.test.mjs": "224e45e68e905c441715ab1f037d6267b29ba703dcc31bb8785d9d2eb3da49cb",
+  "factory/acceptance/m2-window.test.mjs": "779958b7160a1bc2654cd31f2bcd354ec61eb0e74e0696b80d83452665bc772a",
+  "tools/lint.mjs": "8bd84068849db1cf74863fdff2bc74704c33efb8fafe33347274fc758a63b302",
+  "factory/flow.resolved.json": "3112725c9f4de599d61e701e178a85a8c0ddb87041f813394f2bc8a234fad850"
+ },
+ "testcheck": {
+  "text": "test check: 75% of 4 planted bugs caught, accepted by you on 2026-12-11",
+  "rate": 75,
+  "mutants": 4,
+  "killed": 3,
+  "survivors": [
+   "src/calc.mjs:3 n → n+1 — export function clamp(n) { if (n > 100) return 100; return n; }"
+  ],
+  "slow": {
+   "tests": 1,
+   "mutants": 6,
+   "killed": 1,
+   "survivors": [
+    "src/calc.mjs:5 > → <= — return n > 1 ? n / 100 : n;",
+    "src/calc.mjs:5 n → n+1 — return n > 1 ? n / 100 : n;",
+    "js/main.mjs:2 > → <= — export function wide(n) { return n > 999; }",
+    "js/main.mjs:1 + → - — export function show(n) { return String(n + 0); }",
+    "js/main.mjs:2 n → n+1 — export function wide(n) { return n > 999; }"
+   ]
+  },
+  "round": 2,
+  "note": "The edge at 100 is checked by hand in the try-out.",
+  "user": "you",
+  "at": "2026-12-11T11:39:20.685Z"
+ },
+ "approaches": {}
+}

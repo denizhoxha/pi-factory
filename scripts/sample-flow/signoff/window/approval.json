@@ -67,11 +67,17 @@
    ],
    "snapshots": [],
    "events": [],
-   "at": "2026-12-10T18:03:16.328Z",
+   "at": "2026-12-11T11:40:18.021Z",
    "hasPlan": true,
    "planning": null,
    "tcStamp": null,
    "tcRuns": [],
+   "tcSettings": {
+    "required": 80,
+    "acceptFloor": 30,
+    "slowBugs": 6,
+    "faults": []
+   },
    "revision": 0,
    "ideaDraft": "",
    "gateWatch": null,
@@ -244,6 +250,7 @@
     },
     "mainId": "main-session"
    },
+   "modelError": null,
    "flowView": {
     "chain": [
      "factory/flow.json",
@@ -372,7 +379,7 @@
         "from": ""
        },
        {
-        "label": "plan.json is valid: milestones, gates, steps, files, pipeline, capabilities",
+        "label": "plan.json is valid: milestones, gates, steps, files, pipeline, capabilities, downloads",
         "engine": true,
         "from": ""
        },
@@ -583,7 +590,7 @@
    },
    "sessions": [
     {
-     "at": "2026-12-10T18:03:16.315Z",
+     "at": "2026-12-11T11:40:18.002Z",
      "id": "main-session",
      "file": "~/code/expenses/.main-session.jsonl",
      "reason": "window",
@@ -946,7 +953,7 @@
         "pass": true
        },
        {
-        "label": "plan.json is valid: milestones, gates, steps, files, pipeline, capabilities",
+        "label": "plan.json is valid: milestones, gates, steps, files, pipeline, capabilities, downloads",
         "engine": true,
         "from": "",
         "pass": true
@@ -1032,6 +1039,7 @@
      }
     ],
     "pinned": [],
+    "downloads": [],
     "documents": 7,
     "counts": {
      "documents": 7,

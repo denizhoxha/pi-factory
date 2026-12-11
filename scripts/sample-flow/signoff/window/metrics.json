@@ -40,7 +40,7 @@
      "gate": "node factory/acceptance/m1.test.mjs",
      "status": "green",
      "attempts": 0,
-     "minutes": 0.014283333333333334,
+     "minutes": 0.014366666666666666,
      "tokensOut": 1905,
      "turns": 0,
      "blocked": 0,
@@ -55,7 +55,7 @@
      "gate": "node factory/acceptance/m2.test.mjs",
      "status": "green",
      "attempts": 0,
-     "minutes": 0.014433333333333333,
+     "minutes": 0.01445,
      "tokensOut": 1505,
      "turns": 0,
      "blocked": 0,
@@ -72,28 +72,28 @@
    ],
    "events": [
     {
-     "at": "2026-12-10T18:03:16.331Z",
+     "at": "2026-12-11T11:40:18.027Z",
      "event": "signoff",
      "by": "human",
      "text": ""
     },
     {
-     "at": "2026-12-10T18:03:16.337Z",
+     "at": "2026-12-11T11:40:18.038Z",
      "event": "approved",
      "text": ""
     },
     {
-     "at": "2026-12-10T18:03:16.349Z",
+     "at": "2026-12-11T11:40:18.058Z",
      "event": "run",
      "text": ""
     },
     {
-     "at": "2026-12-10T18:03:16.430Z",
+     "at": "2026-12-11T11:40:18.188Z",
      "event": "git",
      "text": ""
     },
     {
-     "at": "2026-12-10T18:03:16.480Z",
+     "at": "2026-12-11T11:40:18.252Z",
      "event": "gate",
      "milestone": "M1",
      "pass": false,
@@ -101,13 +101,13 @@
      "text": ""
     },
     {
-     "at": "2026-12-10T18:03:16.502Z",
+     "at": "2026-12-11T11:40:18.280Z",
      "event": "fanout",
      "milestone": "M1",
      "text": ""
     },
     {
-     "at": "2026-12-10T18:03:17.498Z",
+     "at": "2026-12-11T11:40:19.291Z",
      "event": "worker",
      "milestone": "M1",
      "step": "expenses",
@@ -115,7 +115,7 @@
      "text": "DONE: wrote src/expenses.js"
     },
     {
-     "at": "2026-12-10T18:03:17.550Z",
+     "at": "2026-12-11T11:40:19.351Z",
      "event": "gate",
      "milestone": "M1",
      "pass": true,
@@ -123,7 +123,7 @@
      "text": ""
     },
     {
-     "at": "2026-12-10T18:03:17.618Z",
+     "at": "2026-12-11T11:40:19.428Z",
      "event": "stage",
      "milestone": "M1",
      "pass": true,
@@ -131,7 +131,7 @@
      "text": ""
     },
     {
-     "at": "2026-12-10T18:03:19.010Z",
+     "at": "2026-12-11T11:40:20.794Z",
      "event": "stage",
      "milestone": "M1",
      "pass": true,
@@ -139,35 +139,35 @@
      "text": ""
     },
     {
-     "at": "2026-12-10T18:03:19.086Z",
+     "at": "2026-12-11T11:40:20.860Z",
      "event": "signoff-needed",
      "milestone": "M1",
      "text": ""
     },
     {
-     "at": "2026-12-10T18:03:19.088Z",
+     "at": "2026-12-11T11:40:20.863Z",
      "event": "stop",
      "text": "M1: the sign-off \"Security review\" (security engineer) is needed. Answer it in the window, or with /factory signoff security-review@M1 approve|reject [note]"
     },
     {
-     "at": "2026-12-10T18:03:19.094Z",
+     "at": "2026-12-11T11:40:20.872Z",
      "event": "signoff",
      "milestone": "M1",
      "by": "human",
      "text": ""
     },
     {
-     "at": "2026-12-10T18:03:19.133Z",
+     "at": "2026-12-11T11:40:20.935Z",
      "event": "run",
      "text": ""
     },
     {
-     "at": "2026-12-10T18:03:19.201Z",
+     "at": "2026-12-11T11:40:21.141Z",
      "event": "git",
      "text": ""
     },
     {
-     "at": "2026-12-10T18:03:19.251Z",
+     "at": "2026-12-11T11:40:21.220Z",
      "event": "gate",
      "milestone": "M1",
      "pass": true,
@@ -175,13 +175,13 @@
      "text": ""
     },
     {
-     "at": "2026-12-10T18:03:19.313Z",
+     "at": "2026-12-11T11:40:21.369Z",
      "event": "delivered",
      "milestone": "M1",
      "text": ""
     },
     {
-     "at": "2026-12-10T18:03:19.371Z",
+     "at": "2026-12-11T11:40:21.443Z",
      "event": "gate",
      "milestone": "M2",
      "pass": false,
@@ -189,13 +189,13 @@
      "text": ""
     },
     {
-     "at": "2026-12-10T18:03:19.397Z",
+     "at": "2026-12-11T11:40:21.485Z",
      "event": "fanout",
      "milestone": "M2",
      "text": ""
     },
     {
-     "at": "2026-12-10T18:03:20.406Z",
+     "at": "2026-12-11T11:40:22.627Z",
      "event": "worker",
      "milestone": "M2",
      "step": "total",
@@ -203,7 +203,7 @@
      "text": "DONE: wrote src/total.js"
     },
     {
-     "at": "2026-12-10T18:03:20.456Z",
+     "at": "2026-12-11T11:40:22.725Z",
      "event": "gate",
      "milestone": "M2",
      "pass": true,
@@ -211,7 +211,7 @@
      "text": ""
     },
     {
-     "at": "2026-12-10T18:03:20.520Z",
+     "at": "2026-12-11T11:40:22.833Z",
      "event": "stage",
      "milestone": "M2",
      "pass": true,
@@ -219,7 +219,7 @@
      "text": ""
     },
     {
-     "at": "2026-12-10T18:03:21.893Z",
+     "at": "2026-12-11T11:40:24.218Z",
      "event": "stage",
      "milestone": "M2",
      "pass": true,
@@ -227,22 +227,28 @@
      "text": ""
     },
     {
-     "at": "2026-12-10T18:03:21.963Z",
+     "at": "2026-12-11T11:40:24.283Z",
      "event": "signoff-needed",
      "milestone": "M2",
      "text": ""
     },
     {
-     "at": "2026-12-10T18:03:21.965Z",
+     "at": "2026-12-11T11:40:24.285Z",
      "event": "stop",
      "text": "M2: the sign-off \"Security review\" (security engineer) is needed. Answer it in the window, or with /factory signoff security-review@M2 approve|reject [note]"
     }
    ],
-   "at": "2026-12-10T18:03:22.502Z",
+   "at": "2026-12-11T11:40:24.818Z",
    "hasPlan": true,
    "planning": null,
    "tcStamp": null,
    "tcRuns": [],
+   "tcSettings": {
+    "required": 80,
+    "acceptFloor": 30,
+    "slowBugs": 6,
+    "faults": []
+   },
    "revision": 1,
    "ideaDraft": "",
    "gateWatch": null,
@@ -300,7 +306,7 @@
        "gate": {
         "status": "pass",
         "note": "",
-        "at": "2026-12-10T18:03:19.251Z"
+        "at": "2026-12-11T11:40:21.220Z"
        },
        "build": {
         "status": "pass",
@@ -320,18 +326,18 @@
        },
        "commit": {
         "status": "pass",
-        "note": "5c524e8"
+        "note": "e495bbe"
        }
       },
       "inFlight": false,
       "waitsToMerge": false,
       "needs": [],
       "delivered": true,
-      "commit": "5c524e8",
+      "commit": "e495bbe",
       "tokensOut": 3105,
       "tokensIn": 310,
       "cost": 0.03,
-      "ms": 2199,
+      "ms": 2179,
       "budget": 30000,
       "gateOut": "✓ src/expenses.js",
       "earlier": null
@@ -349,7 +355,7 @@
        "gate": {
         "status": "pass",
         "note": "",
-        "at": "2026-12-10T18:03:20.456Z"
+        "at": "2026-12-11T11:40:22.725Z"
        },
        "build": {
         "status": "pass",
@@ -380,7 +386,7 @@
       "tokensOut": 2705,
       "tokensIn": 310,
       "cost": 0.03,
-      "ms": 2199,
+      "ms": 2191,
       "budget": 30000,
       "gateOut": "✓ src/total.js",
       "earlier": null
@@ -410,7 +416,7 @@
     "light": false,
     "sessions": [
      {
-      "id": "d96dbca6-f179-45e7-933f-6703268bdb0e",
+      "id": "0ab37929-640d-4ad3-a373-4bf194ce0bf2",
       "run": 1,
       "label": "M1/expenses",
       "role": "worker",
@@ -419,7 +425,7 @@
       "step": "expenses",
       "rework": 0,
       "model": "example/coder-small",
-      "started": 1796925796538,
+      "started": 1796989218337,
       "parent": "main-session",
       "allowed": {
        "skills": [],
@@ -437,23 +443,23 @@
        "src/expenses.js"
       ],
       "lines": [
-       "19:03:16  write src/expenses.js",
-       "19:03:16  says: DONE: wrote src/expenses.js"
+       "12:40:18  write src/expenses.js",
+       "12:40:18  says: DONE: wrote src/expenses.js"
       ],
       "now": "finished",
       "cwd": ".worktrees/m1-expenses",
-      "ended": 1796925797394,
-      "logFile": "factory/.sessions/2026-01-01_d96dbca6-f179-45e7-933f-6703268bdb0e.jsonl",
+      "ended": 1796989219199,
+      "logFile": "factory/.sessions/2026-01-01_0ab37929-640d-4ad3-a373-4bf194ce0bf2.jsonl",
       "summary": "DONE: wrote src/expenses.js",
       "verdict": "done",
-      "commit": "4c3fbc4",
+      "commit": "91c5ca2",
       "offPlan": [],
       "changed": [
        "src/expenses.js"
       ]
      },
      {
-      "id": "1b452fe8-dc79-4b59-b4e9-2f8a321e7a9b",
+      "id": "7510b186-823f-44ed-a746-6b74460e822f",
       "run": 1,
       "label": "M1/review",
       "role": "reviewer",
@@ -461,7 +467,7 @@
       "stage": "review",
       "step": "round 1",
       "model": "example/reviewer-large",
-      "started": 1796925797663,
+      "started": 1796989219476,
       "parent": "main-session",
       "allowed": {
        "skills": [],
@@ -476,17 +482,17 @@
       "worktree": "",
       "branch": "factory/expenses",
       "lines": [
-       "19:03:17  says: NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it."
+       "12:40:19  says: NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it."
       ],
       "now": "finished",
       "cwd": ".",
-      "ended": 1796925798323,
-      "logFile": "factory/.sessions/2026-01-01_1b452fe8-dc79-4b59-b4e9-2f8a321e7a9b.jsonl",
+      "ended": 1796989220136,
+      "logFile": "factory/.sessions/2026-01-01_7510b186-823f-44ed-a746-6b74460e822f.jsonl",
       "summary": "NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it.\nOK",
       "verdict": "1 note"
      },
      {
-      "id": "6ac29149-645b-4cb3-86c7-48ac6307af14",
+      "id": "f04b433e-f8f5-4c14-ade2-7b648eb8802e",
       "run": 1,
       "label": "M1/review",
       "role": "reviewer",
@@ -494,7 +500,7 @@
       "stage": "review",
       "step": "round 2",
       "model": "example/reviewer-large",
-      "started": 1796925798325,
+      "started": 1796989220137,
       "parent": "main-session",
       "allowed": {
        "skills": [],
@@ -509,17 +515,17 @@
       "worktree": "",
       "branch": "factory/expenses",
       "lines": [
-       "19:03:18  says: NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it."
+       "12:40:20  says: NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it."
       ],
       "now": "finished",
       "cwd": ".",
-      "ended": 1796925799008,
-      "logFile": "factory/.sessions/2026-01-01_6ac29149-645b-4cb3-86c7-48ac6307af14.jsonl",
+      "ended": 1796989220794,
+      "logFile": "factory/.sessions/2026-01-01_f04b433e-f8f5-4c14-ade2-7b648eb8802e.jsonl",
       "summary": "NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it.\nOK",
       "verdict": "1 note"
      },
      {
-      "id": "e44cc1fd-bd4a-4476-807f-b1e27609cd00",
+      "id": "420aedf4-75d0-49cd-800b-338419357588",
       "run": 2,
       "label": "M2/total",
       "role": "worker",
@@ -528,7 +534,7 @@
       "step": "total",
       "rework": 0,
       "model": "example/coder-small",
-      "started": 1796925799442,
+      "started": 1796989221561,
       "parent": "main-session",
       "allowed": {
        "skills": [],
@@ -546,23 +552,23 @@
        "src/total.js"
       ],
       "lines": [
-       "19:03:19  write src/total.js",
-       "19:03:19  says: DONE: wrote src/total.js"
+       "12:40:21  write src/total.js",
+       "12:40:21  says: DONE: wrote src/total.js"
       ],
       "now": "finished",
       "cwd": ".worktrees/m2-total",
-      "ended": 1796925800307,
-      "logFile": "factory/.sessions/2026-01-01_e44cc1fd-bd4a-4476-807f-b1e27609cd00.jsonl",
+      "ended": 1796989222428,
+      "logFile": "factory/.sessions/2026-01-01_420aedf4-75d0-49cd-800b-338419357588.jsonl",
       "summary": "DONE: wrote src/total.js",
       "verdict": "done",
-      "commit": "7b6ba5f",
+      "commit": "1ce04e5",
       "offPlan": [],
       "changed": [
        "src/total.js"
       ]
      },
      {
-      "id": "a61d2906-e17a-4e15-92bb-e25de2376aae",
+      "id": "1a49ef30-1dd6-4307-848d-3adb311dad5a",
       "run": 2,
       "label": "M2/review",
       "role": "reviewer",
@@ -570,7 +576,7 @@
       "stage": "review",
       "step": "round 1",
       "model": "example/reviewer-large",
-      "started": 1796925800557,
+      "started": 1796989222893,
       "parent": "main-session",
       "allowed": {
        "skills": [],
@@ -585,17 +591,17 @@
       "worktree": "",
       "branch": "factory/expenses",
       "lines": [
-       "19:03:20  says: NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it."
+       "12:40:22  says: NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it."
       ],
       "now": "finished",
       "cwd": ".",
-      "ended": 1796925801213,
-      "logFile": "factory/.sessions/2026-01-01_a61d2906-e17a-4e15-92bb-e25de2376aae.jsonl",
+      "ended": 1796989223558,
+      "logFile": "factory/.sessions/2026-01-01_1a49ef30-1dd6-4307-848d-3adb311dad5a.jsonl",
       "summary": "NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it.\nOK",
       "verdict": "1 note"
      },
      {
-      "id": "cfada7a1-139b-454c-a0e3-6734b6aa9866",
+      "id": "ae5e79f3-3883-417d-88a3-3df995e83bc7",
       "run": 2,
       "label": "M2/review",
       "role": "reviewer",
@@ -603,7 +609,7 @@
       "stage": "review",
       "step": "round 2",
       "model": "example/reviewer-large",
-      "started": 1796925801214,
+      "started": 1796989223559,
       "parent": "main-session",
       "allowed": {
        "skills": [],
@@ -618,12 +624,12 @@
       "worktree": "",
       "branch": "factory/expenses",
       "lines": [
-       "19:03:21  says: NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it."
+       "12:40:23  says: NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it."
       ],
       "now": "finished",
       "cwd": ".",
-      "ended": 1796925801892,
-      "logFile": "factory/.sessions/2026-01-01_cfada7a1-139b-454c-a0e3-6734b6aa9866.jsonl",
+      "ended": 1796989224218,
+      "logFile": "factory/.sessions/2026-01-01_ae5e79f3-3883-417d-88a3-3df995e83bc7.jsonl",
       "summary": "NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it.\nOK",
       "verdict": "1 note"
      }
@@ -634,7 +640,7 @@
      "cap": 300000,
      "planCap": 300000,
      "capUsed": 5810,
-     "ms": 4398,
+     "ms": 4370,
      "sessions": 6,
      "earlier": null
     },
@@ -644,12 +650,13 @@
      "commits": [
       {
        "id": "M1",
-       "hash": "5c524e8"
+       "hash": "e495bbe"
       }
      ]
     },
     "mainId": "main-session"
    },
+   "modelError": null,
    "flowView": {
     "chain": [
      "factory/flow.json",
@@ -778,7 +785,7 @@
         "from": ""
        },
        {
-        "label": "plan.json is valid: milestones, gates, steps, files, pipeline, capabilities",
+        "label": "plan.json is valid: milestones, gates, steps, files, pipeline, capabilities, downloads",
         "engine": true,
         "from": ""
        },
@@ -907,7 +914,7 @@
       "when": "milestone",
       "milestone": "M1",
       "decision": "approve",
-      "line": "approved by you at 2026-12-10T18:03:19.094Z as security engineer (reviewer: Ana Ruiz, ticket: SEC-41): Read the changes. No personal data is stored."
+      "line": "approved by you at 2026-12-11T11:40:20.871Z as security engineer (reviewer: Ana Ruiz, ticket: SEC-41): Read the changes. No personal data is stored."
      }
     ]
    },
@@ -999,7 +1006,7 @@
    ],
    "agents": [
     {
-     "id": "d96dbca6-f179-45e7-933f-6703268bdb0e",
+     "id": "0ab37929-640d-4ad3-a373-4bf194ce0bf2",
      "run": 1,
      "label": "M1/expenses",
      "role": "worker",
@@ -1008,7 +1015,7 @@
      "step": "expenses",
      "rework": 0,
      "model": "example/coder-small",
-     "started": 1796925796538,
+     "started": 1796989218337,
      "parent": "main-session",
      "allowed": {
       "skills": [],
@@ -1026,16 +1033,16 @@
       "src/expenses.js"
      ],
      "lines": [
-      "19:03:16  write src/expenses.js",
-      "19:03:16  says: DONE: wrote src/expenses.js"
+      "12:40:18  write src/expenses.js",
+      "12:40:18  says: DONE: wrote src/expenses.js"
      ],
      "now": "finished",
      "cwd": ".worktrees/m1-expenses",
-     "ended": 1796925797394,
-     "logFile": "factory/.sessions/2026-01-01_d96dbca6-f179-45e7-933f-6703268bdb0e.jsonl",
+     "ended": 1796989219199,
+     "logFile": "factory/.sessions/2026-01-01_0ab37929-640d-4ad3-a373-4bf194ce0bf2.jsonl",
      "summary": "DONE: wrote src/expenses.js",
      "verdict": "done",
-     "commit": "4c3fbc4",
+     "commit": "91c5ca2",
      "offPlan": [],
      "changed": [
       "src/expenses.js"
@@ -1043,7 +1050,7 @@
      "seconds": 1
     },
     {
-     "id": "1b452fe8-dc79-4b59-b4e9-2f8a321e7a9b",
+     "id": "7510b186-823f-44ed-a746-6b74460e822f",
      "run": 1,
      "label": "M1/review",
      "role": "reviewer",
@@ -1051,7 +1058,7 @@
      "stage": "review",
      "step": "round 1",
      "model": "example/reviewer-large",
-     "started": 1796925797663,
+     "started": 1796989219476,
      "parent": "main-session",
      "allowed": {
       "skills": [],
@@ -1066,18 +1073,18 @@
      "worktree": "",
      "branch": "factory/expenses",
      "lines": [
-      "19:03:17  says: NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it."
+      "12:40:19  says: NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it."
      ],
      "now": "finished",
      "cwd": ".",
-     "ended": 1796925798323,
-     "logFile": "factory/.sessions/2026-01-01_1b452fe8-dc79-4b59-b4e9-2f8a321e7a9b.jsonl",
+     "ended": 1796989220136,
+     "logFile": "factory/.sessions/2026-01-01_7510b186-823f-44ed-a746-6b74460e822f.jsonl",
      "summary": "NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it.\nOK",
      "verdict": "1 note",
      "seconds": 1
     },
     {
-     "id": "6ac29149-645b-4cb3-86c7-48ac6307af14",
+     "id": "f04b433e-f8f5-4c14-ade2-7b648eb8802e",
      "run": 1,
      "label": "M1/review",
      "role": "reviewer",
@@ -1085,7 +1092,7 @@
      "stage": "review",
      "step": "round 2",
      "model": "example/reviewer-large",
-     "started": 1796925798325,
+     "started": 1796989220137,
      "parent": "main-session",
      "allowed": {
       "skills": [],
@@ -1100,18 +1107,18 @@
      "worktree": "",
      "branch": "factory/expenses",
      "lines": [
-      "19:03:18  says: NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it."
+      "12:40:20  says: NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it."
      ],
      "now": "finished",
      "cwd": ".",
-     "ended": 1796925799008,
-     "logFile": "factory/.sessions/2026-01-01_6ac29149-645b-4cb3-86c7-48ac6307af14.jsonl",
+     "ended": 1796989220794,
+     "logFile": "factory/.sessions/2026-01-01_f04b433e-f8f5-4c14-ade2-7b648eb8802e.jsonl",
      "summary": "NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it.\nOK",
      "verdict": "1 note",
      "seconds": 1
     },
     {
-     "id": "e44cc1fd-bd4a-4476-807f-b1e27609cd00",
+     "id": "420aedf4-75d0-49cd-800b-338419357588",
      "run": 2,
      "label": "M2/total",
      "role": "worker",
@@ -1120,7 +1127,7 @@
      "step": "total",
      "rework": 0,
      "model": "example/coder-small",
-     "started": 1796925799442,
+     "started": 1796989221561,
      "parent": "main-session",
      "allowed": {
       "skills": [],
@@ -1138,16 +1145,16 @@
       "src/total.js"
      ],
      "lines": [
-      "19:03:19  write src/total.js",
-      "19:03:19  says: DONE: wrote src/total.js"
+      "12:40:21  write src/total.js",
+      "12:40:21  says: DONE: wrote src/total.js"
      ],
      "now": "finished",
      "cwd": ".worktrees/m2-total",
-     "ended": 1796925800307,
-     "logFile": "factory/.sessions/2026-01-01_e44cc1fd-bd4a-4476-807f-b1e27609cd00.jsonl",
+     "ended": 1796989222428,
+     "logFile": "factory/.sessions/2026-01-01_420aedf4-75d0-49cd-800b-338419357588.jsonl",
      "summary": "DONE: wrote src/total.js",
      "verdict": "done",
-     "commit": "7b6ba5f",
+     "commit": "1ce04e5",
      "offPlan": [],
      "changed": [
       "src/total.js"
@@ -1155,7 +1162,7 @@
      "seconds": 1
     },
     {
-     "id": "a61d2906-e17a-4e15-92bb-e25de2376aae",
+     "id": "1a49ef30-1dd6-4307-848d-3adb311dad5a",
      "run": 2,
      "label": "M2/review",
      "role": "reviewer",
@@ -1163,7 +1170,7 @@
      "stage": "review",
      "step": "round 1",
      "model": "example/reviewer-large",
-     "started": 1796925800557,
+     "started": 1796989222893,
      "parent": "main-session",
      "allowed": {
       "skills": [],
@@ -1178,18 +1185,18 @@
      "worktree": "",
      "branch": "factory/expenses",
      "lines": [
-      "19:03:20  says: NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it."
+      "12:40:22  says: NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it."
      ],
      "now": "finished",
      "cwd": ".",
-     "ended": 1796925801213,
-     "logFile": "factory/.sessions/2026-01-01_a61d2906-e17a-4e15-92bb-e25de2376aae.jsonl",
+     "ended": 1796989223558,
+     "logFile": "factory/.sessions/2026-01-01_1a49ef30-1dd6-4307-848d-3adb311dad5a.jsonl",
      "summary": "NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it.\nOK",
      "verdict": "1 note",
      "seconds": 1
     },
     {
-     "id": "cfada7a1-139b-454c-a0e3-6734b6aa9866",
+     "id": "ae5e79f3-3883-417d-88a3-3df995e83bc7",
      "run": 2,
      "label": "M2/review",
      "role": "reviewer",
@@ -1197,7 +1204,7 @@
      "stage": "review",
      "step": "round 2",
      "model": "example/reviewer-large",
-     "started": 1796925801214,
+     "started": 1796989223559,
      "parent": "main-session",
      "allowed": {
       "skills": [],
@@ -1212,12 +1219,12 @@
      "worktree": "",
      "branch": "factory/expenses",
      "lines": [
-      "19:03:21  says: NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it."
+      "12:40:23  says: NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it."
      ],
      "now": "finished",
      "cwd": ".",
-     "ended": 1796925801892,
-     "logFile": "factory/.sessions/2026-01-01_cfada7a1-139b-454c-a0e3-6734b6aa9866.jsonl",
+     "ended": 1796989224218,
+     "logFile": "factory/.sessions/2026-01-01_ae5e79f3-3883-417d-88a3-3df995e83bc7.jsonl",
      "summary": "NOTE: src — amounts are not checked to be whole cents; the contract does not ask for it.\nOK",
      "verdict": "1 note",
      "seconds": 1
@@ -1248,7 +1255,7 @@
    },
    "sessions": [
     {
-     "at": "2026-12-10T18:03:16.315Z",
+     "at": "2026-12-11T11:40:18.002Z",
      "id": "main-session",
      "file": "~/code/expenses/.main-session.jsonl",
      "reason": "window",
@@ -1620,7 +1627,7 @@
         "pass": true
        },
        {
-        "label": "plan.json is valid: milestones, gates, steps, files, pipeline, capabilities",
+        "label": "plan.json is valid: milestones, gates, steps, files, pipeline, capabilities, downloads",
         "engine": true,
         "from": "",
         "pass": true
@@ -1688,18 +1695,19 @@
     "caps": 0,
     "reworks": 0,
     "redGates": 0,
-    "workers": 2
+    "workers": 2,
+    "modelErrors": 0
    },
    "phases": [
     {
-     "name": "Review and fixes: M1",
-     "turns": 2,
-     "input": 200,
-     "output": 1200,
+     "name": "Workers: M1",
+     "turns": 1,
+     "input": 100,
+     "output": 1900,
      "toolMs": 0,
-     "wallMs": 1200,
+     "wallMs": 800,
      "models": [
-      "example/reviewer-large"
+      "example/coder-small"
      ]
     },
     {
@@ -1714,17 +1722,6 @@
      ]
     },
     {
-     "name": "Workers: M1",
-     "turns": 1,
-     "input": 100,
-     "output": 1900,
-     "toolMs": 0,
-     "wallMs": 800,
-     "models": [
-      "example/coder-small"
-     ]
-    },
-    {
      "name": "Workers: M2",
      "turns": 1,
      "input": 100,
@@ -1733,6 +1730,17 @@
      "wallMs": 800,
      "models": [
       "example/coder-small"
+     ]
+    },
+    {
+     "name": "Review and fixes: M1",
+     "turns": 2,
+     "input": 200,
+     "output": 1200,
+     "toolMs": 0,
+     "wallMs": 1200,
+     "models": [
+      "example/reviewer-large"
      ]
     }
    ],
@@ -1744,7 +1752,8 @@
      "input": 200,
      "output": 3400,
      "cost": 0.02,
-     "wallMs": 1600
+     "wallMs": 1600,
+     "failed": 0
     },
     {
      "model": "example/reviewer-large",
@@ -1753,7 +1762,8 @@
      "input": 400,
      "output": 2400,
      "cost": 0.04,
-     "wallMs": 2400
+     "wallMs": 2400,
+     "failed": 0
     }
    ],
    "tools": [],
@@ -1764,7 +1774,7 @@
    "scope": "project",
    "sessions": 6,
    "session": "main-session",
-   "at": "2026-12-10T18:03:22.475Z",
+   "at": "2026-12-11T11:40:24.794Z",
    "trend": {
     "file": "~/.pi-factory/metrics.db",
     "value": {
@@ -1775,7 +1785,7 @@
      "perDelivered": {
       "tokens": 3105,
       "cost": 0.03,
-      "ms": 2199
+      "ms": 2179
      },
      "firstTime": 1,
      "review": {
@@ -1796,7 +1806,7 @@
        }
       ],
       "asked": 2,
-      "waitMs": 45,
+      "waitMs": 72,
       "waits": 1,
       "decisions": 1
      },
@@ -1821,7 +1831,7 @@
     },
     "stops": [
      {
-      "at": "2026-12-10T18:03:19.093Z",
+      "at": "2026-12-11T11:40:20.870Z",
       "reason": "M1: the sign-off \"Security review\" (security engineer) is needed. Answer it in the window, or with /factory signoff security-review@M1 approve|reject [note]",
       "revision": 1,
       "models": "example/coder-small, example/reviewer-large",
@@ -1840,7 +1850,7 @@
       "signals_medium": 0
      },
      {
-      "at": "2026-12-10T18:03:21.968Z",
+      "at": "2026-12-11T11:40:24.288Z",
       "reason": "M2: the sign-off \"Security review\" (security engineer) is needed. Answer it in the window, or with /factory signoff security-review@M2 approve|reject [note]",
       "revision": 1,
       "models": "example/coder-small, example/reviewer-large",
@@ -1865,7 +1875,7 @@
       "sessions": 3,
       "tokens_out": 3105,
       "cost": 0.03,
-      "ms": 2199,
+      "ms": 2179,
       "workers": 1905,
       "review": 1200,
       "main": 0,
@@ -1876,7 +1886,7 @@
       "sessions": 3,
       "tokens_out": 2705,
       "cost": 0.03,
-      "ms": 2199,
+      "ms": 2191,
       "workers": 1505,
       "review": 1200,
       "main": 0,
@@ -1887,7 +1897,7 @@
      {
       "name": "Expenses",
       "root": "~/code/expenses",
-      "last_seen": "2026-12-10T18:03:22.472Z",
+      "last_seen": "2026-12-11T11:40:24.793Z",
       "sessions": 6,
       "tokens_out": 5810,
       "cost": 0.06,
@@ -1908,7 +1918,7 @@
        "tokens_in": 220,
        "tokens_out": 3410,
        "cost": 0.02,
-       "ms": 1721,
+       "ms": 1729,
        "reworks": 0,
        "not_clean": 0,
        "red_gates": 0,
@@ -1921,7 +1931,7 @@
          "tokens_in": 220,
          "tokens_out": 3410,
          "cost": 0.02,
-         "ms": 1721,
+         "ms": 1729,
          "reworks": 0,
          "not_clean": 0
         }
@@ -1934,7 +1944,7 @@
        "tokens_in": 400,
        "tokens_out": 2400,
        "cost": 0.04,
-       "ms": 2677,
+       "ms": 2641,
        "reworks": 0,
        "not_clean": 0,
        "red_gates": 0,
@@ -1947,7 +1957,7 @@
          "tokens_in": 400,
          "tokens_out": 2400,
          "cost": 0.04,
-         "ms": 2677,
+         "ms": 2641,
          "reworks": 0,
          "not_clean": 0
         }
@@ -1964,7 +1974,7 @@
       "sessions": 2,
       "tokens_out": 3410,
       "cost": 0.02,
-      "ms": 1721,
+      "ms": 1729,
       "reworks": 0
      },
      {
@@ -1974,7 +1984,7 @@
       "sessions": 4,
       "tokens_out": 2400,
       "cost": 0.04,
-      "ms": 2677,
+      "ms": 2641,
       "reworks": 0
      }
     ],
@@ -1991,8 +2001,8 @@
      "tokens_out": 5810,
      "cost": 0.06,
      "own_tokens_out": 0,
-     "started": 1796925796538,
-     "ended": 1796925801892
+     "started": 1796989218337,
+     "ended": 1796989224218
     }
    ]
   }

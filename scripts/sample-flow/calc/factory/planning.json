@@ -1,0 +1,87 @@
+{
+ "active": false,
+ "idea": "A calculator in the browser: add, subtract, and keep the result between 0 and 100.",
+ "mode": "new",
+ "flow": "standard@1.0.0",
+ "stage": "approve",
+ "problems": [],
+ "answers": 2,
+ "accepted": {
+  "factory/draft/DECISIONS.md": "d9b7aa9e2c787e32509888ee42c2b92dd476d1924a633da58aee57e4bfefbac9",
+  "factory/CONTRACT.md": "3de999fbe9638a4a8d336dcdceb4266d78cd88aa1de1d091872cff1d27de48e7",
+  "factory/acceptance/m1-calc.test.mjs": "a7ec007d723f587667beab7c751303055d7553064cabca9c8d5fe9be05268ad9",
+  "factory/acceptance/m2-window.test.mjs": "779958b7160a1bc2654cd31f2bcd354ec61eb0e74e0696b80d83452665bc772a",
+  "factory/plan.json": "08b945f543cf1d0045134560802cd53f0996c569d1cdb813879f7d08ff5db4dd",
+  "tools/lint.mjs": "8bd84068849db1cf74863fdff2bc74704c33efb8fafe33347274fc758a63b302"
+ },
+ "testcheck": {
+  "tokensOut": 0,
+  "minutes": 0,
+  "verdict": "DONE",
+  "failing": [],
+  "survivors": [
+   "src/calc.mjs:3 n → n+1 — export function clamp(n) { if (n > 100) return 100; return n; }"
+  ],
+  "mutants": 4,
+  "killed": 3,
+  "round": 2,
+  "required": 80,
+  "acceptFloor": 30,
+  "reference": {
+   "kept": true,
+   "round": 1
+  },
+  "reach": "coverage",
+  "unreached": [
+   {
+    "file": "js/main.mjs",
+    "lines": 2,
+    "missed": 2
+   },
+   {
+    "file": "src/calc.mjs",
+    "lines": 6,
+    "missed": 3
+   }
+  ],
+  "slow": {
+   "tests": 1,
+   "mutants": 6,
+   "killed": 1,
+   "survivors": [
+    "src/calc.mjs:5 > → <= — return n > 1 ? n / 100 : n;",
+    "src/calc.mjs:5 n → n+1 — return n > 1 ? n / 100 : n;",
+    "js/main.mjs:2 > → <= — export function wide(n) { return n > 999; }",
+    "js/main.mjs:1 + → - — export function show(n) { return String(n + 0); }",
+    "js/main.mjs:2 n → n+1 — export function wide(n) { return n > 999; }"
+   ]
+  },
+  "rate": 75,
+  "ok": false,
+  "at": 1796989160679,
+  "accepted": {
+   "rate": 75,
+   "mutants": 4,
+   "killed": 3,
+   "survivors": [
+    "src/calc.mjs:3 n → n+1 — export function clamp(n) { if (n > 100) return 100; return n; }"
+   ],
+   "slow": {
+    "tests": 1,
+    "mutants": 6,
+    "killed": 1,
+    "survivors": [
+     "src/calc.mjs:5 > → <= — return n > 1 ? n / 100 : n;",
+     "src/calc.mjs:5 n → n+1 — return n > 1 ? n / 100 : n;",
+     "js/main.mjs:2 > → <= — export function wide(n) { return n > 999; }",
+     "js/main.mjs:1 + → - — export function show(n) { return String(n + 0); }",
+     "js/main.mjs:2 n → n+1 — export function wide(n) { return n > 999; }"
+    ]
+   },
+   "round": 2,
+   "note": "The edge at 100 is checked by hand in the try-out.",
+   "user": "you",
+   "at": "2026-12-11T11:39:20.685Z"
+  }
+ }
+}

@@ -2,7 +2,7 @@
  {
   "state": {
    "tryout": null,
-   "name": "pf-test-EKaGj0",
+   "name": "pf-test-ZaB4CR",
    "root": "~/code/shop",
    "approvals": {
     "ok": false,
@@ -28,37 +28,44 @@
    "snapshots": [],
    "events": [
     {
-     "at": "2026-12-10T21:37:09.958Z",
+     "at": "2026-12-11T11:40:24.870Z",
      "event": "adapt-start",
      "text": ""
     },
     {
-     "at": "2026-12-10T21:37:10.039Z",
+     "at": "2026-12-11T11:40:24.942Z",
      "event": "adapt-mapping",
      "text": ""
     },
     {
-     "at": "2026-12-10T21:37:10.228Z",
+     "at": "2026-12-11T11:40:25.192Z",
      "event": "adapt-validate",
      "text": ""
     },
     {
-     "at": "2026-12-10T21:37:10.237Z",
+     "at": "2026-12-11T11:40:25.201Z",
      "event": "adapt-pinned",
      "text": ""
     }
    ],
-   "at": "2026-12-10T21:37:10.264Z",
+   "at": "2026-12-11T11:40:25.221Z",
    "hasPlan": false,
    "planning": null,
    "tcStamp": null,
    "tcRuns": [],
+   "tcSettings": {
+    "required": 80,
+    "acceptFloor": 30,
+    "slowBugs": 6,
+    "faults": []
+   },
    "revision": 0,
    "ideaDraft": "",
    "gateWatch": null,
    "triage": null,
    "light": null,
    "build": null,
+   "modelError": null,
    "flowView": {
     "chain": [
      "standard@1.0.0"
@@ -221,7 +228,7 @@
    "flowRefused": null,
    "adapt": null,
    "adapting": false,
-   "adaptSince": 1796938629956,
+   "adaptSince": 1796989224869,
    "adaptSessions": [],
    "signoffs": {
     "due": [],
@@ -318,14 +325,14 @@
    "pipeline": [],
    "agents": [
     {
-     "id": "4a978919-1ab4-4677-a4db-e3e565f830e3",
+     "id": "cd8e7a8f-aded-4fde-ae36-f7fd467a1f24",
      "run": 0,
      "label": "adapt-read",
      "role": "explorer",
      "milestone": "",
      "stage": "adapt-read",
      "model": "fake/main-model",
-     "started": 1796938629970,
+     "started": 1796989224879,
      "parent": "",
      "allowed": {
       "skills": [],
@@ -340,24 +347,24 @@
      "worktree": "",
      "branch": "",
      "lines": [
-      "22:37:10  says: I read both sources."
+      "12:40:24  says: I read both sources."
      ],
      "now": "finished",
      "cwd": ".",
-     "ended": 1796938630036,
-     "logFile": "factory/.sessions/2026-01-01_4a978919-1ab4-4677-a4db-e3e565f830e3.jsonl",
+     "ended": 1796989224939,
+     "logFile": "factory/.sessions/2026-01-01_cd8e7a8f-aded-4fde-ae36-f7fd467a1f24.jsonl",
      "summary": "- The weekly release meeting — a meeting of people, outside pi-factory\n\n## Refused\n- Hotfixes skip code review — R7: a hotfix would be committed while its blocking review is not green — instead: a hotfix runs the same review; a person can waive a stage, and the waiver is recorded",
      "seconds": 0
     },
     {
-     "id": "a5115c1e-7599-414d-a181-a87629f77564",
+     "id": "ea3c418c-ea77-47c9-ab8b-a55fda69cfb5",
      "run": 0,
      "label": "adapt-generate",
      "role": "worker",
      "milestone": "",
      "stage": "adapt-generate",
      "model": "fake/main-model",
-     "started": 1796938630044,
+     "started": 1796989224947,
      "parent": "",
      "allowed": {
       "skills": [],
@@ -372,19 +379,19 @@
      "worktree": "",
      "branch": "",
      "lines": [
-      "22:37:10  write factory/adapt/pack/acme-bmad/pack.json",
-      "22:37:10  write factory/adapt/pack/acme-bmad/flow.json",
-      "22:37:10  write factory/adapt/pack/acme-bmad/stages/acme-interview.md",
-      "22:37:10  write factory/adapt/pack/acme-bmad/stages/2-contract.md",
-      "22:37:10  write factory/adapt/pack/acme-bmad/skills/acme-analyst/SKILL.md",
-      "22:37:10  write factory/adapt/pack/acme-bmad/check.mjs",
-      "22:37:10  write factory/adapt/pack/acme-bmad/self-test.mjs",
-      "22:37:10  says: DONE"
+      "12:40:25  write factory/adapt/pack/acme-bmad/pack.json",
+      "12:40:25  write factory/adapt/pack/acme-bmad/flow.json",
+      "12:40:25  write factory/adapt/pack/acme-bmad/stages/acme-interview.md",
+      "12:40:25  write factory/adapt/pack/acme-bmad/stages/2-contract.md",
+      "12:40:25  write factory/adapt/pack/acme-bmad/skills/acme-analyst/SKILL.md",
+      "12:40:25  write factory/adapt/pack/acme-bmad/check.mjs",
+      "12:40:25  write factory/adapt/pack/acme-bmad/self-test.mjs",
+      "12:40:25  says: DONE"
      ],
      "now": "finished",
      "cwd": ".",
-     "ended": 1796938630108,
-     "logFile": "factory/.sessions/2026-01-01_a5115c1e-7599-414d-a181-a87629f77564.jsonl",
+     "ended": 1796989225009,
+     "logFile": "factory/.sessions/2026-01-01_ea3c418c-ea77-47c9-ab8b-a55fda69cfb5.jsonl",
      "summary": "DONE",
      "seconds": 0
     }

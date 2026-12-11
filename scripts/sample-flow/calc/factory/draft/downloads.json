@@ -1,0 +1,12 @@
+[
+  {
+    "url": "https://registry.npmjs.org/big.js/-/big.js-6.2.1.tgz",
+    "unpack": "package/big.mjs",
+    "to": "vendor/big.mjs"
+  },
+  {
+    "url": "https://fonts.example.com/digits/1.2.0/digits.woff2",
+    "to": "assets/digits.woff2",
+    "sha256": "0cfb31c09e5688d8abb4e667ccea35be9c9f1866f01069b568c31d2faff3ca7b"
+  }
+]

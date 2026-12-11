@@ -63,7 +63,7 @@ pi "/factory ui"</code></pre>
 <p>pi asks one question at a time. Each question comes as a card with two to four answers and the one pi recommends. Pick one and click <b>Confirm answer</b>, or choose <b>Other</b> and write your own.</p>
 <figure>
   <img src="img/02-interview.png" alt="The Chat tab during the interview: earlier questions and answers above, and a question card with three options, one marked as recommended by pi." width="2880" height="1800">
-  <figcaption><b>You should see</b> a card titled "pi asks". Nothing is sent until you confirm. The left column shows where you are in planning; <b>Enough questions, write it down</b> ends the interview early.</figcaption>
+  <figcaption><b>You should see</b> a card titled "pi asks". Nothing is sent until you confirm. The left column shows where you are in planning; <b>Enough questions, write it down</b> ends the interview early. One thing differs today: <b>Redo my last answer</b> is on while a question waits, once you have answered one (<a href="window.html#planning">the window today</a>).</figcaption>
 </figure>
 <p>When pi has no more questions it writes your decisions to a file. The left column then shows the stage's check: a list of problems found by code, or a green box.</p>
 <p>Every planning stage ends the same way:</p>
@@ -95,7 +95,7 @@ pi "/factory ui"</code></pre>
 <p>A test file that starts with <code>// @slow</code>, such as a browser test, is a slow test. Code that only slow tests reach gets a few bugs of its own. The result shows them apart, and they do not count for the 80%.</p>
 <figure>
   <img src="img/04-testcheck.png" alt="The Test check tab with a green verdict: 22 of 24 planted bugs caught, the two that went unnoticed, and a table of five rounds." width="2880" height="1800">
-  <figcaption><b>You should see</b>, after a few minutes, one verdict and one next step at the top. Here the fifth round passed. The table "Rounds so far" shows that several rounds are normal.</figcaption>
+  <figcaption><b>You should see</b>, after a few minutes, one verdict and one next step at the top. Here the fifth round passed. The table "Rounds so far" shows that several rounds are normal. This picture of the cube project is older than three parts of the tab, which the picture below shows: the column <b>Kind</b>, the column <b>Reference</b> in the rounds, and the buttons <b>Accept N% and go on</b> and <b>New reference</b>. Its texts say that every round builds a new reference; today a round keeps the reference of the round before.</figcaption>
 </figure>
 <p>If the check does not pass, the box at the top names the next step and offers one button for it, usually handing the finding to pi. When pi has changed a test, run the check again. The next round uses the same throwaway version and the same bugs, so you can compare the two rates.</p>
 <p>You have three ways on from a rate under 80%:</p>
@@ -104,6 +104,10 @@ pi "/factory ui"</code></pre>
   <li><b>Accept N% and go on.</b> You have read the bugs no test noticed, and the rate is enough for this product. The window shows the rate, the number of planted bugs and those bugs, and takes a note. Your acceptance is recorded, and the approval shows it. It is offered after a complete round, from 30% up.</li>
   <li><b>Skip this check.</b> No result is used. A quick read-only check of the tests runs instead, and the skip is recorded.</li>
 </ul>
+<figure>
+  <img src="img/35-testcheck-kinds.png" alt="The Test check tab with an amber verdict: The tests miss 1 of 4 planted bugs, 75% caught, 80% needed. Four buttons: Ask pi to close the gaps, Run the check again, Accept 75% and go on, New reference. Below, the table Planted bugs no test noticed with a column Kind: one bug in a line the fast tests run, which counts, and five that only slow tests reach, which are not counted." width="2880" height="1800">
+  <figcaption><b>You should see</b>, when the tests miss too many bugs, an amber box with the rate and the buttons for the ways on, and under it each bug no test noticed. Rendered from a harness run with a scripted model on a small calculator project, <code>scripts/sample-flow/calc</code>.</figcaption>
+</figure>
 </section>
 
 <section class="step">
@@ -113,7 +117,7 @@ pi "/factory ui"</code></pre>
   <img src="img/05-flow.png" alt="The Flow tab: each milestone as a graph of its steps, then Gate, the pipeline stages and Commit, with the run settings on the right." width="2880" height="1800">
   <figcaption><b>You should see</b> each milestone as a graph: its steps in columns that run together, an arrow for every step that waits for another, then Gate, the pipeline stages and Commit. Check that the order makes sense and that the loops and their limits are what you want. The limits of the run are on the right. This is what you are about to approve.</figcaption>
 </figure>
-<p>When you agree, click <b>Approve…</b> at the top right. The Approval tab lists the documents you are about to lock, by stage. Read the summary and confirm with <b>Approve and lock</b>. From this moment the contract, the tests and the plan are locked: the model cannot change them, and if they change anyway the run stops.</p>
+<p>When you agree, click <b>Approve…</b> at the top right. The Approval tab lists the documents you are about to lock, by stage. If the plan declares files to download, or you accepted a test check rate, the tab shows that too (<a href="window.html#planning">Approval</a>). Read the summary and confirm with <b>Approve and lock</b>. From this moment the contract, the tests and the plan are locked: the model cannot change them, and if they change anyway the run stops.</p>
 <div class="see"><b>You should see</b>the badge at the top turn to "approved", and a green box on the left that says "Approved. Ready to build."</div>
 </section>
 
@@ -131,7 +135,7 @@ pi "/factory ui"</code></pre>
   <tr><td>The plan may be wrong</td><td>Several signs point at the plan rather than the work, for example workers that report blockers. Rework the plan, or go on.</td></tr>
   <tr><td>A limit was reached</td><td>The milestone's budget or the run's cap is used up. Grant more, or stop. To change the limits themselves, use <b>Limits</b> on the Pipeline tab, then approve the new revision.</td></tr>
   <tr><td>The model did not answer</td><td>The provider answered a model call with an error. Nothing was tried and nothing was counted. Check the model server or choose another model, then <b>Try again</b>.</td></tr>
-  <tr><td>A review did not run to a verdict</td><td>The reviewer was stopped or ended without findings and without the line <code>VERDICT: no findings</code>. The review is not passed. <b>Run</b> starts it again.</td></tr>
+  <tr><td>Review did not pass, and the card under the banner ends with <b>Not run</b> or <b>Interrupted</b></td><td>The reviewer was stopped, or ended without findings and without the line <code>VERDICT: no findings</code>. It has not reviewed, and the milestone is not committed. <b>Run</b> starts the review again.</td></tr>
   <tr><td>Your sign-off is needed</td><td>Only with a flow that declares <a href="writing-flows.html#signoffs">sign-offs</a>; the standard flow has none. A person must decide before the milestone is committed. Fill in the card on the Build tab, then <b>Approve</b>, or <b>Reject</b> with a reason.</td></tr>
 </table>
 <div class="see"><b>You should see</b>, at the end, a green banner: "Every milestone is delivered", with a <b>Try it</b> button.</div>
