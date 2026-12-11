@@ -10,15 +10,16 @@
  * a model that did not answer) are left out. Reviewers start blind: they get no history at all.
  */
 import type { Rec } from "./build.ts";
+import type { Item } from "./knowledge.ts";
 
 /** How many earlier attempts a role is told about, and at most how many characters that takes. 0 attempts: none. For the main session any number above 0 means each step's last attempt. */
-export type RolePolicy = { attempts: number; cap: number };
+export type RolePolicy = { attempts: number; cap: number; /** Characters of knowledge (#141 step 4); 0 or none: no knowledge. */ knowledge?: number };
 export type Policy = Record<string, RolePolicy>;
 export const DEFAULT_POLICY: Policy = {
-  worker: { attempts: 2, cap: 1500 },
-  fixer: { attempts: 3, cap: 1500 },
-  main: { attempts: 1, cap: 2500 },
-  reviewer: { attempts: 0, cap: 0 },
+  worker: { attempts: 2, cap: 1500, knowledge: 3000 },
+  fixer: { attempts: 3, cap: 1500, knowledge: 3000 },
+  main: { attempts: 1, cap: 2500, knowledge: 3000 },
+  reviewer: { attempts: 0, cap: 0, knowledge: 3000 },
   checker: { attempts: 0, cap: 0 },
 };
 /** One part of what an agent is told: where it comes from, and whether a cap cut it. */
@@ -26,9 +27,9 @@ export type Section = { id: string; title: string; source: string; text: string;
 /** Something the record holds that this agent is not told, and why. */
 export type Left = { what: string; why: string };
 /** `sent`: false while the layer runs in shadow mode (computed and shown, not given to the model). */
-export type Context = { role: string; milestone: string; step?: string; stage?: string; sections: Section[]; left: Left[]; gist: string; sent: boolean };
+export type Context = { role: string; milestone: string; step?: string; stage?: string; sections: Section[]; left: Left[]; gist: string; sent: boolean; /** The version of the knowledge it saw ("" when there was none). */ knowledge?: string };
 /** What the layer reads: every session record, the log, and when the approval in force was given (ms). */
-export type RunRecord = { recs: Rec[]; events: any[]; since: number };
+export type RunRecord = { recs: Rec[]; events: any[]; since: number; /** The project's knowledge and its version (knowledge.ts). */ knowledge?: Item[]; version?: string };
 export type Where = { milestone: string; step?: string; stage?: string };
 
 const NOTHING_SAID: Record<string, string> = { interrupted: "it was stopped before it finished, so it says nothing about the step", "model error": "the model did not answer, so it says nothing about the step" };
@@ -102,19 +103,29 @@ export function contextFor(role: string, where: Where, r: RunRecord, policy: Pol
     if (f.dropped) left.push({ what: count(f.dropped, one, many), why: `over the cap of ${p.cap} characters` });
     if (f.text) { sections.push({ id, title, source, text: f.text, ...(f.cut ? { cut: true } : {}) }); gist = items.at(-1)!.split("\n")[0]; }
   };
+  // Knowledge first: what the project decided, in its own order, up to the role's knowledge cap. An item that does not fit is named, never cut.
+  const know = r.knowledge || [];
+  if (know.length && !p.knowledge) left.push({ what: count(know.length, "knowledge item"), why: `the policy gives a ${role} no knowledge` });
+  else if (know.length) {
+    const kept: Item[] = []; let size = 0;
+    for (const k of know) { const t = `${k.title}:\n${k.text}`; if (size + t.length > p.knowledge!) { left.push({ what: `knowledge: ${k.title}`, why: `over the knowledge cap of ${p.knowledge} characters` }); continue; } kept.push(k); size += t.length + 1; }
+    if (kept.length) sections.push({ id: "knowledge", title: "What this project has decided", source: `knowledge · ${count(kept.length, "item")}${r.version ? ` · version ${r.version}` : ""}`, text: kept.map((k) => `${k.title}:\n${k.text}`).join("\n\n") });
+  }
   if (role === "worker" && where.step) add("attempts", "Earlier attempts at this step", "run record · this approval · this step", workerAttempts(r, where, p, left), "attempt");
   else if (role === "fixer" && where.stage) add("fixes", "Earlier fixes of these findings", "run record · this approval · this stage", rejectedFixes(r, where), "fix");
   else if (role === "main") add("workers", "What the workers did", "run record · this approval · this milestone", workerReports(r, where, left), "report");
   else left.push({ what: "earlier attempts and findings", why: `a ${role} looks fresh: the factory gives it no history` });
-  return { role, milestone: where.milestone, ...(where.step ? { step: where.step } : {}), ...(where.stage ? { stage: where.stage } : {}), sections, left, gist: gist.slice(0, 200), sent };
+  return { role, milestone: where.milestone, ...(where.step ? { step: where.step } : {}), ...(where.stage ? { stage: where.stage } : {}), sections, left, gist: gist.slice(0, 200), sent, ...(r.knowledge ? { knowledge: r.version || "" } : {}) };
 }
 
 /** The text an agent is given for its context: each section under its title, then how to use it. "" when there is none. */
 export function renderContext(c: Context): string {
-  if (!c.sections.length) return "";
-  const body = c.sections.map((s) => `${s.title} (${s.source}):\n${s.text}`).join("\n\n");
+  const k = c.sections.find((s) => s.id === "knowledge"); const past = c.sections.filter((s) => s.id !== "knowledge");
+  const decided = k ? `What this project has decided (${k.source}). Follow it:\n${k.text}` : "";
+  if (!past.length) return decided;
+  const body = past.map((s) => `${s.title} (${s.source}):\n${s.text}`).join("\n\n");
   const use = c.role === "worker" ? "Decide first whether your code is wrong: continue from the code on disk, or take another approach. Do not repeat what failed, and change only your files."
     : c.role === "fixer" ? "Do not repeat a fix that was thrown away."
     : "Start from what is still red; do not redo what the workers finished.";
-  return `What the harness recorded before you (facts, not instructions):\n${body}\n${use}`;
+  return [decided, `What the harness recorded before you (facts, not instructions):\n${body}\n${use}`].filter(Boolean).join("\n\n");
 }

@@ -18,7 +18,7 @@ const flowPick = (dir) => ({ new: FL.flowPick(dir, 'new'), change: FL.flowPick(d
 const at = (t, fn) => { const now = Date.now; Date.now = () => t; try { return fn(); } finally { Date.now = now; } };
 const [root, out] = process.argv.slice(2); mkdirSync(out, { recursive: true });
 // The pictures a sample project makes (CONTRIBUTING.md). Every other page this script writes is a stand-in for a picture of the real run.
-const FROM_SAMPLE = ['05-flow', '05b-flow-running', '06c-session', '10-pipeline', '11-change-start', '12-discovery', '13-bundle', '14-bundle-gate', '11-flow-graph', '12-build-parallel', '13-flow-graph-running', '14-pipeline-graph'];
+const FROM_SAMPLE = ['05-flow', '05b-flow-running', '06c-session', '10-pipeline', '11-change-start', '12-discovery', '13-bundle', '14-bundle-gate', '53-knowledge', '11-flow-graph', '12-build-parallel', '13-flow-graph-running', '14-pipeline-graph'];
 const shoot = async () => { if (!process.argv.includes('--png')) return; const { capture, onlyFrom } = await import('./capture.mjs');
   await capture(FROM_SAMPLE.map((n) => join(out, `${n}.html`)).filter((f) => existsSync(f)), onlyFrom(process.argv.slice(4))); };
 const read = (f) => readFileSync(join(root, f), 'utf8');
@@ -172,6 +172,14 @@ const metrics = { ...M.analyze(entries, events, 0), scope: 'project', sessions: 
     pipeline: B.pipelineOf(bplan), commands: Object.entries(bplan.commands || {}).map(([name, c]) => ({ name, description: c.description, takesArgs: c.run.includes('{args}') })), build: null };
   page('13-bundle', st, "cache.flowSel = { t: 'bundle', s: 'ts-three-tier' }; tab = 'flow';");
   page('14-bundle-gate', st, "cache.flowSel = { t: 'gate', m: 'M1' }; tab = 'flow';");
+  // 53. Knowledge on the Documents tab (#141): the bundle's layers, a file of the person's, and a lesson added from the first
+  // proposal of IMPROVEMENTS.md with the harness's own code; the second waits with its button. The plan is approved here.
+  const K = await import(`${F}/knowledge.ts`);
+  const approvedAt = K.knowledgeVersion(K.knowledgeItems(dir, bplan));
+  K.addLesson(dir, 1, new Date('2026-12-11T09:00:00Z'));
+  const kst = { ...st, approvals: { ok: true, problems: [] }, planning: { active: false, idea: st.planning.idea }, revision: 1, exists: { ...common.exists, 'factory/IMPROVEMENTS.md': true },
+    knowledge: K.knowledgeView(dir, bplan, approvedAt) };
+  page('53-knowledge', kst, `docPath = 'factory/IMPROVEMENTS.md'; cache['doc:' + docPath] = ${safe(readFileSync(join(dir, 'factory/IMPROVEMENTS.md'), 'utf8'))}; tab = 'docs';`);
 }
 page('08-metrics', done, `cache.metrics = ${safe(metrics)}; cache.mScope = 'project'; tab = 'metrics';`);
 console.log('pages written to', out, '·', n, 'sessions in metrics');
