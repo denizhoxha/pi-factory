@@ -2,8 +2,9 @@
 import { capabilityFaults } from "./allowlist.ts";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { tryoutFaults } from "./tryout.ts";
+import { downloadFaults, draftFaults } from "./downloads.ts";
 import { pipelineOf } from "./build.ts";
 import { milestoneGraph, stageGraph } from "./graph.ts";
 import { type Flow, INSTALLED_FLOWS, RESOLVED, cmd, flowFor, flowPipeline, projectFlow } from "./flow.ts";
@@ -128,19 +129,75 @@ export function stageHint(st: { id: string; title: string; kind: string; prompt?
   if (st.kind === "human") return `factory: now in ${st.title}. Read the contract, the tests and the plan, then run /factory approve.`;
   return `factory: now in ${st.title}. Run /factory next when it is done.`;
 }
+/** A test check result as the notes read it: the fast round, the slow pass (#120) and an acceptance (#121). */
+export type TestcheckResult = { ok?: boolean; rate?: number; mutants?: number; killed?: number; failing?: string[]; survivors?: string[]; skipped?: string[]; interrupted?: boolean; state?: string;
+  required?: number; acceptFloor?: number; reach?: "coverage" | "all"; unreached?: Unreached[]; slow?: SlowPass; reference?: { kept: boolean; round: number }; accepted?: unknown };
+export type SlowPass = { tests: number; mutants: number; killed: number; survivors: string[]; note?: string };
+/** The slow pass in one line: "slow tests: caught 4 of 6 …", or why it did not run. */
+export const slowLine = (slow: SlowPass) => slow.note && !slow.mutants ? `slow tests: ${slow.note}`
+  : `slow tests: caught ${slow.killed} of ${slow.mutants} bugs planted in code the fast tests do not run${slow.note ? ` (${slow.note})` : ""}`;
+/** One line per file the fast tests do not fully run: "js/main.js: 212 of 240 code lines". */
+export const unreachedLines = (rows: Unreached[]) => rows.map((u) => `${u.file}: ${u.missed === u.lines ? `none of its ${u.lines} code lines` : `${u.missed} of ${u.lines} code lines`}`);
 /** The result of a test check, said to the human (#32): the window shows it, a terminal-only pi would not learn it otherwise. */
-export function testcheckNote(mode: string, quick: { findings?: string[]; state?: string } | null | undefined, full?: { ok?: boolean; rate?: number; mutants?: number; failing?: string[]; survivors?: string[]; skipped?: string[]; interrupted?: boolean }): { text: string; level: "info" | "warning" } {
+export function testcheckNote(mode: string, quick: { findings?: string[]; state?: string } | null | undefined, full?: TestcheckResult): { text: string; level: "info" | "warning" } {
   if (mode === "change" || !full) {
     if (!quick || quick.state !== "done") return { text: "factory: the quick test check gave no clear answer. Run /factory testcheck again.", level: "warning" };
     if (quick.findings?.length) return { text: `factory: the quick test check found tests that cannot pass:\n- ${quick.findings.join("\n- ")}\nFix the tests, then run /factory testcheck again.`, level: "warning" };
     return { text: "factory: the quick test check found no test that cannot pass. Continue with /factory next.", level: "info" };
   }
   if (full.interrupted) return { text: "factory: the test check was interrupted: pi ended while it ran. Run /factory testcheck again.", level: "warning" };
-  const left = full.skipped?.length ? `\nNot read for bugs to plant:\n- ${full.skipped.join("\n- ")}` : "";
+  const need = full.required ?? TESTCHECK_DEFAULTS.required;
+  // What the required rate does not cover is said apart from it (#120): the slow pass, and the code no fast test runs.
+  const left = (full.skipped?.length ? `\nNot read for bugs to plant:\n- ${full.skipped.join("\n- ")}` : "")
+    + (full.reference?.kept ? `\nSame reference as round ${full.reference.round}: the same bugs were planted, so the rate compares with that round.` : "")
+    + (full.reach === "all" ? "\nNode's coverage saw no product file run by the fast tests, so bugs were planted in every file." : "")
+    + (full.slow ? `\nNot counted in the rate: ${slowLine(full.slow)}.` : "")
+    + (full.unreached?.length ? `\nNot checked by planted bugs: reached only by slow tests or by no test:\n- ${unreachedLines(full.unreached).join("\n- ")}` : "");
   if (full.ok) return { text: `factory: the test check passed: the reference passes every test, and the tests caught ${full.rate}% of ${full.mutants} mutants. Continue with /factory next.${left}`, level: "info" };
   const why = [...(full.failing || []).map((f) => `the reference fails ${f}`), ...(full.survivors || []).slice(0, 5).map((s) => `a mutant survived: ${s}`)];
-  return { text: `factory: the test check did not pass (${full.rate ?? 0}% of ${full.mutants ?? 0} mutants caught; 80% needed)${why.length ? `:\n- ${why.join("\n- ")}` : ""}${left}\nStrengthen the tests, or /factory next skip.`, level: "warning" };
+  const accept = acceptRefusal(full, full.acceptFloor ?? TESTCHECK_DEFAULTS.acceptFloor) ? "" : ` accept ${full.rate}% with /factory testcheck accept [note],`;
+  return { text: `factory: the test check did not pass (${full.rate ?? 0}% of ${full.mutants ?? 0} mutants caught; ${need}% needed)${why.length ? `:\n- ${why.join("\n- ")}` : ""}${left}\nStrengthen the tests,${accept} or /factory next skip.`, level: "warning" };
 }
+
+// ---------- the test check's settings and the person's acceptance of a rate (#121) ----------
+export const TESTCHECK_DEFAULTS = { required: 80, acceptFloor: 30, slowBugs: 6 };
+export type TestcheckSettings = { required: number; acceptFloor: number; slowBugs: number; faults: string[] };
+const TESTCHECK_LIMITS: Record<string, [number, number]> = { required: [1, 100], acceptFloor: [0, 100], slowBugs: [0, 24] };
+/**
+ * `"testcheck"` in factory/settings.json: the rate the tests must reach (`required`), the rate under which a person
+ * cannot accept the result (`acceptFloor`), and how many bugs the slow pass plants (`slowBugs`, 0 switches it off).
+ * A value that is not valid is named in `faults` and its default is used.
+ */
+export function testcheckSettings(raw: unknown): TestcheckSettings {
+  const out: TestcheckSettings = { ...TESTCHECK_DEFAULTS, faults: [] };
+  if (raw === undefined) return out;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) { out.faults.push('"testcheck" must be an object like { "required": 80, "acceptFloor": 30 }'); return out; }
+  const o = raw as Record<string, unknown>;
+  for (const [k, v] of Object.entries(o)) {
+    const lim = TESTCHECK_LIMITS[k];
+    if (!lim) { out.faults.push(`"testcheck" has an unknown key "${k}" (known: ${Object.keys(TESTCHECK_LIMITS).join(", ")})`); continue; }
+    if (typeof v !== "number" || !Number.isInteger(v) || v < lim[0] || v > lim[1]) { out.faults.push(`"testcheck.${k}" must be a whole number from ${lim[0]} to ${lim[1]}; ${TESTCHECK_DEFAULTS[k as "required"]} is used`); continue; }
+    out[k as "required"] = v;
+  }
+  if (out.acceptFloor > out.required) {
+    // A floor the person wrote above the required rate is a fault; the default floor just follows a lower required rate.
+    if (o.acceptFloor === out.acceptFloor) out.faults.push(`"testcheck.acceptFloor" (${out.acceptFloor}) must not be above "required" (${out.required}); ${out.required} is used`);
+    out.acceptFloor = out.required;
+  }
+  return out;
+}
+/** Why a person cannot accept the rate the last round reached, or "" when they can. */
+export function acceptRefusal(tc: TestcheckResult | null | undefined, floor: number): string {
+  if (!tc || tc.state || tc.interrupted || tc.mutants === undefined) return "no round of the test check has finished yet. Run /factory testcheck first";
+  if (tc.failing?.length) return "the reference failed a test in the last round, so no rate was measured. Fix the tests and run the check again";
+  if (!tc.mutants) return "no bug could be planted in the last round, so there is no rate to accept";
+  if (tc.ok) return "the test check passed. Continue with /factory next";
+  if ((tc.rate ?? 0) < floor) return `the tests caught ${tc.rate ?? 0}% of the planted bugs, and under ${floor}% the result cannot be accepted ("testcheck.acceptFloor" in factory/settings.json). Sharpen the tests, or /factory next skip`;
+  return "";
+}
+export type TestcheckAccepted = { rate: number; mutants: number; killed: number; survivors: string[]; slow?: SlowPass; round: number; note: string; user: string; at: string };
+/** The acceptance in one line, as the approval shows it. */
+export const acceptedLine = (a: TestcheckAccepted) => `test check: ${a.rate}% of ${a.mutants} planted bugs caught, accepted by ${a.user} on ${a.at.slice(0, 10)}`;
 export const isSlow = (root: string, file: string) => read(root, file).startsWith("// @slow");
 export const requirementIds = (contract: string) => [...new Set([...(section(contract, "Requirements") || "").matchAll(/^\s*(?:[-*]\s*)?\**(R\d+)\b/gm)].map((m) => m[1]))];
 
@@ -227,7 +284,7 @@ export const CHECKS: Record<string, Check> = {
   } },
   // The plan's bundles are copied into tools/bundle/ now, so what the human approves is what the run will use.
   "plan-bundles": { about: "The plan's bundles exist and are copied into tools/bundle/", run: ({ root }) => installBundles(root, planJson(root), catalog()) },
-  "plan-valid": { about: "plan.json is valid: milestones, gates, steps, files, pipeline, capabilities", run: ({ root }) => validatePlan(root) },
+  "plan-valid": { about: "plan.json is valid: milestones, gates, steps, files, pipeline, capabilities, downloads", run: ({ root }) => validatePlan(root) },
   // A built-in bundle is tested in pi-factory's CI; a bundle from elsewhere proves its examples here, before approval.
   "bundle-self-test": { about: "Every bundle from outside pi-factory passes its own examples", ifClean: true, run: async ({ root, exec }) => {
     const p: string[] = [];
@@ -243,7 +300,9 @@ export const CHECKS: Record<string, Check> = {
 /** Problems that block leaving a stage: the checks of the project's flow (flow.ts projectFlow), in order. An empty list means the output is acceptable to code; the human still decides. */
 export async function checkStage(root: string, stage: StageId, exec: Exec): Promise<string[]> {
   const st = projectFlow(root, projectMode(root)).stages.find((s) => s.id === stage);
-  const p: string[] = [];
+  // A download declared before the plan exists (factory/draft/downloads.json, written in the contract stage) is checked in every
+  // stage and under every flow, by the rules of the plan's own list: the test check fetches from it.
+  const p: string[] = draftFaults(root);
   for (const name of st?.checks || []) {
     if (typeof name !== "string") {   // a project's own check (#47): a command, exit 0 passes
       const r = await exec(name.run, root, (name.timeoutSec ?? 120) * 1000);
@@ -315,6 +374,7 @@ export function validatePlan(root: string): string[] {
   }
   p.push(...capabilityFaults(plan, root));
   p.push(...worktreeLinkFaults(plan));
+  p.push(...downloadFaults(plan));
   if (plan.tryout !== undefined) p.push(...tryoutFaults(plan.tryout));
   for (const c of ["lint", "gates"]) if (!plan.commands?.[c]) p.push(`plan.json "commands" lost the starter command "${c}"`);
   if (existsSync(join(root, "tools"))) for (const k of ["approved", "locked"]) if (!(plan[k] || []).includes("tools/**")) p.push(`"${k}" must include tools/** (the linter and command scripts are part of what you approve)`);
@@ -366,16 +426,22 @@ export const MAX_MUTANT_FILE = 1_000_000;
  * the engine try every way to read the backslashes after it (#112).
  */
 export const maskStrings = (code: string) => code.replace(/(["'`])(?:\\.|(?!\1)[^\\])*\1/g, (m) => " ".repeat(m.length));
-export function listMutants(root: string, files: string[], max: number, seed = 1, skipped: string[] = []): Mutant[] {
+/** The code of a line without its `//` comment; "" for a blank line, an import, a re-export or a comment line. */
+const codeOf = (text: string) => { const code = text.replace(/\/\/.*$/, ""); return !code.trim() || /^\s*(import|export\s+\{|\/\*|\*)/.test(code) ? "" : code; };
+/**
+ * `reach` limits the bugs to the lines it names for each file (#120): the lines the fast tests run, or with `outside`
+ * every other line. A file it does not name has no line inside.
+ */
+export function listMutants(root: string, files: string[], max: number, seed = 1, skipped: string[] = [], reach?: { lines: Record<string, number[]>; outside?: boolean }): Mutant[] {
   const all: Mutant[] = [];
   for (const file of files) {
-    const body = read(root, file);
+    const body = read(root, file); const inside = reach ? new Set(reach.lines[file] || []) : null;
     if (body.length > MAX_MUTANT_FILE) { skipped.push(`${file}: larger than ${MAX_MUTANT_FILE / 1000} kB`); continue; }
     let long = 0;
     body.split("\n").forEach((text, i) => {
       if (text.length > MAX_MUTANT_LINE) { long++; return; }
-      const code = text.replace(/\/\/.*$/, "");
-      if (!code.trim() || /^\s*(import|export\s+\{|\/\*|\*)/.test(code)) return;
+      if (inside && inside.has(i + 1) === !!reach!.outside) return;
+      const code = codeOf(text); if (!code) return;
       // Mask string literals and comments, so a mutant changes code, never the text of a message.
       const masked = maskStrings(code).padEnd(text.length, " ");
       for (const [name, re, to] of MUTATORS) {
@@ -390,6 +456,48 @@ export function listMutants(root: string, files: string[], max: number, seed = 1
   let a = seed; const rnd = () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   for (let i = all.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [all[i], all[j]] = [all[j], all[i]]; }
   return all.slice(0, max);
+}
+// ---------- which lines the fast tests run (#120) ----------
+export type V8Function = { ranges: { startOffset: number; endOffset: number; count: number }[] };
+export type V8Report = { result?: { url: string; functions: V8Function[] }[] };
+/**
+ * The lines of `source` (counted from 1) that ran, from the ranges V8 reports for one script. A range inside another
+ * one decides for its own characters, so a branch that never ran inside a function that did is not counted. A line ran
+ * when at least half of its characters that are not white space did: the first line of a function nobody called does
+ * not count for its `export`, and a line with a branch that was not taken still does.
+ */
+export function executedLines(source: string, functions: V8Function[]): number[] {
+  const ran = new Uint8Array(source.length);
+  const ranges = functions.flatMap((f) => f.ranges).sort((a, b) => a.startOffset - b.startOffset || b.endOffset - a.endOffset);
+  for (const r of ranges) ran.fill(r.count > 0 ? 1 : 0, r.startOffset, r.endOffset);
+  const out: number[] = []; let line = 1, hit = 0, miss = 0;
+  for (let i = 0; i <= source.length; i++) {
+    if (i === source.length || source[i] === "\n") { if (hit && hit >= miss) out.push(line); line++; hit = miss = 0; }
+    else if (source[i].trim()) { if (ran[i]) hit++; else miss++; }
+  }
+  return out;
+}
+/**
+ * For each of `files` in `root`, the lines that ran in any of the coverage reports Node wrote (NODE_V8_COVERAGE). A
+ * file no report names, or of which no line ran, is left out. `root` is the real path: V8 names scripts by it.
+ */
+export function reachedLines(root: string, files: string[], reports: V8Report[]): Record<string, number[]> {
+  const out: Record<string, number[]> = {};
+  for (const file of files) {
+    const url = pathToFileURL(join(root, file)).href; const source = read(root, file); const lines = new Set<number>();
+    for (const rep of reports) for (const s of rep.result || []) if (s.url.split(/[?#]/)[0] === url) for (const l of executedLines(source, s.functions)) lines.add(l);
+    if (lines.size) out[file] = [...lines].sort((x, y) => x - y);
+  }
+  return out;
+}
+export type Unreached = { file: string; lines: number; missed: number };
+/** The files with code lines outside `reached`: how many code lines each has, and how many of them no fast test runs. */
+export function unreachedCode(root: string, files: string[], reached: Record<string, number[]>): Unreached[] {
+  return files.map((file) => {
+    const ran = new Set(reached[file] || []); let lines = 0, missed = 0;
+    read(root, file).split("\n").forEach((text, i) => { if (!codeOf(text)) return; lines++; if (!ran.has(i + 1)) missed++; });
+    return { file, lines, missed };
+  }).filter((u) => u.missed > 0);
 }
 /** Folders that hold other people's code or built output: never the product's own source, so never mutated (#112). */
 export const NOT_SOURCE = /^(\.|node_modules$|bower_components$|jspm_packages$|vendor$|vendors$|third[_-]?party$|dist$|build$|out$|coverage$|factory$|scratch$|tools$|tests?$|__tests__$|approach$)/i;

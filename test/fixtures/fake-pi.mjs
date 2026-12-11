@@ -4,7 +4,10 @@
 // What it does comes from the script in FAKE_PI_SCRIPT, a JSON list of rules; the first rule whose `match` (a regex)
 // is found in the prompt and that still has uses left decides:
 //   { "match": "Step M1/a", "times": 1, "write": { "a.js": "…" }, "text": "DONE", "tokens": 100, "exit": 0, "sleepMs": 0,
-//     "think": 0, "tool": "write", "stopReason": "stop", "cost": 0.01 }
+//     "think": 0, "tool": "write", "stopReason": "stop", "cost": 0.01, "waitFor": "/a/file/the/test/writes", "onTerm": 0 }
+// "saveCalls": true saves each write in the session file as pi does: the tool call with the whole file content, and its result.
+// "error": the provider's error text: the model call fails, as pi reports it (an assistant message with stopReason "error"), and the fake exits with 1.
+// "onTerm": the exit code when the harness terminates it while it sleeps. pi itself exits with 0 then; without it the fake dies of the signal.
 // Uses are counted in FAKE_PI_SCRIPT + ".uses", so a rule with "times" applies to that many processes in a row.
 // Each run is appended to FAKE_PI_SCRIPT + ".log" (label, cwd, env flags), so a test can see who ran, where, and with what.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, writeFileSync } from "node:fs";
@@ -40,6 +43,7 @@ const sessionFile = dir && sid ? join(dir, `2026-01-01_${sid}.jsonl`) : "";
 const started = Date.now();
 if (sessionFile) { mkdirSync(dir, { recursive: true }); writeFileSync(sessionFile, JSON.stringify({ type: "message", timestamp: new Date(started).toISOString(), message: { role: "user", content: prompt.slice(0, 200) } }) + "\n"); }
 
+if (rule.onTerm !== undefined) process.on("SIGTERM", () => process.exit(rule.onTerm));
 out({ type: "agent_start" });
 out({ type: "message_update", assistantMessageEvent: { type: "thinking_start" } });
 if (rule.think) out({ type: "message_update", assistantMessageEvent: { type: "thinking_delta", delta: "x".repeat(rule.think) } });
@@ -50,6 +54,16 @@ for (const [p, text] of Object.entries(rule.write || {})) {
   out({ type: "tool_execution_start", toolName: rule.tool || "write", args: { path: p } });
   mkdirSync(dirname(join(process.cwd(), p)), { recursive: true }); writeFileSync(join(process.cwd(), p), text);
   out({ type: "message_end", message: { role: "assistant", content: [{ type: "toolCall", name: "write" }], usage: { input: 10, output: 5 } } });
+  if (sessionFile && rule.saveCalls) appendFileSync(sessionFile, [
+    { type: "message", timestamp: new Date(started).toISOString(), message: { role: "assistant", content: [{ type: "toolCall", id: `call-${p}`, name: "write", arguments: { path: p, content: text } }], usage: { input: 10, output: 5 }, provider: "fake", model: "fake-model" } },
+    { type: "message", timestamp: new Date(started).toISOString(), message: { role: "toolResult", toolCallId: `call-${p}`, toolName: "write", content: [{ type: "text", text: `wrote ${p}:\n${text}` }], durationMs: 3 } },
+  ].map((e) => JSON.stringify(e)).join("\n") + "\n");
+}
+if (rule.error) {
+  const failed = { role: "assistant", content: [], stopReason: "error", errorMessage: rule.error, usage: { input: 0, output: 0 } };
+  out({ type: "message_end", message: failed });
+  if (sessionFile) appendFileSync(sessionFile, JSON.stringify({ type: "message", timestamp: new Date(started).toISOString(), message: failed }) + "\n");
+  process.exit(rule.exit ?? 1);
 }
 out({ type: "message_update", assistantMessageEvent: { type: "text_start" } });
 out({ type: "message_update", assistantMessageEvent: { type: "text_delta", delta: String(rule.text ?? "DONE") } });
@@ -63,4 +77,8 @@ if (sessionFile) {
 out({ type: "message_end", message: { role: "user", content: "ignored" } });
 process.stdout.write("not json\n");
 const finish = () => { if (rule.stderr) process.stderr.write(rule.stderr); process.exit(rule.exit ?? 0); };
-if (rule.sleepMs) setTimeout(finish, rule.sleepMs); else finish();
+// "waitFor": a file. The session has said everything but does not end before that file exists (30 s at most), so a test
+// decides when it ends instead of guessing how long the harness needs to notice that it runs.
+const held = () => rule.waitFor && !existsSync(rule.waitFor) && Date.now() < started + 30_000;
+const end = () => (held() ? setTimeout(end, 20) : rule.sleepMs ? setTimeout(finish, rule.sleepMs) : finish());
+end();

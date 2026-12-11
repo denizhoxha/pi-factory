@@ -2,7 +2,7 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { project, read, write } from "../helpers.ts";
-import { DEFAULT_PIPELINE, RECS, STAGE_TEMPLATES, buildResult, buildView, gatePassCount, gateFailCount, healthSignals, pipelineOf, readRecs, saveRec, type Rec } from "../../build.ts";
+import { DEFAULT_PIPELINE, NO_FINDINGS, RECS, STAGE_TEMPLATES, buildResult, buildView, checkerVerdict, reviewVerdict, gatePassCount, gateFailCount, healthSignals, pipelineOf, readRecs, saveRec, type Rec } from "../../build.ts";
 
 const T0 = Date.parse("2026-01-01T00:00:00Z");
 const iso = (s: number) => new Date(T0 + s * 1000).toISOString();
@@ -206,6 +206,8 @@ describe("buildView", () => {
     const b = pausedFor([{ at: iso(2), event: "stage-blocked", milestone: "M1", stage: "review", title: "Review", text: "MUST-FIX: x" }]);
     assert.deepEqual(b.blocked, { milestone: "M1", stage: "review", title: "Review", text: "MUST-FIX: x" }); assert.equal(b.now.title, "Paused for you · M1: Review did not pass");
     assert.equal(pausedFor([{ at: iso(2), event: "stage-blocked", milestone: "M1" }]).blocked!.text, "");
+    const n = pausedFor([{ at: iso(2), event: "stage-blocked", milestone: "M1", stage: "review", title: "Review", text: "", notRun: "the reviewer ended without a verdict" }]);
+    assert.deepEqual([n.blocked!.notRun, n.now.sub], ["the reviewer ended without a verdict", "It gave no verdict, so there is nothing to accept: click Run to start it again"], "#122: a stage that did not run cannot be accepted");
     const s = pausedFor([{ at: iso(2), event: "stop", reason: "M3 used its budget 2 times and is still red, so it needs the human\nmore" }]);
     assert.deepEqual(s.stopped, { kind: "budget used up", reason: "M3 used its budget 2 times and is still red, so it needs the human", milestone: "M3" });
     assert.equal(s.now.title, "Stopped · M3 used its budget 2 times and is still red, so it needs the human");
@@ -311,4 +313,28 @@ test("#94 buildResult: the Result pane of a milestone's Build stage shows the se
   assert.match(buildResult(recs, "M1", 0), /^money-module: done\nthe old task's worker text\n\njson-output: done/, "without an approval on record every session counts");
   assert.equal(buildResult(recs, "M3", since), "No session has worked on this milestone yet.");
   assert.equal(buildResult([recs[0]], "M1", since), "No session has worked on this milestone yet.", "only an earlier approval worked on an M1");
+});
+
+test("#122 reviewVerdict: findings or the no-findings line are a verdict; anything else is not", () => {
+  assert.equal(NO_FINDINGS, "VERDICT: no findings");
+  assert.deepEqual(reviewVerdict("I read the change.\n  MUST-FIX: a.js:1 — wrong\nNOTE: b.js:2 — fine\nnot a NOTE: line"), { must: ["MUST-FIX: a.js:1 — wrong"], notes: ["NOTE: b.js:2 — fine"], verdict: true });
+  for (const said of ["VERDICT: no findings", "Looked at it.\n**VERDICT: no findings**", "verdict:  no findings.", "OK", "`OK`", "NONE", "None."]) assert.deepEqual(reviewVerdict(said), { must: [], notes: [], verdict: true }, said);
+  for (const said of ["", "   \n", "DONE", "Nothing to fix.", "It looks OK to me", "VERDICT: no findings, except one", "Error: 400 the model server refused"]) assert.equal(reviewVerdict(said).verdict, false, said);
+});
+
+test("#122 checkerVerdict: a PROBLEM: line or an OK line is a verdict; silence is not", () => {
+  assert.deepEqual(checkerVerdict("OK\nPROBLEM: R2 — no test, a.js:1\nPROBLEM: R3 — hard-coded"), { problems: 2, verdict: true });
+  assert.deepEqual(checkerVerdict("- OK R1 has a test"), { problems: 0, verdict: true });
+  assert.deepEqual(checkerVerdict("VERDICT: no problems"), { problems: 0, verdict: true });
+  for (const said of ["", "Looks fine to me.", "OKAY then"]) assert.deepEqual(checkerVerdict(said), { problems: 0, verdict: false }, said);
+});
+
+test("#122 buildView: a stage that was interrupted is not started yet, and one without a verdict has not passed", () => {
+  const stage = (over: any) => ({ at: iso(2), event: "stage", milestone: "M1", stage: "review", pass: false, ...over });
+  const p = plan({ pipeline: [STAGE_TEMPLATES.review, STAGE_TEMPLATES.security] });
+  const now = (evs: any[]) => { const dir = project(); events(dir, evs); return buildView(dir, p, live()).milestones[0].stages; };
+  assert.deepEqual(now([{ at: iso(0), event: "approved" }, stage({ status: "interrupted", why: "it was stopped before it finished" })]).review, { status: "none", note: "interrupted · runs again at the next Run", ran: "interrupted" });
+  const st = now([{ at: iso(0), event: "approved" }, stage({ status: "not-run", why: "the reviewer ended without a verdict", mustFix: 1 }), stage({ stage: "security", status: "not-run", why: "its session ended with exit 3" })]);
+  assert.deepEqual(st.review, { status: "fail", note: "1 must-fix, did not run: the reviewer ended without a verdict", ran: "not-run" });
+  assert.deepEqual(st.security, { status: "advisory", note: "did not run: its session ended with exit 3", ran: "not-run" });
 });

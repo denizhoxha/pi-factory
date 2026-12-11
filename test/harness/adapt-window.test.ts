@@ -26,8 +26,10 @@ const QUESTIONS = `
 
 test("#109: the window's form starts adapt; what is wrong is said in the form; every stop can be passed in the window", async () => {
   const dir = project({ "how.md": "We ship on Fridays.\n" });
-  // The first read session takes a second, so the window is told about it while it runs (agents are pushed at most every 0.7 s).
-  const w = useFakeWorker([{ match: "^You are mapping a way of working", times: 1, sleepMs: 1200, text: MAPPING_OK }, { match: "^You are mapping a way of working", text: MAPPING_OK }, writer], dir);
+  // The first read session does not end before the test has seen it in the window (#115: this depended on a 1.2 s session
+  // against the 0.7 s at which agents are pushed, and failed under load). The fake session waits for the file `seen`.
+  const seen = join(dir, "..", `seen-${process.pid}-${Date.now()}`);
+  const w = useFakeWorker([{ match: "^You are mapping a way of working", times: 1, waitFor: seen, text: MAPPING_OK }, { match: "^You are mapping a way of working", text: MAPPING_OK }, writer], dir);
   const f = await loadHarness(); const win = await openWindow(f, dir);
   try {
     assert.equal(win.state().adapt, null);
@@ -38,11 +40,14 @@ test("#109: the window's form starts adapt; what is wrong is said in the form; e
     assert.match(win.pushed().at(-1).adaptForm.faults.id, /"bmad" is a flow pi-factory ships/);
     assert.ok(!existsSync(join(dir, ADAPT_STATE)), "a form with a fault starts nothing");
 
-    await win.msg({ type: "adapt-start", id: " acme ", links: ["how.md", "", "how.md "] });
+    const run1 = win.msg({ type: "adapt-start", id: " acme ", links: ["how.md", "", "how.md "] });
+    const shown = () => win.pushed().some((p) => p.state?.adapting && p.state.adaptSince > 0 && p.state.adaptSessions.some((r: any) => r.label === "adapt-read" && !r.ended && Array.isArray(r.lines)));
+    for (const until = Date.now() + 20_000; !shown() && Date.now() < until;) await new Promise((r) => setTimeout(r, 20));
+    assert.ok(shown(), "the running session is shown with its last lines");
+    writeFileSync(seen, ""); await run1;
     assert.deepEqual(win.pushed().find((p) => p.adaptForm && !Object.keys(p.adaptForm.faults).length)?.adaptForm, { faults: {} }, "the form is told the run started");
-    const seen = win.pushed().filter((p) => p.state?.adapt && p.state.adapting).map((p) => p.state.adapt.step);
-    assert.deepEqual([...new Set(seen)], ["sources", "read", "generate", "validate", "approve"], "the window follows every step while the run works");
-    assert.ok(win.pushed().some((p) => p.state?.adapting && p.state.adaptSince > 0 && p.state.adaptSessions.some((r: any) => r.label === "adapt-read" && !r.ended && Array.isArray(r.lines))), "the running session is shown with its last lines");
+    const steps = win.pushed().filter((p) => p.state?.adapt && p.state.adapting).map((p) => p.state.adapt.step);
+    assert.deepEqual([...new Set(steps)], ["sources", "read", "generate", "validate", "approve"], "the window follows every step while the run works");
     const st = win.state();
     assert.deepEqual([st.adapting, st.adapt.step, st.adapt.stop, st.adapt.links], [false, "approve", "approve", ["how.md"]]);
     assert.deepEqual(st.adaptSessions.map((r: any) => [r.label, !!r.ended, r.saved]), [["adapt-read", true, true], ["adapt-generate", true, true]], "the sessions of the run, each saved");

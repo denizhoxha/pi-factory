@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { project, read, write } from "../helpers.ts";
 import { chainEnd, flowPick, listFlows } from "../../flow.ts";
-import { type Git, ORIGIN, fetchPack, installIfEndsAt, installedPack, newerPacks, newerThan, packTag, runGit, sourceFolder, sourceVersion, tagVersion } from "../../packs.ts";
+import { type Git, ORIGIN, fetchPack, installIfEndsAt, installedPack, newerPacks, newerText, newerThan, packTag, runGit, sourceFolder, sourceVersion, tagVersion } from "../../packs.ts";
 import { adaptedPacks, installLines, publish, publishPlan, publishPreview, publishedText } from "../../publish.ts";
 
 // The commits and tags these tests make need a name, and must not ask for a signature.
@@ -53,6 +53,16 @@ test("newerPacks: a source that points at a higher version of a pack in the chai
   assert.deepEqual(newerPacks(["project@1.0.0", "acme@1.0.0", "bmad@7.2.1", "same@1.0.0", "standard@1.0.0", "not a ref"], sources),
     [{ id: "acme", have: "1.0.0", version: "1.1.0", source: "git:github.com/acme/p#acme-v1.1.0" }]);
   assert.deepEqual(newerPacks(["acme@1.1.0"], sources), []);
+});
+
+test("newerText: the head pack is moved by the project; a pack deeper in the chain by the pack that extends it", () => {
+  const sources = { acme: "git:github.com/acme/p#acme-v1.1.0", base: "git:github.com/acme/p#base-v2.0.0" };
+  const [head, parent] = newerPacks(["acme@1.0.0", "base@1.4.0", "standard@1.0.0"], sources);
+  assert.deepEqual([head.under, parent.under], [undefined, "acme@1.0.0"]);
+  assert.equal(newerText(head), "factory: acme 1.1.0 is available: git:github.com/acme/p#acme-v1.1.0. This project plans with 1.0.0. To move, name it once: /factory new --flow acme@1.1.0 <idea>; tools/flow/acme/ is then replaced and you approve again");
+  assert.equal(newerText(parent), 'factory: base 2.0.0 is available: git:github.com/acme/p#base-v2.0.0. This project plans with 1.4.0. It is not named by this project but by acme@1.0.0, which extends base@1.4.0. To move, acme needs a new version with "extends": "base@2.0.0" in its pack.json and flow.json; then name that version of acme. /factory new --flow base@2.0.0 <idea> would plan without acme');
+  // Under the project's own factory/flow.json the pack is still the one the project names.
+  assert.deepEqual(newerPacks(["project@1.0.0", "base@1.4.0"], sources).map((n) => n.under), [undefined]);
 });
 
 test("publishPlan: decided from the files alone; a folder is used where it is, an address is cloned", () => {
@@ -160,6 +170,29 @@ test("publish: what git refuses is said, with the step it failed at; a scratch c
   const failing: Git = (args, cwd) => { if (args[0] === "commit") throw "no identity"; return runGit(args, cwd); };
   assert.deepEqual(publish(root, plan(root, "acme", working()), false, failing).faults.map((f) => f.replace(/for .*: /, "")), ["git commit failed no identity"]);
   assert.deepEqual(installLines({ id: "a", version: "1.0.0", tag: "a-v1.0.0" }, "x").length, 2);
+  // What git said: the last two lines of its error output, else the error's message, and never more than 300 characters.
+  const says = (thrown: unknown) => publish(root, plan(root, "acme", working()), false, (args, cwd) => { if (args[0] === "commit") throw thrown; return runGit(args, cwd); }).faults[0].replace(/^git commit failed for .*?: /, "");
+  assert.equal(says({ stderr: "hint: one\nfatal: two\nfatal: three\n" }), "fatal: two fatal: three");
+  assert.equal(says(new Error("spawn git ENOENT")), "spawn git ENOENT");
+  assert.equal(says({ stderr: "", message: "x".repeat(400) }), "x".repeat(300));
+});
+
+test("publishPlan: the pack's own files only, and a bare repository is told from any folder with a HEAD", () => {
+  // A pack folder may hold a .git or node_modules of its own (a self-test with dependencies): neither is published.
+  const root = project({ ...pinned("acme"), "tools/flow/acme/.git/config": "x", "tools/flow/acme/node_modules/dep/index.js": "x", "tools/flow/acme/stages/node_modules.md": "kept\n" });
+  assert.deepEqual(plan(root, "acme", working()).files, ["acme/MAPPING.md", "acme/flow.json", "acme/pack.json", "acme/stages/node_modules.md", "acme/stages/x.md"]);
+  const head = project({ HEAD: "ref: refs/heads/main\n" }); const objects = project({ "objects/keep": "" });
+  for (const dir of [head, objects]) assert.deepEqual(publishPlan(root, "acme", dir), { error: `${dir} is not a git repository. Make one first (git init), or name the address of one` });
+});
+
+test("#115 a pack an older pi-factory pinned, with keys the engine no longer reads: the refusal says why and names the way out", () => {
+  const root = project({ ...pinned("old", "1.2.0"), "tools/flow/old/flow.json": JSON.stringify({ id: "old", version: "1.2.0", title: "old", extends: "standard@1.0.0", stages: [], approvers: ["qa"] }) });
+  const p = publishPlan(root, "old", working()) as { error: string };
+  assert.match(p.error, /^tools\/flow\/old\/ cannot be published:\n- old: flow\.json: the flow has the key "approvers", which the engine does not know; a flow's keys are [^\n]+\n/);
+  assert.equal(p.error.split("\n").at(-1), "This pack was pinned by an older pi-factory. Its flow.json has keys this version does not read, so it would promise steps that never run. A pinned pack is not changed, and the keys are not dropped for you: what was approved stays as it is. The way out is the next version: run /factory adapt old <links…> again (it writes the version after 1.2.0 without those keys), approve it with /factory adapt approve, then publish that version.");
+  // Another fault is said as before, without that advice.
+  const bad = project({ ...pinned("bad"), "tools/flow/bad/pack.json": JSON.stringify({ id: "bad", version: "1.0.0", extends: "standard@1.0.0" }) });
+  assert.deepEqual(publishPlan(bad, "bad", working()), { error: "tools/flow/bad/ cannot be published:\n- bad: title is missing" });
 });
 
 test("listFlows and flowPick: the flows the person's settings name a source for are offered, and the default flow is shown first where it fits", () => {

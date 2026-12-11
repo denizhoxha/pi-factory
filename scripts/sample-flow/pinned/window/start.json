@@ -2,7 +2,7 @@
  {
   "state": {
    "tryout": null,
-   "name": "pf-test-mI4hyA",
+   "name": "pf-test-ZaB4CR",
    "root": "~/code/shop",
    "approvals": {
     "ok": false,
@@ -28,37 +28,44 @@
    "snapshots": [],
    "events": [
     {
-     "at": "2026-12-10T18:03:22.536Z",
+     "at": "2026-12-11T11:40:24.870Z",
      "event": "adapt-start",
      "text": ""
     },
     {
-     "at": "2026-12-10T18:03:22.602Z",
+     "at": "2026-12-11T11:40:24.942Z",
      "event": "adapt-mapping",
      "text": ""
     },
     {
-     "at": "2026-12-10T18:03:22.757Z",
+     "at": "2026-12-11T11:40:25.192Z",
      "event": "adapt-validate",
      "text": ""
     },
     {
-     "at": "2026-12-10T18:03:22.764Z",
+     "at": "2026-12-11T11:40:25.201Z",
      "event": "adapt-pinned",
      "text": ""
     }
    ],
-   "at": "2026-12-10T18:03:22.781Z",
+   "at": "2026-12-11T11:40:25.221Z",
    "hasPlan": false,
    "planning": null,
    "tcStamp": null,
    "tcRuns": [],
+   "tcSettings": {
+    "required": 80,
+    "acceptFloor": 30,
+    "slowBugs": 6,
+    "faults": []
+   },
    "revision": 0,
    "ideaDraft": "",
    "gateWatch": null,
    "triage": null,
    "light": null,
    "build": null,
+   "modelError": null,
    "flowView": {
     "chain": [
      "standard@1.0.0"
@@ -182,7 +189,7 @@
         "from": ""
        },
        {
-        "label": "plan.json is valid: milestones, gates, steps, files, pipeline, capabilities",
+        "label": "plan.json is valid: milestones, gates, steps, files, pipeline, capabilities, downloads",
         "engine": true,
         "from": ""
        },
@@ -221,7 +228,7 @@
    "flowRefused": null,
    "adapt": null,
    "adapting": false,
-   "adaptSince": 1796925802535,
+   "adaptSince": 1796989224869,
    "adaptSessions": [],
    "signoffs": {
     "due": [],
@@ -318,14 +325,14 @@
    "pipeline": [],
    "agents": [
     {
-     "id": "0fa2ee80-5981-4e1c-9f9c-dca21558c4b7",
+     "id": "cd8e7a8f-aded-4fde-ae36-f7fd467a1f24",
      "run": 0,
      "label": "adapt-read",
      "role": "explorer",
      "milestone": "",
      "stage": "adapt-read",
      "model": "fake/main-model",
-     "started": 1796925802543,
+     "started": 1796989224879,
      "parent": "",
      "allowed": {
       "skills": [],
@@ -340,24 +347,24 @@
      "worktree": "",
      "branch": "",
      "lines": [
-      "19:03:22  says: I read both sources."
+      "12:40:24  says: I read both sources."
      ],
      "now": "finished",
      "cwd": ".",
-     "ended": 1796925802600,
-     "logFile": "factory/.sessions/2026-01-01_0fa2ee80-5981-4e1c-9f9c-dca21558c4b7.jsonl",
+     "ended": 1796989224939,
+     "logFile": "factory/.sessions/2026-01-01_cd8e7a8f-aded-4fde-ae36-f7fd467a1f24.jsonl",
      "summary": "- The weekly release meeting — a meeting of people, outside pi-factory\n\n## Refused\n- Hotfixes skip code review — R7: a hotfix would be committed while its blocking review is not green — instead: a hotfix runs the same review; a person can waive a stage, and the waiver is recorded",
      "seconds": 0
     },
     {
-     "id": "10deffd5-6520-4c22-9013-ff781a39a932",
+     "id": "ea3c418c-ea77-47c9-ab8b-a55fda69cfb5",
      "run": 0,
      "label": "adapt-generate",
      "role": "worker",
      "milestone": "",
      "stage": "adapt-generate",
      "model": "fake/main-model",
-     "started": 1796925802607,
+     "started": 1796989224947,
      "parent": "",
      "allowed": {
       "skills": [],
@@ -372,19 +379,19 @@
      "worktree": "",
      "branch": "",
      "lines": [
-      "19:03:22  write factory/adapt/pack/acme-bmad/pack.json",
-      "19:03:22  write factory/adapt/pack/acme-bmad/flow.json",
-      "19:03:22  write factory/adapt/pack/acme-bmad/stages/acme-interview.md",
-      "19:03:22  write factory/adapt/pack/acme-bmad/stages/2-contract.md",
-      "19:03:22  write factory/adapt/pack/acme-bmad/skills/acme-analyst/SKILL.md",
-      "19:03:22  write factory/adapt/pack/acme-bmad/check.mjs",
-      "19:03:22  write factory/adapt/pack/acme-bmad/self-test.mjs",
-      "19:03:22  says: DONE"
+      "12:40:25  write factory/adapt/pack/acme-bmad/pack.json",
+      "12:40:25  write factory/adapt/pack/acme-bmad/flow.json",
+      "12:40:25  write factory/adapt/pack/acme-bmad/stages/acme-interview.md",
+      "12:40:25  write factory/adapt/pack/acme-bmad/stages/2-contract.md",
+      "12:40:25  write factory/adapt/pack/acme-bmad/skills/acme-analyst/SKILL.md",
+      "12:40:25  write factory/adapt/pack/acme-bmad/check.mjs",
+      "12:40:25  write factory/adapt/pack/acme-bmad/self-test.mjs",
+      "12:40:25  says: DONE"
      ],
      "now": "finished",
      "cwd": ".",
-     "ended": 1796925802663,
-     "logFile": "factory/.sessions/2026-01-01_10deffd5-6520-4c22-9013-ff781a39a932.jsonl",
+     "ended": 1796989225009,
+     "logFile": "factory/.sessions/2026-01-01_ea3c418c-ea77-47c9-ab8b-a55fda69cfb5.jsonl",
      "summary": "DONE",
      "seconds": 0
     }
@@ -616,7 +623,7 @@
         "pass": null
        },
        {
-        "label": "plan.json is valid: milestones, gates, steps, files, pipeline, capabilities",
+        "label": "plan.json is valid: milestones, gates, steps, files, pipeline, capabilities, downloads",
         "engine": true,
         "from": "",
         "pass": null

@@ -40,3 +40,12 @@ test("a spawned agent's shell commands are regulated", async () => {
   assert.equal(events(dir, "gate").length, 0, "a worker process never runs the build loop");
   assert.equal(await f.emit("agent_before_settle", { entries: [] }, c).then((x) => x[0]), undefined);
 });
+
+test("#121: a session the factory started cannot accept a test check result, even with a person's context", async () => {
+  const f = await loadHarness();
+  for (const cmd of ["testcheck accept", "next accept good enough"]) {
+    await f.factory(cmd, f.ctx(dir, { hasUI: true }));
+    assert.equal(f.notes.at(-1)!.text, "factory: the test check result is not accepted: a person accepts it at the keyboard (interactive pi, or the window). It cannot be done with pi -p, or by a session the factory started");
+  }
+  assert.equal(events(dir, "testcheck-accepted").length, 0);
+});

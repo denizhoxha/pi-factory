@@ -14,11 +14,12 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { cpSync, mkdirSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { APPROVED_COPY, SNAPSHOTS, approvalView, buildHtml, buildState, docsFor, projectStageDocs, readDoc, runAlive, snapshot, snapshotNames } from "./ui.ts";
-import { CHECKS, PLANNING, STAGES, type StageId, packPrompt, promptPath, checkLight, checkStage, deriveWaves, nextRequirement, flowPreview, isSlow, listMutants, clearStaleChecks, promptList, PROMPTS, reviewRounds, TOOLS, sourceFiles, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinks } from "./planning.ts";
+import { CHECKS, PLANNING, STAGES, type StageId, packPrompt, promptPath, checkLight, checkStage, deriveWaves, nextRequirement, flowPreview, isSlow, listMutants, clearStaleChecks, acceptRefusal, acceptedLine, reachedLines, testcheckSettings, unreachedCode, type Mutant, type SlowPass, type TestcheckAccepted, type V8Report, promptList, PROMPTS, reviewRounds, TOOLS, sourceFiles, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinks } from "./planning.ts";
 import { mkdtempSync, renameSync } from "node:fs";
-import { analyze, signalsText } from "./metrics.ts";
+import { DOWNLOADS, DOWNLOAD_LOCK, declaredDownloads, downloadFaults, downloadsOf, draftFaults, fetchDownloads, mergeDraft, readRecords, writeRecords } from "./downloads.ts";
+import { analyze, figuresOnly, signalsText } from "./metrics.ts";
 import { families, fileHistory, forgetProject, snapshotDb, stats, syncDb, trend, whereSession } from "./db.ts";
 import { readEvents } from "./ui.ts";
 import { tmpdir } from "node:os";
@@ -30,14 +31,14 @@ import { DISK_SCAN, bareWait, judged, notAllowed, outsideDelete, segments } from
 import { agentBrief, tryExample, tryOrigin, tryStart, tryState, tryStop, tryoutOf } from "./tryout.ts";
 import { CHANGE, DISCOVERY, SELF_REFUSAL, holdsSelf, type Mode, type Repo, TESTS, changeStarter, changeSummary, discoveryBlock, inspectRepo, readTests, repoSummary, strangers } from "./brownfield.ts";
 import { BASE, BUILTIN, bundleView, catalogText, parseRef, starterKeys, withBundles } from "./bundles.ts";
-import { type Rec, type StageDef, STAGE_TEMPLATES, buildResult, buildView, gatePassCount, healthSignals, pipelineOf, readRecs, saveRec } from "./build.ts";
+import { NO_FINDINGS, type Rec, type StageDef, STAGE_TEMPLATES, buildResult, buildView, checkerVerdict, gatePassCount, healthSignals, pipelineOf, readRecs, reviewVerdict, saveRec } from "./build.ts";
 import { flowView, layersFor, refusalView } from "./flowview.ts";
 import { mayWrite, restoreOutside, snapshot as guardTree } from "./treeguard.ts";
-import { adaptForm, adaptView, answerAdapt, continueAdapt, editMapping, fetchBlock, nextVersion, parseAdapt, pinAdapted, questionsText, readAdapt, refOf, runAdapt, skipQuestions, sourcesRead, type AdaptDeps, type AdaptState } from "./adapt.ts";
+import { adaptForm, adaptView, answerAdapt, continueAdapt, editMapping, fetchBlock, fetchPage, nextVersion, parseAdapt, pinAdapted, questionsText, readAdapt, refOf, runAdapt, skipQuestions, sourcesRead, type AdaptDeps, type AdaptState } from "./adapt.ts";
 import { type Command, type Flow, type FlowStage, HOOK_EVENTS, INSTALLED_FLOWS, MODE_FLOWS, PROJECT_FLOW, RESOLVED, type Signoff, type SignoffField, askFlowText, cmd as asCommand, faultsWithFiles, flowBrief, flowFileOf, flowPick, flowPipeline, projectFlow, projectRaw, startFlow, validateFlow } from "./flow.ts";
-import { installIfEndsAt, installPacks, installedPack, newerPacks, newerThan, sourceVersion, testPacks } from "./packs.ts";
+import { installIfEndsAt, installPacks, installedPack, newerPacks, newerText, newerThan, sourceVersion, testPacks } from "./packs.ts";
 import { adaptedPacks, publish, publishPlan, publishPreview, publishedText } from "./publish.ts";
-import { addUserSource, flowOrigin, knownSources, readUserConfig, setUserDefault, sourcesText, userConfigFile, userOffers } from "./userconfig.ts";
+import { addUserSource, flowOrigin, knownSources, readUserConfig, setUserDefault, sourcesText, userConfigFile, userHome, userOffers } from "./userconfig.ts";
 import { SIGNOFFS, type Shown, type SignoffRecord, answerFaults, answerLine, cleanFields, diffStat, isSignoffFile, lastAnswer, osUser, parseAnswer, readSignoffs, recordSignoff, sha256, signoffsAt, splitWords, stands, writeJson } from "./signoff.ts";
 import { type StageState, blockedBy, limiter, milestoneGraph, nextInLine, readyToStart, stageGraph, stagesReady } from "./graph.ts";
 
@@ -180,7 +181,7 @@ export default async function (pi: any) {
   const budgetLeft = (m: Milestone) => overrunsOf(m.id) < (plan?.budget?.maxOverruns ?? 2);
   const budgetStop = (m: Milestone, still: string) => `${m.id} used its budget of ${plan!.budget!.tokens} output tokens ${overrunsOf(m.id)} time${overrunsOf(m.id) === 1 ? "" : "s"} (its workers, reviewers and fixers together) and ${still}, so it needs the human`;
   // Planning state (factory/planning.json): which stage the human and the model are in before the first approval.
-  type Planning = { active: boolean; idea: string; mode?: Mode; flow?: string; stage: StageId | "light"; light?: boolean; problems: string[]; testcheck?: any; quick?: any; rework?: { milestone: string }; autostart?: boolean; autoFix?: { stage: string; n: number }; accepted?: Record<string, string>; ran?: { stage: string; state: "running" | "done"; why?: string } };
+  type Planning = { active: boolean; idea: string; mode?: Mode; flow?: string; stage: StageId | "light"; light?: boolean; problems: string[]; testcheck?: any; quick?: any; rework?: { milestone: string }; autostart?: boolean; autoFix?: { stage: string; n: number }; /** Interview answers the person gave and did not take back (#118). */ answers?: number; accepted?: Record<string, string>; ran?: { stage: string; state: "running" | "done"; why?: string } };
   let planning: Planning | null = null;
   let triage: any = null;   // the suggestion for the idea the human typed: light plan, full plan, or keep talking
   const chat: { role: string; text: string; at: string }[] = [];
@@ -188,6 +189,12 @@ export default async function (pi: any) {
   let ideaDraft = "";
   let session = { id: "", file: "" };   // the pi session driving this project, so the human can find and resume it
   // A question the model asked with the ask_human tool, waiting for a click or a typed answer in the window.
+  /** The last model call that failed (#119): shown in the window where the answer would be, with what Try again does. */
+  let modelError: { text: string; model: string; who: string; note: string; retry: "" | "run" | "main" | "testcheck"; at: string } | null = null;
+  let mainErr: { text: string; model: string } | null = null;   // the main session's last assistant message was a provider error
+  let autoFixOpen = false;                                      // the turn that runs now answers an automatic fix round
+  const firstLine = (s: unknown) => (String(s || "").split("\n").find((l) => l.trim()) || "the provider gave no error text").trim().slice(0, 300);
+  let uncounted = "";   // the id of a question whose answer is not one of the person's own (#118): stopped, taken back, or ended by "Enough questions"
   let pending: { id: string; question: string; options: { label: string; description?: string }[]; recommended?: string; resolve: (a: string) => void } | null = null;   // /factory ui <idea> prefills the idea box
 
   // ---------- helpers ----------
@@ -205,7 +212,10 @@ export default async function (pi: any) {
     .filter((p) => p && !isAbsolute(p) && !p.startsWith("..") && !p.startsWith("factory/")).map((p) => (p.endsWith("/") ? `${p.replace(/\/+$/, "")}/**` : p)))];
   /** The flow documents the last approval covers. An approval given before they were covered names none, and stays valid as it is. */
   const lockedDocs = (): string[] => readApprovals().docs || [];
-  const isLocked = (p: string) => (!!plan && !planning?.active && lockedDocs().some((pat) => matches(rel(p), pat))) || rel(p).startsWith("factory/stages/") || rel(p).startsWith(`${INSTALLED_FLOWS}/`) || rel(p) === "factory/settings.json" || rel(p) === RESOLVED || rel(p) === PROJECT_FLOW || isSignoffFile(rel(p)) || (!!plan && !planning?.active && (plan.locked || []).some((pat) => matches(rel(p), pat)));
+  /** The files the harness fetched as the plan says (downloads.ts): other people's code, locked like what was approved. */
+  const downloadPaths = (): string[] => (plan && !planning?.active ? downloadsOf(plan).map((d) => d.to) : []);
+  const isDownload = (p: string) => downloadPaths().includes(rel(p));
+  const isLocked = (p: string) => (!!plan && !planning?.active && lockedDocs().some((pat) => matches(rel(p), pat))) || isDownload(p) || rel(p) === DOWNLOADS || rel(p).startsWith("factory/stages/") || rel(p).startsWith(`${INSTALLED_FLOWS}/`) || rel(p) === "factory/settings.json" || rel(p) === RESOLVED || rel(p) === PROJECT_FLOW || isSignoffFile(rel(p)) || (!!plan && !planning?.active && (plan.locked || []).some((pat) => matches(rel(p), pat)));
 
   function listFiles(pattern: string): string[] {
     if (!pattern.endsWith("/**")) return existsSync(abs(pattern)) ? [pattern] : [];
@@ -380,9 +390,10 @@ export default async function (pi: any) {
   const liveState = () => withDocs({
     tryout: tryView(),
     ...buildState(root, plan || EMPTY_PLAN, { running, scanning, current, approvals: plan ? checkApprovals() : { ok: false, problems: ["no plan yet"] } }),
-    hasPlan: !!plan, planning, tcStamp: tcStamp(), tcRuns: planning?.active && planning.stage === "testcheck" ? readEvents(root).filter((e) => e.event === "testcheck" && e.ok !== undefined).slice(-12).map((e) => ({ at: e.at, ok: !!e.ok, rate: e.rate || 0, mutants: e.mutants || 0, failing: e.failing || 0 })) : [], revision: readEvents(root).filter((e) => e.event === "approved").length, ideaDraft, gateWatch, triage, light: lightView(),
+    hasPlan: !!plan, planning, tcStamp: tcStamp(), tcRuns: planning?.active && (planning.stage === "testcheck" || planning.testcheck?.accepted) ? readEvents(root).filter((e) => e.event === "testcheck" && e.ok !== undefined).slice(-12).map((e) => ({ at: e.at, ok: !!e.ok, rate: e.rate || 0, mutants: e.mutants || 0, failing: e.failing || 0, round: e.round || 0, reference: e.reference || "", refRound: e.refRound || 0, required: e.required || 80, slow: e.slow || null })) : [],
+    tcSettings: testcheckSettings(settings().testcheck), revision: readEvents(root).filter((e) => e.event === "approved").length, ideaDraft, gateWatch, triage, light: lightView(),
     build: plan ? buildView(root, plan, { running, current, working, agents, branch, gateWatch, mainId: session.id, awaiting, cap: capNow(), inFlight: [...inFlight], flow: existsSync(abs(RESOLVED)) ? projectFlow(root, modeNow()) : null }) : null,
-    flowView: windowFlow(), flowRefused, adapt: adaptView(root), adapting, adaptSince, adaptSessions: adaptSessions(), signoffs: signoffView(),
+    modelError, flowView: windowFlow(), flowRefused, adapt: adaptView(root), adapting, adaptSince, adaptSessions: adaptSessions(), signoffs: signoffView(),
     // The flows this project can plan with, for the picker next to "Start planning" (#111), by planning mode.
     // The flows the person's settings name a source for are listed too, and their default flow is shown first (#110).
     flowPick: planning?.active ? null : (() => { const u = readUserConfig(); const user = { offers: userOffers(u), defaultFlow: u.defaultFlow };
@@ -471,17 +482,18 @@ export default async function (pi: any) {
     return { files, text, view };
   }
   /**
-   * A change to the plan made by the human in the window (limits, pipeline). The click is the approval: only this change is written,
-   * a change that would make the plan invalid is refused, and the lock on plan.json is renewed for exactly this change.
-   * The model has no way to call this.
+   * A change to the plan made by the human in the window (limits, pipeline). Only this change is written, and a change that
+   * would make the plan invalid is refused. For the pipeline the click is the approval: the lock on plan.json is renewed for
+   * exactly this change. For the limits (`renew` false, #123) it is not: the plan then differs from what was approved, and
+   * the person approves it as a new revision, with the change shown as a diff. The model has no way to call this.
    */
-  function humanPlanChange(what: string, change: (pj: any) => void, detail: any = {}): string[] {
+  function humanPlanChange(what: string, change: (pj: any) => void, detail: any = {}, renew = true): string[] {
     const wasOk = checkApprovals().ok; const raw = readFileSync(abs(PLAN), "utf8"); const before = new Set(validatePlan(root));
     const pj = JSON.parse(raw); change(pj); writeFileSync(abs(PLAN), JSON.stringify(pj, null, 2) + "\n");
     const faults = validatePlan(root).filter((f) => !before.has(f));
     if (faults.length) { writeFileSync(abs(PLAN), raw); loadPlanOnly(); return faults; }
     loadPlanOnly();
-    if (wasOk) { const a = readApprovals(); a.files = { ...(a.files || {}), [PLAN]: hashFile(PLAN) }; writeFileSync(abs(APPROVALS), JSON.stringify(a, null, 1) + "\n");
+    if (wasOk && renew) { const a = readApprovals(); a.files = { ...(a.files || {}), [PLAN]: hashFile(PLAN) }; writeFileSync(abs(APPROVALS), JSON.stringify(a, null, 1) + "\n");
       try { mkdirSync(dirname(abs(join(APPROVED_COPY, PLAN))), { recursive: true }); cpSync(abs(PLAN), abs(join(APPROVED_COPY, PLAN))); } catch { /* no copy yet */ } }
     if (planning?.accepted?.[PLAN]) { planning.accepted[PLAN] = hashFile(PLAN); try { cpSync(abs(PLAN), abs(join(ACCEPTED, PLAN))); } catch { /* no copy */ } savePlanning(); }
     log(what, { by: "human", ...detail });
@@ -550,23 +562,48 @@ export default async function (pi: any) {
     for (const n of old) renameSync(abs(`factory/evidence/${n}`), abs(`${dest}/${n}`));
     log("evidence-archived", { to: dest, of: old });
   }
+  /** A test check rate a person accepted (#121) goes into the approval, with the bugs no test noticed. */
+  const tcAccepted = (): { testcheck?: TestcheckAccepted & { text: string } } => { const a = planning?.testcheck?.accepted as TestcheckAccepted | undefined; return a ? { testcheck: { text: acceptedLine(a), ...a } } : {}; };
   function doApprove(): number {
+    // What is approved is what is on disk now, and it is what runs (#123): the plan is read again before it is hashed.
+    loadPlanOnly();
     const docs = flowDocs(); const files = approvedHashes(docs); archiveEvidence();
-    writeFileSync(abs(APPROVALS), JSON.stringify({ by: "human", at: new Date().toISOString(), files, ...(docs.length ? { docs } : {}), approaches: readApprovals().approaches || {} }, null, 1) + "\n");
+    writeFileSync(abs(APPROVALS), JSON.stringify({ by: "human", at: new Date().toISOString(), files, ...(docs.length ? { docs } : {}), ...tcAccepted(), approaches: readApprovals().approaches || {} }, null, 1) + "\n");
     if (planning?.active) { planning.active = false; planning.stage = "approve"; savePlanning(); }
     rmSync(abs(APPROVED_COPY), { recursive: true, force: true });
     for (const f of Object.keys(files)) { mkdirSync(dirname(abs(join(APPROVED_COPY, f))), { recursive: true }); cpSync(abs(f), abs(join(APPROVED_COPY, f))); }
-    log("approved", { files: Object.keys(files).length, ...approvalView(root, Object.keys(files)).counts, bundles: plan?.bundles || [], revision: readEvents(root).filter((e) => e.event === "approved").length + 1 });
+    log("approved", { files: Object.keys(files).length, ...approvalView(root, Object.keys(files)).counts, ...(downloadsOf(plan).length ? { downloads: downloadsOf(plan).length } : {}), bundles: plan?.bundles || [], revision: readEvents(root).filter((e) => e.event === "approved").length + 1 });
     return Object.keys(files).length;
+  }
+  /**
+   * The files the plan declares under `downloads`, put in place in `dir` by the harness (downloads.ts): the project at the start
+   * of a run, or the reference folder of the test check, which takes what the project already has. Returns why it could not
+   * ("" when every file is there). Only a fetch into the project is recorded in factory/downloads.json.
+   */
+  async function placeDownloads(dir: string): Promise<string> {
+    // A run fetches what the approved plan names. The test check runs before the plan is approved, in the standard flow before it
+    // is written: it fetches what is declared so far, the contract stage's list (factory/draft/downloads.json) included.
+    const own = dir === root; const list = own ? downloadsOf(plan) : declaredDownloads(plan, root); if (!list.length) return "";
+    const faults = [...downloadFaults(plan), ...(own ? [] : draftFaults(root))]; if (faults.length) return `The ${own ? "plan's " : ""}downloads are not valid: ${faults.join("; ")}`;
+    const known = readRecords(root);
+    if (!own) for (const d of list) if (existsSync(abs(d.to))) { mkdirSync(dirname(join(dir, d.to)), { recursive: true }); cpSync(abs(d.to), join(dir, d.to)); }
+    const r = await fetchDownloads(dir, own ? list : list.filter((d) => !existsSync(join(dir, d.to))), known, { fetch: (url, init) => fetch(url, init) });
+    if (!r.ok) { log("download-failed", { why: r.why.slice(0, 600) }); return r.why; }
+    if (own && JSON.stringify(r.records) !== JSON.stringify(known)) writeRecords(root, r.records);
+    for (const f of r.fetched) log("download", { to: f.to, url: f.url, bytes: f.bytes, sha256: f.sha256, ms: f.ms, summary: `${f.to} · ${f.bytes} bytes · sha256 ${f.sha256.slice(0, 12)} · ${f.ms} ms${own ? "" : " · for the test check's reference"}` });
+    return "";
   }
   async function doRun(ctx: any) {
     if (holdsSelf(root, SELF)) return ctx.ui.notify(SELF_REFUSAL, "error");
+    // A run uses the plan that is on disk and approved (#123): it is read again here, and the hashes below refuse a file that
+    // is not the approved one. So the plan in memory, the file and the approval are the same thing when the run starts.
+    if (!running && !scanning) loadPlanOnly();
     const lock = checkApprovals();
     if (!lock.ok) return ctx.ui.notify(`factory: cannot run. approvals: ${lock.problems.join("; ")}`, "error");
     if (running || scanning) return ctx.ui.notify("factory: a run is already active (use /factory stop first)", "warning");
     // Never sweep the human's uncommitted work into the factory's first commit. On the factory's own branch, uncommitted work is the factory's.
     if (plan!.git !== false) {
-      const repo = await inspectRepo(root, shell); const odd = repo.commits && repo.branch !== factoryBranch() ? strangers(repo.dirty, [...plan!.approved, ...lockedDocs()]) : [];
+      const repo = await inspectRepo(root, shell); const odd = repo.commits && repo.branch !== factoryBranch() ? strangers(repo.dirty, [...plan!.approved, ...lockedDocs(), ...downloadPaths()]) : [];
       if (odd.length) { log("dirty", { files: odd.slice(0, 50) }); return ctx.ui.notify(`factory: cannot run. ${odd.length} file${odd.length === 1 ? " has" : "s have"} uncommitted changes that are not part of the plan. Commit or stash them first, the factory never commits them: ${odd.slice(0, 12).join(", ")}${odd.length > 12 ? ` and ${odd.length - 12} more` : ""}`, "error"); }
     }
     // A change starts from a green baseline: the first run after an approval checks the existing suite before anything is built.
@@ -574,8 +611,11 @@ export default async function (pi: any) {
       const b = await baseline(plan!.baseline.run);
       if (!b.pass) return ctx.ui.notify(`factory: cannot run. The existing suite (baseline \`${plan!.baseline.run}\`) is red before any change. Leave the known failures out of the baseline in the plan, or fix them first:\n${tail(b.output, 12)}`, "error");
     }
-    tryStop("a new run started");
+    tryStop("a new run started"); modelError = null;
     scanning = true; pushState(); ctx.ui.notify("factory: scanning gates… (a browser gate can take ~15 s)", "info");
+    // What the plan declares under `downloads` is fetched by the harness now: before the first commit of the run, so every worktree has it, and before any worker.
+    const noFile = await placeDownloads(root);
+    if (noFile) { scanning = false; pushState(); return ctx.ui.notify(`factory: cannot run. ${noFile}`, "error"); }
     approvalsAtStart = readFileSync(abs(APPROVALS), "utf8"); signoffsSeen = signoffsRaw(); waiting.clear();
     // The cap covers all work under the plan as it is approved now, not one click of Run: stopping and running again does not refill it.
     // Approving a new revision does, because that is the human deciding to spend more.
@@ -591,7 +631,7 @@ export default async function (pi: any) {
     await gitSetup();
     const next = await advance(0).finally(() => { scanning = false; });
     if (!running) return;
-    if (next.index === -1) { const why = (await runSignoffs()) || (await finishChange()); if (why) return stop(ctx, why, "warning"); if (plan!.checker) await runChecker(); log("done", { milestones: plan!.milestones.length }); return stop(ctx, `all ${plan!.milestones.length} gates are green`); }
+    if (next.index === -1) { const why = (await runSignoffs()) || (await finishChange()); if (why) return stop(ctx, why, "warning"); if (plan!.checker) await runChecker(); if (!running) return; log("done", { milestones: plan!.milestones.length }); return stop(ctx, `all ${plan!.milestones.length} gates are green`); }
     startMilestone(next.index);
     pi.sendUserMessage(enter(plan!.milestones[current], next.result!));
   }
@@ -618,9 +658,12 @@ export default async function (pi: any) {
     win.on("closed", () => { clearInterval(winTimer); win = null; metricsWatch = ""; });
     win.on("message", async (msg: any) => {
       try {
+        // The plan on disk is the plan (#123): a person may have edited the file since it was read. Every message from the window
+        // reads it again first. Not during a run: that plan is the approved one, and its lock stops the run when the file changes.
+        if (!running && !scanning) loadPlanOnly();
         if (!plan && ["approve", "run", "scan", "gate", "diff", "approval", "approve-approach", "command"].includes(msg.type)) { pushState({ done: true, approval: { files: [], text: "" } }); return; }
         if (msg.type === "approve") { const no = approveRefusal(); if (no) { ctx.ui.notify(no, "error"); return; } if (!running && !liveState().elsewhere) doApprove(); pushState({ approval: await approvalDiff() }); }
-        else if (msg.type === "run") await doRun(ctx);
+        else if (msg.type === "run") { await doRun(ctx); pushState(); }
         else if (msg.type === "stop") stop(ctx, "stopped by the human");
         else if (msg.type === "scan") { for (const m of plan!.milestones) { const r = await gate(m); log("gate", { milestone: m.id, pass: r.pass, ms: r.ms, by: "harness-scan", out: tail(r.output, 30) }); } pushState({ done: true }); }
         else if (msg.type === "gate") { const m = plan!.milestones.find((x) => x.id === msg.id)!; const r = await gate(m); log("gate", { milestone: m.id, pass: r.pass, ms: r.ms, by: "harness-scan", out: tail(r.output, 30) }); pushState({ gate: { id: m.id, out: r.output } }); }
@@ -664,7 +707,15 @@ export default async function (pi: any) {
           try { ctx.abort?.(); } catch { /* idle */ }
           setTimeout(() => pi.sendUserMessage("/factory restart", { expandPromptTemplates: true }), 900);
         }
-        else if (msg.type === "chat") { if (planning?.autoFix) { planning.autoFix = undefined; savePlanning(); } if (pending) { const p = pending; pending = null; addChat("user", String(msg.text || "")); p.resolve(String(msg.text || "")); } else say(String(msg.text || ""), ctx); }
+        else if (msg.type === "chat") tellPi(String(msg.text || ""), ctx);
+        // The interview's two buttons (#118). They work while a question waits: the open question is answered with what the button means.
+        else if (msg.type === "interview-wrap" || msg.type === "interview-redo") {
+          const redo = msg.type === "interview-redo";
+          if (planning?.active && planning.stage === "interview" && !(redo && !planning.answers)) {
+            if (redo) { planning.answers = planning.answers! - 1; savePlanning(); }
+            tellPi(INTERVIEW_SAYS[redo ? "redo" : "wrap"][pending ? "asked" : "idle"], ctx, true);
+          }
+        }
         else if (msg.type === "new") { triage = null; await startPlanning(String(msg.idea || ""), ctx, msg.mode === "change" || msg.mode === "new" ? msg.mode : undefined, msg.flow ? String(msg.flow) : undefined); }
         else if (msg.type === "triage") await runTriage(String(msg.idea || ""), ctx);
         else if (msg.type === "triage-clear") { triage = null; pushState(); }
@@ -675,26 +726,40 @@ export default async function (pi: any) {
           if (!running && idea) { const dest = `factory/.archive/${new Date().toISOString().replace(/[:.]/g, "-")}`; for (const f of [PLAN, APPROVALS, "factory/evidence"]) if (existsSync(abs(f))) { mkdirSync(abs(dest), { recursive: true }); renameSync(abs(f), abs(join(dest, f.split("/").pop()!))); }
             loadPlanOnly(); startPlanning(`${idea}\n\n(A light attempt at this was stopped: ${(e?.reasons || []).map((x: any) => `${x.title} (${x.detail})`).join("; ")}. Plan it fully.)`, ctx); }
         }
+        else if (msg.type === "model-retry") {
+          // Try again after a failed model call (#119): the run starts again, or pi is asked to go on where the call failed.
+          const e = modelError; modelError = null;
+          if (e && !running && !working) {
+            if (e.retry === "run") await doRun(ctx);
+            else if (e.retry === "testcheck") await runTestcheck(ctx);
+            else if (e.retry === "main" && !autoFix(ctx, true)) say("The model call before this message failed, so nothing was answered. Go on where you stopped.", ctx);
+          }
+          pushState();
+        }
         else if (msg.type === "stage-check") { await refreshProblems(); pushState({ done: true }); }
         else if (msg.type === "stage-next") await nextStage(ctx, !!msg.skip);
         else if (msg.type === "stage-fix") { if (planning) { planning.autoFix = undefined; savePlanning(); } if (planning?.problems.length) say(`The check for this planning stage found problems. Fix them:\n- ${planning.problems.join("\n- ")}`, ctx); }
-        else if (msg.type === "testcheck") await runTestcheck(ctx);
+        else if (msg.type === "testcheck") await runTestcheck(ctx, { fresh: !!msg.fresh, slow: msg.slow !== false });
+        else if (msg.type === "testcheck-accept") { const no = await acceptTestcheck(ctx, String(msg.note || "")); pushState({ done: true, acceptFault: no }); }
         else if (msg.type === "replan") { planning = { active: true, idea: planning?.idea || plan?.name || "", stage: msg.stage || "contract", problems: [] }; savePlanning(); log("replan", { stage: planning.stage }); }
         else if (msg.type === "file-history") { recordMetrics(ctx); pushState({ fileHistory: { path: msg.path, rows: fileHistory(root, msg.path) } }); }
         else if (msg.type === "doc") pushState({ doc: { path: msg.path, text: readDoc(root, msg.path) } });
         else if (msg.type === "limits-set") {
-          // Limits are money and time, so they are the human's to set, at any time, from the window. The click is the approval:
-          // only these numbers change in the plan, and the lock on plan.json is renewed for exactly that change.
+          // Limits are money and time, so they are the human's to set, from the window (#123). Only these numbers change in the
+          // plan. The harness writes the file; the approval is not renewed, so the change is approved as a new revision.
           if (running || !plan) ctx.ui.notify("factory: stop the run before changing its limits", "warning");
           else {
-            const num = (v: any, lo: number, hi: number) => (v === null || v === "" || v === undefined ? undefined : Math.max(lo, Math.min(hi, Math.round(Number(v)))));
-            const cap = num(msg.cap, 0, 20_000_000), tokens = num(msg.tokens, 1000, 5_000_000), minutes = num(msg.minutes, 1, 600);
-            const was = { cap: plan.cap?.runTokens || 0, tokens: plan.budget?.tokens || 0, minutes: plan.budget?.minutes || 0 };
-            const faults = humanPlanChange("limits", (pj) => {
+            const num = (v: any, lo: number, hi: number) => (v === null || v === "" || v === undefined || !Number.isFinite(Number(v)) ? undefined : Math.max(lo, Math.min(hi, Math.round(Number(v)))));
+            const cap = num(msg.cap, 0, 20_000_000), tokens = num(msg.tokens, 1000, 5_000_000), minutes = num(msg.minutes, 1, 600), turns = num(msg.turns, 1, 1000);
+            const was = { cap: plan.cap?.runTokens || 0, tokens: plan.budget?.tokens || 0, minutes: plan.budget?.minutes || 0, turns: plan.budget?.turns || 0 };
+            const after = { cap: cap ?? was.cap, tokens: tokens ?? was.tokens, minutes: minutes ?? was.minutes, turns: turns ?? was.turns };
+            const approved = checkApprovals().ok;
+            const faults = JSON.stringify(after) === JSON.stringify(was) ? [] : humanPlanChange("limits", (pj) => {
               if (cap !== undefined) { if (cap === 0) delete pj.cap; else pj.cap = { ...(pj.cap || {}), runTokens: cap }; }
-              pj.budget = { ...(pj.budget || {}), ...(tokens !== undefined ? { tokens } : {}), ...(minutes !== undefined ? { minutes } : {}) };
-            }, { before: was, after: { cap: cap ?? was.cap, tokens: tokens ?? was.tokens, minutes: minutes ?? was.minutes } });
+              pj.budget = { ...(pj.budget || {}), ...(tokens !== undefined ? { tokens } : {}), ...(minutes !== undefined ? { minutes } : {}), ...(turns !== undefined ? { turns } : {}) };
+            }, { before: was, after, ...(approved ? { needsApproval: true } : {}) }, false);
             if (faults.length) ctx.ui.notify(`factory: these limits were not saved:\n- ${faults.join("\n- ")}`, "warning");
+            else if (approved && !checkApprovals().ok) ctx.ui.notify(`factory: the limits are saved in ${PLAN}. The plan now differs from what you approved: approve it as a new revision (Approval tab, or /factory approve), then Run`, "info");
           }
           pushState({ done: true });
         }
@@ -739,7 +804,7 @@ export default async function (pi: any) {
         }
         else if (msg.type === "evidence") pushState({ evidence: { key: `${msg.milestone}/${msg.stage}`, text: await evidenceText(msg.milestone, msg.stage) } });
         else if (msg.type === "changes") pushState({ changes: { id: msg.id, text: await changesText(msg.id) } });
-        else if (msg.type === "stage-waive") { if (!running) { log("stage", { milestone: msg.milestone, stage: msg.stage, status: "waived", pass: false, by: "human" }); await doRun(ctx); } }
+        else if (msg.type === "stage-waive") { if (!running && !neverRan(msg.milestone, msg.stage)) { log("stage", { milestone: msg.milestone, stage: msg.stage, status: "waived", pass: false, by: "human" }); await doRun(ctx); } }
         else if (msg.type === "health-proceed") { if (!running) { log("plan-health-waived", { milestone: msg.milestone }); await doRun(ctx); } }
         else if (msg.type === "health-rework") { if (!running) reworkPlan(ctx, msg.milestone); }
         else if (msg.type === "pipeline-set") {
@@ -780,7 +845,7 @@ export default async function (pi: any) {
   }
   pi.on("session_shutdown", async () => { (globalThis as any).__piFactoryLoaded = false; savePlanRec(); tryStop("pi was closed");
     // A run never ends silently: closing pi stops it and says so in the log.
-    if (running && !WORKER_FILES && !READ_ONLY) { running = false; for (const p of procs) { try { p.kill("SIGTERM"); } catch { /* gone */ } } saveMain(); rmSync(abs("factory/.run.lock"), { force: true }); try { log("stop", { reason: "pi was closed", turns, tokensIn, tokensOut }); } catch { /* no folder */ } } clearInterval(winTimer); try { win?.close(); } catch { /* already closed */ } win = null; });
+    if (running && !WORKER_FILES && !READ_ONLY) { running = false; for (const p of procs) kill(p); saveMain(); rmSync(abs("factory/.run.lock"), { force: true }); try { log("stop", { reason: "pi was closed", turns, tokensIn, tokensOut }); } catch { /* no folder */ } } clearInterval(winTimer); try { win?.close(); } catch { /* already closed */ } win = null; });
   const tail = (s: string, n = 40) => s.split("\n").slice(-n).join("\n");
 
   /** How many test checks this process is running now: their "running" state on disk is real, not left over (#112). */
@@ -792,7 +857,8 @@ export default async function (pi: any) {
     // A test check that was running when pi ended has no process behind it now: mark it interrupted (#112).
     if (!WORKER_FILES && !READ_ONLY && !checking && clearStaleChecks(planning)) { savePlanning(); log("testcheck", { phase: "interrupted" }); }
     // A run whose pi was killed (terminal closed, crash) never logged its stop. Say so now, so no window waits for a run that is gone.
-    if (!WORKER_FILES && !READ_ONLY && plan) { try {
+    // Not while this process runs it: a command typed during a run (a sign-off answered in the terminal, #115) is not a crash.
+    if (!running && !WORKER_FILES && !READ_ONLY && plan) { try {
       const ev = readEvents(root); const names = ev.map((e) => e.event);
       if (names.lastIndexOf("run") > names.lastIndexOf("stop") && !runAlive(root)) { rmSync(join(root, "factory/.run.lock"), { force: true }); log("stop", { reason: "pi ended without stopping the run (its terminal was closed, or it crashed)" }); }
     } catch { /* nothing to repair */ } }
@@ -808,6 +874,17 @@ export default async function (pi: any) {
   // ---------- metrics ----------
   let compactions = 0;
   const readSession = (file: string): any[] => { try { return readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean); } catch { return []; } };
+  /**
+   * The reference worker's session is not kept (#117): it holds the whole throwaway implementation, write by write, and the
+   * sessions that plan and build the real product must never be able to read it back. Its saved log is replaced by its
+   * figures (turns, tokens, cost, time, model), so Metrics counts it as before.
+   */
+  function forgetSession(rec: Rec) {
+    if (!rec.logFile) return;
+    const kept = figuresOnly(readSession(abs(rec.logFile)));
+    writeFileSync(abs(rec.logFile), [{ type: "factory-note", note: "The content of this session is not kept: it built the test check's throwaway reference. These are its figures only." }, ...kept].map((e) => JSON.stringify(e)).join("\n") + "\n");
+    log("session-forgotten", { session: rec.id, role: rec.role, why: "the test check's reference is thrown away" });
+  }
   /** Every session of this project: the main pi sessions (planning, building, also earlier pi starts) and every worker, reviewer, fixer and check. */
   function projectEntries(ctx: any): { entries: any[]; sessions: number } {
     const out: any[] = []; let n = 0;
@@ -876,6 +953,18 @@ export default async function (pi: any) {
     if (!text.trim()) return;
     if (ctx.isIdle?.() === false) pi.sendUserMessage(text, { deliverAs: "steer" }); else pi.sendUserMessage(text);
   }
+  /** What the person writes in the window: the answer to the question that waits, else a message to pi. `quiet`: not an answer of their own. */
+  function tellPi(text: string, ctx: any, quiet = false) {
+    if (planning?.autoFix) { planning.autoFix = undefined; savePlanning(); }
+    if (pending) { const p = pending; pending = null; if (quiet) uncounted = p.id; addChat("user", text); p.resolve(text); } else say(text, ctx);
+  }
+  /** What the interview's buttons tell pi (#118): while a question waits ("asked") the text is that question's answer. */
+  const INTERVIEW_SAYS = {
+    wrap: { asked: "Use your recommendation for this question. That is enough questions: use your recommendations for everything you have not asked yet, and write factory/draft/DECISIONS.md now.",
+      idle: "That is enough questions. Use your recommendations for everything you have not asked yet, and write factory/draft/DECISIONS.md now." },
+    redo: { asked: "I am not answering this question now. My answer to the question before it was a mistake. Discard that answer, ask me that earlier question again with ask_human, and wait for my answer. After that, ask this question again.",
+      idle: "My last answer was a mistake. Discard it, ask me that same question again with ask_human, and wait for my answer before you go on." },
+  };
   const savePlanning = () => { mkdirSync(abs("factory"), { recursive: true }); writeFileSync(abs(PLANNING), JSON.stringify(planning, null, 1) + "\n"); pushState(); };
   const shell: Parameters<typeof checkStage>[2] = async (cmd, cwd, timeoutMs) => {
     const r = await pi.exec("bash", ["-c", cmd], { cwd, timeout: timeoutMs });
@@ -889,7 +978,7 @@ export default async function (pi: any) {
       // A change has no throwaway reference: its tests were run on the real code at the tests stage. What is left is the quick look for tests that cannot pass.
       ? (planning.quick?.state === "done" && !planning.quick.findings.length ? [] : [planning.quick?.findings?.length ? `The quick check found tests that cannot pass:\n- ${planning.quick.findings.join("\n- ")}` : "The tests have not been checked yet (Test check runs the quick check)"])
       : planning.stage === "testcheck"
-      ? (planning.testcheck?.ok ? [] : [planning.testcheck ? "The test check did not pass (see its result)" : "The tests have not been checked yet"])
+      ? (planning.testcheck?.ok || planning.testcheck?.accepted ? [] : [planning.testcheck ? "The test check did not pass (see its result)" : "The tests have not been checked yet"])
       : planning.stage === "approve" ? [] : [...ranProblems(), ...await checkStage(root, planning.stage as StageId, shell)];
     loadPlanOnly(); savePlanning();
   }
@@ -949,7 +1038,7 @@ export default async function (pi: any) {
       const back = restoreOutside(root, snap, st.produces ? [st.produces] : []);
       if (back.length) log("off-plan-reverted", { stage: st.id, paths: back });
       if (!planning?.active || planning.stage !== st.id) return;
-      const why = r.code === 0 ? "" : `its session ended with exit ${r.code}`;
+      const why = r.why;   // a stage's agent that was stopped, killed or timed out did not do the stage (#122)
       planning.ran = { stage: st.id, state: "done", why }; log("flow-stage", { stage: st.id, kind: "agent", ok: !why, why: why || undefined });
       return refreshProblems();
     }
@@ -977,10 +1066,10 @@ export default async function (pi: any) {
         o.label, 20, root, { role: o.files ? "worker" : "explorer", stage: o.label });
       const back = restoreOutside(root, snap, o.files || []);
       if (back.length) log("off-plan-reverted", { stage: o.label, paths: back });
-      return r;
+      return { code: r.code, text: r.text, ...(r.end === "model-error" ? { why: r.why } : {}) };
     },
     prompt: (file, vars) => stagePrompt(file, vars, root),
-    fetchText: async (url) => { const r = await fetch(url, { signal: AbortSignal.timeout(30_000) }); if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.text(); },
+    fetchText: (url) => fetchPage(url),
     exec: shell, log: (e, d) => log(e, d), saved: () => pushState(),
   });
   const adaptSummary = (s: AdaptState) => {
@@ -989,6 +1078,8 @@ export default async function (pi: any) {
     if (s.step === "approve") return `factory: the pack ${refOf(s)} passed the engine's checks and its self-test. ${read}It changes from standard:\n- ${(s.changes || []).join("\n- ") || "nothing"}\nSee factory/adapt/MAPPING.md, then approve it with /factory adapt approve${s.replaces && installedPack(root, s.id) ? `. Until then ${INSTALLED_FLOWS}/${s.id}/ stays at ${s.replaces}` : ""}`;
     if (s.step === "questions") return `factory: adapt has ${s.questions!.length === 1 ? "a question" : `${s.questions!.length} questions`} for you before the mapping is final:\n${questionsText(s.questions!)}${read}Answer each one: /factory adapt answer <question> <the number of an answer, or your own words>. Then /factory adapt next. Or /factory adapt skip, and the recommendations are used. In the window the questions are on the Start tab.`;
     if (!s.faults.length) return `factory: adapt was cut off at ${s.step}. ${read}Go on with /factory adapt next`;
+    // A model call that failed (#119) is not a fault of the mapping or the draft: there is nothing to fix in them.
+    if (/^the model did not answer/.test(s.faults[0])) return `factory: adapt stopped at ${s.step}: ${s.faults[0]}. Nothing is wrong with what was written so far. ${read}Go on with /factory adapt next when the model answers`;
     // A source that could not be read (#109): nothing was written yet, so there is no draft to fix. The faults name the source.
     if (s.step === "sources" || (s.step === "read" && !s.round)) return `factory: adapt could not read every source, so no model was called:\n- ${s.faults.join("\n- ")}\n${read}Name sources that can be read and start again: /factory adapt ${s.id} <link or file> [more…]. In the window: "Edit the sources".`;
     return `factory: adapt stopped at ${s.step}${s.round ? ` (round ${s.round})` : ""}:\n- ${s.faults.join("\n- ")}\n${read}Fix it (${s.step === "mapping" ? "factory/adapt/MAPPING.md" : `factory/adapt/pack/${s.id}/`}) and run /factory adapt next, or start again`;
@@ -1097,13 +1188,20 @@ export default async function (pi: any) {
       ctx.ui.notify("error" in added ? `factory: ${added.error}` : `factory: ${u.file} now names ${p.id}: ${added.source}`, "error" in added ? "error" : "info");
     }
   }
-  /** The window's Publish (#110): first what would happen, then, when the person pressed the button under it, the publishing itself. */
-  async function publishFromWindow(target: string, go: boolean, push: boolean, ctx: any): Promise<{ target: string; text: string; ok: boolean; kind?: string; tag?: string; done?: boolean }> {
+  /**
+   * The window's Publish (#110), in the terminal's own steps (#115). "Publish…" shows the list the terminal shows without
+   * --push, and does nothing. For a repository address the person can then rehearse (clone, commit and tag in a scratch
+   * folder; nothing is pushed), and the Push button, which names what it pushes, stays until it is pressed.
+   */
+  async function publishFromWindow(target: string, go: boolean, push: boolean, ctx: any): Promise<{ target: string; text: string; ok: boolean; kind?: string; tag?: string; pack?: string; rehearsed?: boolean; done?: boolean }> {
     const a = publishArgs(target); if ("error" in a) return { target, ok: false, text: a.error };
     const p = publishPlan(root, a.id, a.target); if ("error" in p) return { target, ok: false, text: p.error };
-    if (!go) return { target, ok: true, kind: p.kind, tag: p.tag, text: publishPreview(p, p.kind === "remote") };
+    const head = { target, kind: p.kind, tag: p.tag, pack: `${p.id} ${p.version}` };
+    if (!go) return { ...head, ok: true, text: publishPreview(p, false) };
     const done = doPublish(p, push); ctx.ui.notify(done.text, done.ok ? "info" : "error"); pushState();
-    return { target, ok: done.ok, done: true, text: done.text.replace(/^factory: /, "") };
+    const text = done.text.replace(/^factory: /, "");
+    if (done.ok && p.kind === "remote" && !push) return { ...head, ok: true, rehearsed: true, text: text.replace(/ Publish it with: \/factory adapt publish .* --push$/m, " Publish it with the Push button below.") };
+    return { target, ok: done.ok, done: true, text };
   }
   /**
    * `/factory flow sources | add <id> <git:…#tag> | default <id@version>|none` (#110): where flow packs come from for every
@@ -1196,7 +1294,7 @@ export default async function (pi: any) {
     if (named) rememberFlow(named, pick.ask, ctx);
     else if (byDefault) { ctx.ui.notify(`factory: planning with your default flow ${flowRef} (${user.file})`, "info"); rememberFlow(flowRef!, false, ctx); }
     // A source that points at a higher version of a pack in use is said in one line; only the sources' text is compared (#110).
-    for (const n of newerPacks(flow.chain || [], sources)) ctx.ui.notify(`factory: ${n.id} ${n.version} is available: ${n.source}. This project plans with ${n.have}. To move, name it once: /factory new --flow ${n.id}@${n.version} <idea>; ${INSTALLED_FLOWS}/${n.id}/ is then replaced and you approve again`, "info");
+    for (const n of newerPacks(flow.chain || [], sources)) ctx.ui.notify(newerText(n), "info");
     if (flow.chain!.length > 1) ctx.ui.notify(`factory: planning with ${flow.chain!.join(" → ")} (${flowView(layersFor(root, flow), flowWhere(flow)).changes.length} changes from ${flow.chain!.at(-1)})`, "info");
     mkdirSync(abs("factory/draft"), { recursive: true }); writeFileSync(abs(RESOLVED), JSON.stringify(flow, null, 1) + "\n");
     const first = flow.stages[0];
@@ -1258,6 +1356,7 @@ export default async function (pi: any) {
       if (no) { log("hook-refused", { hook: "beforeAccept", stage: cur.id, why: no }); return ctx.ui.notify(`factory: ${cur.title} is not accepted, its beforeAccept hook refused: ${no}`, "warning"); }
     }
     recordAccepted(planning.stage);
+    if (planning.stage === "testcheck") dropReference();   // the reference was kept for the rounds of this stage only (#120)
     if (skip && planning.stage === "testcheck") { planning.testcheck = { ...(planning.testcheck || {}), skipped: true }; log("testcheck-skipped", { quick: planning.quick?.state === "done" ? "clean" : "none" }); }
     const order = projectFlow(root, planning.mode || "new").stages; const i = order.findIndex((st) => st.id === planning!.stage); const next = order[Math.min(i + 1, order.length - 1)];
     planning.stage = next.id; planning.autoFix = undefined; planning.ran = undefined; planning.problems = next.prompt || (next.kind === "command" && next.run) ? ["pi has not finished this stage yet"] : []; savePlanning(); log("planning", { stage: next.id });
@@ -1292,6 +1391,9 @@ export default async function (pi: any) {
       }
       writeFileSync(abs(PLAN), JSON.stringify({ ...skeleton, ...(own || {}) }, null, 2) + "\n");
     }
+    // What the contract stage declared in factory/draft/downloads.json goes into the plan, where it is approved (downloads.ts).
+    try { const pj = JSON.parse(readFileSync(abs(PLAN), "utf8")); const all = draftFaults(root).length ? null : mergeDraft(pj, root);
+      if (all) { writeFileSync(abs(PLAN), JSON.stringify({ ...pj, downloads: all }, null, 2) + "\n"); log("downloads-declared", { from: "factory/draft/downloads.json", downloads: all.length }); } } catch { /* no plan that can be read: the plan check says so */ }
     loadPlanOnly(); log("starter-installed", { files: ["tools/lint.mjs", PLAN] });
   }
   /** The price of skipping the full test check: one read-only look for tests that no correct product could pass. Cached until the tests or the contract change. */
@@ -1309,57 +1411,191 @@ export default async function (pi: any) {
     const clear = findings.length > 0 || lines.some((l) => /^NONE\.?$/i.test(l));
     if (!planning) return null;
     planning.quick = clear ? { state: "done", hash, findings, tokensOut: r.tokensOut, seconds: Math.round(r.ms / 1000) }
-      : { state: "failed", findings: ["The quick check gave no clear answer. Skip again to repeat it, or run the full check."], tokensOut: r.tokensOut, seconds: Math.round(r.ms / 1000) };
+      : { state: "failed", findings: [r.end === "model-error" ? `The quick check did not run: ${r.why}. Repeat it when the model answers.` : "The quick check gave no clear answer. Skip again to repeat it, or run the full check."], tokensOut: r.tokensOut, seconds: Math.round(r.ms / 1000) };
     log("quickcheck", { ok: clear && !findings.length, findings: findings.length, tokensOut: r.tokensOut, seconds: planning.quick.seconds }); savePlanning();
     return planning.quick;
   }
-  /** Test the tests without trusting anyone: a fresh worker builds a reference in a temp folder, then mechanical mutants must make the tests fail. */
-  async function runTestcheck(ctx: any) {
+  // ---------- the reference of the test check, kept between rounds (#120) ----------
+  type RefMeta = { contract: string; round: number; at: number; verdict: string; reach: "coverage" | "all"; mutants: Mutant[]; slowMutants: Mutant[]; skipped: string[] };
+  /** Where this project's reference is kept: in the person's settings folder, under a hash of the project's path. Never in the project. */
+  const refHome = () => join(userHome(), "refs", createHash("sha256").update(root).digest("hex").slice(0, 16));
+  const refMeta = (): RefMeta | null => { try { return JSON.parse(readFileSync(join(refHome(), "meta.json"), "utf8")); } catch { return null; } };
+  const dropReference = () => rmSync(refHome(), { recursive: true, force: true });
+  const SLOW_TEST_MS = 180_000, SLOW_PASS_MS = 600_000;
+  /**
+   * Which lines of the reference the fast tests run (#120): each fast test file runs once more with Node's own coverage
+   * (NODE_V8_COVERAGE, which child processes inherit). A small preload writes the coverage every 250 ms, so a server a
+   * test starts and then kills is counted too. Code that runs in a browser, or in a child started without the
+   * environment, is not seen: it counts as not reached.
+   */
+  async function fastReach(tmp: string, files: string[], src: string[]): Promise<Record<string, number[]>> {
+    const dir = mkdtempSync(join(tmpdir(), "pi-factory-cov-")); const out = join(dir, "out"); const pre = join(dir, "flush.cjs");
+    writeFileSync(pre, 'const v8 = require("node:v8");\nsetInterval(() => { try { v8.takeCoverage(); } catch { /* coverage is off */ } }, 250).unref();\n');
+    try {
+      for (const f of files) await shell(`NODE_V8_COVERAGE='${out}' NODE_OPTIONS="$NODE_OPTIONS --require \\"${pre}\\"" node '${f}'`, tmp, 120_000);
+      const real = realpathSync(tmp); const prefix = pathToFileURL(real).href + "/"; const reports: V8Report[] = [];
+      for (const n of existsSync(out) ? readdirSync(out) : []) {
+        // Only the reference's own scripts are kept: a report also names Node's modules and the test files.
+        try { const rep: V8Report = JSON.parse(readFileSync(join(out, n), "utf8")); reports.push({ result: (rep.result || []).filter((x) => String(x.url).startsWith(prefix)) }); } catch { /* a report cut off by a kill */ }
+      }
+      return reachedLines(real, src, reports);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }
+  /**
+   * Test the tests without trusting anyone: a fresh worker builds a reference outside the project, then mechanical mutants
+   * must make the tests fail. The bugs that count are planted in lines the fast tests run; the slow tests get a few of
+   * their own, in the other lines, and those do not change the result (#120). The reference of a round is kept for the
+   * next rounds while the contract is the same: then only the tests run again, on the same bugs, so the rates compare.
+   */
+  async function runTestcheck(ctx: any, opts: { fresh?: boolean; slow?: boolean } = {}) {
     if (!planning?.active) return ctx.ui.notify("factory: no planning in progress: the test check is a stage of planning (start with /factory new <idea>)", "warning");
     if (working) return ctx.ui.notify("factory: the test check needs an idle planning session: wait until pi has finished its turn", "warning");
     if (planning.mode === "change") { if (planning.quick?.state === "running") return ctx.ui.notify("factory: the quick test check is already running", "info");
       const q = await runQuick(ctx); await refreshProblems(); const n = testcheckNote("change", q); return ctx.ui.notify(n.text, n.level); }
-    const files = testFiles(root).filter((f) => !isSlow(root, f));
-    const tmp = mkdtempSync(join(tmpdir(), "pi-factory-ref-"));
-    cpSync(abs("factory"), join(tmp, "factory"), { recursive: true });
-    for (const f of ["plan.json", "approvals.json", "planning.json", "progress.jsonl"]) rmSync(join(tmp, "factory", f), { force: true });
+    const files = testFiles(root).filter((f) => !isSlow(root, f)); const slowFiles = testFiles(root).filter((f) => isSlow(root, f));
+    const cfg = testcheckSettings(settings().testcheck);
+    if (cfg.faults.length) ctx.ui.notify(`factory: factory/settings.json:\n- ${cfg.faults.join("\n- ")}`, "warning");
+    const contract = existsSync(abs("factory/CONTRACT.md")) ? hashFile("factory/CONTRACT.md") : "";
+    const round = readEvents(root).filter((e) => e.event === "testcheck" && e.ok !== undefined).length + 1;
+    // A kept reference is used again while the contract is the same. One that pi left in the middle of a planted bug is not.
+    const tmp = join(refHome(), "ref"); const planting = join(refHome(), "planting");
+    let kept = opts.fresh ? null : refMeta();
+    if (kept && (kept.contract !== contract || !existsSync(tmp) || existsSync(planting))) kept = null;
+    if (kept) { rmSync(join(tmp, "factory/acceptance"), { recursive: true, force: true }); if (existsSync(abs("factory/acceptance"))) cpSync(abs("factory/acceptance"), join(tmp, "factory/acceptance"), { recursive: true }); }
+    else {
+      dropReference(); mkdirSync(tmp, { recursive: true });
+      cpSync(abs("factory"), join(tmp, "factory"), { recursive: true });
+      for (const f of ["plan.json", "approvals.json", "planning.json", "progress.jsonl"]) rmSync(join(tmp, "factory", f), { force: true });
+    }
+    // The reference needs the files the plan's downloads name, as the build will have them. A kept reference has them already; one declared since is added.
+    const noFile = await placeDownloads(tmp);
+    if (noFile) { if (!kept) dropReference(); return ctx.ui.notify(`factory: the test check cannot start. ${noFile}`, "error"); }
+    const given = declaredDownloads(plan, root).map((d) => d.to);
     const before = files.map((f) => createHash("sha256").update(readFileSync(join(tmp, f))).digest("hex")).join();
     const tcStart = Date.now(); const tcLimit = plan?.budget?.minutes ?? 20; checking++;
-    planning.testcheck = { state: "building a reference", startedAt: tcStart, limitMin: tcLimit }; savePlanning(); log("testcheck", { phase: "reference" });
-    modelArg = ctx.model?.provider && ctx.model?.id ? `${ctx.model.provider}/${ctx.model.id}` : "";
-    const r = await runPi(stagePrompt("reference.md", {}, root), {}, "reference", tcLimit, tmp);
-    const res: any = { tokensOut: r.tokensOut, minutes: Math.round(r.ms / 6000) / 10, verdict: tail(r.text.trim(), 14).slice(0, 2000), failing: [], survivors: [], mutants: 0, killed: 0 };
-    if (before !== files.map((f) => createHash("sha256").update(readFileSync(join(tmp, f))).digest("hex")).join()) res.failing.push("The reference worker changed the tests");
-    planning.testcheck = { state: "running the tests on the reference", startedAt: tcStart, done: 0, total: files.length }; savePlanning();
+    const res: any = { tokensOut: 0, minutes: 0, verdict: kept?.verdict || "", failing: [], survivors: [], mutants: 0, killed: 0, round, required: cfg.required, acceptFloor: cfg.acceptFloor, reference: { kept: !!kept, round: kept ? kept.round : round } };
+    if (!kept) {
+      planning.testcheck = { state: "building a reference", startedAt: tcStart, limitMin: tcLimit }; savePlanning(); log("testcheck", { phase: "reference" });
+      modelArg = ctx.model?.provider && ctx.model?.id ? `${ctx.model.provider}/${ctx.model.id}` : "";
+      const r = await runPi(stagePrompt("reference.md", { downloads: given.length ? `- These third-party files are already in the folder: ${given.join(", ")}. Use them as they are: do not fetch, rewrite or replace them.` : "" }, root), { PI_FACTORY_REFERENCE: "1" }, "reference", tcLimit, tmp);
+      forgetSession(r.rec);
+      // No reference, no check (#119): the tests are not run on an empty folder and blamed for failing there.
+      if (r.end === "model-error") {
+        dropReference(); checking--; if (planning) { planning.testcheck = undefined; savePlanning(); } log("testcheck", { phase: "model-error", why: r.why });
+        return ctx.ui.notify(`factory: the test check did not run: ${r.why}. No test was judged. Run it again when the model answers`, "warning");
+      }
+      Object.assign(res, { tokensOut: r.tokensOut, minutes: Math.round(r.ms / 6000) / 10, verdict: tail(r.text.trim(), 14).slice(0, 2000) });
+      if (before !== files.map((f) => createHash("sha256").update(readFileSync(join(tmp, f))).digest("hex")).join()) res.failing.push("The reference worker changed the tests");
+    } else log("testcheck", { phase: "same-reference", round: kept.round });
+    planning.testcheck = { state: "running the tests on the reference", startedAt: tcStart, done: 0, total: files.length, kept: !!kept }; savePlanning();
     for (const f of files) { const t = await shell(`node '${f}'`, tmp, 120_000); planning.testcheck.done++; pushState(); if (t.code !== 0) res.failing.push(`${f}: ${(t.out.split("\n").filter((l) => /^\s*(FAIL|not ok|✗)/.test(l)).slice(0, 3).join(" | ") || tail(t.out.trim(), 2)).slice(0, 400)}`); }
+    let meta: RefMeta | null = kept;
     if (!res.failing.length) {
       // Listing is the harness's own code: say so first, and let the window draw it before the work starts (#112).
-      planning.testcheck = { state: "listing the bugs to plant", startedAt: tcStart }; savePlanning(); pushState(); await new Promise((r) => setImmediate(r));
-      const skipped: string[] = []; const mus = listMutants(tmp, sourceFiles(tmp), 24, 1, skipped);
-      if (skipped.length) { res.skipped = skipped; log("testcheck", { phase: "mutants", skipped }); }
-      planning.testcheck = { state: "running mutants", startedAt: tcStart, done: 0, total: mus.length, killed: 0 }; savePlanning();
-      for (const mu of mus) {
+      planning.testcheck = { state: "listing the bugs to plant", startedAt: tcStart, kept: !!kept }; savePlanning(); pushState(); await new Promise((r) => setImmediate(r));
+      const src = sourceFiles(tmp).filter((f) => !given.includes(f));   // a download is other people's code: no bug is planted in it
+      const reached = await fastReach(tmp, files, src);
+      if (!meta) {
+        // No file seen running (the tests start the product without the environment, or only read it): every line is a candidate, as before #120.
+        const reach = Object.keys(reached).length ? "coverage" as const : "all" as const; const skipped: string[] = [];
+        meta = { contract, round, at: Date.now(), verdict: res.verdict, reach, skipped,
+          mutants: listMutants(tmp, src, 24, 1, skipped, reach === "coverage" ? { lines: reached } : undefined),
+          slowMutants: reach === "coverage" ? listMutants(tmp, src, 24, 1, [], { lines: reached, outside: true }) : [] };
+      }
+      res.reach = meta.reach; if (meta.reach === "coverage") res.unreached = unreachedCode(tmp, src, reached);
+      if (meta.skipped.length) { res.skipped = meta.skipped; log("testcheck", { phase: "mutants", skipped: meta.skipped }); }
+      const mus = meta.mutants;
+      /** One planted bug: true when a test fails with it, false when none does, null when the changed file no longer parses. */
+      const plant = async (mu: Mutant, tests: string[], limit: number): Promise<boolean | null> => {
         const path = join(tmp, mu.file); const original = readFileSync(path, "utf8"); const lines = original.split("\n"); lines[mu.line - 1] = mu.after;
-        writeFileSync(path, lines.join("\n"));
+        writeFileSync(planting, mu.file); writeFileSync(path, lines.join("\n")); let caught: boolean | null = null;
         if ((await shell(`node --check '${mu.file}'`, tmp, 20_000)).code === 0) {
-          res.mutants++; let killed = false;
-          for (const f of files) { if ((await shell(`node '${f}'`, tmp, 60_000)).code !== 0) { killed = true; break; } }
-          if (killed) res.killed++; else res.survivors.push(`${mu.file}:${mu.line} ${mu.name} — ${mu.before.slice(0, 90)}`);
+          caught = false;
+          for (const f of tests) { if ((await shell(`node '${f}'`, tmp, limit)).code !== 0) { caught = true; break; } }
         }
-        writeFileSync(path, original);
+        writeFileSync(path, original); rmSync(planting, { force: true });
+        return caught;
+      };
+      const where = (mu: Mutant) => `${mu.file}:${mu.line} ${mu.name} — ${mu.before.slice(0, 90)}`;
+      planning.testcheck = { state: "running mutants", startedAt: tcStart, done: 0, total: mus.length, killed: 0, kept: !!kept }; savePlanning();
+      for (const mu of mus) {
+        const caught = await plant(mu, files, 60_000);
+        if (caught !== null) { res.mutants++; if (caught) res.killed++; else res.survivors.push(where(mu)); }
         planning.testcheck.done++; planning.testcheck.killed = res.killed; pushState();
       }
+      // The slow pass (#120): a few bugs in the lines no fast test runs, and the slow tests to catch them. It has its own
+      // time limits and is told apart in the result; the required rate is measured on the fast round alone.
+      const slowMus = meta.slowMutants.slice(0, cfg.slowBugs);
+      if (slowFiles.length && slowMus.length && opts.slow !== false) {
+        const slow: SlowPass = { tests: slowFiles.length, mutants: 0, killed: 0, survivors: [] }; const t0 = Date.now();
+        planning.testcheck = { state: "running the slow tests", startedAt: tcStart, done: 0, total: slowMus.length, killed: 0, kept: !!kept }; savePlanning();
+        const bad: string[] = []; for (const f of slowFiles) if ((await shell(`node '${f}'`, tmp, SLOW_TEST_MS)).code !== 0) bad.push(f);
+        if (bad.length) slow.note = `not run, because ${bad.join(", ")} did not pass on the reference`;
+        else for (const mu of slowMus) {
+          if (Date.now() - t0 > SLOW_PASS_MS) { slow.note = `stopped after ${slow.mutants} of ${slowMus.length} bugs, at the limit of ${SLOW_PASS_MS / 60_000} minutes`; break; }
+          const caught = await plant(mu, [...files, ...slowFiles], SLOW_TEST_MS);
+          if (caught !== null) { slow.mutants++; if (caught) slow.killed++; else slow.survivors.push(where(mu)); }
+          planning.testcheck.done++; planning.testcheck.killed = slow.killed; pushState();
+        }
+        res.slow = slow;
+      }
     }
-    rmSync(tmp, { recursive: true, force: true });   // the reference is never shown to the builder
+    // The reference stays for the next round when it passed every test in the round that built it; the builder never sees it.
+    if (!kept && (res.failing.length || !meta)) dropReference(); else if (!kept) writeFileSync(join(refHome(), "meta.json"), JSON.stringify(meta));
     res.rate = res.mutants ? Math.round((100 * res.killed) / res.mutants) : 0;
-    res.ok = !res.failing.length && res.mutants > 0 && res.rate >= 80; res.at = Date.now();
-    checking--; planning.testcheck = res; log("testcheck", { ok: res.ok, rate: res.rate, mutants: res.mutants, failing: res.failing.length, tokensOut: res.tokensOut });
+    res.ok = !res.failing.length && res.mutants > 0 && res.rate >= cfg.required; res.at = Date.now();
+    checking--; planning.testcheck = res;
+    log("testcheck", { ok: res.ok, rate: res.rate, mutants: res.mutants, failing: res.failing.length, tokensOut: res.tokensOut, round, required: cfg.required, reference: kept ? "same" : "new", refRound: res.reference.round,
+      ...(res.slow ? { slow: { mutants: res.slow.mutants, killed: res.slow.killed, note: res.slow.note } } : {}), ...(res.unreached ? { unreached: res.unreached.length } : {}) });
     await refreshProblems();
     const note = testcheckNote(planning?.mode || "new", null, res); ctx.ui.notify(note.text, note.level);
+  }
+  /**
+   * A person accepts the rate the last round reached and goes on (#121). Like an approval or a sign-off it needs a person
+   * at the keyboard: no tool reaches this, and `pi -p` and the sessions the factory starts are refused. It is recorded
+   * in the log and in planning.json, and the approval carries it. Returns why not, or "".
+   */
+  async function acceptTestcheck(ctx: any, note: string, terminal = false): Promise<string> {
+    const say = (no: string) => { ctx.ui.notify(`factory: the test check result is not accepted: ${no}`, "warning"); return no; };
+    if (!ctx.hasUI || SPAWNED || WORKER_FILES || READ_ONLY) return say("a person accepts it at the keyboard (interactive pi, or the window). It cannot be done with pi -p, or by a session the factory started");
+    if (!planning?.active || planning.stage !== "testcheck" || planning.mode === "change") return say("there is no test check with planted bugs to accept at this stage");
+    if (working) return say("wait until pi has finished its turn");
+    const tc = planning.testcheck; const cfg = testcheckSettings(settings().testcheck);
+    const st = tcStamp(); const no = acceptRefusal(tc, cfg.acceptFloor) || (st && st.at && st.changed > st.at + 2000 ? `${st.file} changed after the last round, so its rate is out of date. Run /factory testcheck again` : "");
+    if (no) return say(no);
+    const slow: SlowPass | undefined = tc.slow;
+    if (terminal && !(await ctx.ui.confirm(`Accept ${tc.rate}% and go on?`, [`The tests caught ${tc.killed} of ${tc.mutants} planted bugs (${tc.rate}%; ${cfg.required}% needed).`, "No test noticed these:", ...tc.survivors.map((x: string) => `- ${x}`),
+      ...(slow?.survivors.length ? ["In code only the slow tests reach:", ...slow.survivors.map((x) => `- ${x}`)] : []), note ? `note: ${note}` : ""].filter(Boolean).join("\n")))) return say("you did not confirm");
+    const acc: TestcheckAccepted = { rate: tc.rate, mutants: tc.mutants, killed: tc.killed, survivors: tc.survivors, ...(slow ? { slow } : {}), round: tc.round || 0, note: note.trim().slice(0, 4000), user: osUser(), at: new Date().toISOString() };
+    planning.testcheck = { ...tc, accepted: acc }; savePlanning();
+    log("testcheck-accepted", { rate: acc.rate, mutants: acc.mutants, survivors: acc.survivors, ...(slow ? { slowSurvivors: slow.survivors } : {}), round: acc.round, note: acc.note || undefined, user: acc.user, by: "human" });
+    ctx.ui.notify(`factory: ${acceptedLine(acc)}. The approval will show it.`, "info");
+    await nextStage(ctx);
+    return "";
   }
 
   // ---------- parallel workers ----------
   const procs = new Set<any>();
+  // A session the harness ended itself (Stop, pi closing, an early green gate) did not end by itself (#122): pi exits with
+  // code 0 when it is terminated, so the kill is remembered here.
+  const killed = new WeakSet<any>();
+  const kill = (p: any) => { killed.add(p); try { p.kill("SIGTERM"); } catch { /* gone */ } };
+  /** How a session ended. Only "self" is an answer: the model ended its work by itself and pi exited with code 0. */
+  type End = "self" | "stopped" | "timeout" | "guard" | "budget" | "exit" | "model-error";
+  /**
+   * A model call failed (#119): the provider answered with an error, so nothing was answered and nothing can be judged.
+   * It is said where the answer would be (the window's Chat, the terminal), and a run stops at once: no attempt, rework
+   * round or fix cycle is spent on a model that does not answer.
+   */
+  function modelFailed(text: string, model: string, who: string, ctx?: any, note = "") {
+    const fresh = !modelError || modelError.text !== text || Date.now() - Date.parse(modelError.at) > 10_000; const wasRunning = running;
+    const by = [model, who].filter(Boolean).join(", ");
+    modelError = { text, model, who, note, retry: wasRunning ? "run" : who === "main session" ? "main" : who === "reference" ? "testcheck" : "", at: new Date().toISOString() };
+    if (fresh) addChat("error", `The model did not answer: ${text}\n${by}${note ? `\n${note}` : ""}`);
+    if (wasRunning) return stop(ctx || lastCtx, `the model did not answer (${by}): ${text}. Nothing was judged and no attempt was counted. Check the model server or choose another model, then Run`, "warning");
+    if (fresh) try { (ctx || lastCtx)?.ui.notify(`factory: the model did not answer (${by}): ${text}${note ? `. ${note}` : ""}`, "warning"); } catch { /* no terminal */ }
+    pushState();
+  }
   const procOf = new Map<any, string>();   // which milestone each process works on, so an early green stops only that milestone's workers
   // One shared limit on worker processes (workers, fixers, reviewers) across every milestone in flight: plan.parallel.
   let slots = limiter(3);
@@ -1375,7 +1611,7 @@ export default async function (pi: any) {
   const mainModel = (ctx: any): string => (ctx?.model?.provider && ctx?.model?.id ? `${ctx.model.provider}/${ctx.model.id}` : modelArg);
   // Per-project choice of model for each kind of agent (factory/settings.json). Only the human sets it, in the window.
   const SETTINGS = "factory/settings.json";
-  const settings = (): { models?: Record<string, string>; flow?: string } => { try { return JSON.parse(readFileSync(abs(SETTINGS), "utf8")); } catch { return {}; } };
+  const settings = (): { models?: Record<string, string>; flow?: string; testcheck?: unknown } => { try { return JSON.parse(readFileSync(abs(SETTINGS), "utf8")); } catch { return {}; } };
   const roleOf = (label: string) => (label === "reference" || label === "checker" ? label : "worker");
   const modelRole = (role: string) => (role === "fixer" ? "worker" : role);
   type Meta = { role: string; milestone?: string; stage?: string; step?: string; rework?: number; files?: string[]; worktree?: string; branch?: string; tokenCap?: number; skills?: string[] };
@@ -1383,7 +1619,7 @@ export default async function (pi: any) {
    * Run one fresh `pi -p` process. Deterministic orchestration: code decides who runs, when, and with which files.
    * Each one is a saved pi session with its own id, recorded with its task, tokens and cost in factory/agents.jsonl.
    */
-  function runPi(prompt: string, env: Record<string, string>, label: string, timeoutMin: number, cwd = root, meta: Meta = { role: roleOf(label) }): Promise<{ code: number; text: string; tokensOut: number; turns: number; ms: number; rec: Rec }> {
+  function runPi(prompt: string, env: Record<string, string>, label: string, timeoutMin: number, cwd = root, meta: Meta = { role: roleOf(label) }): Promise<{ code: number; text: string; tokensOut: number; turns: number; ms: number; rec: Rec; /** How it ended, and why that is not an answer ("" when it ended by itself). */ end: End; why: string }> {
     return new Promise((done) => {
       const t0 = Date.now(); const id = randomUUID();
       const model = settings().models?.[modelRole(meta.role)] || modelArg;
@@ -1398,7 +1634,7 @@ export default async function (pi: any) {
       procs.add(proc); procOf.set(proc, meta.milestone || "");
       let buf = "", text = "", err = "";
       // Guards against a worker that is alive but not working. Each one stops the worker and names the cause.
-      let thinkChars = 0, lastEvent = Date.now(), guard = "";
+      let thinkChars = 0, lastEvent = Date.now(), guard = "", lastErr = "";   // lastErr: the provider's error, when the last model call failed
       const stopFor = (verdict: string, why: string) => { if (guard || rec.verdict) return; guard = verdict; rec.verdict = verdict; rec.guard = why; note(`stopped: ${why}`); proc.kill("SIGTERM"); setTimeout(() => { try { proc.kill("SIGKILL"); } catch { /* gone */ } }, 5000); };
       const rec: Rec = { id, run: runNo, label, role: meta.role, milestone: meta.milestone || "", stage: meta.stage || "", step: meta.step, rework: meta.rework, model: model || "", started: t0, parent: session.id, allowed,
         turns: 0, tokensIn: 0, tokensOut: 0, cost: 0, worktree: meta.worktree ? relative(root, meta.worktree) : "", branch: meta.branch || branch, files: meta.files, task: prompt, lines: [], now: "starting…" };
@@ -1429,6 +1665,9 @@ export default async function (pi: any) {
           metricsChanged(); readLoaded();
           const u = msg.usage || {};
           rec.stream = undefined; thinkChars = 0;
+          // Every failed call is logged, so Metrics can count them per model (#119). pi may try again: only the last call decides how the session ended.
+          lastErr = msg.stopReason === "error" ? firstLine(msg.errorMessage) : "";
+          if (lastErr) log("model-error", { model: rec.model || (msg.model ? `${msg.provider ? msg.provider + "/" : ""}${msg.model}` : ""), role: meta.role, milestone: meta.milestone || undefined, stage: meta.stage || undefined, session: id, error: lastErr });
           if (msg.stopReason === "length" && !(msg.content || []).some((c: any) => c.type === "toolCall")) stopFor("thinking loop", "its reply reached the model's output limit before it did anything");
           rec.turns++; rec.tokensOut += u.output || 0; rec.tokensIn += u.input || 0; rec.cost += u.cost?.total || 0; if (!rec.model && msg.model) rec.model = `${msg.provider ? msg.provider + "/" : ""}${msg.model}`;
           const t = (msg.content || []).filter((c: any) => c.type === "text").map((c: any) => c.text).join("\n").trim();
@@ -1438,17 +1677,23 @@ export default async function (pi: any) {
       };
       rec.cwd = relative(root, cwd) || ".";
       const readLoaded = () => { if (!rec.loaded) try { rec.loaded = JSON.parse(readFileSync(loadedFile, "utf8")); } catch { /* not written yet */ } };
-      const finish = (code: number, last: string) => { rec.stream = undefined; rec.ended = Date.now(); readLoaded();
+      const finish = (code: number, last: string, end: End) => { rec.stream = undefined; rec.ended = Date.now(); readLoaded();
+        if (end === "model-error") { rec.verdict = "model error"; rec.error = lastErr; }
+        const why = end === "self" ? "" : end === "model-error" ? `the model did not answer: ${lastErr}${rec.model ? ` (${rec.model})` : ""}` : end === "timeout" ? `it reached its time limit of ${timeoutMin} min` : end === "guard" ? `it was stopped: ${rec.guard}` : end === "stopped" ? "it was stopped before it finished"
+          : end === "budget" ? "it went over its token budget" : `its session ended with exit ${code}`;
         try { const f = readdirSync(abs("factory/.sessions")).find((n) => n.endsWith(`_${id}.jsonl`)); if (f) rec.logFile = `factory/.sessions/${f}`; } catch { /* not saved */ } rec.now = last; rec.summary = tail(text || tail(err, 5), 4).slice(0, 500); saveRec(root, rec); pushAgents();
-        done({ code, text: text || tail(err, 5), tokensOut: rec.tokensOut, turns: rec.turns, ms: Date.now() - t0, rec }); };
+        if (end === "model-error") modelFailed(lastErr, rec.model, label);
+        done({ code, text: text || tail(err, 5), tokensOut: rec.tokensOut, turns: rec.turns, ms: Date.now() - t0, rec, end, why }); };
       proc.stdout.on("data", (d: Buffer) => { buf += d.toString(); const lines = buf.split("\n"); buf = lines.pop() || ""; lines.forEach(onLine); });
       proc.stderr.on("data", (d: Buffer) => { err += d.toString(); });
       // pi exits with code 0 when it is terminated, so the time limit must be remembered here or a killed worker looks finished.
       let timedOut = false;
       const watch = setInterval(() => { const quiet = Date.now() - lastEvent; if (quiet > STALL_MS) stopFor("hung", `nothing came from it for ${Math.round(quiet / 60000)} min; the last thing it did: ${rec.now.slice(0, 120)}`); }, 10_000);
       const timer = setTimeout(() => { timedOut = true; if (!rec.verdict) rec.verdict = "timed out"; note(`stopped: reached its time limit of ${timeoutMin} min`); proc.kill("SIGTERM"); }, timeoutMin * 60_000);
-      proc.on("close", (code: number) => { clearTimeout(timer); clearInterval(watch); procs.delete(proc); procOf.delete(proc); if (buf) onLine(buf); const c = timedOut ? 124 : guard ? 125 : code ?? 1; finish(c, timedOut ? `stopped at its time limit of ${timeoutMin} min` : guard ? `stopped: ${rec.guard}` : c === 0 ? "finished" : `ended with code ${c}`); });
-      proc.on("error", (e: any) => { clearTimeout(timer); clearInterval(watch); procs.delete(proc); procOf.delete(proc); err += String(e?.message || e); finish(1, "could not start"); });
+      proc.on("close", (code: number) => { clearTimeout(timer); clearInterval(watch); procs.delete(proc); procOf.delete(proc); if (buf) onLine(buf); const c = timedOut ? 124 : guard ? 125 : code ?? 1;
+        const end: End = lastErr ? "model-error" : timedOut ? "timeout" : guard ? "guard" : killed.has(proc) ? "stopped" : rec.verdict === "over budget" ? "budget" : c !== 0 ? "exit" : "self";
+        finish(c, timedOut ? `stopped at its time limit of ${timeoutMin} min` : guard ? `stopped: ${rec.guard}` : end === "model-error" ? `the model did not answer: ${lastErr}` : end === "stopped" ? "stopped before it finished" : c === 0 ? "finished" : `ended with code ${c}`, end); });
+      proc.on("error", (e: any) => { clearTimeout(timer); clearInterval(watch); procs.delete(proc); procOf.delete(proc); err += String(e?.message || e); finish(1, "could not start", "exit"); });
     });
   }
 
@@ -1562,6 +1807,8 @@ export default async function (pi: any) {
 
   // ---------- pipeline: what a milestone passes between its green gate and its commit ----------
   const evDir = (m: Milestone) => `factory/evidence/${m.id}`;
+  /** Where the answers to the run's own sign-offs are copied once all are given (#115). No milestone is called "run": ids are M1, M2, … */
+  const RUN_SIGNOFFS = "factory/evidence/run/signoffs.json";
   /** In front of a commit's name from the second approval on (#94): the M1 of a later task is told apart from the M1 before it in the history. */
   const rv = () => (revNo > 1 ? `r${revNo} ` : "");
   const home = (): Place => ({ dir: root, branch, base: "" });
@@ -1570,6 +1817,8 @@ export default async function (pi: any) {
   const sinceApproved = () => { const ev = readEvents(root); return ev.slice(Math.max(0, ev.map((e) => e.event).lastIndexOf("approved"))); };
   const lastEvent = (pred: (e: any) => boolean) => { const ev = sinceApproved(); for (let i = ev.length - 1; i >= 0; i--) if (pred(ev[i])) return ev[i]; return null; };
   const isDelivered = (m: Milestone) => !!lastEvent((e) => e.event === "delivered" && e.milestone === m.id);
+  /** A stage that gave no verdict has no findings a person could accept (#122): it can only be run again. */
+  const neverRan = (milestone: string, stage: string) => !!lastEvent((e) => e.event === "stage-blocked" && e.milestone === milestone && e.stage === stage)?.notRun;
   const healthWaived = (id: string) => lastEvent((e) => (e.event === "plan-health" || e.event === "plan-health-waived") && e.milestone === id)?.event === "plan-health-waived";
   /** How a reviewer sees what this milestone changed. */
   /** `whole`: from where the build of this revision started, not from where the last run did, so the range is the same in every run (#113). */
@@ -1583,16 +1832,20 @@ export default async function (pi: any) {
     const have = new Set(snapshotNames(root)); const snap = ["base", ...ids.slice(0, ids.indexOf(m.id))].reverse().find((n) => have.has(n));
     return snap ? `diff -ruN -x factory -x node_modules -x scratch -x '.*' ${join(SNAPSHOTS, snap)} .` : "(no earlier state was recorded: read the files the plan lists for this milestone)";
   }
-  const mustLines = (t: string) => t.split("\n").filter((l) => /^\s*MUST-FIX:/.test(l)).map((l) => l.trim());
-  const noteLines = (t: string) => t.split("\n").filter((l) => /^\s*NOTE:/.test(l)).map((l) => l.trim());
   /** One read-only look by the stage's agent. `extra` tells it what kind of look this is. */
-  async function look(m: Milestone, st: StageDef, label: string, pl: Place, extra: string): Promise<{ ok: boolean; text: string }> {
-    const prompt = stagePrompt(st.prompt || "review.md", { id: m.id, goal: m.goal, contract: plan!.contract, gate: m.gate, range: changeRange(m, pl) }, root) + extra;
+  /**
+   * A look counts only when the reviewer ended by itself with a verdict the harness can read (#122): its findings, or the
+   * line that says there are none. `why` says why it does not count (a stop, a kill, a time limit, no verdict); "" when it does.
+   */
+  async function look(m: Milestone, st: StageDef, label: string, pl: Place, extra: string): Promise<{ why: string; text: string; must: string[]; notes: string[] }> {
+    const prompt = stagePrompt(st.prompt || "review.md", { id: m.id, goal: m.goal, contract: plan!.contract, gate: m.gate, range: changeRange(m, pl) }, root) + extra
+      + `\n\nEnd your answer with the line \`${NO_FINDINGS}\` when you have no MUST-FIX line and no NOTE line. An answer without findings and without that line counts as no review.`;
     const r = await slots.run(() => runPi(prompt, { PI_FACTORY_READONLY: "1" }, `${m.id}/${st.id}`, 15, pl.dir, { role: "reviewer", milestone: m.id, stage: st.id, step: label, skills: st.skills }));
     tokensOut += r.tokensOut; sessionBudget(m.id);
-    const must = mustLines(r.text).length, notes = noteLines(r.text).length;
-    r.rec.verdict = r.code !== 0 ? "failed" : must ? `${must} must-fix` : notes ? `${notes} note${notes > 1 ? "s" : ""}` : "ok"; saveRec(root, r.rec);
-    return { ok: r.code === 0, text: r.text };
+    const v = reviewVerdict(r.text); const must = v.must.length, notes = v.notes.length;
+    const why = r.why || (v.verdict ? "" : "the reviewer ended without a verdict: no findings, and no line that says there are none");
+    r.rec.verdict = why ? (r.end === "stopped" ? "interrupted" : r.end === "self" ? "no verdict" : r.rec.verdict || "failed") : must ? `${must} must-fix` : notes ? `${notes} note${notes > 1 ? "s" : ""}` : "ok"; saveRec(root, r.rec);
+    return { why, text: r.text, must: v.must, notes: v.notes };
   }
   /**
    * A fix is build work, not the human's: a fixer changes the code in its own worktree, the harness runs the gate there,
@@ -1615,7 +1868,7 @@ export default async function (pi: any) {
       if (merged) { const mr = await mergeWorktree(wt, `${rv()}${m.id}: fix ${st.title} findings (${cycle})`, files.length ? files : [], pl.dir); merged = mr.ok; r.rec.commit = mr.commit; r.rec.changed = mr.ok ? mr.changed : []; r.rec.offPlan = files.length ? mr.offPlan : []; if (!mr.ok) why = "the fix could not be merged"; }
       else { why = gateOut; await git(["worktree", "remove", "--force", wt.dir]); await git(["branch", "-D", wt.branch]); }
     } else if (!merged) why = gateOut;
-    r.rec.verdict = !merged ? "rejected: gate red" : /BLOCKED:/.test(r.text) ? "blocked" : /DEVIATION:/.test(r.text) ? "deviation" : "done"; saveRec(root, r.rec);
+    r.rec.verdict = r.end === "model-error" ? "model error" : !merged ? "rejected: gate red" : /BLOCKED:/.test(r.text) ? "blocked" : /DEVIATION:/.test(r.text) ? "deviation" : "done"; saveRec(root, r.rec);
     log("fix", { milestone: m.id, stage: st.id, cycle, merged, session: r.rec.id, ...(merged ? {} : { why: why.slice(0, 300) }) });
     return { merged, text: r.text, why };
   }
@@ -1623,8 +1876,17 @@ export default async function (pi: any) {
    * Run one pipeline stage to the end. For an agent stage: look until a round finds nothing new (so every finding is on the table
    * before anything is fixed), fix them all, then check the fix; repeat while something is open. Returns what is still open.
    */
-  async function runStage(m: Milestone, st: StageDef, pl: Place = home()): Promise<{ pass: boolean; text: string }> {
+  async function runStage(m: Milestone, st: StageDef, pl: Place = home()): Promise<{ pass: boolean; text: string; notRun?: string }> {
     const cycles = st.fixCycles ?? 3; let report = "", open: string[] = [], notes: string[] = [], found = 0;
+    // An agent stage that was cut off, or whose agent gave no verdict, did not run (#122): it is logged as that, never as
+    // passed, its evidence says so, and the next Run starts it again. `notRun` is why.
+    let notRun = "", looks = 0;
+    const cutOff = (attempt: number) => {
+      const status = !running || overCap() ? "interrupted" : "not-run";
+      report += `--- ${status === "interrupted" ? "Interrupted" : "Not run"}: ${notRun}. This stage did not pass. It runs again at the next Run.\n`;
+      log("stage", { milestone: m.id, stage: st.id, title: st.title, pass: false, status, why: notRun, mustFix: open.length, found, notes: notes.length, attempt, blocking: st.blocking !== false });
+      save(); return { pass: false, text: report, notRun };
+    };
     // The evidence is written where the milestone is built, so it is committed with it.
     const save = () => { mkdirSync(join(pl.dir, evDir(m)), { recursive: true }); writeFileSync(join(pl.dir, `${evDir(m)}/${st.id}.txt`), report.trim() + "\n"); };
     const cmd = async () => { const r = await pi.exec("bash", ["-c", String(st.run || "false").split("{milestone}").join(m.id)], { cwd: pl.dir, timeout: 600_000 }); return { pass: r.code === 0, text: tail(`${r.stdout || ""}${r.stderr || ""}`.trim(), 80) || `exit ${r.code}` }; };
@@ -1636,12 +1898,17 @@ export default async function (pi: any) {
       const rounds = reviewRounds(st);
       for (let round = 1; round <= rounds && running && !overCap() && (round === 1 || budgetLeft(m)); round++) {
         const r = await look(m, st, `round ${round}`, pl, round === 1 ? "" :
-          `\n\nThis is review round ${round}. Earlier rounds already found:\n\`\`\`\n${[...open, ...notes].join("\n") || "(nothing)"}\n\`\`\`\nLook for what they missed: other files, other requirements, edge cases. Report ONLY findings that are not in the list above. If you find nothing new, answer with the single line: NONE`);
-        const must = mustLines(r.text).filter((l) => !open.includes(l)), nts = noteLines(r.text).filter((l) => !notes.includes(l));
-        report += `--- Review round ${round}\n${r.text.trim()}\n\n`; open.push(...must); notes.push(...nts);
-        if (!r.ok || (round >= 2 && !must.length)) break;   // always a second look; after that, a round with nothing new ends the search
+          `\n\nThis is review round ${round}. Earlier rounds already found:\n\`\`\`\n${[...open, ...notes].join("\n") || "(nothing)"}\n\`\`\`\nLook for what they missed: other files, other requirements, edge cases. Report ONLY findings that are not in the list above. If you find nothing new, answer with the single line: ${NO_FINDINGS}`);
+        report += `--- Review round ${round}\n${r.text.trim() || "(no answer)"}\n\n`;
+        if (r.why) { notRun = r.why; break; }
+        const must = r.must.filter((l) => !open.includes(l)), nts = r.notes.filter((l) => !notes.includes(l));
+        open.push(...must); notes.push(...nts); looks++;
+        if (round >= 2 && !must.length) break;   // always a second look; after that, a round with nothing new ends the search
       }
       found = open.length;
+      // A stop or the cap between two rounds, or before the first, cut the search short: what was seen so far is not a review.
+      if (!notRun && (!running || !looks)) notRun = running ? "the run reached its token cap before the review" : "the run was stopped";
+      if (notRun) return cutOff(1);
       log("stage", { milestone: m.id, stage: st.id, title: st.title, pass: !open.length, mustFix: open.length, found, notes: notes.length, attempt: 1, blocking: st.blocking !== false });
     }
     save();
@@ -1655,12 +1922,15 @@ export default async function (pi: any) {
       rejected = "";
       if (st.kind === "command") { const r = await cmd(); open = r.pass ? [] : [r.text]; report += `--- Check after fix ${cycle}\n${r.text}\n\n`; }
       else {
-        const r = await look(m, st, `check ${cycle}`, pl, `\n\nThis is a check after a fix. These were the findings:\n\`\`\`\n${open.join("\n")}\n\`\`\`\nThe fixer answered:\n\`\`\`\n${tail(fx.text.trim(), 12)}\n\`\`\`\nFor each finding, decide: is it fixed now, or did the fixer show it was not a defect? Then look at what the fix changed for anything it broke. Repeat a MUST-FIX line only if it is still true, add one only for a defect the fix introduced. Do not add NOTE lines. If nothing is open, answer: OK`);
-        open = r.ok ? mustLines(r.text) : open; report += `--- Check after fix ${cycle}\n${r.text.trim()}\n\n`;
+        const r = await look(m, st, `check ${cycle}`, pl, `\n\nThis is a check after a fix. These were the findings:\n\`\`\`\n${open.join("\n")}\n\`\`\`\nThe fixer answered:\n\`\`\`\n${tail(fx.text.trim(), 12)}\n\`\`\`\nFor each finding, decide: is it fixed now, or did the fixer show it was not a defect? Then look at what the fix changed for anything it broke. Repeat a MUST-FIX line only if it is still true, add one only for a defect the fix introduced. Do not add NOTE lines. If nothing is open, answer: ${NO_FINDINGS}`);
+        report += `--- Check after fix ${cycle}\n${r.text.trim() || "(no answer)"}\n\n`;
+        if (r.why) { notRun = r.why; return cutOff(cycle + 1); }   // the findings stay open: nobody said they are fixed
+        open = r.must;
       }
       log("stage", { milestone: m.id, stage: st.id, title: st.title, pass: !open.length, mustFix: open.length, found, notes: notes.length, attempt: cycle + 1, blocking: true });
       save();
     }
+    if (!running && open.length) { report += "--- Interrupted: the run was stopped while the findings were being fixed. This stage did not pass. It runs again at the next Run.\n"; save(); }
     return { pass: !open.length, text: open.length ? `Still open after ${cycles} fix cycle${cycles > 1 ? "s" : ""}:\n${open.join("\n")}` : report };
   }
   // ---------- sign-offs (#113): a decision the flow asks a person for, recorded by the harness ----------
@@ -1736,6 +2006,9 @@ export default async function (pi: any) {
       return ask(dueOf(d, "", { files: stat.slice(0, 300), milestones: plan!.milestones.map((m) => ({ id: m.id, goal: m.goal, commit: delivered.findLast((e) => e.milestone === m.id)?.commit || "" })) },
         { ...(commit ? { commit } : {}), files: {} }, lastAnswer(readSignoffs(root), d.id, "", approvedSince())));
     }
+    // Every sign-off of the run is given. A copy of the answers is kept with the evidence and committed, as a milestone's are (#115).
+    writeJson(abs(RUN_SIGNOFFS), readSignoffs(root).filter((r) => r.when === "run" && Date.parse(r.at) >= approvedSince()));
+    await commitAll(`${rv()}factory: sign-offs of the run`);
     return "";
   }
   /** The flow's planning sign-offs that are not given for the documents as they are now. They are asked on the approval screen. */
@@ -1783,7 +2056,14 @@ export default async function (pi: any) {
       ctx.ui.notify(`${said}${rec.decision === "reject" ? (stage ? `. Planning is open again at ${stage.title}` : ". The plan is not approved; change what the reason names, then the sign-off is asked again") : left ? `. ${left} more to answer before the approval` : ". You can approve now"}`, "info");
       return "";
     }
-    if (running) { ctx.ui.notify(`${said}. Other milestones are still building; it takes effect when the run is started again`, "info"); return ""; }
+    // Other milestones are still building (a graph run). The milestone only waited for this answer: it is no longer paused,
+    // so the scheduler takes it up again by itself (approve: it is delivered; reject: it goes back with the reason) (#115).
+    if (running) {
+      const resumes = !!x.milestone && paused.delete(x.milestone);
+      if (resumes) fanned.delete(x.milestone);   // as at the start of a run: its workers' work is on its branch, and it is picked up there
+      ctx.ui.notify(`${said}. Other milestones are still building; ${resumes ? `the run takes ${x.milestone} up again by itself, no new Run is needed` : "it takes effect when the run is started again"}`, "info");
+      pushState(); return "";
+    }
     if (x.when === "run" && rec.decision === "reject") { ctx.ui.notify(`${said}. The run is not done. Tell pi in Chat what to change or reopen planning; Run asks for the sign-off again`, "warning"); return ""; }
     ctx.ui.notify(`${said}. ${rec.decision === "approve" ? "The run continues" : `${x.milestone} goes back for rework with this reason`}`, "info");
     await doRun(ctx);
@@ -1807,8 +2087,10 @@ export default async function (pi: any) {
       for (const st of stages) {
         if (st.only && !st.only.includes(m.id)) { done[st.id] = "skip"; continue; }
         const prev = since.findLast((e) => e.event === "stage" && e.milestone === m.id && e.stage === st.id);
-        if (prev && (prev.pass || prev.status === "waived" || st.blocking === false)) done[st.id] = prev.status === "waived" ? "waived" : prev.pass ? "pass" : "advisory";
+        // A stage that was interrupted, or whose agent gave no verdict, starts again (#122).
+        if (prev && prev.status !== "interrupted" && prev.status !== "not-run" && (prev.pass || prev.status === "waived" || st.blocking === false)) done[st.id] = prev.status === "waived" ? "waived" : prev.pass ? "pass" : "advisory";
       }
+      const notRun: Record<string, string> = {};
       while (true) {
         let { ready } = stagesReady(sg, done, new Set());
         if (!ready.length) break;
@@ -1817,15 +2099,19 @@ export default async function (pi: any) {
         const results = await Promise.all(ready.map((id) => runStage(m, byId.get(id)!, pl)));
         if (!running) return false;
         if (overCap()) { log("cap", { tokensOut, cap: capNow() }); stop(lastCtx, `the run reached its cap of ${capNow()} output tokens, so it needs the human`, "warning"); return false; }
-        ready.forEach((id, i) => { texts[id] = results[i].text; done[id] = results[i].pass ? "pass" : byId.get(id)!.blocking === false ? "advisory" : "fail"; });
+        ready.forEach((id, i) => { texts[id] = results[i].text; if (results[i].notRun) notRun[id] = results[i].notRun!; done[id] = results[i].pass ? "pass" : byId.get(id)!.blocking === false ? "advisory" : "fail"; });
       }
       // The human is asked only when the build could not settle it: every fix cycle is used up and something is still open.
       const failed = sg.order.filter((id) => done[id] === "fail");
       if (failed.length) {
-        for (const id of failed) { const st = byId.get(id)!; log("stage-blocked", { milestone: m.id, stage: st.id, title: st.title, text: tail(texts[id], 30) }); }
+        for (const id of failed) { const st = byId.get(id)!; log("stage-blocked", { milestone: m.id, stage: st.id, title: st.title, text: tail(texts[id], 30), ...(notRun[id] ? { notRun: notRun[id] } : {}) }); }
         const first = byId.get(failed[0])!;
-        const titles = `${failed.map((id) => byId.get(id)!.title).join(" and ")} still ${failed.length > 1 ? "have" : "has"} open findings`;
-        pause(budgetLeft(m) ? `${m.id}: ${titles} after ${first.fixCycles ?? 3} fix cycles, so it needs the human` : budgetStop(m, titles));
+        const names = (ids: string[]) => ids.map((id) => byId.get(id)!.title).join(" and ");
+        const found = failed.filter((id) => !notRun[id]), cut = failed.filter((id) => notRun[id]);
+        const titles = `${names(found)} still ${found.length > 1 ? "have" : "has"} open findings`;
+        // A stage without a verdict is not a finding the build could not fix: say what happened, and that Run starts it again.
+        const noVerdict = cut.length ? `${names(cut)} did not run to a verdict (${notRun[cut[0]]}). Run starts ${cut.length > 1 ? "them" : "it"} again` : "";
+        pause(!found.length ? `${m.id}: ${noVerdict}` : (budgetLeft(m) ? `${m.id}: ${titles} after ${first.fixCycles ?? 3} fix cycles, so it needs the human` : budgetStop(m, titles)) + (noVerdict ? `. ${noVerdict}` : ""));
         return false;
       }
       // The flow's sign-offs (#113): a person decides, after every engine check and before the hooks and the commit.
@@ -1877,9 +2163,12 @@ export default async function (pi: any) {
     const reports = [...new Map([...readRecs(root), ...agents].map((r) => [r.id, r])).values()].filter((r) => r.milestone === id && r.role === "worker" && r.verdict && r.verdict !== "done").slice(-4);
     planning = { active: true, idea: planning?.idea || plan?.name || "", stage: "contract", problems: [], rework: { milestone: id } }; savePlanning(); log("replan", { stage: "contract", milestone: id, why: "plan-health" });
     const asked = lastEvent((e) => e.event === "approach-rejected" && e.milestone === id); const conflict = lastEvent((e) => e.event === "approach-conflict" && e.milestone === id);
+    // A sign-off a person rejected for this milestone (#115) is evidence too: pi gets the reason with the rest.
+    const rejected = readSignoffs(root).filter((r) => r.milestone === id && r.decision === "reject" && Date.parse(r.at) >= approvedSince()).slice(-3);
     say([asked ? `The human wants ${id} built differently and said: "${asked.why}"${conflict ? `\nYou found this conflicts with the contract: ${conflict.conflict}` : ""}\nThat is a change to what is built, so it needs a change to the contract, its acceptance tests and maybe the plan. Planning is open again.`
         : `The build of ${id} stopped because the plan looks wrong, not the work. Planning is open again. Evidence from the harness:`,
       ...(h?.signals || []).map((x: any) => `- ${x.title}: ${x.detail}`),
+      ...rejected.map((r) => `- The sign-off "${r.title}" was rejected${r.role ? ` by the ${r.role}` : ""} (${r.user}) with this reason: ${r.note}`),
       g ? `Latest gate output of ${id}:\n\`\`\`\n${tail(g.out || "", 25)}\n\`\`\`` : "",
       reports.length ? `What the workers reported:\n${reports.map((r) => `- ${r.step}: ${(r.summary || "").replace(/\n/g, " ").slice(0, 300)}`).join("\n")}` : "",
       "Do not change any file yet. Say in a few lines what in the contract, the acceptance tests or the plan caused this, and propose the smallest change that fixes it. Ask me with ask_human where the decision is mine."].filter(Boolean).join("\n"), ctx);
@@ -1988,7 +2277,7 @@ export default async function (pi: any) {
     const merged = wt ? await mergeWorktree(wt, `${rv()}${m.id}/${st.id}: ${st.goal}`.slice(0, 120), st.files, pl.dir) : { ok: true, commit: "", offPlan: [] as string[], changed: [] as string[] };
     const stoppedGreen = r.code !== 0 && !!gateWatches.get(m.id)?.pass;
     // "done" is something the worker has to say or the gate has to show. A worker that ended without a report did not finish.
-    const verdict = r.rec.verdict === "over budget" ? "over budget" : (r.rec.verdict === "thinking loop" || r.rec.verdict === "hung") && !stoppedGreen ? r.rec.verdict : r.rec.verdict === "timed out" && !stoppedGreen ? "timed out" : !merged.ok ? "merge-conflict" : /BLOCKED:/.test(r.text) ? "blocked" : /DEVIATION:/.test(r.text) ? "deviation"
+    const verdict = r.end === "model-error" ? "model error" : r.rec.verdict === "over budget" ? "over budget" : (r.rec.verdict === "thinking loop" || r.rec.verdict === "hung") && !stoppedGreen ? r.rec.verdict : r.rec.verdict === "timed out" && !stoppedGreen ? "timed out" : !merged.ok ? "merge-conflict" : /BLOCKED:/.test(r.text) ? "blocked" : /DEVIATION:/.test(r.text) ? "deviation"
       : stoppedGreen || (r.code === 0 && /\bDONE\b/.test(r.text)) ? "done" : r.code === 0 ? "no report" : "failed";
     tokensOut += r.tokensOut; sessionBudget(m.id); verdicts.set(`${m.id}/${st.id}`, verdict); lastGuard.set(`${m.id}/${st.id}`, r.rec.guard && verdict === r.rec.verdict ? r.rec.guard : verdict === "timed out" || verdict === "no report" ? `it ${verdict === "timed out" ? "ran out of time" : "ended"} without changing its files` : "");
     r.rec.verdict = verdict; r.rec.commit = merged.commit; r.rec.offPlan = merged.offPlan; r.rec.changed = merged.ok ? merged.changed : []; saveRec(root, r.rec);
@@ -2011,7 +2300,7 @@ export default async function (pi: any) {
       try {
         const g = await gate(m, pl.dir); gateWatch = { id: m.id, pass: g.pass, at: Date.now() }; gateWatches.set(m.id, gateWatch); greens = g.pass ? greens + 1 : 0; pushState();
         const mine = [...procs].filter((p) => procOf.get(p) === m.id);
-        if (greens >= 2 && mine.length) { early = true; log("early-green", { milestone: m.id, agentsStopped: mine.length }); for (const p of mine) { try { p.kill("SIGTERM"); } catch { /* gone */ } } }
+        if (greens >= 2 && mine.length) { early = true; log("early-green", { milestone: m.id, agentsStopped: mine.length }); for (const p of mine) kill(p); }
       } finally { checking = false; } }, 45_000);
     try { for (const wave of w.waves) { if (!running || overCap() || early) return; await runWave(m, wave, undefined, 0, pl); } }
     finally { clearInterval(watch); }
@@ -2037,10 +2326,12 @@ export default async function (pi: any) {
     const prompt = stagePrompt("checker.md", { contract: plan!.contract }, root);
     const last = plan!.milestones[plan!.milestones.length - 1];
     const r = await runPi(prompt, { PI_FACTORY_READONLY: "1" }, "checker", 15, root, { role: "checker", milestone: last.id, stage: "checker" });
-    tokensOut += r.tokensOut; r.rec.verdict = `${(r.text.match(/PROBLEM:/g) || []).length} problems`; saveRec(root, r.rec); sessionBudget(last.id);
-    mkdirSync(abs(evDir(last)), { recursive: true }); writeFileSync(abs(`${evDir(last)}/checker.txt`), r.text + "\n");
-    await commitAll("factory: checker report");
-    log("checker", { problems: (r.text.match(/PROBLEM:/g) || []).length, turns: r.turns, tokensOut: r.tokensOut, ms: r.ms, summary: r.text.slice(0, 1500) });
+    // The checker's report counts only when it ended by itself with a verdict (#122): a stop or an empty answer is "not run", not "0 problems".
+    const v = checkerVerdict(r.text); const why = r.why || (v.verdict ? "" : "the checker ended without a verdict: no OK and no PROBLEM: line");
+    tokensOut += r.tokensOut; r.rec.verdict = why ? (r.end === "stopped" ? "interrupted" : "no verdict") : `${v.problems} problems`; saveRec(root, r.rec); sessionBudget(last.id);
+    mkdirSync(abs(evDir(last)), { recursive: true }); writeFileSync(abs(`${evDir(last)}/checker.txt`), (why ? `--- ${r.end === "stopped" ? "Interrupted" : "Not run"}: ${why}. The checker gave no verdict. It runs again at the end of the next Run.\n` : "") + r.text + "\n");
+    if (running) await commitAll("factory: checker report");
+    log("checker", { problems: v.problems, ...(why ? { ran: false, why } : {}), turns: r.turns, tokensOut: r.tokensOut, ms: r.ms, summary: r.text.slice(0, 1500) });
   }
   /** Whether workers may build this milestone. Otherwise it is the main session's: no steps, an approach not approved yet, or the human went on despite a plan warning. */
   function workerMilestone(m: Milestone): boolean {
@@ -2249,7 +2540,7 @@ export default async function (pi: any) {
 
   function stop(ctx: any, why: string, level = "info") {
     running = false;
-    for (const p of procs) { try { p.kill("SIGTERM"); } catch { /* gone */ } }
+    for (const p of procs) kill(p);
     saveMain(); rmSync(abs("factory/.run.lock"), { force: true });
     log("stop", { reason: why, turns, tokensIn, tokensOut });
     recordMetrics(ctx || lastCtx, why);
@@ -2282,9 +2573,14 @@ export default async function (pi: any) {
   });
   // Chat feed for the window: what the human and the model said, and one line per tool call.
   const addChat = (role: string, text: string) => { if (!text.trim()) return; chat.push({ role, text: text.slice(0, 6000), at: new Date().toISOString() }); if (chat.length > 400) chat.shift(); pushState(); };
-  pi.on("message_end", async (event: any) => {
+  pi.on("message_end", async (event: any, ctx: any) => {
     metricsChanged();
     const m = event.message; if (!m || (m.role !== "assistant" && m.role !== "user")) return;
+    // A provider error ends a turn without an answer (#119). pi may try the call again, so only the last message of the run counts.
+    if (m.role === "assistant" && !SPAWNED && m.stopReason !== "aborted") {
+      mainErr = m.stopReason === "error" ? { text: firstLine(m.errorMessage), model: m.model ? `${m.provider ? m.provider + "/" : ""}${m.model}` : mainModel(ctx) } : null;
+      if (mainErr) log("model-error", { model: mainErr.model, role: "main", session: session.id, error: mainErr.text });
+    }
     const text = typeof m.content === "string" ? m.content : (m.content || []).filter((c: any) => c.type === "text").map((c: any) => c.text).join("\n");
     // A stage prompt is long and written by the harness: show one line for it, not the whole text.
     const stage = m.role === "user" && text.match(/^# (Planning stage [^\n]+)/);
@@ -2312,7 +2608,7 @@ export default async function (pi: any) {
     if (event.toolName === "ask_human") return;
     addChat("tool", `${event.toolName} ${String(a.path || a.command || a.name || "").split("\n")[0].slice(0, 110)}`);
   });
-  pi.on("agent_start", async () => { working = true; pushState(); });
+  pi.on("agent_start", async () => { working = true; modelError = null; pushState(); });
   // A session the factory started connects only the MCP servers the plan gave it, as defined in factory/mcp.json.
   // Values such as \${TOKEN} are filled in by pi from the environment when it connects; the factory never reads or logs them.
   if (SPAWNED && ALLOWED.mcp.length) {
@@ -2331,6 +2627,15 @@ export default async function (pi: any) {
   });
   pi.on("agent_settled", async (event: any, ctx: any) => {
     working = false; clearLive();
+    const fixRound = autoFixOpen; autoFixOpen = false;
+    if (mainErr && !event?.aborted) {
+      // The model never ran, so this was no try of pi's (#119): the round is not counted, and no further round is sent.
+      const e = mainErr; mainErr = null; let note = "";
+      if (fixRound && planning?.autoFix?.n) { planning.autoFix.n--; savePlanning(); log("auto-fix", { stage: planning.stage, stopped: "model-error" }); note = "The automatic checks stopped here, and this one was not counted as a try"; }
+      modelFailed(e.text, e.model, "main session", ctx, note);
+      if (planning?.active) await refreshProblems();
+      return pushState();
+    }
     if (!planning?.active) return pushState();
     await refreshProblems();
     if (!event?.aborted) autoFix(ctx);
@@ -2342,17 +2647,18 @@ export default async function (pi: any) {
   let lastAssistant = "";
   const AUTO_FIX_MAX = 3;
   const piAsksHuman = () => /\?\s*$/.test(lastAssistant.trim().slice(-400)) || /\b(should I|shall I|do you want|let me know|your call|which (one|option))\b/i.test(lastAssistant.slice(-400));
-  function autoFix(ctx: any, resume = false) {
-    if (!planning?.active || !planning.problems.length || pending || working) return;
-    const st = projectFlow(root, planning.mode || "new").stages.find((x) => x.id === planning!.stage); if (planning.stage !== "light" && (!st?.prompt || planning.stage === "interview")) return;
-    if (!resume && piAsksHuman()) return;   // pi asked the human something: that is the human's turn
+  function autoFix(ctx: any, resume = false): boolean {
+    if (!planning?.active || !planning.problems.length || pending || working) return false;
+    const st = projectFlow(root, planning.mode || "new").stages.find((x) => x.id === planning!.stage); if (planning.stage !== "light" && (!st?.prompt || planning.stage === "interview")) return false;
+    if (!resume && piAsksHuman()) return false;   // pi asked the human something: that is the human's turn
     const a = planning.autoFix?.stage === planning.stage ? planning.autoFix : { stage: planning.stage, n: 0 };
-    if (a.n >= AUTO_FIX_MAX) return;
-    a.n++; planning.autoFix = a; savePlanning(); log("auto-fix", { stage: planning.stage, try: a.n, problems: planning.problems.slice(0, 6) });
+    if (a.n >= AUTO_FIX_MAX) return false;
+    a.n++; planning.autoFix = a; autoFixOpen = true; savePlanning(); log("auto-fix", { stage: planning.stage, try: a.n, problems: planning.problems.slice(0, 6) });
     const unfinished = planning.problems.length === 1 && /has not finished this stage/.test(planning.problems[0]);
     say(resume || unfinished
       ? `This planning step is not finished (the harness check says: ${planning.problems.join("; ")}). Continue where you stopped and finish it.`
       : `The harness checked this planning step and it is not done (automatic check ${a.n} of ${AUTO_FIX_MAX}). Fix these, then stop:\n- ${planning.problems.join("\n- ")}`, ctx);
+    return true;
   }
 
   /** A tool that is neither pi's own nor pi-factory's: an MCP tool, or one an allowed extension registered. */
@@ -2365,6 +2671,22 @@ export default async function (pi: any) {
   // every agent run is the real lock.
   pi.on("tool_call", async (event: any) => {
     const early = event.input || {};
+    // The saved sessions of the factory's agents are not reading matter for a model (#117): a session holds everything its
+    // agent wrote, and the test check's reference worker wrote a whole implementation. Refused for every session, in any phase.
+    // A shell command is judged by the path it names; that the reference's session keeps no content is the real guarantee.
+    const named = [early.path, early.file_path].filter((p) => typeof p === "string").map((p) => resolve(root, p.replace(/^~(?=\/|$)/, process.env.HOME || "~")));
+    // The test check's reference is kept outside the project, for the harness alone (#117, #120). No session of any role reads,
+    // lists or copies it: by a tool's path, or by a shell command that names the folder (its path, ~, $HOME, $PI_FACTORY_HOME).
+    // Only the reference worker works there: the harness starts it in that folder and says so in its environment.
+    const refs = join(userHome(), "refs"); const refsReal = (() => { try { return realpathSync(refs); } catch { return refs; } })();   // the folder under both of its names (/var and /private/var on macOS)
+    if (process.env.PI_FACTORY_REFERENCE !== "1" && (named.some((p) => within(refs, p) || within(refsReal, p) || `${p}/`.includes("/.pi-factory/refs/")) || (event.toolName === "bash" && typeof early.command === "string" && (early.command.includes(refs) || early.command.includes(refsReal) || /\.pi-factory\/refs\b|PI_FACTORY_HOME/.test(early.command))))) {
+      log("blocked", { tool: event.toolName, path: "the test check's reference" });
+      return { block: true, reason: "The reference of the test check is not for you: write a sharper test of the behaviour. It is kept outside the project for the harness alone, and no session reads, lists or copies it." };
+    }
+    if (named.some((p) => `${p}/`.includes("/factory/.sessions/")) || (event.toolName === "bash" && typeof early.command === "string" && /\.sessions\b|factory\/\.[\w-]*[*?[{]/.test(early.command))) {
+      log("blocked", { tool: event.toolName, path: "factory/.sessions" });
+      return { block: true, reason: "factory/.sessions/ holds the saved sessions of the factory's agents. No session reads them: what another agent wrote there is not yours to build on. Work from the contract, the tests and the code of the project." };
+    }
     // The prompts are the human's: the model cannot change them, with or without a plan.
     if (WRITE_TOOLS.has(event.toolName) && early.path && rel(early.path) === "factory/settings.json") return { block: true, reason: "factory/settings.json is the human's. You cannot change it." };
     if (WRITE_TOOLS.has(event.toolName) && early.path && rel(early.path).startsWith("factory/stages/")) return { block: true, reason: "factory/stages/ holds the prompts the human controls. You cannot change them." };
@@ -2382,6 +2704,11 @@ export default async function (pi: any) {
     if ((WRITE_TOOLS.has(event.toolName) && early.path && isSignoffFile(rel(early.path))) || (event.toolName === "bash" && typeof early.command === "string" && early.command.includes("signoffs.json") && (BASH_WRITES.test(early.command) || />/.test(early.command.replace(/2>&1|2>\/dev\/null/g, ""))))) {
       log("blocked", { tool: event.toolName, path: early.path ? rel(early.path) : SIGNOFFS });
       return { block: true, reason: `${SIGNOFFS} records what a person signed. Only the harness writes it: you cannot give, change or remove a sign-off.` };
+    }
+    // The record of what the harness fetched is the harness's own: a session that could write it could change what a download is checked against.
+    if ((WRITE_TOOLS.has(event.toolName) && early.path && rel(early.path) === DOWNLOADS) || (event.toolName === "bash" && typeof early.command === "string" && early.command.includes("downloads.json") && (BASH_WRITES.test(early.command) || />/.test(early.command.replace(/2>&1|2>\/dev\/null/g, ""))))) {
+      log("blocked", { tool: event.toolName, path: DOWNLOADS });
+      return { block: true, reason: `${DOWNLOADS} records what the harness fetched. Only the harness writes it.` };
     }
     // The person's settings say where every project's packs come from (#110): only a person changes them, with /factory flow.
     if ((WRITE_TOOLS.has(event.toolName) && early.path && resolve(root, String(early.path)) === userConfigFile()) || (event.toolName === "bash" && typeof early.command === "string" && (early.command.includes(".pi-factory/config.json") || early.command.includes(userConfigFile())) && (BASH_WRITES.test(early.command) || />/.test(early.command.replace(/2>&1|2>\/dev\/null/g, "")))))
@@ -2430,7 +2757,7 @@ export default async function (pi: any) {
     if (!plan) return;
     if (WRITE_TOOLS.has(event.toolName) && input.path && isLocked(input.path)) {
       log("blocked", { tool: event.toolName, path: rel(input.path) });
-      return { block: true, reason: `${rel(input.path)} is locked (approved by the human). If you believe it is wrong, stop and explain why.` };
+      return { block: true, reason: isDownload(input.path) ? `${rel(input.path)}: ${DOWNLOAD_LOCK}. Read or import it where it is.` : `${rel(input.path)} is locked (approved by the human). If you believe it is wrong, stop and explain why.` };
     }
     if (event.toolName === "bash" && typeof input.command === "string") {
       const cmd: string = input.command;
@@ -2445,7 +2772,7 @@ export default async function (pi: any) {
       // Deny rules come first, so their reasons win. Then an agent the harness started may run only what is on the list.
       const no = SPAWNED ? notAllowed(cmd, plan, root, tryCurl) : null;
       if (no) { log("regulated", { rule: "not-allowed", head: no.head, command: cmd.slice(0, 160) }); return { block: true, reason: no.reason }; }
-      const lockedRoots = [...(plan.locked || []), ...lockedDocs()].map((p) => p.replace("/**", ""));
+      const lockedRoots = [...(plan.locked || []), ...lockedDocs(), ...downloadPaths()].map((p) => p.replace("/**", ""));
       const redirected = [...cmd.matchAll(REDIRECT_TARGETS)].map((m) => m[1]).find((t) => isLocked(t));
       // Drop the project's own absolute path first, so a folder name such as "my-factory" is not mistaken for "factory/".
       const local = cmd.split(root).join(".");
@@ -2455,7 +2782,7 @@ export default async function (pi: any) {
       const hit = planning?.active ? undefined : redirected || written;   // nothing is locked while planning (prompts and settings are checked above)
       if (hit) {
         log("blocked", { tool: "bash", command: input.command.slice(0, 200) });
-        return { block: true, reason: `This command may modify locked files (${hit}). Locked files are approved by the human.` };
+        return { block: true, reason: isDownload(hit) ? `This command may modify ${hit}: ${DOWNLOAD_LOCK}. Read or import it where it is.` : `This command may modify locked files (${hit}). Locked files are approved by the human.` };
       }
       // A worker's shell redirect to a project file outside its step is refused like a write tool would be (R6, bug #52).
       const offList = WORKER_FILES ? [...cmd.matchAll(REDIRECT_TARGETS)].map((m) => m[1].replace(/^["']|["']$/g, "")).filter((t) => !/[$`]/.test(t)).map(rel).find((t) => !t.startsWith("..") && !isAbsolute(t) && !t.startsWith("scratch/") && !mayWrite(t, WORKER_FILES)) : undefined;
@@ -2494,12 +2821,14 @@ export default async function (pi: any) {
         answer = await new Promise<string>((resolve) => {
           pending = { id, question: params.question, options, recommended: params.recommended, resolve };
           addChat("question", params.question); pushState();
-          signal?.addEventListener?.("abort", () => { if (pending?.id === id) { pending = null; resolve("(the human stopped the question)"); pushState(); } }, { once: true });
+          signal?.addEventListener?.("abort", () => { if (pending?.id === id) { pending = null; uncounted = id; resolve("(the human stopped the question)"); pushState(); } }, { once: true });
         });
       } else if (ctx.hasUI) {
         answer = (await ctx.ui.select(params.question, [...options.map((o: any) => o.label), "Other (I will type it)"])) || "(no answer)";
-      } else answer = `No human is available. Go with your recommendation${params.recommended ? `: ${params.recommended}` : ""}, and record it as an assumption.`;
+      } else { uncounted = id; answer = `No human is available. Go with your recommendation${params.recommended ? `: ${params.recommended}` : ""}, and record it as an assumption.`; }
       log("answer", { question: String(params.question).slice(0, 200), answer: answer.slice(0, 200) });
+      // "Redo my last answer" is offered once the person has answered an interview question themselves (#118).
+      if (uncounted === id) uncounted = ""; else if (planning?.active && planning.stage === "interview") { planning.answers = (planning.answers || 0) + 1; savePlanning(); }
       pushState();
       return { content: [{ type: "text", text: `The human answered: ${answer}` }], details: { answer } };
     },
@@ -2573,6 +2902,8 @@ export default async function (pi: any) {
   pi.on("agent_before_settle", async (event: any, ctx: any) => {
     if (!running || !plan || WORKER_FILES || READ_ONLY) return;
     lastCtx = ctx; saveMain();
+    // The model did not answer (#119): there is no work to gate, and the gate would only count an attempt against the milestone.
+    if (mainErr) { const e = mainErr; mainErr = null; modelFailed(e.text, e.model, "main session", ctx); return; }
     const lock = checkApprovals();
     if (!lock.ok) {
       log("lock-violation", { problems: lock.problems });
@@ -2611,6 +2942,7 @@ export default async function (pi: any) {
       if (next.index === -1) {
         const why = (await runSignoffs()) || (await finishChange()); if (why) { stop(ctx, why, "warning"); return; }
         if (plan.checker) await runChecker();
+        if (!running) return;   // stopped while the checker worked: the run is not done
         log("done", { milestones: plan.milestones.length });
         const human = (plan.humanGates || []).map((g) => `- ${g}`).join("\n");
         stop(ctx, `all ${plan.milestones.length} gates are green. Human gates left:\n${human}`);
@@ -2661,9 +2993,11 @@ export default async function (pi: any) {
       }
       if (cmd === "triage") { await runTriage(rest, ctx); return ctx.ui.notify(triage?.state === "done" ? `factory: suggested path: ${triage.path} (${triage.confidence}% sure${triage.forced ? `; ${triage.forced}` : ""})\n${(triage.reasons || []).map((x: any) => `- ${x.label}: ${x.text}`).join("\n")}\nStart it with /factory ${triage.path === "light" ? "light" : "new"} <idea>` : "factory: no suggestion", "info"); }
       if (cmd === "light") { if (ctx.hasUI && !win) { try { await openWindow(ctx); } catch { /* no window */ } } return startLight(rest, ctx); }
+      if (cmd === "next" && /^accept(\s|$)/.test(rest)) return acceptTestcheck(ctx, rest.slice(6).trim(), true);
       if (cmd === "next") return nextStage(ctx, rest === "skip");
       if (cmd === "adapt") return adaptCommand(rest, ctx);
-      if (cmd === "testcheck") return runTestcheck(ctx);
+      if (cmd === "testcheck" && /^accept(\s|$)/.test(rest)) return acceptTestcheck(ctx, rest.slice(6).trim(), true);
+      if (cmd === "testcheck") return runTestcheck(ctx, { fresh: rest === "new", slow: rest !== "fast" });
       if (cmd === "flow" && /^(sources|add|default)(\s|$)/.test(rest)) return flowSettings(rest, ctx);
       if (cmd === "flow") { loadPlanOnly(); if (!plan) return ctx.ui.notify("factory: no plan yet", "warning"); const f = flowPreview(plan, existsSync(abs(RESOLVED)) ? projectFlow(root, modeNow()) : null); return ctx.ui.notify([...f.lines, ...f.faults.map((x) => `FAULT: ${x}`)].join("\n"), f.faults.length ? "warning" : "info"); }
       if (cmd === "db") {
@@ -2692,9 +3026,11 @@ export default async function (pi: any) {
         const no = approveRefusal(); if (no) return ctx.ui.notify(no, "error");
         const files = approvedHashes();
         if (!ctx.hasUI) return ctx.ui.notify("factory: approval needs a human at the keyboard (interactive pi)", "error");
-        const ok = await ctx.ui.confirm("Approve the contract, plan and acceptance tests?", Object.keys(files).join("\n"));
+        // The downloads are part of what is approved: the harness fetches exactly these at the start of a run.
+        const dls = downloadsOf(plan); const dlNote = dls.length ? `${dls.length} download${dls.length === 1 ? "" : "s"} the harness will fetch at the start of a run` : "";
+        const ok = await ctx.ui.confirm("Approve the contract, plan and acceptance tests?", [...Object.keys(files), ...(dlNote ? [`${dlNote}:`, ...dls.map((d) => `  ${d.url} → ${d.to}${d.sha256 ? " (sha256 pinned)" : " (hash recorded at first fetch)"}`)] : [])].join("\n"));
         if (!ok) return ctx.ui.notify("factory: not approved", "warning");
-        return ctx.ui.notify(`factory: approved ${doApprove()} files`, "info");
+        return ctx.ui.notify(`factory: approved ${doApprove()} files${dlNote ? `, and ${dlNote}` : ""}`, "info");
       }
 
       if (cmd === "signoff") {

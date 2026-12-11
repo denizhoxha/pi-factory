@@ -1,0 +1,1302 @@
+[
+ {
+  "state": {
+   "tryout": null,
+   "name": "Calculator",
+   "root": "~/code/calc",
+   "approvals": {
+    "ok": false,
+    "problems": [
+     "not approved yet: run /factory approve"
+    ]
+   },
+   "running": false,
+   "scanning": false,
+   "elsewhere": false,
+   "currentId": "",
+   "budget": {
+    "minutes": 15,
+    "tokens": 30000,
+    "turns": 40,
+    "maxOverruns": 2
+   },
+   "maxAttempts": 2,
+   "humanGates": [
+    "a result over 100 shows 100"
+   ],
+   "features": {
+    "lint": 4,
+    "rules": 4,
+    "commands": [
+     "lint",
+     "gates",
+     "failing"
+    ],
+    "allowed": "reading and searching (ls, cat, head, tail, grep, rg, find, sed, awk, diff, wc, sort, jq); files inside the project (mkdir, touch, cp, mv, rm); git status, diff, log, show; npm test, npm run; this project's own commands (node)",
+    "refused": []
+   },
+   "milestones": [
+    {
+     "id": "M1",
+     "goal": "Add, subtract and clamp",
+     "gate": "node factory/acceptance/m1-calc.test.mjs",
+     "status": "unknown",
+     "attempts": 0,
+     "minutes": 0,
+     "tokensOut": 0,
+     "turns": 0,
+     "blocked": 0,
+     "lint": 0,
+     "budget": 0,
+     "out": ""
+    },
+    {
+     "id": "M2",
+     "goal": "Show a result in the window",
+     "gate": "node factory/acceptance/m2-window.test.mjs",
+     "status": "unknown",
+     "attempts": 0,
+     "minutes": 0,
+     "tokensOut": 0,
+     "turns": 0,
+     "blocked": 0,
+     "lint": 0,
+     "budget": 0,
+     "out": ""
+    }
+   ],
+   "snapshots": [],
+   "events": [
+    {
+     "at": "2026-12-11T11:50:56.538Z",
+     "event": "planning",
+     "text": ""
+    },
+    {
+     "at": "2026-12-11T11:50:56.541Z",
+     "event": "answer",
+     "text": ""
+    },
+    {
+     "at": "2026-12-11T11:50:56.545Z",
+     "event": "answer",
+     "text": ""
+    },
+    {
+     "at": "2026-12-11T11:50:56.548Z",
+     "event": "planning",
+     "text": ""
+    },
+    {
+     "at": "2026-12-11T11:50:56.552Z",
+     "event": "planning",
+     "text": ""
+    },
+    {
+     "at": "2026-12-11T11:50:56.693Z",
+     "event": "planning",
+     "text": ""
+    },
+    {
+     "at": "2026-12-11T11:50:56.700Z",
+     "event": "download",
+     "text": "vendor/big.mjs · 53 bytes · sha256 b4253fdfab62 · 2 ms · for the test check's reference"
+    },
+    {
+     "at": "2026-12-11T11:50:56.701Z",
+     "event": "download",
+     "text": "assets/digits.woff2 · 32 bytes · sha256 0cfb31c09e56 · 0 ms · for the test check's reference"
+    },
+    {
+     "at": "2026-12-11T11:50:56.702Z",
+     "event": "testcheck",
+     "text": ""
+    },
+    {
+     "at": "2026-12-11T11:50:56.755Z",
+     "event": "session-forgotten",
+     "text": "the test check's reference is thrown away"
+    },
+    {
+     "at": "2026-12-11T11:50:58.080Z",
+     "event": "testcheck",
+     "text": ""
+    },
+    {
+     "at": "2026-12-11T11:50:58.082Z",
+     "event": "testcheck",
+     "text": ""
+    },
+    {
+     "at": "2026-12-11T11:50:59.415Z",
+     "event": "testcheck",
+     "text": ""
+    },
+    {
+     "at": "2026-12-11T11:50:59.421Z",
+     "event": "testcheck-accepted",
+     "by": "human",
+     "text": ""
+    },
+    {
+     "at": "2026-12-11T11:50:59.427Z",
+     "event": "planning",
+     "text": ""
+    },
+    {
+     "at": "2026-12-11T11:50:59.429Z",
+     "event": "downloads-declared",
+     "text": ""
+    },
+    {
+     "at": "2026-12-11T11:50:59.430Z",
+     "event": "starter-installed",
+     "text": ""
+    },
+    {
+     "at": "2026-12-11T11:50:59.439Z",
+     "event": "planning",
+     "text": ""
+    }
+   ],
+   "at": "2026-12-11T11:50:59.443Z",
+   "hasPlan": true,
+   "planning": {
+    "active": true,
+    "idea": "A calculator in the browser: add, subtract, and keep the result between 0 and 100.",
+    "mode": "new",
+    "flow": "standard@1.0.0",
+    "stage": "approve",
+    "problems": [],
+    "answers": 2,
+    "accepted": {
+     "factory/draft/DECISIONS.md": "d9b7aa9e2c787e32509888ee42c2b92dd476d1924a633da58aee57e4bfefbac9",
+     "factory/CONTRACT.md": "3de999fbe9638a4a8d336dcdceb4266d78cd88aa1de1d091872cff1d27de48e7",
+     "factory/acceptance/m1-calc.test.mjs": "a7ec007d723f587667beab7c751303055d7553064cabca9c8d5fe9be05268ad9",
+     "factory/acceptance/m2-window.test.mjs": "779958b7160a1bc2654cd31f2bcd354ec61eb0e74e0696b80d83452665bc772a",
+     "factory/plan.json": "08b945f543cf1d0045134560802cd53f0996c569d1cdb813879f7d08ff5db4dd",
+     "tools/lint.mjs": "8bd84068849db1cf74863fdff2bc74704c33efb8fafe33347274fc758a63b302"
+    },
+    "testcheck": {
+     "tokensOut": 0,
+     "minutes": 0,
+     "verdict": "DONE",
+     "failing": [],
+     "survivors": [
+      "src/calc.mjs:3 n → n+1 — export function clamp(n) { if (n > 100) return 100; return n; }"
+     ],
+     "mutants": 4,
+     "killed": 3,
+     "round": 2,
+     "required": 80,
+     "acceptFloor": 30,
+     "reference": {
+      "kept": true,
+      "round": 1
+     },
+     "reach": "coverage",
+     "unreached": [
+      {
+       "file": "js/main.mjs",
+       "lines": 2,
+       "missed": 2
+      },
+      {
+       "file": "src/calc.mjs",
+       "lines": 6,
+       "missed": 3
+      }
+     ],
+     "slow": {
+      "tests": 1,
+      "mutants": 6,
+      "killed": 1,
+      "survivors": [
+       "src/calc.mjs:5 > → <= — return n > 1 ? n / 100 : n;",
+       "src/calc.mjs:5 n → n+1 — return n > 1 ? n / 100 : n;",
+       "js/main.mjs:2 > → <= — export function wide(n) { return n > 999; }",
+       "js/main.mjs:1 + → - — export function show(n) { return String(n + 0); }",
+       "js/main.mjs:2 n → n+1 — export function wide(n) { return n > 999; }"
+      ]
+     },
+     "rate": 75,
+     "ok": false,
+     "at": 1796989859415,
+     "accepted": {
+      "rate": 75,
+      "mutants": 4,
+      "killed": 3,
+      "survivors": [
+       "src/calc.mjs:3 n → n+1 — export function clamp(n) { if (n > 100) return 100; return n; }"
+      ],
+      "slow": {
+       "tests": 1,
+       "mutants": 6,
+       "killed": 1,
+       "survivors": [
+        "src/calc.mjs:5 > → <= — return n > 1 ? n / 100 : n;",
+        "src/calc.mjs:5 n → n+1 — return n > 1 ? n / 100 : n;",
+        "js/main.mjs:2 > → <= — export function wide(n) { return n > 999; }",
+        "js/main.mjs:1 + → - — export function show(n) { return String(n + 0); }",
+        "js/main.mjs:2 n → n+1 — export function wide(n) { return n > 999; }"
+       ]
+      },
+      "round": 2,
+      "note": "The edge at 100 is checked by hand in the try-out.",
+      "user": "you",
+      "at": "2026-12-11T11:50:59.420Z"
+     }
+    }
+   },
+   "tcStamp": {
+    "at": 1796989859415,
+    "changed": 1796989858082.03,
+    "file": "factory/acceptance/m1-calc.test.mjs"
+   },
+   "tcRuns": [
+    {
+     "at": "2026-12-11T11:50:58.080Z",
+     "ok": false,
+     "rate": 25,
+     "mutants": 4,
+     "failing": 0,
+     "round": 1,
+     "reference": "new",
+     "refRound": 1,
+     "required": 80,
+     "slow": {
+      "mutants": 6,
+      "killed": 1
+     }
+    },
+    {
+     "at": "2026-12-11T11:50:59.415Z",
+     "ok": false,
+     "rate": 75,
+     "mutants": 4,
+     "failing": 0,
+     "round": 2,
+     "reference": "same",
+     "refRound": 1,
+     "required": 80,
+     "slow": {
+      "mutants": 6,
+      "killed": 1
+     }
+    }
+   ],
+   "tcSettings": {
+    "required": 80,
+    "acceptFloor": 30,
+    "slowBugs": 6,
+    "faults": []
+   },
+   "revision": 0,
+   "ideaDraft": "",
+   "gateWatch": null,
+   "triage": null,
+   "light": null,
+   "build": {
+    "stages": [
+     {
+      "id": "build",
+      "title": "Build",
+      "kind": "workers"
+     },
+     {
+      "id": "gate",
+      "title": "Gate",
+      "kind": "command"
+     },
+     {
+      "id": "lint",
+      "title": "Lint",
+      "kind": "command",
+      "advisory": false
+     },
+     {
+      "id": "review",
+      "title": "Review",
+      "kind": "agent",
+      "advisory": false
+     },
+     {
+      "id": "commit",
+      "title": "Commit",
+      "kind": "harness"
+     }
+    ],
+    "milestones": [
+     {
+      "id": "M1",
+      "goal": "Add, subtract and clamp",
+      "gate": "node factory/acceptance/m1-calc.test.mjs",
+      "approach": false,
+      "steps": [
+       "calc"
+      ],
+      "waitsApproach": false,
+      "stages": {
+       "gate": {
+        "status": "none",
+        "note": ""
+       },
+       "build": {
+        "status": "none",
+        "note": "1 step"
+       },
+       "lint": {
+        "status": "none",
+        "note": ""
+       },
+       "review": {
+        "status": "none",
+        "note": ""
+       },
+       "commit": {
+        "status": "none",
+        "note": ""
+       }
+      },
+      "inFlight": false,
+      "waitsToMerge": false,
+      "needs": [],
+      "delivered": false,
+      "commit": "",
+      "tokensOut": 0,
+      "tokensIn": 0,
+      "cost": 0,
+      "ms": 0,
+      "budget": 30000,
+      "gateOut": "",
+      "earlier": null
+     },
+     {
+      "id": "M2",
+      "goal": "Show a result in the window",
+      "gate": "node factory/acceptance/m2-window.test.mjs",
+      "approach": false,
+      "steps": [
+       "main"
+      ],
+      "waitsApproach": false,
+      "stages": {
+       "gate": {
+        "status": "none",
+        "note": ""
+       },
+       "build": {
+        "status": "none",
+        "note": "1 step"
+       },
+       "lint": {
+        "status": "none",
+        "note": ""
+       },
+       "review": {
+        "status": "none",
+        "note": ""
+       },
+       "commit": {
+        "status": "none",
+        "note": ""
+       }
+      },
+      "inFlight": false,
+      "waitsToMerge": false,
+      "needs": [
+       "M1"
+      ],
+      "delivered": false,
+      "commit": "",
+      "tokensOut": 0,
+      "tokensIn": 0,
+      "cost": 0,
+      "ms": 0,
+      "budget": 30000,
+      "gateOut": "",
+      "earlier": null
+     }
+    ],
+    "now": {
+     "state": "idle",
+     "title": "The plan is locked. Nothing is running",
+     "sub": "Run starts the build. Delivered milestones are skipped"
+    },
+    "health": null,
+    "blocked": null,
+    "signoff": null,
+    "escalate": null,
+    "runs": 0,
+    "revision": 0,
+    "stopped": null,
+    "light": false,
+    "sessions": [
+     {
+      "id": "09732e31-e426-42ad-97a0-53fb4804df61",
+      "run": 0,
+      "label": "reference",
+      "role": "reference",
+      "milestone": "",
+      "stage": "",
+      "model": "example/planner-large",
+      "started": 1796989856704,
+      "parent": "main-session",
+      "allowed": {
+       "skills": [],
+       "extensions": [],
+       "prompts": [],
+       "mcp": []
+      },
+      "turns": 3,
+      "tokensIn": 120,
+      "tokensOut": 2410,
+      "cost": 0.01,
+      "worktree": "",
+      "branch": "",
+      "lines": [
+       "12:50:56  write src/calc.mjs",
+       "12:50:56  write js/main.mjs",
+       "12:50:56  says: DONE"
+      ],
+      "now": "finished",
+      "cwd": "../pf-home-lDQzYC/refs/94f3dc609d2f6e64/ref",
+      "ended": 1796989856754,
+      "logFile": "factory/.sessions/2026-01-01_09732e31-e426-42ad-97a0-53fb4804df61.jsonl",
+      "summary": "DONE"
+     }
+    ],
+    "totals": {
+     "tokensOut": 2410,
+     "cost": 0.01,
+     "cap": 300000,
+     "planCap": 300000,
+     "capUsed": 2410,
+     "ms": 50,
+     "sessions": 1,
+     "earlier": null
+    },
+    "git": {
+     "branch": "",
+     "base": "",
+     "commits": []
+    },
+    "mainId": "main-session"
+   },
+   "modelError": null,
+   "flowView": {
+    "chain": [
+     "standard@1.0.0"
+    ],
+    "changes": [],
+    "stages": [
+     {
+      "id": "interview",
+      "title": "Interview",
+      "kind": "ask",
+      "produces": "factory/draft/DECISIONS.md",
+      "prompt": "1-interview.md",
+      "run": "",
+      "from": "",
+      "promptFrom": "built-in",
+      "skills": [],
+      "checks": [
+       {
+        "label": "DECISIONS.md has decisions, out of scope, anti-goals and no open questions",
+        "engine": true,
+        "from": ""
+       }
+      ],
+      "beforeAccept": []
+     },
+     {
+      "id": "contract",
+      "title": "Contract",
+      "kind": "ask",
+      "produces": "factory/CONTRACT.md",
+      "prompt": "2-contract.md",
+      "run": "",
+      "from": "",
+      "promptFrom": "built-in",
+      "skills": [],
+      "checks": [
+       {
+        "label": "CONTRACT.md exists",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "CONTRACT.md has Problem, Solution, Requirements, Seams, Decisions and Out of scope",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "At least 3 requirements, numbered R1, R2, … without gaps, and no number used twice",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "No TBD, TODO, etc. or as needed in CONTRACT.md",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "Every requirement has a concrete example (input → output)",
+        "engine": true,
+        "from": ""
+       }
+      ],
+      "beforeAccept": []
+     },
+     {
+      "id": "tests",
+      "title": "Acceptance tests",
+      "kind": "ask",
+      "produces": "factory/acceptance/",
+      "prompt": "3-tests.md",
+      "run": "",
+      "from": "",
+      "promptFrom": "built-in",
+      "skills": [],
+      "checks": [
+       {
+        "label": "There are acceptance tests",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "Every requirement has a test that names it ([R1])",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "Every test file is valid and fails while nothing is built",
+        "engine": true,
+        "from": ""
+       }
+      ],
+      "beforeAccept": []
+     },
+     {
+      "id": "testcheck",
+      "title": "Test the tests",
+      "kind": "agent",
+      "produces": "",
+      "prompt": "",
+      "run": "",
+      "from": "",
+      "promptFrom": "",
+      "skills": [],
+      "checks": [],
+      "beforeAccept": []
+     },
+     {
+      "id": "plan",
+      "title": "Plan",
+      "kind": "ask",
+      "produces": "factory/plan.json",
+      "prompt": "5-plan.md",
+      "run": "",
+      "from": "",
+      "promptFrom": "built-in",
+      "skills": [],
+      "checks": [
+       {
+        "label": "The plan's bundles exist and are copied into tools/bundle/",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "plan.json is valid: milestones, gates, steps, files, pipeline, capabilities, downloads",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "Every bundle from outside pi-factory passes its own examples",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "plan.json says how a person tries the result",
+        "engine": true,
+        "from": ""
+       }
+      ],
+      "beforeAccept": []
+     },
+     {
+      "id": "approve",
+      "title": "Approve",
+      "kind": "human",
+      "produces": "",
+      "prompt": "",
+      "run": "",
+      "from": "",
+      "promptFrom": "",
+      "skills": [],
+      "checks": [],
+      "beforeAccept": []
+     }
+    ],
+    "beforeCommit": [],
+    "on": [],
+    "pipeline": [],
+    "signoffs": []
+   },
+   "flowRefused": null,
+   "adapt": null,
+   "adapting": false,
+   "adaptSince": 0,
+   "adaptSessions": [],
+   "signoffs": {
+    "due": [],
+    "given": []
+   },
+   "flowPick": null,
+   "pipelineEditable": true,
+   "stageTemplates": [
+    {
+     "id": "review",
+     "title": "Review",
+     "kind": "agent",
+     "prompt": "review.md",
+     "blocking": true
+    },
+    {
+     "id": "e2e",
+     "title": "End to end",
+     "kind": "command",
+     "run": "node tools/e2e.mjs {milestone}",
+     "blocking": true,
+     "missing": "tools/e2e.mjs"
+    },
+    {
+     "id": "security",
+     "title": "Security",
+     "kind": "agent",
+     "prompt": "security.md",
+     "blocking": false
+    }
+   ],
+   "pipeline": [
+    {
+     "id": "lint",
+     "title": "Lint",
+     "kind": "command",
+     "run": "node --check src/*.mjs",
+     "blocking": true
+    },
+    {
+     "id": "review",
+     "title": "Review",
+     "kind": "agent",
+     "prompt": "review.md",
+     "blocking": true
+    }
+   ],
+   "agents": [
+    {
+     "id": "09732e31-e426-42ad-97a0-53fb4804df61",
+     "run": 0,
+     "label": "reference",
+     "role": "reference",
+     "milestone": "",
+     "stage": "",
+     "model": "example/planner-large",
+     "started": 1796989856704,
+     "parent": "main-session",
+     "allowed": {
+      "skills": [],
+      "extensions": [],
+      "prompts": [],
+      "mcp": []
+     },
+     "turns": 3,
+     "tokensIn": 120,
+     "tokensOut": 2410,
+     "cost": 0.01,
+     "worktree": "",
+     "branch": "",
+     "lines": [
+      "12:50:56  write src/calc.mjs",
+      "12:50:56  write js/main.mjs",
+      "12:50:56  says: DONE"
+     ],
+     "now": "finished",
+     "cwd": "../pf-home-lDQzYC/refs/94f3dc609d2f6e64/ref",
+     "ended": 1796989856754,
+     "logFile": "factory/.sessions/2026-01-01_09732e31-e426-42ad-97a0-53fb4804df61.jsonl",
+     "summary": "DONE",
+     "seconds": 0
+    }
+   ],
+   "changed": [
+    "factory/acceptance/m1-calc.test.mjs"
+   ],
+   "tests": [
+    "factory/acceptance/m1-calc.test.mjs",
+    "factory/acceptance/m2-window.test.mjs"
+   ],
+   "product": [
+    "tools/lint.mjs"
+   ],
+   "exists": {
+    "factory/draft/DECISIONS.md": true,
+    "factory/CONTRACT.md": true,
+    "factory/plan.json": true,
+    "factory/IMPROVEMENTS.md": false,
+    "factory/DISCOVERY.md": false,
+    "factory/tests.json": false,
+    "factory/CHANGE.md": false
+   },
+   "session": {
+    "id": "main-session",
+    "file": "~/code/calc/.main-session.jsonl"
+   },
+   "sessions": [
+    {
+     "at": "2026-12-11T11:50:56.538Z",
+     "id": "main-session",
+     "file": "~/code/calc/.main-session.jsonl",
+     "reason": "planning",
+     "model": "example/planner-large",
+     "stage": "interview"
+    }
+   ],
+   "question": null,
+   "flow": {
+    "lines": [
+     "RUN  cap: 300000 output tokens · per milestone: 15 min / 40 turns / 30000 tokens · 2 attempts · up to 1 workers at once",
+     "     every gate is run first: a green milestone is skipped with no model call",
+     "     milestones run as a graph: those in one wave are built at the same time, each in its own worktree; they merge in listed order",
+     "     milestone wave 1: M1",
+     "     milestone wave 2: M2",
+     "     after a green gate every milestone passes these, then it is committed:",
+     "       1. Lint: command `node --check src/*.mjs`; blocking: up to 3 fix cycles, then it stops for you",
+     "       2. Review: agent, 3 looks at most; blocking: up to 3 fix cycles, then it stops for you",
+     "",
+     "M1  Add, subtract and clamp",
+     "  wave 1: 1 worker",
+     "    • calc: Write the three functions  [writes src/calc.mjs]",
+     "  gate: node factory/acceptance/m1-calc.test.mjs",
+     "    red → only the failed steps are reworked (up to 2 rounds), then the main session takes over",
+     "",
+     "M2  Show a result in the window  (after M1)",
+     "  wave 1: 1 worker",
+     "    • main: Write the display code  [writes js/main.mjs]",
+     "  gate: node factory/acceptance/m2-window.test.mjs",
+     "    red → only the failed steps are reworked (up to 2 rounds), then the main session takes over",
+     "",
+     "END  no checker",
+     "     human gate: a result over 100 shows 100"
+    ],
+    "faults": [],
+    "data": {
+     "run": {
+      "cap": 300000,
+      "budget": {
+       "minutes": 15,
+       "tokens": 30000,
+       "turns": 40,
+       "maxOverruns": 2
+      },
+      "maxAttempts": 2,
+      "parallel": 1,
+      "checker": false,
+      "humanGates": [
+       "a result over 100 shows 100"
+      ],
+      "tryout": "none",
+      "reworkRounds": 2
+     },
+     "pipeline": [
+      {
+       "id": "lint",
+       "title": "Lint",
+       "kind": "command",
+       "blocking": true,
+       "only": null,
+       "rounds": 0,
+       "fixCycles": 3
+      },
+      {
+       "id": "review",
+       "title": "Review",
+       "kind": "agent",
+       "blocking": true,
+       "only": null,
+       "rounds": 3,
+       "fixCycles": 3
+      }
+     ],
+     "graph": {
+      "waves": [
+       [
+        "M1"
+       ],
+       [
+        "M2"
+       ]
+      ],
+      "edges": [
+       {
+        "from": "M1",
+        "to": "M2",
+        "kind": "needs"
+       }
+      ],
+      "faults": []
+     },
+     "milestones": [
+      {
+       "id": "M1",
+       "goal": "Add, subtract and clamp",
+       "gate": "node factory/acceptance/m1-calc.test.mjs",
+       "approach": false,
+       "needs": [],
+       "derived": [],
+       "edges": [],
+       "stepFaults": [],
+       "stuck": [],
+       "stages": [
+        "lint",
+        "review"
+       ],
+       "waves": [
+        [
+         {
+          "id": "calc",
+          "goal": "Write the three functions",
+          "files": [
+           "src/calc.mjs"
+          ],
+          "needs": [],
+          "check": ""
+         }
+        ]
+       ]
+      },
+      {
+       "id": "M2",
+       "goal": "Show a result in the window",
+       "gate": "node factory/acceptance/m2-window.test.mjs",
+       "approach": false,
+       "needs": [
+        "M1"
+       ],
+       "derived": [],
+       "edges": [],
+       "stepFaults": [],
+       "stuck": [],
+       "stages": [
+        "lint",
+        "review"
+       ],
+       "waves": [
+        [
+         {
+          "id": "main",
+          "goal": "Write the display code",
+          "files": [
+           "js/main.mjs"
+          ],
+          "needs": [],
+          "check": ""
+         }
+        ]
+       ]
+      }
+     ]
+    }
+   },
+   "bundles": [],
+   "stages": [
+    {
+     "id": "interview",
+     "title": "Interview",
+     "prompt": "1-interview.md"
+    },
+    {
+     "id": "contract",
+     "title": "Contract",
+     "prompt": "2-contract.md"
+    },
+    {
+     "id": "tests",
+     "title": "Acceptance tests",
+     "prompt": "3-tests.md"
+    },
+    {
+     "id": "testcheck",
+     "title": "Test the tests",
+     "prompt": ""
+    },
+    {
+     "id": "plan",
+     "title": "Plan",
+     "prompt": "5-plan.md"
+    },
+    {
+     "id": "approve",
+     "title": "Approve",
+     "prompt": ""
+    }
+   ],
+   "flowRef": "standard@1.0.0",
+   "mode": "new",
+   "repo": {
+    "git": false,
+    "top": false,
+    "commits": false,
+    "existing": false,
+    "branch": "",
+    "tracked": 0,
+    "dirty": [],
+    "reason": "not a git repository"
+   },
+   "chat": [
+    {
+     "role": "question",
+     "text": "What happens when a result is over 100?",
+     "at": "2026-12-11T11:50:56.539Z"
+    },
+    {
+     "role": "user",
+     "text": "Show 100",
+     "at": "2026-12-11T11:50:56.541Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Noted: a result over 100 is shown as **100**.",
+     "at": "2026-12-11T11:50:56.543Z"
+    },
+    {
+     "role": "question",
+     "text": "Which numbers can be typed?",
+     "at": "2026-12-11T11:50:56.543Z"
+    },
+    {
+     "role": "user",
+     "text": "Whole numbers only",
+     "at": "2026-12-11T11:50:56.544Z"
+    }
+   ],
+   "working": false,
+   "awaiting": "",
+   "approaches": [],
+   "spent": {
+    "runTokens": 0,
+    "cap": 300000,
+    "msTokens": 0,
+    "msCap": 30000
+   },
+   "commands": [
+    {
+     "name": "lint",
+     "description": "Lint every source file",
+     "takesArgs": false
+    },
+    {
+     "name": "gates",
+     "description": "One line per fast acceptance file: pass or FAIL",
+     "takesArgs": false
+    },
+    {
+     "name": "failing",
+     "description": "Only the failing lines of one acceptance file, e.g. args \"m1-cube-core.test.mjs\"",
+     "takesArgs": true
+    }
+   ],
+   "docs": {
+    "stages": [
+     {
+      "id": "interview",
+      "n": 1,
+      "title": "Interview",
+      "kind": "ask",
+      "from": "",
+      "status": "done",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [
+       {
+        "path": "factory/draft/DECISIONS.md",
+        "name": "Decisions",
+        "locked": false,
+        "since": "",
+        "state": "accepted"
+       }
+      ],
+      "checks": [
+       {
+        "label": "DECISIONS.md has decisions, out of scope, anti-goals and no open questions",
+        "engine": true,
+        "from": "",
+        "pass": true
+       }
+      ]
+     },
+     {
+      "id": "contract",
+      "n": 2,
+      "title": "Contract",
+      "kind": "ask",
+      "from": "",
+      "status": "done",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [
+       {
+        "path": "factory/CONTRACT.md",
+        "name": "Contract",
+        "locked": false,
+        "since": "",
+        "state": "accepted"
+       }
+      ],
+      "checks": [
+       {
+        "label": "CONTRACT.md exists",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "CONTRACT.md has Problem, Solution, Requirements, Seams, Decisions and Out of scope",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "At least 3 requirements, numbered R1, R2, … without gaps, and no number used twice",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "No TBD, TODO, etc. or as needed in CONTRACT.md",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "Every requirement has a concrete example (input → output)",
+        "engine": true,
+        "from": "",
+        "pass": true
+       }
+      ]
+     },
+     {
+      "id": "tests",
+      "n": 3,
+      "title": "Acceptance tests",
+      "kind": "ask",
+      "from": "",
+      "status": "done",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [
+       {
+        "path": "factory/acceptance/m1-calc.test.mjs",
+        "name": "m1-calc.test.mjs",
+        "locked": false,
+        "since": "",
+        "state": "changed"
+       },
+       {
+        "path": "factory/acceptance/m2-window.test.mjs",
+        "name": "m2-window.test.mjs",
+        "locked": false,
+        "since": "",
+        "state": "accepted"
+       }
+      ],
+      "checks": [
+       {
+        "label": "There are acceptance tests",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "Every requirement has a test that names it ([R1])",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "Every test file is valid and fails while nothing is built",
+        "engine": true,
+        "from": "",
+        "pass": true
+       }
+      ]
+     },
+     {
+      "id": "testcheck",
+      "n": 4,
+      "title": "Test the tests",
+      "kind": "agent",
+      "from": "",
+      "status": "done",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [],
+      "checks": []
+     },
+     {
+      "id": "plan",
+      "n": 5,
+      "title": "Plan",
+      "kind": "ask",
+      "from": "",
+      "status": "done",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [
+       {
+        "path": "factory/plan.json",
+        "name": "Plan",
+        "locked": false,
+        "since": "",
+        "state": "accepted"
+       },
+       {
+        "path": "tools/lint.mjs",
+        "name": "lint.mjs",
+        "locked": false,
+        "since": "",
+        "state": "accepted"
+       }
+      ],
+      "checks": [
+       {
+        "label": "The plan's bundles exist and are copied into tools/bundle/",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "plan.json is valid: milestones, gates, steps, files, pipeline, capabilities, downloads",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "Every bundle from outside pi-factory passes its own examples",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "plan.json says how a person tries the result",
+        "engine": true,
+        "from": "",
+        "pass": true
+       }
+      ]
+     },
+     {
+      "id": "approve",
+      "n": 6,
+      "title": "Approve",
+      "kind": "human",
+      "from": "",
+      "status": "now",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [],
+      "checks": []
+     }
+    ],
+    "open": "tools/lint.mjs",
+    "changed": [
+     "factory/acceptance/m1-calc.test.mjs"
+    ],
+    "code": [],
+    "pinned": []
+   }
+  }
+ },
+ {
+  "approval": {
+   "files": [
+    "factory/CONTRACT.md",
+    "factory/plan.json",
+    "factory/acceptance/m1-calc.test.mjs",
+    "factory/acceptance/m2-window.test.mjs",
+    "tools/lint.mjs",
+    "factory/flow.resolved.json"
+   ],
+   "text": "",
+   "view": {
+    "groups": [
+     {
+      "title": "1 · Interview",
+      "files": [],
+      "open": [
+       "factory/draft/DECISIONS.md"
+      ]
+     },
+     {
+      "title": "2 · Contract",
+      "files": [
+       "factory/CONTRACT.md"
+      ],
+      "open": []
+     },
+     {
+      "title": "3 · Acceptance tests",
+      "files": [
+       "factory/acceptance/m1-calc.test.mjs",
+       "factory/acceptance/m2-window.test.mjs"
+      ],
+      "open": []
+     },
+     {
+      "title": "5 · Plan",
+      "files": [
+       "factory/plan.json",
+       "tools/lint.mjs"
+      ],
+      "open": []
+     },
+     {
+      "title": "Flow",
+      "files": [
+       "factory/flow.resolved.json"
+      ],
+      "open": []
+     }
+    ],
+    "pinned": [],
+    "downloads": [
+     {
+      "url": "https://registry.npmjs.org/big.js/-/big.js-6.2.1.tgz",
+      "to": "vendor/big.mjs",
+      "unpack": "package/big.mjs",
+      "pinned": false,
+      "sha256": "",
+      "bytes": 0,
+      "at": ""
+     },
+     {
+      "url": "https://fonts.example.com/digits/1.2.0/digits.woff2",
+      "to": "assets/digits.woff2",
+      "unpack": "",
+      "pinned": true,
+      "sha256": "0cfb31c09e5688d8abb4e667ccea35be9c9f1866f01069b568c31d2faff3ca7b",
+      "bytes": 0,
+      "at": ""
+     }
+    ],
+    "documents": 6,
+    "counts": {
+     "documents": 6,
+     "pinned": {}
+    }
+   }
+  }
+ }
+]

@@ -35,13 +35,30 @@ export const STAGE_TEMPLATES: Record<string, StageDef> = {
   security: { id: "security", title: "Security", kind: "agent", prompt: "security.md", blocking: false },
 };
 export const DEFAULT_PIPELINE: StageDef[] = [STAGE_TEMPLATES.review];
+/** The line a reviewer ends with when it found nothing (#122). The harness adds the request for it to every review prompt. */
+export const NO_FINDINGS = "VERDICT: no findings";
+/**
+ * What a reviewer's answer says (#122). It holds a verdict only when it lists findings (MUST-FIX: or NOTE: lines) or has the
+ * line that says there are none (`VERDICT: no findings`; the earlier forms `OK` and `NONE`, alone on a line, still count).
+ * An answer without either (nothing printed, a cut-off answer, an error text) is no verdict: that review did not run.
+ */
+export function reviewVerdict(text: string): { must: string[]; notes: string[]; verdict: boolean } {
+  const lines = text.split("\n").map((l) => l.trim());
+  const must = lines.filter((l) => /^MUST-FIX:/.test(l)), notes = lines.filter((l) => /^NOTE:/.test(l));
+  return { must, notes, verdict: must.length + notes.length > 0 || lines.some((l) => /^(VERDICT:\s*no findings|OK|NONE)\.?$/i.test(l.replace(/[*`]/g, "").trim())) };
+}
+/** The checker's answer (#122): it has a verdict when it names a problem or says OK. */
+export const checkerVerdict = (text: string): { problems: number; verdict: boolean } => {
+  const problems = (text.match(/PROBLEM:/g) || []).length;
+  return { problems, verdict: problems > 0 || /^\s*[-*]?\s*(OK\b|VERDICT:\s*no problems)/im.test(text) };
+};
 export const pipelineOf = (plan: any): StageDef[] => (Array.isArray(plan?.pipeline) ? plan.pipeline : DEFAULT_PIPELINE);
 
 /** One model session the harness started or drove: a worker, a reviewer, a fixer, the checker, or the main session's share of a milestone. */
 export type Rec = {
   id: string; run: number; label: string; role: string; milestone: string; stage: string; step?: string; rework?: number;
   model: string; started: number; ended?: number; turns: number; tokensIn: number; tokensOut: number; cost: number;
-  verdict?: string; guard?: string; worktree?: string; branch?: string; commit?: string; files?: string[]; offPlan?: string[];
+  verdict?: string; guard?: string; /** The provider's error, when the last model call of the session failed (#119). */ error?: string; worktree?: string; branch?: string; commit?: string; files?: string[]; offPlan?: string[];
   task?: string; lines: string[]; now: string; summary?: string;
   /** Where this session lives: its saved pi session log, the folder it ran in, the pi session id (main sessions), and the files its commit changed. */
   logFile?: string; cwd?: string; piSession?: string; changed?: string[];
@@ -136,8 +153,12 @@ export function buildView(root: string, plan: any, live: Live) {
       const e = lastOf((x) => x.event === "stage" && x.milestone === m.id && x.stage === s.id);
       const busy = mine.some((r) => r.stage === s.id && !r.ended);
       const skipped = s.only && !s.only.includes(m.id);
-      st[s.id] = { status: busy ? "run" : skipped ? "skip" : !e ? "none" : e.status === "waived" ? "waived" : e.pass ? "pass" : s.blocking === false ? "advisory" : "fail",
-        note: e ? [e.mustFix ? `${e.mustFix} must-fix` : "", e.notes ? `${e.notes} note${e.notes > 1 ? "s" : ""}` : "", e.status === "waived" ? "accepted by you" : ""].filter(Boolean).join(", ") : "" };
+      // A stage that was cut off or ended without a verdict did not run (#122): it is not passed, and the next Run starts it again.
+      st[s.id] = { status: busy ? "run" : skipped ? "skip" : !e || e.status === "interrupted" ? "none" : e.status === "waived" ? "waived" : e.pass ? "pass" : s.blocking === false ? "advisory" : "fail",
+        note: e ? [e.mustFix ? `${e.mustFix} must-fix` : "", e.notes ? `${e.notes} note${e.notes > 1 ? "s" : ""}` : "", e.status === "waived" ? "accepted by you" : "",
+          e.status === "interrupted" ? "interrupted · runs again at the next Run" : "", e.status === "not-run" ? `did not run: ${e.why}` : ""].filter(Boolean).join(", ") : "",
+        // What the window calls it instead of "Failed" or "Not reached": the stage gave no verdict.
+        ...(!busy && !skipped && (e?.status === "interrupted" || e?.status === "not-run") ? { ran: e.status } : {}) };
     }
     if (asks.length) {
       const mine = asks.filter((a) => !a.only || a.only.includes(m.id)).length;
@@ -167,7 +188,7 @@ export function buildView(root: string, plan: any, live: Live) {
   const blocked = (() => {
     const e = lastOf((x) => x.event === "stage-blocked"); if (!e || live.running) return null;
     const later = events.slice(events.lastIndexOf(e) + 1).some((x) => (x.event === "stage" || x.event === "delivered") && x.milestone === e.milestone);
-    return later ? null : { milestone: e.milestone, stage: e.stage, title: e.title, text: e.text || "" };
+    return later ? null : { milestone: e.milestone, stage: e.stage, title: e.title, text: e.text || "", ...(e.notRun ? { notRun: String(e.notRun) } : {}) };
   })();
 
   // A sign-off the run waits for (#113), until it is answered. The run is not broken: a person is asked to decide.
@@ -200,7 +221,7 @@ export function buildView(root: string, plan: any, live: Live) {
   } else if (escalate) now = { state: "pause", title: "Paused for you · this is bigger than a light task", sub: "Switch to the full plan, or try once more as it is" };
   else if (health) now = { state: "pause", title: `Paused for you · ${health.milestone}: the plan may be wrong`, sub: "No worker starts until you decide" };
   else if (signoff) now = { state: "pause", title: `Your sign-off is needed · ${signoff.milestone ? `${signoff.milestone}: ` : ""}${signoff.title}`, sub: signoff.milestone ? "Approve to deliver the milestone, or reject to send it back with your reason" : "Approve to finish the run, or reject with your reason" };
-  else if (blocked) now = { state: "pause", title: `Paused for you · ${blocked.milestone}: ${blocked.title} did not pass`, sub: blocked.stage === "beforeCommit" ? "Your flow's hook can only be passed: do what its message names, then Run" : "Send it back, or accept the findings and continue" };
+  else if (blocked) now = { state: "pause", title: `Paused for you · ${blocked.milestone}: ${blocked.title} did not pass`, sub: blocked.stage === "beforeCommit" ? "Your flow's hook can only be passed: do what its message names, then Run" : blocked.notRun ? "It gave no verdict, so there is nothing to accept: click Run to start it again" : "Send it back, or accept the findings and continue" };
   else if (allDone) now = { state: "done", title: "Every milestone is delivered", sub: "Next: try the product yourself. Nothing is merged yet" };
   else if (lastStop && lastRun && Date.parse(lastStop.at) >= Date.parse(lastRun.at)) now = { state: "pause", title: `Stopped · ${String(lastStop.reason || "").split("\n")[0].slice(0, 140)}`, sub: "Run continues from the first milestone that is not delivered" };
   else now = { state: "idle", title: "The plan is locked. Nothing is running", sub: "Run starts the build. Delivered milestones are skipped" };

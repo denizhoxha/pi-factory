@@ -64,7 +64,7 @@ test("the window, with a plan: the diff, the approval view, a stage's evidence, 
     await win.msg({ type: "limits-set", cap: 250000, tokens: 50000, minutes: "" });
     const p = JSON.parse(read(dir, "factory/plan.json"));
     assert.deepEqual([p.cap.runTokens, p.budget.tokens, p.budget.minutes, win.pushed().at(-1).done], [250000, 50000, 10, true]);
-    assert.deepEqual(events(dir, "limits").map((e) => [e.by, e.after]), [["human", { cap: 250000, tokens: 50000, minutes: 10 }]]);
+    assert.deepEqual(events(dir, "limits").map((e) => [e.by, e.after]), [["human", { cap: 250000, tokens: 50000, minutes: 10, turns: 50 }]]);
     await win.msg({ type: "pipeline-set", pipeline: [{ title: "no id" }] });
     assert.equal(win.pushed().at(-1).planFault, "That is not a valid pipeline.");
     await win.msg({ type: "pipeline-set", pipeline: [{ id: "review", title: "Review", kind: "agent", prompt: "review.md", blocking: false, rounds: 9 }] });
@@ -72,5 +72,59 @@ test("the window, with a plan: the diff, the approval view, a stage's evidence, 
     // A person's verdict on a human check that the plan does not have is not recorded.
     await win.msg({ type: "try-check", index: 3, ok: true });
     assert.deepEqual(events(dir, "human-check"), []);
+  } finally { win.close(); }
+});
+
+test("#118 the interview's buttons answer the question that waits: Enough questions ends the interview, Redo takes the last answer back", async () => {
+  const dir = project();
+  const f = await loadHarness(); const win = await openWindow(f, dir);
+  try {
+    const c = win.ctx; const ask = f.tools.get("ask_human");
+    const planning = () => JSON.parse(read(dir, "factory/planning.json"));
+    const asks = (id: string, signal: any = null) => ask.execute(id, { question: `Question ${id}?`, options: [{ label: "A" }, { label: "B" }], recommended: "A" }, signal, null, c);
+    // Outside the interview the two messages do nothing.
+    await win.msg({ type: "interview-wrap" });
+    assert.equal(f.sent.length, 0);
+    await f.factory("new a clock", c);
+    assert.deepEqual([planning().stage, planning().answers], ["interview", undefined]);
+    // Nothing was answered yet: Redo does nothing. Enough questions works at once, and is a message to pi while no question waits.
+    const before = f.sent.length;
+    await win.msg({ type: "interview-redo" });
+    assert.equal(f.sent.length, before);
+    await win.msg({ type: "interview-wrap" });
+    assert.equal(f.sent.at(-1)!.text, "That is enough questions. Use your recommendations for everything you have not asked yet, and write factory/draft/DECISIONS.md now.");
+
+    // The person answers the first question on its card: that is an answer of their own.
+    const q1 = asks("q1"); assert.equal(win.state().question.id, "q1");
+    await win.msg({ type: "answer", id: "q1", text: "B" });
+    assert.equal((await q1).details.answer, "B");
+    assert.deepEqual([planning().answers, win.state().planning.answers, win.state().question], [1, 1, null]);
+
+    // The second question waits. Redo answers it: the earlier answer is taken back and both questions are asked again.
+    const q2 = asks("q2"); const sentBefore = f.sent.length;
+    await win.msg({ type: "interview-redo" });
+    assert.equal((await q2).content[0].text, "The human answered: I am not answering this question now. My answer to the question before it was a mistake. Discard that answer, ask me that earlier question again with ask_human, and wait for my answer. After that, ask this question again.");
+    assert.deepEqual([planning().answers, win.state().question, f.sent.length], [0, null, sentBefore], "the open question got the answer; no separate message was needed");
+    await win.msg({ type: "interview-redo" });
+    assert.equal(f.sent.length, sentBefore, "there is no answer left to take back");
+
+    // Answered again, in the person's own words; then, while pi thinks, Redo is a message to pi.
+    const q1b = asks("q1b"); await win.msg({ type: "chat", text: "my own words" });
+    assert.equal((await q1b).details.answer, "my own words"); assert.equal(planning().answers, 1);
+    await win.msg({ type: "interview-redo" });
+    assert.equal(f.sent.at(-1)!.text, "My last answer was a mistake. Discard it, ask me that same question again with ask_human, and wait for my answer before you go on.");
+    assert.equal(planning().answers, 0);
+
+    // A question waits, and Enough questions: one click answers it with the recommendation and ends the interview.
+    const q3 = asks("q3"); const n = f.sent.length;
+    await win.msg({ type: "interview-wrap" });
+    assert.equal((await q3).details.answer, "Use your recommendation for this question. That is enough questions: use your recommendations for everything you have not asked yet, and write factory/draft/DECISIONS.md now.");
+    assert.deepEqual([planning().answers, f.sent.length, win.state().question], [0, n, null], "ending the interview is not an answer to redo");
+    assert.deepEqual(win.state().chat.slice(-2).map((m: any) => m.role), ["question", "user"]);
+
+    // A question pi's turn was stopped on is not an answer either.
+    const stop = new AbortController(); const q4 = asks("q4", stop.signal); stop.abort();
+    assert.equal((await q4).details.answer, "(the human stopped the question)"); assert.equal(planning().answers, 0);
+    assert.deepEqual(events(dir, "answer").map((e) => e.answer.slice(0, 12)), ["B", "I am not ans", "my own words", "Use your rec", "(the human s"]);
   } finally { win.close(); }
 });

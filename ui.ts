@@ -7,6 +7,7 @@ import { INSTALLED } from "./bundles.ts";
 import { INSTALLED_FLOWS, PROJECT_FLOW, RESOLVED } from "./flow.ts";
 import { type DocGroup, docsView, type FlowView, stageAt, stageDocs } from "./flowview.ts";
 import { PACK, packHash, TESTED } from "./packs.ts";
+import { downloadsView, readRecords } from "./downloads.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const SNAPSHOTS = "factory/.snapshots";
@@ -175,7 +176,9 @@ export function approvalView(root: string, files: string[], stages: DocGroup[] =
   const flow = [PROJECT_FLOW, RESOLVED].filter((f) => left.delete(f));
   if (flow.length) groups.push({ title: "Flow", files: flow, open: [] });
   if (left.size) groups.push({ title: "Other", files: [...left], open: [] });
-  return { groups, pinned, documents: own.length, counts: { documents: own.length, pinned: Object.fromEntries(pinned.map((p) => [p.ref, p.files.length])) } };
+  // What the harness will fetch once this is approved (downloads.ts): the person approves each address with the plan.
+  let plan: any = null; try { plan = JSON.parse(readFileSync(join(root, "factory/plan.json"), "utf8")); } catch { /* no plan to read */ }
+  return { groups, pinned, downloads: downloadsView(plan, readRecords(root)), documents: own.length, counts: { documents: own.length, pinned: Object.fromEntries(pinned.map((p) => [p.ref, p.files.length])) } };
 }
 
 /**
