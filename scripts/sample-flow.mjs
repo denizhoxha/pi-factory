@@ -11,6 +11,9 @@
 //              answer, M2 waits for it. Its window/ folder holds what the harness sent the window at three moments
 //   pinned/    /factory adapt, approved and pinned (#110, #111). Its window/ folder holds what the harness sent the window
 //              with the publish rehearsal, and in the same project without factory/adapt/, where the Flow list asks
+//   calc/      one project from the interview to a build (#118 to #123, downloads): the interview's buttons, two rounds of the
+//              test check and an accepted rate, the plan's downloads, a failed model call, a review without a verdict.
+//              Its window/ folder holds what the harness sent the window at six moments
 // Usage: node --experimental-strip-types scripts/sample-flow.mjs [name…]   (then scripts/flow-shots.mjs)
 //   With names, only those samples are made again: node scripts/sample-flow.mjs signoff pinned
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -55,7 +58,7 @@ const keep = (dir, name, paths) => {
   for (const p of ['factory/.sessions', 'factory/.snapshots', 'factory/.approved', 'factory/.accepted', 'factory/sessions.jsonl']) rmSync(join(out, p), { recursive: true, force: true });
   // Paths of the temporary folder are not part of the sample.
   for (const p of ['factory/progress.jsonl', 'factory/agents.jsonl', 'factory/planning.json']) {
-    try { writeFileSync(join(out, p), readFileSync(join(out, p), 'utf8').split(dir).join('.')); } catch { /* not there */ }
+    try { writeFileSync(join(out, p), readFileSync(join(out, p), 'utf8').split(realpathSync(dir)).join('.').split(dir).join('.')); } catch { /* not there */ }
   }
 };
 // Nothing of the machine a sample was made on belongs in it: the temporary folder is written as `as`, the OS user as "you".
@@ -249,5 +252,100 @@ if (want('pinned')) {
   win.close();
   writeWindows();
   scrubFiles(join(OUT, 'pinned'), dir, AS);
+}
+// 9. One project from the interview to a build, for the parts of the window that came with #118 to #123 and the plan's
+// downloads. The model is the scripted fake pi; the questions are asked with the harness's own ask_human tool and answered
+// as the window answers them. The two files "from outside" are served from a table in this script: nothing reaches the network.
+//   interview    the second question waits, with the interview's two buttons (#118)
+//   testcheck    two rounds on the same reference, the second under the required rate (#120, #121)
+//   approval     the plan with its downloads and the accepted rate, before it is approved
+//   limits       the approved plan, for the Limits form of the Pipeline tab (#123)
+//   model-error  the run stopped because the worker's model call failed (#119)
+//   review       after Try again: M1 is built, and its reviewer ended without a verdict (#122)
+if (want('calc')) {
+  const { tgzOf, fakeWeb } = await import(`${F}/test/helpers.ts`);
+  const { sha256 } = await import(`${F}/downloads.ts`);
+  const AS = '~/code/calc';
+  const IDEA_CALC = 'A calculator in the browser: add, subtract, and keep the result between 0 and 100.';
+  const BIG = 'https://registry.npmjs.org/big.js/-/big.js-6.2.1.tgz'; const FONT = 'https://fonts.example.com/digits/1.2.0/digits.woff2';
+  const big = 'export default function Big(n) { return Number(n); }\n'; const font = 'wOF2 a stand-in for a font file\n';
+  globalThis.fetch = fakeWeb({ [BIG]: tgzOf([{ name: 'package/package.json', body: '{}' }, { name: 'package/big.mjs', body: big }]), [FONT]: font }).fetch;
+  const downloads = [{ url: BIG, unpack: 'package/big.mjs', to: 'vendor/big.mjs' }, { url: FONT, to: 'assets/digits.woff2', sha256: sha256(Buffer.from(font)) }];
+  // The product, as the reference worker and later the workers write it: logic the fast test runs, one function it never
+  // calls, and window code only the slow test loads.
+  const CALC = 'export function add(a, b) { return a + b; }\nexport function sub(a, b) { return a - b; }\nexport function clamp(n) { if (n > 100) return 100; return n; }\nexport function percent(n) {\n  return n > 1 ? n / 100 : n;\n}\n';
+  const MAIN = 'export function show(n) { return String(n + 0); }\nexport function wide(n) { return n > 999; }\n';
+  const fast = (checks) => `// [R1] [R2] [R3]\nlet bad = 0; const ok = (name, c) => { console.log((c ? "PASS " : "FAIL ") + name); if (!c) bad++; };\ntry {\n  const { add, sub, clamp } = await import("../../src/calc.mjs");\n  ${checks}\n} catch (e) { ok("the product loads: " + e.message, false); }\nprocess.exit(bad ? 1 : 0);\n`;
+  // Round 1: the test only looks at the kind of the results. Round 2: it compares them, and still misses the edge of clamp.
+  const WEAK = fast('ok("R1 add", typeof add(1, 2) === "number"); ok("R2 sub", typeof sub(3, 1) === "number"); ok("R3 clamp keeps", clamp(5) === 5);');
+  const FAST = fast('ok("R1 add", add(1, 2) === 3); ok("R2 sub", sub(3, 1) === 2); ok("R3 clamp keeps", clamp(5) === 5);');
+  const SLOW = '// @slow [R3] the window\nconst { show } = await import("../../js/main.mjs").catch(() => ({ show: () => "" }));\nif (show(1) !== "1") { console.log("FAIL show"); process.exit(1); }\nconsole.log("PASS show");\n';
+  const dir = project({ 'factory/settings.json': JSON.stringify({ models: { worker: 'example/coder-small', reviewer: 'example/reviewer-large' } }, null, 1) + '\n' });
+  useFakeWorker([
+    { match: '^You are writing a reference implementation', write: { 'src/calc.mjs': CALC, 'js/main.mjs': MAIN }, text: 'DONE', tokens: 2400 },
+    { match: 'CANNOT-PASS', text: 'NONE' },
+    { match: '^Step M1/', times: 1, error: 'HTTP 503: the model server did not answer in 60 s\n  at request (provider.js:88)' },
+    { match: '^Step M1/', write: { 'src/calc.mjs': CALC }, text: 'DONE: wrote src/calc.mjs', tokens: 1900, sleepMs: 600 },
+    { match: '^Step M2/', write: { 'js/main.mjs': MAIN }, text: 'DONE: wrote js/main.mjs', tokens: 1500, sleepMs: 600 },
+    { match: '^You are the reviewer', times: 1, text: 'I read src/calc.mjs. It is short.', tokens: 300, sleepMs: 400 },
+    { match: '^You are the reviewer', text: 'VERDICT: no findings', tokens: 300, sleepMs: 400 },
+  ], dir);
+  const f = await loadHarness(); const win = await openWindow(f, dir); const c = win.ctx;
+  c.model = { provider: 'example', id: 'planner-large' };
+  const says = (text) => f.emit('message_end', { message: { role: 'assistant', content: [{ type: 'text', text }], stopReason: 'stop' } }, c);
+  await f.factory(`new --product ${IDEA_CALC}`, c);
+  // The interview: one question answered on its card, the second one waiting.
+  const ask = f.tools.get('ask_human');
+  const q1 = ask.execute('q1', { question: 'What happens when a result is over 100?', recommended: 'Show 100', options: [{ label: 'Show 100', description: 'The result stays in the range; nothing else is said' }, { label: 'Show an error', description: 'The display says "too large" until the next key' }] }, null, null, c);
+  await win.msg({ type: 'answer', id: 'q1', text: 'Show 100' }); await q1;
+  await says('Noted: a result over 100 is shown as **100**.');
+  const q2 = ask.execute('q2', { question: 'Which numbers can be typed?', recommended: 'Whole numbers only', options: [{ label: 'Whole numbers only', description: 'No decimal point key; the smallest product that meets the idea' }, { label: 'Decimals with two places', description: 'A decimal point key, and rounding rules to decide' }, { label: 'Decimals of any length', description: 'Needs a number library and rules for the display width' }] }, null, null, c);
+  keepWindow('calc', 'interview', [{ state: win.state() }], dir, AS);
+  await win.msg({ type: 'answer', id: 'q2', text: 'Whole numbers only' }); await q2;
+  write(dir, { 'factory/draft/DECISIONS.md': '## Decisions\n1. Plain JavaScript modules, no framework.\n2. A result over 100 is shown as 100.\n3. Whole numbers only.\n## Out of scope\nDivision.\n## Anti-goals\nNo history of results.\n## Open questions\nNone\n' });
+  await f.factory('next', c);
+  write(dir, { 'factory/CONTRACT.md': CONTRACT.replace('# Contract', '# Contract: calculator'), 'factory/draft/downloads.json': JSON.stringify(downloads, null, 2) + '\n' });
+  await f.factory('next', c);
+  write(dir, { 'factory/acceptance/m1-calc.test.mjs': WEAK, 'factory/acceptance/m2-window.test.mjs': SLOW });
+  await f.factory('next', c);
+  // The test check: round 1 builds the reference, round 2 runs the sharper test on the same one.
+  await win.msg({ type: 'testcheck' });
+  write(dir, { 'factory/acceptance/m1-calc.test.mjs': FAST });
+  await win.msg({ type: 'testcheck' });
+  keepWindow('calc', 'testcheck', [{ state: win.state() }], dir, AS);
+  await win.msg({ type: 'testcheck-accept', note: 'The edge at 100 is checked by hand in the try-out.' });
+  // The plan: the harness has put the declared downloads into it; the scripted model writes the rest.
+  const gate = (n) => `node factory/acceptance/${n}.test.mjs`;
+  const plan = {
+    name: 'Calculator', contract: 'factory/CONTRACT.md',
+    approved: ['factory/CONTRACT.md', 'factory/plan.json', 'factory/acceptance/**', 'tools/**'], locked: ['factory/**', 'tools/**'],
+    maxAttempts: 2, parallel: 1, budget: { minutes: 15, tokens: 30000, turns: 40, maxOverruns: 2 }, cap: { runTokens: 300000 }, ...starter(), tryout: { kind: 'none' },
+    pipeline: [{ id: 'lint', title: 'Lint', kind: 'command', run: 'node --check src/*.mjs', blocking: true }, { id: 'review', title: 'Review', kind: 'agent', prompt: 'review.md', blocking: true }],
+    downloads,
+    milestones: [{ id: 'M1', goal: 'Add, subtract and clamp', gate: gate('m1-calc'), steps: [{ id: 'calc', goal: 'Write the three functions', files: ['src/calc.mjs'] }] },
+      { id: 'M2', goal: 'Show a result in the window', gate: gate('m2-window'), needs: ['M1'], steps: [{ id: 'main', goal: 'Write the display code', files: ['js/main.mjs'] }] }],
+    humanGates: ['a result over 100 shows 100'],
+  };
+  write(dir, { 'factory/plan.json': JSON.stringify(plan, null, 2) + '\n', 'tools/lint.mjs': 'process.exit(0);\n' });
+  await f.factory('next', c);
+  console.log('calc, planning:', f.notes.at(-1)?.text.split('\n')[0]);
+  await win.msg({ type: 'approval' });
+  keepWindow('calc', 'approval', [{ state: win.state() }, { approval: win.pushed().findLast((m) => m.approval).approval }], dir, AS);
+  await win.msg({ type: 'approve' });
+  keepWindow('calc', 'limits', [{ state: win.state() }], dir, AS);
+  // The run: the files are fetched, then the model of M1's worker does not answer.
+  await win.msg({ type: 'run' });
+  console.log('calc, run:', f.notes.at(-1)?.text.split('\n')[0]);
+  keepWindow('calc', 'model-error', [{ state: win.state() }], dir, AS);
+  // Try again: M1 is built, and its reviewer says something that is no verdict.
+  await win.msg({ type: 'model-retry' });
+  console.log('calc, again:', f.notes.at(-1)?.text.split('\n')[0]);
+  const review = [{ state: win.state() }];
+  for (const [milestone, stage] of [['M1', 'build'], ['M1', 'gate'], ['M1', 'lint'], ['M1', 'review']]) { await win.msg({ type: 'evidence', milestone, stage }); review.push({ evidence: win.pushed().at(-1).evidence }); }
+  keepWindow('calc', 'review', review, dir, AS);
+  win.close();
+  keep(dir, 'calc', ['factory', 'src', 'assets', 'vendor']);
+  writeWindows();
+  scrubFiles(join(OUT, 'calc'), dir, AS);
 }
 process.exit(0);

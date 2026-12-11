@@ -7,6 +7,9 @@ import { readFileSync, writeFileSync, readdirSync, existsSync, mkdirSync } from 
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const F = join(dirname(fileURLToPath(import.meta.url)), '..');
+// Never the machine's own metrics store or settings folder (~/.pi-factory): both are temporary folders here.
+{ const { mkdtempSync } = await import('node:fs'); const { tmpdir } = await import('node:os');
+  process.env.PI_FACTORY_DB ||= join(mkdtempSync(join(tmpdir(), 'pf-db-')), 'metrics.db'); process.env.PI_FACTORY_HOME ||= mkdtempSync(join(tmpdir(), 'pf-home-')); }
 const ui = await import(`${F}/ui.ts`), pl = await import(`${F}/planning.ts`), B = await import(`${F}/build.ts`), M = await import(`${F}/metrics.ts`), T = await import(`${F}/tryout.ts`), db = await import(`${F}/db.ts`);
 const FL = await import(`${F}/flow.ts`), FV = await import(`${F}/flowview.ts`);
 // The Flow list of the Start tab (#111), as index.ts builds it for a folder.

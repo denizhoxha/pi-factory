@@ -8,6 +8,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const F = join(dirname(fileURLToPath(import.meta.url)), '..');
+// Never the machine's own metrics store or settings folder (~/.pi-factory): both are temporary folders here.
+{ const { mkdtempSync } = await import('node:fs'); const { tmpdir } = await import('node:os');
+  process.env.PI_FACTORY_DB ||= join(mkdtempSync(join(tmpdir(), 'pf-db-')), 'metrics.db'); process.env.PI_FACTORY_HOME ||= mkdtempSync(join(tmpdir(), 'pf-home-')); }
 const ui = await import(`${F}/ui.ts`), pl = await import(`${F}/planning.ts`), B = await import(`${F}/build.ts`);
 const FL = await import(`${F}/flow.ts`), FV = await import(`${F}/flowview.ts`);
 const [out, png] = [process.argv[2], process.argv.includes('--png')]; mkdirSync(out, { recursive: true });
@@ -106,6 +109,27 @@ sent('31-signoff-approval', 'signoff', 'approval', "tab = 'approval';");
 sent('32-metrics-models', 'signoff', 'metrics', "cache.mScope = 'project'; tab = 'metrics';");
 // 33. The pinned adapt card with the publish box (#110): the repository typed in, and the rehearsal the harness answered with.
 sent('33-adapt-publish', 'pinned', 'publish', `cache.pubTarget = ${safe('github.com/acme/factory-packs')}; tab = 'start';`);
+// 34 to 42. One project from the interview to a build (scripts/sample-flow/calc), at six moments the harness sent the window.
+// A part further down a tab is scrolled to after the first render, as 05b does: `into(test)` brings the first element that
+// passes the test to the bottom edge of what scrolls it.
+const into = (sel, starts) => `setTimeout(() => { const e = [...document.querySelectorAll(${safe(sel)})].find((x) => x.offsetParent && x.textContent.trim().startsWith(${safe(starts)})); if (e) e.scrollIntoView({ block: 'end' }); }, 0);`;
+// 34. The interview (#118): the second question on its card, and the two buttons of the panel on the left.
+sent('34-interview-buttons', 'calc', 'interview', "tab = 'chat';");
+// 35, 36. The Test check tab (#120) after two rounds on the same reference: the verdict with its buttons and the two kinds
+// of surviving bug; then, scrolled to its end, this round in numbers and the rounds with the reference each one used.
+sent('35-testcheck-kinds', 'calc', 'testcheck', "tab = 'testcheck';");
+sent('36-testcheck-rounds', 'calc', 'testcheck', `tab = 'testcheck'; ${into('table.mt', 'Round')}`);
+// 37. The same moment with "Accept 75% and go on" clicked (#121): the confirmation, with a note typed in.
+sent('37-testcheck-accept', 'calc', 'testcheck', `cache.acceptAsk = true; cache.acceptNote = ${safe('The edge at 100 is checked by hand in the try-out.')}; tab = 'testcheck';`);
+// 38, 39. The Approval tab: the accepted rate above the button; then, scrolled, the plan's downloads under "How it will be built".
+sent('38-approval-accepted', 'calc', 'approval', "tab = 'approval';");
+sent('39-approval-downloads', 'calc', 'approval', `tab = 'approval'; ${into('.bcard', 'Downloads')}`);
+// 40. The Pipeline tab of the approved plan, scrolled to the Limits form (#123).
+sent('40-limits', 'calc', 'limits', "tab = 'pipeline';", 'limitsCard');
+// 41. Chat after a worker's model call failed (#119): the line where the answer would be, with Try again.
+sent('41-model-error', 'calc', 'model-error', "tab = 'chat';");
+// 42. Build after Try again (#122): M1 is built and its gate is green, and the review did not run to a verdict.
+sent('42-review-not-run', 'calc', 'review', "cache.bm = 'M1'; cache.bmUser = true; cache.bs = 'g:review'; cache.bsUser = true; tab = 'build';");
 console.log('pages written to', out);
 if (png) { const { capture, onlyFrom } = await import('./capture.mjs'); await capture(pages, onlyFrom(process.argv)); }
 process.exit(0);

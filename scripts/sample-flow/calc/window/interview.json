@@ -1,0 +1,576 @@
+[
+ {
+  "state": {
+   "tryout": null,
+   "name": "pf-test-DEZk14",
+   "root": "~/code/calc",
+   "approvals": {
+    "ok": false,
+    "problems": [
+     "no plan yet"
+    ]
+   },
+   "running": false,
+   "scanning": false,
+   "elsewhere": false,
+   "currentId": "",
+   "budget": null,
+   "maxAttempts": 0,
+   "humanGates": [],
+   "features": {
+    "lint": 0,
+    "rules": 0,
+    "commands": [],
+    "allowed": "reading and searching (ls, cat, head, tail, grep, rg, find, sed, awk, diff, wc, sort, jq); files inside the project (mkdir, touch, cp, mv, rm); git status, diff, log, show; npm test, npm run",
+    "refused": []
+   },
+   "milestones": [],
+   "snapshots": [],
+   "events": [
+    {
+     "at": "2026-12-11T11:39:17.195Z",
+     "event": "planning",
+     "text": ""
+    },
+    {
+     "at": "2026-12-11T11:39:17.198Z",
+     "event": "answer",
+     "text": ""
+    }
+   ],
+   "at": "2026-12-11T11:39:17.201Z",
+   "hasPlan": false,
+   "planning": {
+    "active": true,
+    "idea": "A calculator in the browser: add, subtract, and keep the result between 0 and 100.",
+    "mode": "new",
+    "flow": "standard@1.0.0",
+    "stage": "interview",
+    "problems": [
+     "the interview has not finished yet"
+    ],
+    "answers": 1
+   },
+   "tcStamp": null,
+   "tcRuns": [],
+   "tcSettings": {
+    "required": 80,
+    "acceptFloor": 30,
+    "slowBugs": 6,
+    "faults": []
+   },
+   "revision": 0,
+   "ideaDraft": "",
+   "gateWatch": null,
+   "triage": null,
+   "light": null,
+   "build": null,
+   "modelError": null,
+   "flowView": {
+    "chain": [
+     "standard@1.0.0"
+    ],
+    "changes": [],
+    "stages": [
+     {
+      "id": "interview",
+      "title": "Interview",
+      "kind": "ask",
+      "produces": "factory/draft/DECISIONS.md",
+      "prompt": "1-interview.md",
+      "run": "",
+      "from": "",
+      "promptFrom": "built-in",
+      "skills": [],
+      "checks": [
+       {
+        "label": "DECISIONS.md has decisions, out of scope, anti-goals and no open questions",
+        "engine": true,
+        "from": ""
+       }
+      ],
+      "beforeAccept": []
+     },
+     {
+      "id": "contract",
+      "title": "Contract",
+      "kind": "ask",
+      "produces": "factory/CONTRACT.md",
+      "prompt": "2-contract.md",
+      "run": "",
+      "from": "",
+      "promptFrom": "built-in",
+      "skills": [],
+      "checks": [
+       {
+        "label": "CONTRACT.md exists",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "CONTRACT.md has Problem, Solution, Requirements, Seams, Decisions and Out of scope",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "At least 3 requirements, numbered R1, R2, … without gaps, and no number used twice",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "No TBD, TODO, etc. or as needed in CONTRACT.md",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "Every requirement has a concrete example (input → output)",
+        "engine": true,
+        "from": ""
+       }
+      ],
+      "beforeAccept": []
+     },
+     {
+      "id": "tests",
+      "title": "Acceptance tests",
+      "kind": "ask",
+      "produces": "factory/acceptance/",
+      "prompt": "3-tests.md",
+      "run": "",
+      "from": "",
+      "promptFrom": "built-in",
+      "skills": [],
+      "checks": [
+       {
+        "label": "There are acceptance tests",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "Every requirement has a test that names it ([R1])",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "Every test file is valid and fails while nothing is built",
+        "engine": true,
+        "from": ""
+       }
+      ],
+      "beforeAccept": []
+     },
+     {
+      "id": "testcheck",
+      "title": "Test the tests",
+      "kind": "agent",
+      "produces": "",
+      "prompt": "",
+      "run": "",
+      "from": "",
+      "promptFrom": "",
+      "skills": [],
+      "checks": [],
+      "beforeAccept": []
+     },
+     {
+      "id": "plan",
+      "title": "Plan",
+      "kind": "ask",
+      "produces": "factory/plan.json",
+      "prompt": "5-plan.md",
+      "run": "",
+      "from": "",
+      "promptFrom": "built-in",
+      "skills": [],
+      "checks": [
+       {
+        "label": "The plan's bundles exist and are copied into tools/bundle/",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "plan.json is valid: milestones, gates, steps, files, pipeline, capabilities, downloads",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "Every bundle from outside pi-factory passes its own examples",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "plan.json says how a person tries the result",
+        "engine": true,
+        "from": ""
+       }
+      ],
+      "beforeAccept": []
+     },
+     {
+      "id": "approve",
+      "title": "Approve",
+      "kind": "human",
+      "produces": "",
+      "prompt": "",
+      "run": "",
+      "from": "",
+      "promptFrom": "",
+      "skills": [],
+      "checks": [],
+      "beforeAccept": []
+     }
+    ],
+    "beforeCommit": [],
+    "on": [],
+    "pipeline": [],
+    "signoffs": []
+   },
+   "flowRefused": null,
+   "adapt": null,
+   "adapting": false,
+   "adaptSince": 0,
+   "adaptSessions": [],
+   "signoffs": {
+    "due": [],
+    "given": []
+   },
+   "flowPick": null,
+   "pipelineEditable": true,
+   "stageTemplates": [
+    {
+     "id": "review",
+     "title": "Review",
+     "kind": "agent",
+     "prompt": "review.md",
+     "blocking": true
+    },
+    {
+     "id": "e2e",
+     "title": "End to end",
+     "kind": "command",
+     "run": "node tools/e2e.mjs {milestone}",
+     "blocking": true,
+     "missing": "tools/e2e.mjs"
+    },
+    {
+     "id": "security",
+     "title": "Security",
+     "kind": "agent",
+     "prompt": "security.md",
+     "blocking": false
+    }
+   ],
+   "pipeline": [],
+   "agents": [],
+   "changed": [],
+   "tests": [],
+   "product": [],
+   "exists": {
+    "factory/draft/DECISIONS.md": false,
+    "factory/CONTRACT.md": false,
+    "factory/plan.json": false,
+    "factory/IMPROVEMENTS.md": false,
+    "factory/DISCOVERY.md": false,
+    "factory/tests.json": false,
+    "factory/CHANGE.md": false
+   },
+   "session": {
+    "id": "main-session",
+    "file": "~/code/calc/.main-session.jsonl"
+   },
+   "sessions": [
+    {
+     "at": "2026-12-11T11:39:17.195Z",
+     "id": "main-session",
+     "file": "~/code/calc/.main-session.jsonl",
+     "reason": "planning",
+     "model": "example/planner-large",
+     "stage": "interview"
+    }
+   ],
+   "question": {
+    "id": "q2",
+    "question": "Which numbers can be typed?",
+    "options": [
+     {
+      "label": "Whole numbers only",
+      "description": "No decimal point key; the smallest product that meets the idea"
+     },
+     {
+      "label": "Decimals with two places",
+      "description": "A decimal point key, and rounding rules to decide"
+     },
+     {
+      "label": "Decimals of any length",
+      "description": "Needs a number library and rules for the display width"
+     }
+    ],
+    "recommended": "Whole numbers only"
+   },
+   "flow": null,
+   "bundles": [],
+   "stages": [
+    {
+     "id": "interview",
+     "title": "Interview",
+     "prompt": "1-interview.md"
+    },
+    {
+     "id": "contract",
+     "title": "Contract",
+     "prompt": "2-contract.md"
+    },
+    {
+     "id": "tests",
+     "title": "Acceptance tests",
+     "prompt": "3-tests.md"
+    },
+    {
+     "id": "testcheck",
+     "title": "Test the tests",
+     "prompt": ""
+    },
+    {
+     "id": "plan",
+     "title": "Plan",
+     "prompt": "5-plan.md"
+    },
+    {
+     "id": "approve",
+     "title": "Approve",
+     "prompt": ""
+    }
+   ],
+   "flowRef": "standard@1.0.0",
+   "mode": "new",
+   "repo": {
+    "git": false,
+    "top": false,
+    "commits": false,
+    "existing": false,
+    "branch": "",
+    "tracked": 0,
+    "dirty": [],
+    "reason": "not a git repository"
+   },
+   "chat": [
+    {
+     "role": "question",
+     "text": "What happens when a result is over 100?",
+     "at": "2026-12-11T11:39:17.196Z"
+    },
+    {
+     "role": "user",
+     "text": "Show 100",
+     "at": "2026-12-11T11:39:17.198Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Noted: a result over 100 is shown as **100**.",
+     "at": "2026-12-11T11:39:17.200Z"
+    },
+    {
+     "role": "question",
+     "text": "Which numbers can be typed?",
+     "at": "2026-12-11T11:39:17.200Z"
+    }
+   ],
+   "working": false,
+   "awaiting": "",
+   "approaches": [],
+   "spent": {
+    "runTokens": 0,
+    "cap": 0,
+    "msTokens": 0,
+    "msCap": 0
+   },
+   "commands": [],
+   "docs": {
+    "stages": [
+     {
+      "id": "interview",
+      "n": 1,
+      "title": "Interview",
+      "kind": "ask",
+      "from": "",
+      "status": "now",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [
+       {
+        "path": "factory/draft/DECISIONS.md",
+        "name": "Decisions",
+        "locked": false,
+        "since": "",
+        "state": "missing"
+       }
+      ],
+      "checks": [
+       {
+        "label": "DECISIONS.md has decisions, out of scope, anti-goals and no open questions",
+        "engine": true,
+        "from": "",
+        "pass": null
+       }
+      ]
+     },
+     {
+      "id": "contract",
+      "n": 2,
+      "title": "Contract",
+      "kind": "ask",
+      "from": "",
+      "status": "todo",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [
+       {
+        "path": "factory/CONTRACT.md",
+        "name": "Contract",
+        "locked": false,
+        "since": "",
+        "state": "missing"
+       }
+      ],
+      "checks": [
+       {
+        "label": "CONTRACT.md exists",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "CONTRACT.md has Problem, Solution, Requirements, Seams, Decisions and Out of scope",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "At least 3 requirements, numbered R1, R2, … without gaps, and no number used twice",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "No TBD, TODO, etc. or as needed in CONTRACT.md",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "Every requirement has a concrete example (input → output)",
+        "engine": true,
+        "from": "",
+        "pass": null
+       }
+      ]
+     },
+     {
+      "id": "tests",
+      "n": 3,
+      "title": "Acceptance tests",
+      "kind": "ask",
+      "from": "",
+      "status": "todo",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [],
+      "checks": [
+       {
+        "label": "There are acceptance tests",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "Every requirement has a test that names it ([R1])",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "Every test file is valid and fails while nothing is built",
+        "engine": true,
+        "from": "",
+        "pass": null
+       }
+      ]
+     },
+     {
+      "id": "testcheck",
+      "n": 4,
+      "title": "Test the tests",
+      "kind": "agent",
+      "from": "",
+      "status": "todo",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [],
+      "checks": []
+     },
+     {
+      "id": "plan",
+      "n": 5,
+      "title": "Plan",
+      "kind": "ask",
+      "from": "",
+      "status": "todo",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [
+       {
+        "path": "factory/plan.json",
+        "name": "Plan",
+        "locked": false,
+        "since": "",
+        "state": "missing"
+       }
+      ],
+      "checks": [
+       {
+        "label": "The plan's bundles exist and are copied into tools/bundle/",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "plan.json is valid: milestones, gates, steps, files, pipeline, capabilities, downloads",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "Every bundle from outside pi-factory passes its own examples",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "plan.json says how a person tries the result",
+        "engine": true,
+        "from": "",
+        "pass": null
+       }
+      ]
+     },
+     {
+      "id": "approve",
+      "n": 6,
+      "title": "Approve",
+      "kind": "human",
+      "from": "",
+      "status": "todo",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [],
+      "checks": []
+     }
+    ],
+    "open": "",
+    "changed": [],
+    "code": [],
+    "pinned": []
+   }
+  }
+ }
+]
