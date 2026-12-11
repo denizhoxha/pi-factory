@@ -16,7 +16,7 @@ import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { APPROVED_COPY, SNAPSHOTS, approvalView, buildHtml, buildState, docsFor, projectStageDocs, readDoc, runAlive, snapshot, snapshotNames } from "./ui.ts";
-import { CHECKS, PLANNING, STAGES, type StageId, packPrompt, promptPath, checkLight, checkStage, deriveWaves, nextRequirement, flowPreview, isSlow, listMutants, clearStaleChecks, acceptRefusal, acceptedLine, reachedLines, testcheckSettings, unreachedCode, type Mutant, type SlowPass, type TestcheckAccepted, type V8Report, promptList, PROMPTS, reviewRounds, TOOLS, sourceFiles, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinks } from "./planning.ts";
+import { CHECKS, PLANNING, STAGES, type StageId, packPrompt, promptPath, checkLight, checkStage, deriveWaves, nextRequirement, flowPreview, isSlow, listMutants, clearStaleChecks, acceptRefusal, acceptedLine, reachedLines, testcheckSettings, unreachedCode, type Mutant, type SlowPass, type TestcheckAccepted, type V8Report, promptList, PROMPTS, reviewRounds, TOOLS, sourceFiles, htmlFiles, noPlantWhy, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinks } from "./planning.ts";
 import { mkdtempSync, renameSync } from "node:fs";
 import { DOWNLOADS, DOWNLOAD_LOCK, declaredDownloads, downloadFaults, downloadsOf, draftFaults, fetchDownloads, mergeDraft, readRecords, writeRecords } from "./downloads.ts";
 import { analyze, figuresOnly, signalsText } from "./metrics.ts";
@@ -1545,10 +1545,12 @@ export default async function (pi: any) {
     // The reference stays for the next round when it passed every test in the round that built it; the builder never sees it.
     if (!kept && (res.failing.length || !meta)) dropReference(); else if (!kept) writeFileSync(join(refHome(), "meta.json"), JSON.stringify(meta));
     res.rate = res.mutants ? Math.round((100 * res.killed) / res.mutants) : 0;
+    // Nothing could be planted (#126): say why, from what the reference is made of. The same check again would say the same.
+    if (!res.failing.length && !res.mutants) res.noPlant = noPlantWhy({ own: sourceFiles(tmp).filter((f) => !given.includes(f)).length, html: htmlFiles(tmp), fetched: given });
     res.ok = !res.failing.length && res.mutants > 0 && res.rate >= cfg.required; res.at = Date.now();
     checking--; planning.testcheck = res;
     log("testcheck", { ok: res.ok, rate: res.rate, mutants: res.mutants, failing: res.failing.length, tokensOut: res.tokensOut, round, required: cfg.required, reference: kept ? "same" : "new", refRound: res.reference.round,
-      ...(res.slow ? { slow: { mutants: res.slow.mutants, killed: res.slow.killed, note: res.slow.note } } : {}), ...(res.unreached ? { unreached: res.unreached.length } : {}) });
+      ...(res.slow ? { slow: { mutants: res.slow.mutants, killed: res.slow.killed, note: res.slow.note } } : {}), ...(res.unreached ? { unreached: res.unreached.length } : {}), ...(res.noPlant ? { noPlant: res.noPlant } : {}) });
     await refreshProblems();
     const note = testcheckNote(planning?.mode || "new", null, res); ctx.ui.notify(note.text, note.level);
   }

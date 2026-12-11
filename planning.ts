@@ -131,13 +131,26 @@ export function stageHint(st: { id: string; title: string; kind: string; prompt?
 }
 /** A test check result as the notes read it: the fast round, the slow pass (#120) and an acceptance (#121). */
 export type TestcheckResult = { ok?: boolean; rate?: number; mutants?: number; killed?: number; failing?: string[]; survivors?: string[]; skipped?: string[]; interrupted?: boolean; state?: string;
-  required?: number; acceptFloor?: number; reach?: "coverage" | "all"; unreached?: Unreached[]; slow?: SlowPass; reference?: { kept: boolean; round: number }; accepted?: unknown };
+  required?: number; acceptFloor?: number; reach?: "coverage" | "all"; unreached?: Unreached[]; slow?: SlowPass; reference?: { kept: boolean; round: number }; accepted?: unknown;
+  /** Set when every test passed on the reference and no bug could be planted (#126): why, in one sentence. */ noPlant?: string };
 export type SlowPass = { tests: number; mutants: number; killed: number; survivors: string[]; note?: string };
 /** The slow pass in one line: "slow tests: caught 4 of 6 …", or why it did not run. */
 export const slowLine = (slow: SlowPass) => slow.note && !slow.mutants ? `slow tests: ${slow.note}`
   : `slow tests: caught ${slow.killed} of ${slow.mutants} bugs planted in code the fast tests do not run${slow.note ? ` (${slow.note})` : ""}`;
 /** One line per file the fast tests do not fully run: "js/main.js: 212 of 240 code lines". */
 export const unreachedLines = (rows: Unreached[]) => rows.map((u) => `${u.file}: ${u.missed === u.lines ? `none of its ${u.lines} code lines` : `${u.missed} of ${u.lines} code lines`}`);
+/** What the reference is made of when no bug could be planted in it (#126): its own script files, its HTML, and the files the harness fetched. */
+export type NoPlant = { own: number; html: string[]; fetched: string[] };
+/** Why the check could plant no bug, in one sentence. The window and the terminal say the same one. */
+export function noPlantWhy(n: NoPlant): string {
+  const some = (xs: string[]) => xs.slice(0, 4).join(", ") + (xs.length > 4 ? ` and ${xs.length - 4} more` : "");
+  if (n.own) return `The fast tests run no line that the check could change in the reference's ${n.own} script file${n.own === 1 ? "" : "s"}.`;
+  const where = [n.html.length ? `in HTML (${some(n.html)}), which the check does not change` : "", n.fetched.length ? `in fetched files (${some(n.fetched)}), which are other people's code and are left out` : ""].filter(Boolean);
+  return `The reference has no .js file of its own${where.length ? `: its code is ${where.join(", and ")}` : ", and bugs are planted only in .js and .mjs files"}.`;
+}
+/** What a person can do when no bug could be planted. Running the same check again is not one of them: it gives the same result. */
+export const NO_PLANT_CHOICES = ["ask pi to move the behaviour into a .js file that the fast tests run (the contract and the tests say so), so that the check has something to test",
+  "build a new reference, which another worker may write with such a file", "skip this check, which is recorded and shown with the approval"] as const;
 /** The result of a test check, said to the human (#32): the window shows it, a terminal-only pi would not learn it otherwise. */
 export function testcheckNote(mode: string, quick: { findings?: string[]; state?: string } | null | undefined, full?: TestcheckResult): { text: string; level: "info" | "warning" } {
   if (mode === "change" || !full) {
@@ -148,11 +161,14 @@ export function testcheckNote(mode: string, quick: { findings?: string[]; state?
   if (full.interrupted) return { text: "factory: the test check was interrupted: pi ended while it ran. Run /factory testcheck again.", level: "warning" };
   const need = full.required ?? TESTCHECK_DEFAULTS.required;
   // What the required rate does not cover is said apart from it (#120): the slow pass, and the code no fast test runs.
-  const left = (full.skipped?.length ? `\nNot read for bugs to plant:\n- ${full.skipped.join("\n- ")}` : "")
+  const notRead = full.skipped?.length ? `\nNot read for bugs to plant:\n- ${full.skipped.join("\n- ")}` : "";
+  const left = notRead
     + (full.reference?.kept ? `\nSame reference as round ${full.reference.round}: the same bugs were planted, so the rate compares with that round.` : "")
     + (full.reach === "all" ? "\nNode's coverage saw no product file run by the fast tests, so bugs were planted in every file." : "")
     + (full.slow ? `\nNot counted in the rate: ${slowLine(full.slow)}.` : "")
     + (full.unreached?.length ? `\nNot checked by planted bugs: reached only by slow tests or by no test:\n- ${unreachedLines(full.unreached).join("\n- ")}` : "");
+  if (full.noPlant && !full.failing?.length) return { level: "warning", text: `factory: the test check could plant no bug, so it says nothing about the tests. Every fast test passes on the reference. ${full.noPlant} `
+    + `Running the same check again gives the same result. Your choices:\n- ${NO_PLANT_CHOICES[0]}; then /factory testcheck\n- ${NO_PLANT_CHOICES[1]}: /factory testcheck new\n- ${NO_PLANT_CHOICES[2]}: /factory next skip${notRead}` };
   if (full.ok) return { text: `factory: the test check passed: the reference passes every test, and the tests caught ${full.rate}% of ${full.mutants} mutants. Continue with /factory next.${left}`, level: "info" };
   const why = [...(full.failing || []).map((f) => `the reference fails ${f}`), ...(full.survivors || []).slice(0, 5).map((s) => `a mutant survived: ${s}`)];
   const accept = acceptRefusal(full, full.acceptFloor ?? TESTCHECK_DEFAULTS.acceptFloor) ? "" : ` accept ${full.rate}% with /factory testcheck accept [note],`;
@@ -519,6 +535,13 @@ export const sourceFiles = (dir: string, sub = ""): string[] =>
     const p = sub ? `${sub}/${e.name}` : e.name;
     if (e.isDirectory()) return NOT_SOURCE.test(e.name) ? [] : sourceFiles(dir, p);
     return e.isFile() && /\.(m?js)$/.test(e.name) && !/\.(test|spec|min)\./.test(e.name) ? [p] : [];
+  }).sort();
+/** The product's HTML files, found as sourceFiles finds its scripts: the check plants no bug in them (#126). */
+export const htmlFiles = (dir: string, sub = ""): string[] =>
+  readdirSync(join(dir, sub), { withFileTypes: true }).flatMap((e) => {
+    const p = sub ? `${sub}/${e.name}` : e.name;
+    if (e.isDirectory()) return NOT_SOURCE.test(e.name) ? [] : htmlFiles(dir, p);
+    return e.isFile() && /\.html?$/.test(e.name) ? [p] : [];
   }).sort();
 
 // ---------- flow: code derives the order from what each step writes and needs ----------
