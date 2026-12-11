@@ -6,7 +6,7 @@ import { join, relative, resolve } from "node:path";
 import { CONTRACT, fakeExec, project, read, write } from "../helpers.ts";
 import {
   CHANGE, DISCOVERY, TESTS, ignoredFolders, suiteFiles, baselineFaults, changeContractFaults, changePlanFaults, changeStarter, changeSummary, changeTestFiles, checkChangeTests, checkDiscovery,
-  discoveryBlock, discoveryCommands, escapeRe, inspectRepo, keepIds, matchesPattern, porcelainPaths, projectMode, readTests, repoSummary, runTest, section, strangers,
+  discoveryBlock, discoveryCommands, escapeRe, maskedExit, inspectRepo, keepIds, matchesPattern, porcelainPaths, projectMode, readTests, repoSummary, runTest, section, strangers,
 } from "../../brownfield.ts";
 
 /** A real shell, as the harness gives one. */
@@ -88,6 +88,26 @@ describe("Discovery", () => {
       'DISCOVERY.md "## Commands" has no "lint:" line (write `the command`, or none)',
       "DISCOVERY.md names no test command. A change needs the existing suite as its baseline: find how the tests run, or ask the human"]);
   });
+  test("#129 maskedExit: a command whose exit code is hidden can never fail", () => {
+    const masked: [string, string][] = [
+      ['for f in factory/acceptance/*.test.mjs; do node "$f" || true; done', "|| true"], ["npm test || true", "|| true"], ["npm test || :", "|| :"], ["npm test ||true", "||true"],
+      ["npm test || exit 0", "|| exit 0"], ["(npm test || true) && npm run lint", "|| true"], ["npm test || echo failed", "|| echo failed"], ["npm test || printf 'no\\n'", "|| printf 'no\\n'"],
+      ["npm test; true", "; true"], ["npm test; :", "; :"], ["npm test ; exit 0", "; exit 0"], ["npm test; echo done", "; echo done"], ["npm test\necho done\n", "; echo done"],
+      ['for f in t/*.mjs; do node "$f"; echo ran "$f"; done', '; echo ran "$f"'], ["{ npm test; echo ok; }", "; echo ok"], ["if [ -d t ]; then npm test; true; fi;", "; true"]];
+    for (const [cmd, mask] of masked) assert.equal(maskedExit(cmd), mask, cmd);
+    for (const cmd of ["npm test", "echo ok", "echo boom; exit 3", 'for f in t/*.mjs; do node "$f" || exit 1; done', "npm run build && echo built", "npm test || { echo failed; exit 1; }", "echo start; npm test",
+      'for f in a b; do echo "$f"; done; npm test', "npm test || exit 1", "node --test --test-name-pattern 'a|b'", "make true", "npm run build; npm test", ""]) assert.equal(maskedExit(cmd), "", cmd);
+  });
+  test("#129 a command that can never fail is refused before anything runs, with what to write instead", async () => {
+    const loop = 'for f in t/*.test.mjs; do node "$f" || true; done';
+    const dir = project({ [DISCOVERY]: DISC(`- install: \`npm ci; echo installed\`\n- build: none\n- test: \`${loop}\`\n- lint: \`npx eslint . || true\``) });
+    const calls: string[] = [];
+    assert.deepEqual(await checkDiscovery(dir, fakeExec({}, calls)), [
+      "The install command `npm ci; echo installed` can never fail: `; echo installed` hides its exit code, so a red result would look green. Write it so that it exits with the result of what it runs (in a loop over files: `… || exit 1`), or ask the human how the project runs it",
+      `The test command \`${loop}\` can never fail: \`|| true\` hides its exit code, so a red result would look green. Write it so that it exits with the result of what it runs (in a loop over files: \`… || exit 1\`), or ask the human how the project runs it`]);
+    assert.deepEqual(calls, [], "nothing was run, and no result was recorded");
+    assert.equal(existsSync(join(dir, "factory/discovery.json")), false);
+  });
   test("the harness runs install, build and test, records them, and reuses the result while the commands stay", async () => {
     const dir = project({ [DISCOVERY]: DISC("- install: `echo installed`\n- build: none\n- test: `echo ok`\n- lint: none") });
     const calls: string[] = []; let t = 1000; const clock = () => (t += 5);
@@ -164,6 +184,11 @@ describe("the plan of a change", () => {
       '"approved" must cover the test file k.mjs', '"locked" must cover the test file k.mjs, so the build cannot change it',
       'plan.json needs "baseline": { "run": "<the existing suite, or the part of it that runs after every milestone>" }']);
     assert.match(changePlanFaults(good({ baseline: { run: " " } }), project({})).join(), /needs "baseline"/);
+    // #129: a baseline that cannot fail guards nothing.
+    assert.deepEqual(changePlanFaults(good({ baseline: { run: "npm test || true", full: "npm run all; echo done" } }), project({})).filter((x) => /baseline/.test(x)), [
+      '"baseline.run" `npm test || true` can never fail: `|| true` hides its exit code, so a red result would look green. Write it so that it exits with the result of what it runs (in a loop over files: `… || exit 1`), or ask the human how the project runs it',
+      '"baseline.full" `npm run all; echo done` can never fail: `; echo done` hides its exit code, so a red result would look green. Write it so that it exits with the result of what it runs (in a loop over files: `… || exit 1`), or ask the human how the project runs it']);
+    assert.deepEqual(changePlanFaults(good({ baseline: { run: 'for f in a b; do node "$f" || exit 1; done' } }), project({})).filter((x) => /baseline/.test(x)), []);
     assert.match(changePlanFaults(good({ baseline: 3 }), project({})).join(), /needs "baseline"/);
     assert.deepEqual(changePlanFaults(good({ baseline: { run: "x", full: 1 } }), project({})), ['"baseline.full" must be a command (the whole suite, run once before delivery)']);
     assert.deepEqual(changePlanFaults(good({ baseline: { run: "x", full: "y" } }), project({})), []);

@@ -109,6 +109,22 @@ export function discoveryCommands(md: string): Partial<Commands> {
   }
   return out;
 }
+/**
+ * A command whose exit code is masked can never fail (#129): `node "$f" || true` in a loop, `npm test; echo done`. As a test
+ * command it makes the baseline green whatever the suite does. Returns the part that hides the exit code, or "".
+ * Two shapes: `|| <something that always succeeds>` anywhere, and such a command as the last one (of the line, or of the
+ * loop or group the line ends with), after `;` or a line break. `|| exit 1` and `&& echo ok` hide nothing.
+ */
+export function maskedExit(cmd: string): string {
+  const ALWAYS = String.raw`(?:true|:|exit\s+0|(?:echo|printf)\b[^;&|\n]*)`; const END = String.raw`\s*;?\s*(?:(?:done|fi|[})])\s*;?\s*)*$`;
+  const or = new RegExp(String.raw`\|\|\s*${ALWAYS}(?=\s*(?:$|[;)}\n]))`).exec(cmd);
+  if (or) return or[0].trim();
+  const last = new RegExp(String.raw`[;\n]\s*(${ALWAYS})(?=${END})`).exec(cmd);
+  return last ? `; ${last[1].trim()}` : "";
+}
+/** What to tell pi about a command that cannot fail. */
+export const maskedFault = (what: string, cmd: string, mask: string) =>
+  `${what} \`${cmd}\` can never fail: \`${mask}\` hides its exit code, so a red result would look green. Write it so that it exits with the result of what it runs (in a loop over files: \`… || exit 1\`), or ask the human how the project runs it`;
 const LIMITS: Record<string, number> = { install: 15 * 60_000, build: 15 * 60_000, test: 30 * 60_000 };
 type Ran = { cmd: string; code: number; ms: number; tail: string };
 /**
@@ -123,6 +139,7 @@ export async function checkDiscovery(root: string, exec: Exec, now = Date.now): 
   const cmds = discoveryCommands(md);
   for (const k of COMMAND_KEYS) if (cmds[k] === undefined) p.push(`DISCOVERY.md "## Commands" has no "${k}:" line (write \`the command\`, or none)`);
   if (cmds.test === "") p.push("DISCOVERY.md names no test command. A change needs the existing suite as its baseline: find how the tests run, or ask the human");
+  for (const k of ["install", "build", "test"] as const) { const mask = maskedExit(cmds[k] || ""); if (mask) p.push(maskedFault(`The ${k} command`, cmds[k]!, mask)); }
   if (p.length) return p;
   const key = COMMAND_KEYS.map((k) => cmds[k]).join("\n");
   const prev = json(root, DISCOVERY_RESULT);
@@ -207,6 +224,7 @@ export function changePlanFaults(plan: any, root: string): string[] {
   }
   if (!plan.baseline || typeof plan.baseline.run !== "string" || !plan.baseline.run.trim()) p.push('plan.json needs "baseline": { "run": "<the existing suite, or the part of it that runs after every milestone>" }');
   else if (plan.baseline.full !== undefined && typeof plan.baseline.full !== "string") p.push('"baseline.full" must be a command (the whole suite, run once before delivery)');
+  else for (const k of ["run", "full"] as const) { const mask = maskedExit(plan.baseline[k] || ""); if (mask) p.push(maskedFault(`"baseline.${k}"`, plan.baseline[k], mask)); }
   const newDeps = section(read(root, "factory/CONTRACT.md"), "New dependencies") !== null;
   for (const r of plan.rules || []) {
     if (r.decision !== "allow" || newDeps) continue;

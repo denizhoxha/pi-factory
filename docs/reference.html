@@ -217,7 +217,7 @@
 <table>
   <tr><th>File</th><th>What it holds</th></tr>
   <tr><td><code>factory/DISCOVERY.md</code></td><td>A change: what Discovery found in the project (stack, commands, test suite, layout, conventions, change areas, known failures).</td></tr>
-  <tr><td><code>factory/discovery.json</code></td><td>A change: what happened when the harness ran the install, build and test commands.</td></tr>
+  <tr><td><code>factory/discovery.json</code></td><td>A change: what happened when the harness ran the install, build and test commands. A command whose exit code is masked (<code>… || true</code>, <code>|| :</code>, <code>|| exit 0</code>, a last <code>; true</code> or <code>; echo …</code>) is refused and not run; so is such a <code>baseline.run</code> or <code>baseline.full</code> in the plan.</td></tr>
   <tr><td><code>factory/tests.json</code></td><td>A change: the test files in the project's own folder, and the command that runs one.</td></tr>
   <tr><td><code>factory/CHANGE.md</code></td><td>A change: the summary written at the end of the run, fit for a pull request description.</td></tr>
   <tr><td><code>factory/draft/DECISIONS.md</code></td><td>Your answers from the interview.</td></tr>

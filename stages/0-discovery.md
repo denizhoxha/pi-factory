@@ -24,6 +24,6 @@ Write `factory/DISCOVERY.md` with these headings:
 - `## Change areas`: the files and modules the requested change will probably touch, one line each with why.
 - `## Known failures` (only when the suite is red now): the failing tests the human confirms are known. Ask with `ask_human` before you write them.
 
-Then stop. The harness runs install, build and test from `## Commands`. If one fails, you get its output: fix the command, not the project.
+Then stop. The harness runs install, build and test from `## Commands`. If one fails, you get its output: fix the command, not the project. A command must exit with the result of what it runs: one that hides its exit code (`… || true`, `|| :`, `|| exit 0`, a last `; true` or `; echo …`) is refused, because a red suite would look green. In a loop over files write `… || exit 1`.
 
 If something the human must decide comes up (which suite counts, a command you cannot find), ask with the `ask_human` tool (options, your recommendation first).
