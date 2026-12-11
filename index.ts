@@ -1033,15 +1033,18 @@ export default async function (rawPi: any) {
     if (!planning) return;
     const p = planning; const stage = p.stage;
     // A download that cannot be fetched is a problem of the stage that is open, in every stage that is checked by its files.
-    const withDownloads = async () => { loadPlanOnly(); const dl = await downloadProblems(again); if (planning === p && p.stage === stage) p.problems = [...p.problems, ...dl]; savePlanning(); };
+    const withDownloads = async () => { loadPlanOnly(); const dl = await downloadProblems(again); if (planning && planning.stage === stage) planning.problems = [...planning.problems, ...dl]; savePlanning(); };
     // A rework repairs an approved plan: it is checked as a whole and goes straight back to approval, no planning stage is repeated.
     if (planning.rework && planning.stage !== "approve") { planning.problems = [...await checkStage(root, "contract", shell), ...await checkStage(root, "plan", shell)]; return withDownloads(); }
-    planning.problems = planning.light && planning.stage === "light" ? await checkLight(root, shell) : planning.stage === "testcheck" && planning.mode === "change"
+    const found = planning.light && planning.stage === "light" ? await checkLight(root, shell) : planning.stage === "testcheck" && planning.mode === "change"
       // A change has no throwaway reference: its tests were run on the real code at the tests stage. What is left is the quick look for tests that cannot pass.
       ? (planning.quick?.state === "done" && !planning.quick.findings.length ? [] : [planning.quick?.findings?.length ? `The quick check found tests that cannot pass:\n- ${planning.quick.findings.join("\n- ")}` : "The tests have not been checked yet (Test check runs the quick check)"])
       : planning.stage === "testcheck"
       ? (planning.testcheck?.ok || planning.testcheck?.accepted ? [] : [planning.testcheck ? "The test check did not pass (see its result)" : "The tests have not been checked yet"])
       : planning.stage === "approve" ? [] : [...ranProblems(), ...await checkStage(root, planning.stage as StageId, shell)];
+    // The checks take time. What they found belongs to the stage they looked at, and to no stage opened meanwhile.
+    if (!planning || planning.stage !== stage) return;
+    planning.problems = found;
     // The test check fetches for its reference itself, and at the approval nothing is checked any more.
     if (stage !== "testcheck" && stage !== "approve") return withDownloads();
     loadPlanOnly(); savePlanning();
@@ -1395,6 +1398,12 @@ export default async function (rawPi: any) {
   }
   /** Leave the current planning stage. Code checks the stage's output first; the human's click is the approval. */
   async function nextStage(ctx: any, skip = false) {
+    // One at a time: a second click while the first is still checking must not accept the stage the first one opens.
+    if (leaving) return ctx.ui.notify("factory: this stage is still being checked; wait for its result", "info");
+    leaving = true; try { await leaveStage(ctx, skip); } finally { leaving = false; }
+  }
+  let leaving = false;
+  async function leaveStage(ctx: any, skip: boolean) {
     if (!planning?.active) return ctx.ui.notify("factory: no planning in progress (use /factory new <idea>)", "warning");
     await refreshProblems();
     if (planning.rework && planning.stage !== "approve") {
