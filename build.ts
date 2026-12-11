@@ -156,7 +156,9 @@ export function buildView(root: string, plan: any, live: Live) {
       // A stage that was cut off or ended without a verdict did not run (#122): it is not passed, and the next Run starts it again.
       st[s.id] = { status: busy ? "run" : skipped ? "skip" : !e || e.status === "interrupted" ? "none" : e.status === "waived" ? "waived" : e.pass ? "pass" : s.blocking === false ? "advisory" : "fail",
         note: e ? [e.mustFix ? `${e.mustFix} must-fix` : "", e.notes ? `${e.notes} note${e.notes > 1 ? "s" : ""}` : "", e.status === "waived" ? "accepted by you" : "",
-          e.status === "interrupted" ? "interrupted · runs again at the next Run" : "", e.status === "not-run" ? `did not run: ${e.why}` : ""].filter(Boolean).join(", ") : "" };
+          e.status === "interrupted" ? "interrupted · runs again at the next Run" : "", e.status === "not-run" ? `did not run: ${e.why}` : ""].filter(Boolean).join(", ") : "",
+        // What the window calls it instead of "Failed" or "Not reached": the stage gave no verdict.
+        ...(!busy && !skipped && (e?.status === "interrupted" || e?.status === "not-run") ? { ran: e.status } : {}) };
     }
     if (asks.length) {
       const mine = asks.filter((a) => !a.only || a.only.includes(m.id)).length;

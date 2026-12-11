@@ -98,3 +98,13 @@ test("#115 the light-plan panel asks for the flow's planning sign-offs itself; A
   // The panel itself draws the cards above its Approve button and wires them.
   assert.match(p.run("renderLight.toString()"), /\$\{lightSignoffs\(L\)\}[^]*id="lApprove" \$\{lightApproveOff\(L\) \? 'disabled' : ''\}[^]*wireSignoffs\(\);/);
 });
+
+test("#122 the pill of a stage that gave no verdict says Not run or Interrupted, not Failed", () => {
+  const p = loadPage(BASE);
+  const pill = (info: unknown) => JSON.parse(p.run(`JSON.stringify(stagePill(${JSON.stringify(info)}))`));
+  assert.deepEqual(pill({ status: "fail", note: "did not run: the reviewer ended without a verdict", ran: "not-run" }), ["red", "Not run"]);
+  assert.deepEqual(pill({ status: "advisory", note: "did not run: its session ended with exit 3", ran: "not-run" }), ["amber", "Not run"]);
+  assert.deepEqual(pill({ status: "none", note: "interrupted · runs again at the next Run", ran: "interrupted" }), ["grey", "Interrupted"]);
+  // A stage with a verdict keeps the word of its status, and one that is running again says so.
+  assert.deepEqual([pill({ status: "fail", note: "1 must-fix" }), pill({ status: "pass", note: "" }), pill({ status: "run", note: "" }), pill(undefined)], [["red", "Failed"], ["green", "Done"], ["blue", "Running"], ["grey", "Not reached"]]);
+});

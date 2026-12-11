@@ -333,8 +333,8 @@ test("#122 buildView: a stage that was interrupted is not started yet, and one w
   const stage = (over: any) => ({ at: iso(2), event: "stage", milestone: "M1", stage: "review", pass: false, ...over });
   const p = plan({ pipeline: [STAGE_TEMPLATES.review, STAGE_TEMPLATES.security] });
   const now = (evs: any[]) => { const dir = project(); events(dir, evs); return buildView(dir, p, live()).milestones[0].stages; };
-  assert.deepEqual(now([{ at: iso(0), event: "approved" }, stage({ status: "interrupted", why: "it was stopped before it finished" })]).review, { status: "none", note: "interrupted · runs again at the next Run" });
+  assert.deepEqual(now([{ at: iso(0), event: "approved" }, stage({ status: "interrupted", why: "it was stopped before it finished" })]).review, { status: "none", note: "interrupted · runs again at the next Run", ran: "interrupted" });
   const st = now([{ at: iso(0), event: "approved" }, stage({ status: "not-run", why: "the reviewer ended without a verdict", mustFix: 1 }), stage({ stage: "security", status: "not-run", why: "its session ended with exit 3" })]);
-  assert.deepEqual(st.review, { status: "fail", note: "1 must-fix, did not run: the reviewer ended without a verdict" });
-  assert.deepEqual(st.security, { status: "advisory", note: "did not run: its session ended with exit 3" });
+  assert.deepEqual(st.review, { status: "fail", note: "1 must-fix, did not run: the reviewer ended without a verdict", ran: "not-run" });
+  assert.deepEqual(st.security, { status: "advisory", note: "did not run: its session ended with exit 3", ran: "not-run" });
 });

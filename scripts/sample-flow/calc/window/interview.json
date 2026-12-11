@@ -2,7 +2,7 @@
  {
   "state": {
    "tryout": null,
-   "name": "pf-test-DEZk14",
+   "name": "pf-test-a5oB24",
    "root": "~/code/calc",
    "approvals": {
     "ok": false,
@@ -28,17 +28,17 @@
    "snapshots": [],
    "events": [
     {
-     "at": "2026-12-11T11:39:17.195Z",
+     "at": "2026-12-11T11:50:56.538Z",
      "event": "planning",
      "text": ""
     },
     {
-     "at": "2026-12-11T11:39:17.198Z",
+     "at": "2026-12-11T11:50:56.541Z",
      "event": "answer",
      "text": ""
     }
    ],
-   "at": "2026-12-11T11:39:17.201Z",
+   "at": "2026-12-11T11:50:56.544Z",
    "hasPlan": false,
    "planning": {
     "active": true,
@@ -280,7 +280,7 @@
    },
    "sessions": [
     {
-     "at": "2026-12-11T11:39:17.195Z",
+     "at": "2026-12-11T11:50:56.538Z",
      "id": "main-session",
      "file": "~/code/calc/.main-session.jsonl",
      "reason": "planning",
@@ -357,22 +357,22 @@
     {
      "role": "question",
      "text": "What happens when a result is over 100?",
-     "at": "2026-12-11T11:39:17.196Z"
+     "at": "2026-12-11T11:50:56.539Z"
     },
     {
      "role": "user",
      "text": "Show 100",
-     "at": "2026-12-11T11:39:17.198Z"
+     "at": "2026-12-11T11:50:56.541Z"
     },
     {
      "role": "assistant",
      "text": "Noted: a result over 100 is shown as **100**.",
-     "at": "2026-12-11T11:39:17.200Z"
+     "at": "2026-12-11T11:50:56.543Z"
     },
     {
      "role": "question",
      "text": "Which numbers can be typed?",
-     "at": "2026-12-11T11:39:17.200Z"
+     "at": "2026-12-11T11:50:56.543Z"
     }
    ],
    "working": false,

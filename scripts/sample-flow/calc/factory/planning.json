@@ -58,7 +58,7 @@
   },
   "rate": 75,
   "ok": false,
-  "at": 1796989160679,
+  "at": 1796989859415,
   "accepted": {
    "rate": 75,
    "mutants": 4,
@@ -81,7 +81,7 @@
    "round": 2,
    "note": "The edge at 100 is checked by hand in the try-out.",
    "user": "you",
-   "at": "2026-12-11T11:39:20.685Z"
+   "at": "2026-12-11T11:50:59.420Z"
   }
  }
 }

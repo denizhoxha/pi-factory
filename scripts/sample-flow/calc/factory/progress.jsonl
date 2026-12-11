@@ -1,40 +1,40 @@
-{"at":"2026-12-11T11:39:17.195Z","event":"planning","stage":"interview","mode":"new","flow":"standard@1.0.0","session":"main-session"}
-{"at":"2026-12-11T11:39:17.198Z","event":"answer","question":"What happens when a result is over 100?","answer":"Show 100"}
-{"at":"2026-12-11T11:39:17.203Z","event":"answer","question":"Which numbers can be typed?","answer":"Whole numbers only"}
-{"at":"2026-12-11T11:39:17.207Z","event":"planning","stage":"contract"}
-{"at":"2026-12-11T11:39:17.212Z","event":"planning","stage":"tests"}
-{"at":"2026-12-11T11:39:17.375Z","event":"planning","stage":"testcheck"}
-{"at":"2026-12-11T11:39:17.384Z","event":"download","to":"vendor/big.mjs","url":"https://registry.npmjs.org/big.js/-/big.js-6.2.1.tgz","bytes":53,"sha256":"b4253fdfab62ec8a69e64c56a05ad3ba86106f4491fcb0f23636e02288e42e34","ms":3,"summary":"vendor/big.mjs · 53 bytes · sha256 b4253fdfab62 · 3 ms · for the test check's reference"}
-{"at":"2026-12-11T11:39:17.385Z","event":"download","to":"assets/digits.woff2","url":"https://fonts.example.com/digits/1.2.0/digits.woff2","bytes":32,"sha256":"0cfb31c09e5688d8abb4e667ccea35be9c9f1866f01069b568c31d2faff3ca7b","ms":0,"summary":"assets/digits.woff2 · 32 bytes · sha256 0cfb31c09e56 · 0 ms · for the test check's reference"}
-{"at":"2026-12-11T11:39:17.387Z","event":"testcheck","phase":"reference"}
-{"at":"2026-12-11T11:39:17.448Z","event":"session-forgotten","session":"be5766bf-9a48-4972-8549-33fc29773b83","role":"reference","why":"the test check's reference is thrown away"}
-{"at":"2026-12-11T11:39:19.099Z","event":"testcheck","ok":false,"rate":25,"mutants":4,"failing":0,"tokensOut":2410,"round":1,"required":80,"reference":"new","refRound":1,"slow":{"mutants":6,"killed":1},"unreached":2}
-{"at":"2026-12-11T11:39:19.102Z","event":"testcheck","phase":"same-reference","round":1}
-{"at":"2026-12-11T11:39:20.680Z","event":"testcheck","ok":false,"rate":75,"mutants":4,"failing":0,"tokensOut":0,"round":2,"required":80,"reference":"same","refRound":1,"slow":{"mutants":6,"killed":1},"unreached":2}
-{"at":"2026-12-11T11:39:20.686Z","event":"testcheck-accepted","rate":75,"mutants":4,"survivors":["src/calc.mjs:3 n → n+1 — export function clamp(n) { if (n > 100) return 100; return n; }"],"slowSurvivors":["src/calc.mjs:5 > → <= — return n > 1 ? n / 100 : n;","src/calc.mjs:5 n → n+1 — return n > 1 ? n / 100 : n;","js/main.mjs:2 > → <= — export function wide(n) { return n > 999; }","js/main.mjs:1 + → - — export function show(n) { return String(n + 0); }","js/main.mjs:2 n → n+1 — export function wide(n) { return n > 999; }"],"round":2,"note":"The edge at 100 is checked by hand in the try-out.","user":"you","by":"human"}
-{"at":"2026-12-11T11:39:20.692Z","event":"planning","stage":"plan"}
-{"at":"2026-12-11T11:39:20.694Z","event":"downloads-declared","from":"factory/draft/downloads.json","downloads":2}
-{"at":"2026-12-11T11:39:20.695Z","event":"starter-installed","files":["tools/lint.mjs","factory/plan.json"]}
-{"at":"2026-12-11T11:39:20.705Z","event":"planning","stage":"approve"}
-{"at":"2026-12-11T11:39:20.719Z","event":"approved","files":6,"documents":6,"pinned":{},"downloads":2,"bundles":[],"revision":1}
-{"at":"2026-12-11T11:39:20.753Z","event":"download","to":"vendor/big.mjs","url":"https://registry.npmjs.org/big.js/-/big.js-6.2.1.tgz","bytes":53,"sha256":"b4253fdfab62ec8a69e64c56a05ad3ba86106f4491fcb0f23636e02288e42e34","ms":0,"summary":"vendor/big.mjs · 53 bytes · sha256 b4253fdfab62 · 0 ms"}
-{"at":"2026-12-11T11:39:20.754Z","event":"download","to":"assets/digits.woff2","url":"https://fonts.example.com/digits/1.2.0/digits.woff2","bytes":32,"sha256":"0cfb31c09e5688d8abb4e667ccea35be9c9f1866f01069b568c31d2faff3ca7b","ms":0,"summary":"assets/digits.woff2 · 32 bytes · sha256 0cfb31c09e56 · 0 ms"}
-{"at":"2026-12-11T11:39:20.756Z","event":"run"}
-{"at":"2026-12-11T11:39:20.857Z","event":"git","on":true,"branch":"factory/calculator","base":"master","commit":"67a9437"}
-{"at":"2026-12-11T11:39:20.858Z","event":"graph","waves":[["M1"],["M2"]],"edges":[{"from":"M1","to":"M2","kind":"needs"}]}
-{"at":"2026-12-11T11:39:20.960Z","event":"gate","milestone":"M1","pass":false,"ms":52,"by":"harness-scan","out":"FAIL the product loads: Cannot find module './.worktrees/ms-m1/src/calc.mjs' imported from ./.worktrees/ms-m1/factory/acceptance/m1-calc.test.mjs"}
-{"at":"2026-12-11T11:39:20.985Z","event":"fanout","milestone":"M1","steps":1,"waves":[["calc"]],"derived":[]}
-{"at":"2026-12-11T11:39:21.087Z","event":"model-error","model":"example/coder-small","role":"worker","milestone":"M1","stage":"build","session":"e4093770-f41f-4a36-95ee-2eb6d261e8a3","error":"HTTP 503: the model server did not answer in 60 s"}
-{"at":"2026-12-11T11:39:21.091Z","event":"stop","reason":"the model did not answer (example/coder-small, M1/calc): HTTP 503: the model server did not answer in 60 s. Nothing was judged and no attempt was counted. Check the model server or choose another model, then Run","turns":0,"tokensIn":0,"tokensOut":0}
-{"at":"2026-12-11T11:39:21.131Z","event":"worker","milestone":"M1","step":"calc","verdict":"model error","rework":false,"code":1,"turns":1,"tokensOut":0,"ms":65,"session":"e4093770-f41f-4a36-95ee-2eb6d261e8a3","summary":""}
-{"at":"2026-12-11T11:39:21.187Z","event":"run"}
-{"at":"2026-12-11T11:39:21.248Z","event":"git","on":true,"branch":"factory/calculator","base":"master","commit":"67a9437"}
-{"at":"2026-12-11T11:39:21.249Z","event":"graph","waves":[["M1"],["M2"]],"edges":[{"from":"M1","to":"M2","kind":"needs"}]}
-{"at":"2026-12-11T11:39:21.350Z","event":"gate","milestone":"M1","pass":false,"ms":55,"by":"harness-scan","out":"FAIL the product loads: Cannot find module './.worktrees/ms-m1/src/calc.mjs' imported from ./.worktrees/ms-m1/factory/acceptance/m1-calc.test.mjs"}
-{"at":"2026-12-11T11:39:21.374Z","event":"fanout","milestone":"M1","steps":1,"waves":[["calc"]],"derived":[]}
-{"at":"2026-12-11T11:39:22.159Z","event":"worker","milestone":"M1","step":"calc","verdict":"done","rework":false,"code":0,"turns":2,"tokensOut":1905,"ms":659,"session":"1f06bae1-a5cb-49ac-a1bd-a4f574816cb7","summary":"DONE: wrote src/calc.mjs"}
-{"at":"2026-12-11T11:39:22.215Z","event":"gate","milestone":"M1","pass":true,"ms":54,"by":"harness-scan","out":"PASS R1 add\nPASS R2 sub\nPASS R3 clamp keeps"}
-{"at":"2026-12-11T11:39:22.291Z","event":"stage","milestone":"M1","stage":"lint","title":"Lint","pass":true,"attempt":1,"blocking":true}
-{"at":"2026-12-11T11:39:22.798Z","event":"stage","milestone":"M1","stage":"review","title":"Review","pass":false,"status":"not-run","why":"the reviewer ended without a verdict: no findings, and no line that says there are none","mustFix":0,"found":0,"notes":0,"attempt":1,"blocking":true}
-{"at":"2026-12-11T11:39:22.800Z","event":"stage-blocked","milestone":"M1","stage":"review","title":"Review","text":"--- Review round 1\nI read src/calc.mjs. It is short.\n\n--- Not run: the reviewer ended without a verdict: no findings, and no line that says there are none. This stage did not pass. It runs again at the next Run.\n"}
-{"at":"2026-12-11T11:39:22.803Z","event":"stop","reason":"M1: Review did not run to a verdict (the reviewer ended without a verdict: no findings, and no line that says there are none). Run starts it again. Waiting on them: M2","turns":0,"tokensIn":0,"tokensOut":2205}
+{"at":"2026-12-11T11:50:56.538Z","event":"planning","stage":"interview","mode":"new","flow":"standard@1.0.0","session":"main-session"}
+{"at":"2026-12-11T11:50:56.541Z","event":"answer","question":"What happens when a result is over 100?","answer":"Show 100"}
+{"at":"2026-12-11T11:50:56.545Z","event":"answer","question":"Which numbers can be typed?","answer":"Whole numbers only"}
+{"at":"2026-12-11T11:50:56.548Z","event":"planning","stage":"contract"}
+{"at":"2026-12-11T11:50:56.552Z","event":"planning","stage":"tests"}
+{"at":"2026-12-11T11:50:56.693Z","event":"planning","stage":"testcheck"}
+{"at":"2026-12-11T11:50:56.700Z","event":"download","to":"vendor/big.mjs","url":"https://registry.npmjs.org/big.js/-/big.js-6.2.1.tgz","bytes":53,"sha256":"b4253fdfab62ec8a69e64c56a05ad3ba86106f4491fcb0f23636e02288e42e34","ms":2,"summary":"vendor/big.mjs · 53 bytes · sha256 b4253fdfab62 · 2 ms · for the test check's reference"}
+{"at":"2026-12-11T11:50:56.701Z","event":"download","to":"assets/digits.woff2","url":"https://fonts.example.com/digits/1.2.0/digits.woff2","bytes":32,"sha256":"0cfb31c09e5688d8abb4e667ccea35be9c9f1866f01069b568c31d2faff3ca7b","ms":0,"summary":"assets/digits.woff2 · 32 bytes · sha256 0cfb31c09e56 · 0 ms · for the test check's reference"}
+{"at":"2026-12-11T11:50:56.702Z","event":"testcheck","phase":"reference"}
+{"at":"2026-12-11T11:50:56.755Z","event":"session-forgotten","session":"09732e31-e426-42ad-97a0-53fb4804df61","role":"reference","why":"the test check's reference is thrown away"}
+{"at":"2026-12-11T11:50:58.080Z","event":"testcheck","ok":false,"rate":25,"mutants":4,"failing":0,"tokensOut":2410,"round":1,"required":80,"reference":"new","refRound":1,"slow":{"mutants":6,"killed":1},"unreached":2}
+{"at":"2026-12-11T11:50:58.082Z","event":"testcheck","phase":"same-reference","round":1}
+{"at":"2026-12-11T11:50:59.415Z","event":"testcheck","ok":false,"rate":75,"mutants":4,"failing":0,"tokensOut":0,"round":2,"required":80,"reference":"same","refRound":1,"slow":{"mutants":6,"killed":1},"unreached":2}
+{"at":"2026-12-11T11:50:59.421Z","event":"testcheck-accepted","rate":75,"mutants":4,"survivors":["src/calc.mjs:3 n → n+1 — export function clamp(n) { if (n > 100) return 100; return n; }"],"slowSurvivors":["src/calc.mjs:5 > → <= — return n > 1 ? n / 100 : n;","src/calc.mjs:5 n → n+1 — return n > 1 ? n / 100 : n;","js/main.mjs:2 > → <= — export function wide(n) { return n > 999; }","js/main.mjs:1 + → - — export function show(n) { return String(n + 0); }","js/main.mjs:2 n → n+1 — export function wide(n) { return n > 999; }"],"round":2,"note":"The edge at 100 is checked by hand in the try-out.","user":"you","by":"human"}
+{"at":"2026-12-11T11:50:59.427Z","event":"planning","stage":"plan"}
+{"at":"2026-12-11T11:50:59.429Z","event":"downloads-declared","from":"factory/draft/downloads.json","downloads":2}
+{"at":"2026-12-11T11:50:59.430Z","event":"starter-installed","files":["tools/lint.mjs","factory/plan.json"]}
+{"at":"2026-12-11T11:50:59.439Z","event":"planning","stage":"approve"}
+{"at":"2026-12-11T11:50:59.453Z","event":"approved","files":6,"documents":6,"pinned":{},"downloads":2,"bundles":[],"revision":1}
+{"at":"2026-12-11T11:50:59.483Z","event":"download","to":"vendor/big.mjs","url":"https://registry.npmjs.org/big.js/-/big.js-6.2.1.tgz","bytes":53,"sha256":"b4253fdfab62ec8a69e64c56a05ad3ba86106f4491fcb0f23636e02288e42e34","ms":1,"summary":"vendor/big.mjs · 53 bytes · sha256 b4253fdfab62 · 1 ms"}
+{"at":"2026-12-11T11:50:59.484Z","event":"download","to":"assets/digits.woff2","url":"https://fonts.example.com/digits/1.2.0/digits.woff2","bytes":32,"sha256":"0cfb31c09e5688d8abb4e667ccea35be9c9f1866f01069b568c31d2faff3ca7b","ms":0,"summary":"assets/digits.woff2 · 32 bytes · sha256 0cfb31c09e56 · 0 ms"}
+{"at":"2026-12-11T11:50:59.487Z","event":"run"}
+{"at":"2026-12-11T11:50:59.580Z","event":"git","on":true,"branch":"factory/calculator","base":"master","commit":"23b2a40"}
+{"at":"2026-12-11T11:50:59.581Z","event":"graph","waves":[["M1"],["M2"]],"edges":[{"from":"M1","to":"M2","kind":"needs"}]}
+{"at":"2026-12-11T11:50:59.670Z","event":"gate","milestone":"M1","pass":false,"ms":46,"by":"harness-scan","out":"FAIL the product loads: Cannot find module './.worktrees/ms-m1/src/calc.mjs' imported from ./.worktrees/ms-m1/factory/acceptance/m1-calc.test.mjs"}
+{"at":"2026-12-11T11:50:59.692Z","event":"fanout","milestone":"M1","steps":1,"waves":[["calc"]],"derived":[]}
+{"at":"2026-12-11T11:50:59.777Z","event":"model-error","model":"example/coder-small","role":"worker","milestone":"M1","stage":"build","session":"fd725389-1779-488d-a3bf-307a2b247ea8","error":"HTTP 503: the model server did not answer in 60 s"}
+{"at":"2026-12-11T11:50:59.781Z","event":"stop","reason":"the model did not answer (example/coder-small, M1/calc): HTTP 503: the model server did not answer in 60 s. Nothing was judged and no attempt was counted. Check the model server or choose another model, then Run","turns":0,"tokensIn":0,"tokensOut":0}
+{"at":"2026-12-11T11:50:59.815Z","event":"worker","milestone":"M1","step":"calc","verdict":"model error","rework":false,"code":1,"turns":1,"tokensOut":0,"ms":58,"session":"fd725389-1779-488d-a3bf-307a2b247ea8","summary":""}
+{"at":"2026-12-11T11:50:59.859Z","event":"run"}
+{"at":"2026-12-11T11:50:59.909Z","event":"git","on":true,"branch":"factory/calculator","base":"master","commit":"23b2a40"}
+{"at":"2026-12-11T11:50:59.910Z","event":"graph","waves":[["M1"],["M2"]],"edges":[{"from":"M1","to":"M2","kind":"needs"}]}
+{"at":"2026-12-11T11:50:59.994Z","event":"gate","milestone":"M1","pass":false,"ms":47,"by":"harness-scan","out":"FAIL the product loads: Cannot find module './.worktrees/ms-m1/src/calc.mjs' imported from ./.worktrees/ms-m1/factory/acceptance/m1-calc.test.mjs"}
+{"at":"2026-12-11T11:51:00.016Z","event":"fanout","milestone":"M1","steps":1,"waves":[["calc"]],"derived":[]}
+{"at":"2026-12-11T11:51:00.812Z","event":"worker","milestone":"M1","step":"calc","verdict":"done","rework":false,"code":0,"turns":2,"tokensOut":1905,"ms":658,"session":"f545fc1d-ff1b-42e9-be85-9c870ced45c7","summary":"DONE: wrote src/calc.mjs"}
+{"at":"2026-12-11T11:51:00.861Z","event":"gate","milestone":"M1","pass":true,"ms":47,"by":"harness-scan","out":"PASS R1 add\nPASS R2 sub\nPASS R3 clamp keeps"}
+{"at":"2026-12-11T11:51:00.923Z","event":"stage","milestone":"M1","stage":"lint","title":"Lint","pass":true,"attempt":1,"blocking":true}
+{"at":"2026-12-11T11:51:01.420Z","event":"stage","milestone":"M1","stage":"review","title":"Review","pass":false,"status":"not-run","why":"the reviewer ended without a verdict: no findings, and no line that says there are none","mustFix":0,"found":0,"notes":0,"attempt":1,"blocking":true}
+{"at":"2026-12-11T11:51:01.423Z","event":"stage-blocked","milestone":"M1","stage":"review","title":"Review","text":"--- Review round 1\nI read src/calc.mjs. It is short.\n\n--- Not run: the reviewer ended without a verdict: no findings, and no line that says there are none. This stage did not pass. It runs again at the next Run.\n","notRun":"the reviewer ended without a verdict: no findings, and no line that says there are none"}
+{"at":"2026-12-11T11:51:01.427Z","event":"stop","reason":"M1: Review did not run to a verdict (the reviewer ended without a verdict: no findings, and no line that says there are none). Run starts it again. Waiting on them: M2","turns":0,"tokensIn":0,"tokensOut":2205}
