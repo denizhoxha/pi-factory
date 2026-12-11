@@ -29,6 +29,8 @@ test("workers and reviewers get the project's knowledge, the checker does not; a
   const worker = recs.find((r) => r.role === "worker")!;
   assert.match(worker.task!, /What this project has decided \(knowledge · 1 item · version [0-9a-f]{12}\)\. Follow it:\nStyle:\n# Style\nEvery file ends with a newline\./);
   assert.equal(worker.context!.knowledge, approved.knowledge, "the session records the version it saw");
+  // The plan's commands are named in a worker's task, so a code search command (Semble, #141 step 6) can be used through `check`.
+  assert.match(worker.task!, /\nProject commands \(run them with the `check` tool instead of writing scripts\): [^\n]*\blint\b/);
   const reviewer = recs.find((r) => r.role === "reviewer")!;
   assert.match(reviewer.task!, /What this project has decided[\s\S]*Every file ends with a newline\./, "a reviewer judges against it too");
   assert.equal(reviewer.task!.includes("What the harness recorded before you"), false, "but gets no history");

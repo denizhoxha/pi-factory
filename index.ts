@@ -1955,7 +1955,7 @@ export default async function (rawPi: any) {
     const files = [...new Set((m.steps || []).flatMap((x) => x.files))];
     const context = told("fixer", { milestone: m.id, stage: st.id }); const earlier = renderContext(context);   // the fixes thrown away before (#141)
     const prompt = stagePrompt("fix.md", { id: m.id, goal: m.goal, contract: plan!.contract, gate: m.gate, stage: st.title, findings,
-      files: files.length ? `You may write only: ${files.join(", ")} (scratch files go in scratch/).` : "" }, root)
+      files: (files.length ? `You may write only: ${files.join(", ")} (scratch files go in scratch/).` : "") + commandsLine() }, root)
       + (earlier ? `\n\n${earlier}` : "") + (!hasPast(context) && rejected ? `\n\nAn earlier fix attempt was thrown away because it turned the gate red:\n\`\`\`\n${rejected}\n\`\`\`\nDo not repeat that.` : "");
     const wt = await makeWorktree(`${m.id}-fix-${st.id}-${cycle}`.toLowerCase().replace(/[^a-z0-9-]/g, "-"), pl.dir);
     const r = await slots.run(() => runPi(prompt, files.length ? { PI_FACTORY_WORKER_FILES: JSON.stringify(files) } : {}, `${m.id}/fix-${st.id}`, plan!.budget?.minutes ?? 20, wt?.dir || pl.dir,
@@ -2442,6 +2442,12 @@ export default async function (rawPi: any) {
   /** The run record the context layer reads (#141): every session record, the log, and when the approval in force was given. */
   const runRecord = (): RunRecord => { const knowledge = knowledgeItems(root, plan);
     return { recs: [...new Map([...readRecs(root), ...agents].map((r) => [r.id, r])).values()], events: readEvents(root), since: approvedSince(), knowledge, version: knowledgeVersion(knowledge) }; };
+  /**
+   * The project commands a worker or fixer can run through the `check` tool (#141 step 6), one line each with what it does.
+   * Code search such as Semble comes in this way: a plan command, run by the harness, never a tool the model installs.
+   */
+  const commandsLine = (): string => { const c = Object.entries(plan?.commands || {}) as [string, any][];
+    return c.length ? `\nProject commands (run them with the \`check\` tool instead of writing scripts): ${c.map(([n, x]) => `${n}${x?.description ? ` (${String(x.description).slice(0, 120)})` : ""}`).join("; ")}.` : ""; };
   /** Whether the context holds earlier work, not only knowledge: then it replaces the single piece of evidence a retry used to get. */
   const hasPast = (c: Context) => c.sections.some((x) => x.id !== "knowledge");
   /** What the layer tells this session (#141): worked out from the run record, given to the model, and kept on its record for the window. */
@@ -2459,7 +2465,7 @@ export default async function (rawPi: any) {
     const context = told("worker", { milestone: m.id, step: st.id }); const earlier = renderContext(context);
     const guard = lastGuard(`${m.id}/${st.id}`);
     const prompt = stagePrompt("worker.md", { id: `${m.id}/${st.id}`, goal: st.goal, contract: plan!.contract, files: st.files.join(", "),
-      check: st.check ? `Your step is done when this passes: ${st.check}` : "Check your own files (run them, test them).",
+      check: (st.check ? `Your step is done when this passes: ${st.check}` : "Check your own files (run them, test them).") + commandsLine(),
       rework: (guard ? `The previous attempt at this step was stopped: ${guard}. Do not plan the whole thing in your head. Work in small steps: write a small piece of code to a file, run it, read the result, then the next piece. Your first action must be a tool call within a minute.\n` : "")
         + (rework ? `This is a rework. Your step did not pass.${hasPast(context) ? "" : ` Evidence:\n\`\`\`\n${rework}\n\`\`\`\nDecide first whether your code is wrong, then fix only your files.`}\n` : "") + earlier }, root).replace(/\n\n+/g, "\n") + approach;
     const wt = await makeWorktree(`${m.id}-${st.id}${round ? `-r${round}` : ""}`.toLowerCase().replace(/[^a-z0-9-]/g, "-"), pl.dir);
