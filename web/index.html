@@ -55,6 +55,9 @@
   .bar { height: 5px; border-radius: 3px; background: var(--blue); min-width: 2px; }
   .barrow { grid-column: 1 / -1; display: grid; grid-template-columns: 62px 1fr 56px; margin-top: 3px; gap: 6px; align-items: center; font-size: 11px; color: var(--muted); }
   /* The tab bar spans the window, above both columns: a tab is at the same place whether the left column shows or not (#98), and a row that is too long wraps (#91). */
+  .notice { flex: none; margin: 10px 16px 0; padding: 8px 12px; border: 1px solid; border-radius: 8px; display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; line-height: 1.5; }
+  .notice.error { color: var(--red); background: var(--red-bg); border-color: var(--red); } .notice.warning { color: var(--amber); background: var(--amber-bg); border-color: var(--amber); }
+  .notice > div { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 30vh; overflow: auto; } .notice > button { flex: none; }
   .tabs { display: flex; gap: 4px; padding: 10px 16px 0; flex-wrap: wrap; flex: none; } .tabs button { white-space: nowrap; }
   .tabs button.on { background: var(--blue-bg); color: var(--blue); border-color: var(--blue); font-weight: 600; }
   pre { margin: 0; padding: 10px; background: var(--code); border-radius: 6px; overflow: auto; flex: 1; min-height: 120px; font: 12px/1.45 ui-monospace, Menlo, monospace; white-space: pre; }
@@ -230,6 +233,7 @@
   <button id="bScan" title="Run every gate now. No model call.">Check all gates</button>
 </header>
 <div class="tabs" id="tabs"></div>
+<div class="notice" id="notice" style="display:none"></div>
 <main>
   <section id="left">
     <div class="panel attn" id="attnPanel" style="display:none"><h2>Needs you</h2><div id="attn"></div></div>
@@ -493,6 +497,11 @@ function renderNow() {
     ...(S.hasPlan ? [['build', 'Build'], ...(S.tryout ? [['try', 'Try it']] : []), ['gate', 'Gate output'], ['diff', 'Code diff'], ['approval', 'Approval'], ['commands', 'Commands']] : []),
     ['metrics', 'Metrics'], ['pipeline', 'Pipeline'], ['prompts', 'Prompts'], ['log', 'Log']];
   if (!tabs.some(([k]) => k === tab)) tab = lightNow ? 'light' : 'chat';
+  // What the harness refused or warned about (#125), on every tab, in its own words, until it is closed or a newer one comes.
+  const N = S.notice, nb = $('notice');
+  nb.style.display = N ? '' : 'none'; nb.className = 'notice ' + (N && N.level === 'error' ? 'error' : 'warning');
+  nb.innerHTML = N ? `<b>${N.level === 'error' ? '✗' : '⚠'}</b><div>${esc(N.text)}</div><button id="bNoticeClose" title="Close this message. It stays in Chat and in the Log.">Close</button>` : '';
+  if (N) $('bNoticeClose').onclick = () => { send({ type: 'notice-close', n: N.n }); S.notice = null; render(); };
   $('tabs').innerHTML = tabs.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('');
   document.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { const was = tab; tab = b.dataset.tab; if (was === 'metrics' && tab !== 'metrics') send({ type: 'metrics-watch', on: false }); render(); if (tab === 'diff' || tab === 'approval') ask(tab); if (tab === 'docs') openDoc(docPath || DOCS().open); if (tab === 'prompts') send({ type: 'prompts' }); if (tab === 'metrics') send({ type: 'metrics', scope: cache.mScope || 'project' }); }));
   document.querySelector('main').classList.toggle('wide', tab === 'build' || tab === 'start' || tab === 'light' || tab === 'flow');
@@ -1684,7 +1693,7 @@ function renderViewNow() {
     document.querySelectorAll('[data-cmd]').forEach((b) => (b.onclick = () => { const name = b.dataset.cmd; busy = 'cmd:' + name; renderView(); send({ type: 'command', name, args: cache['args:' + name] || '' }); }));
   } else {
     v.innerHTML = `<table>${S.events.slice().reverse().map((e) => {
-      const cls = e.event === 'gate' ? (e.pass ? 'green' : 'red') : /blocked|regulated|lock|budget|lint|fault|refused|hook-failed|download-failed/.test(e.event) ? 'amber' : e.event === 'worker' ? (e.verdict === 'done' ? 'green' : 'amber') : /approved|run|fanout|checker/.test(e.event) ? 'blue' : 'grey';
+      const cls = e.event === 'gate' ? (e.pass ? 'green' : 'red') : /blocked|regulated|lock|budget|lint|fault|refused|hook-failed|download-failed|notice/.test(e.event) ? 'amber' : e.event === 'worker' ? (e.verdict === 'done' ? 'green' : 'amber') : /approved|run|fanout|checker/.test(e.event) ? 'blue' : 'grey';
       const what = e.event === 'worker' ? `worker ${e.milestone}/${e.step}: ${e.verdict}` : e.event === 'gate' ? `${e.pass ? '✓' : '✗'} gate ${e.milestone}${e.attempt ? ` (attempt ${e.attempt})` : e.by === 'harness-scan' ? ' (scan)' : ''}` : `${e.event}${e.milestone ? ' ' + e.milestone : ''}`;
       return `<tr><td class="t">${esc(e.at.slice(11, 19))}</td><td><span class="pill ${cls}">${esc(what)}</span></td><td>${esc(e.text)}</td></tr>`;
     }).join('')}</table>`;
