@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ADAPT_STATE, ANSWERS, type AdaptDeps, MAPPING, MAX_QUESTIONS, QUESTION_ROUNDS, STEPS, adaptForm, adaptView, answerAdapt, continueAdapt, draftDir, editMapping, idFault, mappingFaults, mappingText,
+import { ADAPT_STATE, ANSWERS, type AdaptDeps, MAPPING, MAX_QUESTIONS, QUESTION_ROUNDS, STEPS, adaptForm, adaptView, answerAdapt, continueAdapt, draftDir, editMapping, idFault, mappingChanged, mappingFaults, mappingText, pinAdapted,
   parseAdapt, questionsText, readAdapt, runAdapt, section, skipQuestions, splitQuestions } from "../../adapt.ts";
 import { project, read, write } from "../helpers.ts";
 import { MAPPING_OK, packFiles, under } from "../fixtures/adapt/sample.ts";
@@ -175,6 +175,51 @@ test("editMapping: the person's lines are written by the harness, checked, and t
   // Not once it is pinned.
   setState(root, { step: "pinned" });
   assert.match((await editMapping(root, lines, d) as any).error, /^the mapping can be changed once/);
+});
+
+test("#115 MAPPING.md changed by hand at the approval stop: /factory adapt next checks it and writes the pack again, as Check again does", async () => {
+  const root = project({ "how.md": "x" });
+  const { d, events, writes } = deps(root, { "adapt-read": [{ text: MAPPING_OK }], "adapt-generate": [good] });
+  await runAdapt(root, "acme", ["how.md"], d);
+  assert.deepEqual([state(root).step, writes(), typeof state(root).mapping, mappingChanged(root, state(root))], ["approve", 1, "string", false]);
+  // Nothing changed: there is nothing to continue. A new title or blank lines are not a change of the mapping.
+  const ready = { error: "the pack is ready: approve it with /factory adapt approve" };
+  assert.deepEqual(await continueAdapt(root, d), ready);
+  writeFileSync(join(root, MAPPING), read(root, MAPPING).replace(/^# .*$/m, "# Our mapping").replace(/\n## /g, "\n\n\n## "));
+  assert.deepEqual([await continueAdapt(root, d), writes()], [ready, 1]);
+
+  // A line added by hand: the pack on offer was written from the old mapping, so it cannot be pinned as it is.
+  const edited = read(root, MAPPING).replace(/(## Not covered\s*\n)/, "$1- The release meeting — people\n");
+  writeFileSync(join(root, MAPPING), edited);
+  assert.equal(mappingChanged(root, state(root)), true);
+  assert.equal(pinAdapted(root), "factory/adapt/MAPPING.md changed after the pack was written from it: run /factory adapt next, which checks the mapping and writes the pack again");
+  assert.equal(state(root).step, "approve");
+  const s1 = await continueAdapt(root, d) as any;
+  assert.deepEqual([s1.step, s1.faults, writes(), read(root, MAPPING), mappingChanged(root, s1)], ["approve", [], 2, edited, false]);
+  assert.deepEqual(events.filter(([e]) => e === "adapt-mapping-edited").map(([, x]) => [x.by, x.in, x.notCovered]), [["human", "file", section(edited, "Not covered").length]]);
+  assert.equal(pinAdapted(root), ""); setState(root, { step: "approve" });
+
+  // A change that the engine refuses: the run is back at the mapping with the fault, and nothing is offered for approval.
+  writeFileSync(join(root, MAPPING), edited.replace(/(## Refused\s*\n)/, "$1- Skip review\n"));
+  const s2 = await continueAdapt(root, d) as any;
+  assert.deepEqual([s2.step, s2.faults.length > 0, s2.sha256, s2.mapping, writes()], ["mapping", true, undefined, undefined, 2]);
+  // Fixed by hand, then next: the pack is written from it.
+  writeFileSync(join(root, MAPPING), edited);
+  assert.deepEqual([(await continueAdapt(root, d) as any).step, writes()], ["approve", 3]);
+
+  // The window's Check again after a change by hand, with the lists as the file has them: the pack is written again too.
+  const again = edited.replace("- The release meeting — people\n", "- The release meeting — people\n- The retrospective — people\n");
+  writeFileSync(join(root, MAPPING), again);
+  const lists = { covered: section(again, "Covered"), notCovered: section(again, "Not covered"), refused: section(again, "Refused") };
+  assert.deepEqual([(await editMapping(root, lists, d) as any).step, writes(), mappingChanged(root, state(root))], ["approve", 4, false]);
+
+  // The file deleted at approval is a change as well; and a run older than this check keeps no hash, so it reads as unchanged.
+  rmSync(join(root, MAPPING));
+  const s3 = await continueAdapt(root, d) as any;
+  assert.deepEqual([s3.step, s3.faults], ["mapping", ["factory/adapt/MAPPING.md is missing"]]);
+  writeFileSync(join(root, MAPPING), again); setState(root, { step: "approve", mapping: undefined });
+  writeFileSync(join(root, MAPPING), edited);
+  assert.deepEqual([mappingChanged(root, state(root)), await continueAdapt(root, d)], [false, ready]);
 });
 
 test("adaptView: where the run waits for the person, and the Refused lines as they are written", () => {

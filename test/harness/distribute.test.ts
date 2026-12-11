@@ -9,7 +9,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import "./setup.ts";
 import { project, read, write } from "../helpers.ts";
-import { events, loadHarness, useFakeWorker } from "./fake-pi.ts";
+import { events, loadHarness, openWindow, useFakeWorker } from "./fake-pi.ts";
 import { draftDir } from "../../adapt.ts";
 import { PROJECT_FLOW, RESOLVED } from "../../flow.ts";
 import { installedPack } from "../../packs.ts";
@@ -260,4 +260,71 @@ test("a default flow that cannot be fetched starts nothing and says how to go on
   home();
   await f.factory("new --flow acme@1.0.0 a shop", f.ctx(dir));
   assert.match(lastNote(f), /^factory: cannot get the packs of acme@1\.0\.0:\n- flow "acme" does not exist/);
+});
+
+test("#115 the window publishes in the terminal's steps: the same list first, a rehearsal that pushes nothing, then the push", async () => {
+  home(); const packs = bare();
+  const dir = project(under("tools/flow/acme", { ...acme("1.0.0"), ".origin.json": '{ "source": "adapted" }' }));
+  const f = await loadHarness(); const win = await openWindow(f, dir);
+  try {
+    const answer = async (m: Record<string, unknown>) => { await win.msg({ type: "adapt-publish", ...m }); return win.pushed().at(-1).adaptPublish; };
+    // "Publish…": the list the terminal shows without --push, word for word, and nothing is done.
+    const asked = await answer({ target: packs, go: false });
+    await f.factory(`adapt publish ${packs}`, f.ctx(dir));
+    const terminal = f.notes.at(-2)!.text;
+    assert.match(terminal, /4\. push nothing and delete the scratch folder: this is a rehearsal\. Run it again with --push to publish$/);
+    assert.deepEqual(asked, { target: packs, kind: "remote", tag: "acme-v1.0.0", pack: "acme 1.0.0", ok: true, text: terminal });
+    assert.equal(events(dir, "pack-publish-rehearsed").length, 1, "only the terminal's command rehearsed; the window's question did nothing");
+
+    // Rehearse: cloned, committed and tagged in a scratch folder. Nothing reaches the repository, and the Push button stays.
+    const tried = await answer({ target: packs, go: true, push: false });
+    assert.deepEqual([tried.ok, tried.rehearsed, tried.done, tried.kind, tried.tag, tried.pack], [true, true, undefined, "remote", "acme-v1.0.0", "acme 1.0.0"]);
+    assert.match(tried.text, new RegExp(`^rehearsed, nothing was pushed\\. acme 1\\.0\\.0 can be committed and tagged acme-v1\\.0\\.0 in ${packs}\\. Publish it with the Push button below\\.\\nAfter that, other projects get it with:\\n`));
+    assert.equal(git(packs, "tag", "--list"), "");
+    assert.equal(events(dir, "pack-publish-rehearsed").length, 2);
+
+    // Push: now it is there, and the answer is final.
+    const pushed = await answer({ target: packs, go: true, push: true });
+    assert.deepEqual([pushed.ok, pushed.done, pushed.rehearsed], [true, true, undefined]);
+    assert.match(pushed.text, /^acme 1\.0\.0 is committed in .* and tagged acme-v1\.0\.0\. Both were pushed\./);
+    assert.equal(git(packs, "tag", "--list"), "acme-v1.0.0");
+    assert.deepEqual(events(dir, "pack-published").map((e) => [e.pack, e.pushed]), [["acme@1.0.0", true]]);
+    // A rehearsal that fails says why and offers no push: this version is published already.
+    const again = await answer({ target: packs, go: true, push: false });
+    assert.deepEqual([again.ok, again.done, again.rehearsed], [false, true, undefined]);
+    assert.match(again.text, /^not published:\n- the tag acme-v1\.0\.0 exists in /);
+
+    // A folder: the list says the commit stays there. What cannot be published is said at the first click.
+    const folder = packsRepo(["0.9.0"]);
+    const there = await answer({ target: folder, go: false });
+    assert.deepEqual([there.kind, there.ok], ["folder", true]); assert.match(there.text, /4\. push nothing: the commit and the tag stay in that folder/);
+    assert.deepEqual(await answer({ target: "", go: false }), { target: "", ok: false, text: "use /factory adapt publish <git repository or folder> [--push] [--pack <id>], for example /factory adapt publish github.com/acme/factory-packs --push" });
+    // A pack an older pi-factory pinned, with a key the engine no longer reads: the refusal names the way out.
+    write(dir, { "tools/flow/acme/flow.json": JSON.stringify({ ...JSON.parse(read(dir, "tools/flow/acme/flow.json")), approvers: ["qa"] }) });
+    const old = await answer({ target: packs, go: false });
+    assert.equal(old.ok, false);
+    assert.match(old.text, /^tools\/flow\/acme\/ cannot be published:\n- acme: flow\.json: the flow has the key "approvers", which the engine does not know[^]*\nThis pack was pinned by an older pi-factory\.[^]*The way out is the next version: run \/factory adapt acme <links…> again \(it writes the version after 1\.0\.0 without those keys\), approve it with \/factory adapt approve, then publish that version\.$/);
+  } finally { win.close(); }
+});
+
+test("#115 MAPPING.md changed by hand at the approval stop: /factory adapt next writes the pack again, and approve waits for that", async () => {
+  home();
+  const dir = project({ "how.md": "We plan, build, review and ship. ".repeat(10) });
+  const w = useFakeWorker([{ match: "^You are mapping", text: MAPPING_OK }, { match: "^You are writing the flow pack", write: under(draftDir("acme"), packFiles("acme")), text: "DONE" }], dir);
+  const f = await loadHarness(); const person = f.ctx(dir, { hasUI: true });
+  await f.factory("adapt acme how.md", person);
+  assert.match(lastNote(f), /approve it with \/factory adapt approve$/);
+  await f.factory("adapt next", person);
+  assert.equal(lastNote(f), "factory: the pack is ready: approve it with /factory adapt approve");
+  write(dir, { "factory/adapt/MAPPING.md": read(dir, "factory/adapt/MAPPING.md").replace("## Not covered\n", "## Not covered\n- The retrospective — people talk, outside pi-factory\n") });
+  await f.factory("adapt approve", person);
+  assert.equal(lastNote(f), "factory: factory/adapt/MAPPING.md changed after the pack was written from it: run /factory adapt next, which checks the mapping and writes the pack again");
+  assert.equal(installedPack(dir, "acme"), null);
+  const before = w.log().length;
+  await f.factory("adapt next", person);
+  assert.match(lastNote(f), /^factory: the pack acme@1\.0\.0 passed the engine's checks and its self-test\./);
+  assert.equal(w.log().length, before + 1, "the pack was written again from the changed mapping; the mapping itself was not written by a model");
+  assert.deepEqual(events(dir, "adapt-mapping-edited").map((e) => [e.by, e.in]), [["human", "file"]]);
+  await f.factory("adapt approve", person);
+  assert.match(read(dir, "tools/flow/acme/MAPPING.md"), /The retrospective — people talk/);
 });

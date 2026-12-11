@@ -4,7 +4,7 @@
 // What it does comes from the script in FAKE_PI_SCRIPT, a JSON list of rules; the first rule whose `match` (a regex)
 // is found in the prompt and that still has uses left decides:
 //   { "match": "Step M1/a", "times": 1, "write": { "a.js": "…" }, "text": "DONE", "tokens": 100, "exit": 0, "sleepMs": 0,
-//     "think": 0, "tool": "write", "stopReason": "stop", "cost": 0.01, "onTerm": 0 }
+//     "think": 0, "tool": "write", "stopReason": "stop", "cost": 0.01, "waitFor": "/a/file/the/test/writes", "onTerm": 0 }
 // "saveCalls": true saves each write in the session file as pi does: the tool call with the whole file content, and its result.
 // "error": the provider's error text: the model call fails, as pi reports it (an assistant message with stopReason "error"), and the fake exits with 1.
 // "onTerm": the exit code when the harness terminates it while it sleeps. pi itself exits with 0 then; without it the fake dies of the signal.
@@ -77,4 +77,8 @@ if (sessionFile) {
 out({ type: "message_end", message: { role: "user", content: "ignored" } });
 process.stdout.write("not json\n");
 const finish = () => { if (rule.stderr) process.stderr.write(rule.stderr); process.exit(rule.exit ?? 0); };
-if (rule.sleepMs) setTimeout(finish, rule.sleepMs); else finish();
+// "waitFor": a file. The session has said everything but does not end before that file exists (30 s at most), so a test
+// decides when it ends instead of guessing how long the harness needs to notice that it runs.
+const held = () => rule.waitFor && !existsSync(rule.waitFor) && Date.now() < started + 30_000;
+const end = () => (held() ? setTimeout(end, 20) : rule.sleepMs ? setTimeout(finish, rule.sleepMs) : finish());
+end();
