@@ -52,7 +52,8 @@ Eight rules hold whatever a flow adds: approved files are locked, every requirem
 | [Reference](https://denizhoxha.github.io/pi-factory/reference.html) | Every command, the plan file, the flow file, the files in a project, your settings. |
 | [Writing a flow](https://denizhoxha.github.io/pi-factory/writing-flows.html) | Stages, checks, hooks, sign-offs, packs, the BMad pack. |
 | [Adapt](https://denizhoxha.github.io/pi-factory/adapt.html) | One real adapt run step by step, then publish and install. |
-| [Writing a bundle](https://denizhoxha.github.io/pi-factory/writing-bundles.html) | Ready-made checks for a kind of project. |
+| [Using bundles](https://denizhoxha.github.io/pi-factory/using-bundles.html) | How a plan picks ready-made checks for its kind of project, and what they do in a run. |
+| [Writing a bundle](https://denizhoxha.github.io/pi-factory/writing-bundles.html) | How to write a bundle of ready-made checks for a kind of project. |
 
 ## The window
 

@@ -11,12 +11,12 @@
 <body>
 <header class="top"><div class="in">
   <a class="brand" href="index.html"><img src="img/icon.png" alt="">pi-factory</a>
-  <nav aria-label="Pages"><a href="getting-started.html">Getting started</a><a href="how-it-works.html">How it works</a><a href="window.html">The window</a><a href="when-it-stops.html">When it stops</a><a href="reference.html">Reference</a><a href="writing-bundles.html" aria-current="page">Writing a bundle</a><a href="writing-flows.html">Writing a flow</a><a href="adapt.html">Adapt</a><a href="acknowledgements.html">Acknowledgements</a><a href="https://github.com/denizhoxha/pi-factory">GitHub</a></nav>
+  <nav aria-label="Pages"><a href="getting-started.html">Getting started</a><a href="how-it-works.html">How it works</a><a href="window.html">The window</a><a href="when-it-stops.html">When it stops</a><a href="reference.html">Reference</a><a href="using-bundles.html">Using bundles</a><a href="writing-bundles.html" aria-current="page">Writing a bundle</a><a href="writing-flows.html">Writing a flow</a><a href="adapt.html">Adapt</a><a href="acknowledgements.html">Acknowledgements</a><a href="https://github.com/denizhoxha/pi-factory">GitHub</a></nav>
 </div></header>
 <main>
 <div class="kicker">Writing a bundle</div>
 <h1>Writing a bundle</h1>
-<p class="lead">A bundle is the set of checks a kind of project needs, written and tested once. This page shows how to write one, using the shipped <code>ts-three-tier</code> bundle as the example. The full list of keys is in the <a href="reference.html#manifest">reference</a>.</p>
+<p class="lead">A bundle is the set of checks a kind of project needs, written and tested once. This page shows how to write one, using the shipped <code>ts-three-tier</code> bundle as the example. The full list of keys is in the <a href="reference.html#manifest">reference</a>. What a bundle does in a run, seen from the person running the factory, is on <a href="using-bundles.html">Using bundles</a>.</p>
 <div class="toc"><b>On this page</b><a href="#folder">The folder</a><a href="#layers">Layers</a><a href="#checks">Checks</a><a href="#examples">Examples</a><a href="#bar">The quality bar</a><a href="#use">Using it</a></div>
 
 <h2 id="folder">The folder</h2>
@@ -70,8 +70,8 @@ Allowed directions: ui → api, api → data. Go through the api layer instead.<
 </ul>
 
 <h2 id="use">Using it</h2>
-<p>The plan stage lists every bundle whose manifest is sound, and marks the ones whose <code>detect</code> files exist in the project. The planner proposes one in <code>plan.json</code>, <code>"bundles": ["ts-three-tier@1.0.0"]</code>; the plan check copies it into <code>tools/bundle/</code> and checks it; you see it in the <a href="window.html">Flow tab</a> and approve it with the plan. Bundles combine, as long as no two set the same command, rule, prompt, <code>tryout</code>, <code>pipeline</code> or <code>layers</code>.</p>
-<div class="next"><a href="reference.html">← Reference</a><a href="writing-flows.html">Writing a flow →</a></div>
+<p>The plan stage lists every bundle whose manifest is sound, and marks the ones whose <code>detect</code> files exist in the project. The planner proposes one in <code>plan.json</code>, <code>"bundles": ["ts-three-tier@1.0.0"]</code>; the plan check copies it into <code>tools/bundle/</code> and checks it; you see it in the <a href="window.html">Flow tab</a> and approve it with the plan. Bundles combine, as long as no two set the same command, rule, prompt, <code>tryout</code>, <code>pipeline</code> or <code>layers</code>. The whole path through a run is on <a href="using-bundles.html">Using bundles</a>; what a bundle for a language other than JavaScript or TypeScript still needs from the harness is in <a href="using-bundles.html#language">its last section</a>.</p>
+<div class="next"><a href="using-bundles.html">← Using bundles</a><a href="writing-flows.html">Writing a flow →</a></div>
 </main>
 <footer><div class="in"><span>pi-factory · MIT licence</span><a href="https://github.com/denizhoxha/pi-factory">Source on GitHub</a><a href="acknowledgements.html">Built on the work of others</a><a href="https://github.com/denizhoxha/pi-factory/issues">Report a problem</a></div></footer>
 </body>
