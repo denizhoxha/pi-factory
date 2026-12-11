@@ -159,7 +159,7 @@
   <tr><td>At each gate</td><td>After the acceptance tests are green, the bundle's <b>architecture check</b>, which needs the whole import graph. A forbidden import makes the milestone red, with a message that names the allowed directions, and the normal rework loop takes it from there.</td></tr>
   <tr><td>Review</td><td>A bundle may bring its own reviewer prompt; <code>ts-three-tier</code>'s also asks whether code sits in the right layer.</td></tr>
 </table>
-<p>Bundle rules are general; your contract's rules are specific, and they come on top: the plan's own lint, rules and commands always win over a bundle's.</p>
+<p>Bundle rules are general; your contract's rules are specific, and they come on top: the plan's own lint, rules and commands always win over a bundle's. A bundle's whole path through a run, step by step: <a href="using-bundles.html">Using bundles</a>.</p>
 <pre><code>src/ui/page.ts imports src/data/db.ts [architecture] the ui layer may not use the data layer.
 Allowed directions: ui → api, api → data. Go through the api layer instead.</code></pre>
 
