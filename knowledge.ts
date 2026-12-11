@@ -15,7 +15,7 @@ import { installedBundles } from "./bundles.ts";
 export const KNOWLEDGE = "factory/knowledge";
 export const LESSONS = `${KNOWLEDGE}/lessons.md`;
 export const IMPROVEMENTS = "factory/IMPROVEMENTS.md";
-/** Who gets knowledge: the sessions that write code and the ones that judge it. The checker reads only the contract. */
+/** Who gets knowledge by the factory's default policy (context.ts): the sessions that write code and the ones that judge it. The checker reads only the contract. */
 export const KNOWLEDGE_ROLES = ["worker", "fixer", "main", "reviewer"];
 export type Kind = "bundle" | "yours" | "lesson";
 /** One piece of knowledge. `path`: the file it is read from (a bundle's manifest, or a file in factory/knowledge/). */
@@ -95,8 +95,8 @@ export function addLesson(root: string, n: number, at = new Date()): string {
 }
 
 /** What the window lists in the Knowledge group: each item without its text, who gets it, and the version. */
-export function knowledgeView(root: string, plan: any, approvedVersion: string | undefined) {
+export function knowledgeView(root: string, plan: any, approvedVersion: string | undefined, roles = KNOWLEDGE_ROLES) {
   const items = knowledgeItems(root, plan); const version = knowledgeVersion(items);
-  return { items: items.map((i) => ({ id: i.id, title: i.title, kind: i.kind, path: i.path, chars: i.text.length })), roles: KNOWLEDGE_ROLES, version,
+  return { items: items.map((i) => ({ id: i.id, title: i.title, kind: i.kind, path: i.path, chars: i.text.length })), roles, version,
     changed: approvedVersion !== undefined && approvedVersion !== version, proposals: proposals(root).map(({ n, title, added }) => ({ n, title, added })) };
 }

@@ -389,7 +389,9 @@ if (want('stops')) {
     pipeline: [review],
     milestones: [{ id: 'M1', goal: 'Count words and lines', gate: 'node factory/acceptance/m1-count.test.mjs', steps: [{ id: 'words', goal: 'Count the words of a text', files: ['src/words.mjs'] }, { id: 'lines', goal: 'Count the lines of a text', files: ['src/lines.mjs'] }] },
       { id: 'M2', goal: 'Name the most frequent word', gate: 'node factory/acceptance/m2-top.test.mjs', steps: [{ id: 'top', goal: 'Find the most frequent word', files: ['src/top.mjs'] }] }],
-    humanGates: ['the counts of a real text look right'], ...over });
+    humanGates: ['the counts of a real text look right'],
+    // The context policy (#141): fixers are told of the last 2 fixes thrown away instead of 3, and the main session gets less history.
+    context: { fixer: { attempts: 2 }, main: { cap: 2000 } }, ...over });
   const worker = (step, file, text, say, more = {}) => ({ match: `^Step ${step}:`, write: { [file]: text }, text: say, tokens: 1500, sleepMs: 600, ...more });
   const GOOD = [worker('M1/words', 'src/words.mjs', WORDS, 'DONE: wrote src/words.mjs'), worker('M1/lines', 'src/lines.mjs', LINES, 'DONE: wrote src/lines.mjs', { tokens: 1400 }), worker('M2/top', 'src/top.mjs', TOP, 'DONE: wrote src/top.mjs', { tokens: 1800 })];
   const NO_FINDINGS = { match: '^You are the reviewer', text: 'VERDICT: no findings', tokens: 500, sleepMs: 400 };

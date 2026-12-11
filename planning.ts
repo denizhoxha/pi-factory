@@ -1,5 +1,6 @@
 /** Planning: stage checks, the plan validator and the mutation engine. Pure code, no model calls. */
 import { capabilityFaults } from "./allowlist.ts";
+import { policyFaults } from "./context.ts";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -390,6 +391,7 @@ export function validatePlan(root: string): string[] {
   }
   p.push(...capabilityFaults(plan, root));
   p.push(...worktreeLinkFaults(plan));
+  p.push(...policyFaults(plan.context));   // what each role is told about earlier work (#141)
   p.push(...downloadFaults(plan));
   if (plan.tryout !== undefined) p.push(...tryoutFaults(plan.tryout));
   for (const c of ["lint", "gates"]) if (!plan.commands?.[c]) p.push(`plan.json "commands" lost the starter command "${c}"`);

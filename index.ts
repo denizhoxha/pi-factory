@@ -41,7 +41,7 @@ import { adaptedPacks, publish, publishPlan, publishPreview, publishedText } fro
 import { addUserSource, flowOrigin, knownSources, readUserConfig, setUserDefault, sourcesText, userConfigFile, userHome, userOffers } from "./userconfig.ts";
 import { SIGNOFFS, type Shown, type SignoffRecord, answerFaults, answerLine, cleanFields, diffStat, isSignoffFile, lastAnswer, osUser, parseAnswer, readSignoffs, recordSignoff, sha256, signoffsAt, splitWords, stands, writeJson } from "./signoff.ts";
 import { addLesson, knowledgeItems, knowledgeVersion, knowledgeView } from "./knowledge.ts";
-import { type Context, type RunRecord, DEFAULT_POLICY, type Where, contextFor, renderContext } from "./context.ts";
+import { type Context, type RunRecord, type Where, contextFor, policyChanges, policyFaults, policyOf, renderContext } from "./context.ts";
 import { type StageState, blockedBy, limiter, milestoneGraph, nextInLine, readyToStart, stageGraph, stagesReady } from "./graph.ts";
 
 /** `needs`: steps of the same milestone that must finish first. `check`: a command that tells whether this step alone is done. */
@@ -437,7 +437,7 @@ export default async function (rawPi: any) {
   }
   /** The Documents tab's data (#89), from what the state already holds: the flow's stages, their documents and checks. */
   const withDocs = <T extends { flowView: any; mode: string; approvals: { ok: boolean; problems: string[] }; changed: string[]; product: string[] }>(s: T) =>
-    ({ ...s, knowledge: knowledgeView(root, plan, lastEvent((e) => e.event === "approved")?.knowledge), docs: docsFor(root, { view: s.flowView, planning, plan, mode: s.mode, approvals: s.approvals, changed: s.changed, product: s.product, working, docs: lockedDocs() }) });
+    ({ ...s, knowledge: knowledgeView(root, plan, lastEvent((e) => e.event === "approved")?.knowledge, Object.entries(policyOf(plan)).filter(([, p]) => p.knowledge).map(([r]) => r)), contextPolicy: policyChanges(plan), docs: docsFor(root, { view: s.flowView, planning, plan, mode: s.mode, approvals: s.approvals, changed: s.changed, product: s.product, working, docs: lockedDocs() }) });
   const liveState = () => withDocs({
     tryout: tryView(),
     ...buildState(root, plan || EMPTY_PLAN, { running, scanning, current, approvals: plan ? checkApprovals() : { ok: false, problems: ["no plan yet"] } }),
@@ -598,6 +598,10 @@ export default async function (rawPi: any) {
   }
   /** The flow is checked again at approval: what the human approves must keep every rule (#46). */
   function approveRefusal(): string {
+    // What a role is told about earlier work (#141): a plan may narrow it, never give a reviewer or the checker history.
+    let raw: any = null; try { raw = JSON.parse(readFileSync(abs(PLAN), "utf8")); } catch { /* the plan's own faults say so */ }
+    const pf = policyFaults(raw?.context);
+    if (pf.length) { log("context-refused", { faults: pf }); return `factory: cannot approve, the plan's context policy is refused:\n- ${pf.join("\n- ")}`; }
     if (!existsSync(abs(RESOLVED))) return "";
     const f = flowRefusal(projectFlow(root, modeNow()));
     if (f.length) log("flow-refused", { at: "approve", faults: f });
@@ -2441,7 +2445,7 @@ export default async function (rawPi: any) {
   /** Whether the context holds earlier work, not only knowledge: then it replaces the single piece of evidence a retry used to get. */
   const hasPast = (c: Context) => c.sections.some((x) => x.id !== "knowledge");
   /** What the layer tells this session (#141): worked out from the run record, given to the model, and kept on its record for the window. */
-  const told = (role: string, w: Where): Context => contextFor(role, w, runRecord(), DEFAULT_POLICY, true);
+  const told = (role: string, w: Where): Context => contextFor(role, w, runRecord(), policyOf(plan), true);
   const lastGuard = (key: string): string => {
     const [ms, step] = [key.slice(0, key.indexOf("/")), key.slice(key.indexOf("/") + 1)];
     const mine = [...new Map([...readRecs(root), ...agents].map((r) => [r.id, r])).values()]

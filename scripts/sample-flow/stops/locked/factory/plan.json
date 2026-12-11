@@ -123,5 +123,13 @@
   ],
   "humanGates": [
     "the counts of a real text look right"
-  ]
+  ],
+  "context": {
+    "fixer": {
+      "attempts": 2
+    },
+    "main": {
+      "cap": 2000
+    }
+  }
 }
