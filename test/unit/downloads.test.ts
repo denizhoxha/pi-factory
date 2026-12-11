@@ -97,6 +97,11 @@ describe("one file out of a .tgz", () => {
     assert.throws(() => tarMember(tgz, "package/link.js"), /the archive has no file/, "a link is not a file");
     assert.throws(() => tarMember(tgz, "package"), /the archive has no file "package"/, "nor is a folder");
   });
+  test("a name that fills its field to the last byte, with no end mark, is read whole", () => {
+    const name = `package/${"d".repeat(89)}.js`;
+    assert.equal(name.length, 100);
+    assert.equal(tarMember(tgzOf([{ name, body: LIB }]), name).toString(), LIB);
+  });
   test("an archive the system's tar wrote is read the same way", () => {
     const dir = project({ "package/build/lib.js": LIB, "package/readme.md": "hi\n" });
     execFileSync("tar", ["-czf", "lib.tgz", "package"], { cwd: dir });
