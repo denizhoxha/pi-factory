@@ -6,7 +6,7 @@
 //   npm run test:mutation                  all modules
 //   npm run test:mutation -- decide.ts     some modules
 //   npm run test:mutation -- --update      raise the stored scores to what was measured
-import { spawn } from "node:child_process";
+import { runLimited } from "./run-limited.mjs";
 import { appendFileSync, cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -25,11 +25,8 @@ const lanes = Math.max(1, Math.min(availableParallelism(), 8));
 console.log(`${jobs.length} mutants in ${modules.length} modules, ${lanes} at a time`);
 
 const copy = () => { const d = mkdtempSync(join(tmpdir(), "pf-mut-")); cpSync(root, d, { recursive: true, filter: (s) => !/\/(\.git|node_modules|coverage|docs)(\/|$)/.test(s.slice(root.length)) }); return d; };
-const runTests = (cwd, tests) => new Promise((done) => {
-  const p = spawn(process.execPath, ["--test", "--test-reporter=dot", ...tests], { cwd, stdio: "ignore", env: { ...process.env, PI_FACTORY_TESTING: "1" } });
-  const t = setTimeout(() => p.kill("SIGKILL"), 60_000);   // a mutant that makes the tests hang is noticed too
-  p.on("close", (code) => { clearTimeout(t); done(code); });
-});
+// A mutant that makes a test loop for ever is killed at the limit, with every process the tests started, and counts as noticed.
+const runTests = (cwd, tests) => runLimited(process.execPath, ["--test", "--test-reporter=dot", ...tests], { cwd, env: { ...process.env, PI_FACTORY_TESTING: "1" } }, 60_000);
 
 const result = Object.fromEntries(modules.map((m) => [m, { mutants: 0, killed: 0, survivors: [] }]));
 let next = 0, done = 0;

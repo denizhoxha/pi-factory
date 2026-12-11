@@ -139,16 +139,17 @@ const ok = add && add(1, 2) === 3 && add(2, 2) === 4; console.log(ok ? "PASS [R1
   assert.ok(tc.mutants >= 1);
   assert.deepEqual(web.calls, [URL_TGZ]);
   assert.match(events(dir, "download")[0].summary, /^lib\/dl\.js · .* · for the test check's reference$/);
-  assert.ok(w.log()[0].cwd !== dir && !existsSync(w.log()[0].cwd), "the reference was built in a temp folder, which is gone");
+  // The reference is built outside the project and kept there for the next round (#120), with the downloaded file in it.
+  assert.ok(!w.log()[0].cwd.startsWith(dir) && existsSync(join(w.log()[0].cwd, "lib/dl.js")), "the reference is outside the project, and holds the file");
   assert.equal(existsSync(join(dir, "lib/dl.js")), false, "nothing is put into the project before a run"); assert.equal(existsSync(join(dir, DOWNLOADS)), false);
 
   // A file the project already has is copied, not fetched again.
   write(dir, { "lib/dl.js": LIB }); serve({});
-  await f.factory("testcheck", c);
+  await f.factory("testcheck new", c);
   assert.deepEqual(web.calls, []); assert.equal(JSON.parse(readFileSync(join(dir, "factory/planning.json"), "utf8")).testcheck.ok, true);
   // A file that cannot be fetched stops the check before the reference worker starts.
   rmSync(join(dir, "lib/dl.js")); const before = w.log().length;
-  await f.factory("testcheck", c);
+  await f.factory("testcheck new", c);
   assert.equal(lastNote(f), `factory: the test check cannot start. could not fetch ${URL_TGZ} for lib/dl.js: HTTP 404. Nothing was written.`);
   assert.equal(w.log().length, before);
 });
@@ -201,14 +202,14 @@ const ok = add && add(1, 2) === 3 && add(2, 2) === 4; console.log(ok ? "PASS" : 
   assert.ok(ev.findIndex((e) => e.event === "download") < ev.findIndex((e) => e.event === "testcheck" && e.phase === "reference"), "the file was there before the reference worker started");
   assert.match(events(dir, "download")[0].summary, /for the test check's reference$/);
   assert.equal(w.log().length, 1); assert.equal(w.log()[0].rule, 0, "the reference worker was told the file is already there");
-  assert.ok(w.log()[0].cwd !== dir && !existsSync(w.log()[0].cwd));
+  assert.ok(!w.log()[0].cwd.startsWith(dir) && existsSync(join(w.log()[0].cwd, "lib/dl.js")), "the reference is outside the project and kept for the next round, with the file");
   assert.deepEqual(readdirSync(dir).sort(), top, "the test check wrote nothing into the project folder");
   assert.equal(existsSync(join(dir, DOWNLOADS)), false, "and recorded no hash: nothing is approved yet");
   assert.equal(existsSync(join(dir, "factory/plan.json")), false);
 
   // A fetch that fails stops the check before the reference worker starts.
   serve({ [URL_TGZ]: 503 });
-  await f.factory("testcheck", c);
+  await f.factory("testcheck new", c);
   assert.equal(lastNote(f), `factory: the test check cannot start. could not fetch ${URL_TGZ} for lib/dl.js: HTTP 503. Nothing was written.`);
   assert.equal(w.log().length, 1);
 

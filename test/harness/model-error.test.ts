@@ -56,7 +56,7 @@ test("#119: a failed model call in planning is shown in the window, is not an au
 });
 
 test("#119: a worker whose model does not answer is reported as that; the run stops at once and no rework round is spent", async () => {
-  const dir = makeProject(plan());
+  const dir = makeProject(plan({ parallel: 1 }));   // one worker at a time: the other is not cut off in the middle of its start
   const w = useFakeWorker([{ match: "^Step M1/a:", times: 1, error: "HTTP 400: memory guard\ntrace" }, { match: "^Step M1/a:", write: { "a.js": "A\n" }, text: "DONE" }, { match: "^Step M1/b:", write: { "b.js": "B\n" }, text: "DONE" }], dir);
   const f = await loadHarness(); const win = await openWindow(f, dir);
   try {

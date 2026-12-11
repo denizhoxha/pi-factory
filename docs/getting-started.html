@@ -103,14 +103,21 @@ pi "/factory ui"</code></pre>
 <p>A test that passes on a broken product is worse than no test. So before anything is built, the factory checks the tests themselves. Open the <b>Test check</b> tab and click <b>Run test check</b>.</p>
 <ol>
   <li>A fresh worker builds a throwaway version of the product from the contract alone.</li>
-  <li>Every test runs against it. A test that fails here is suspect.</li>
-  <li>Small bugs are planted in the throwaway version, one at a time. The tests must notice at least 80% of them.</li>
+  <li>Every fast test runs against it. A test that fails here is suspect.</li>
+  <li>Small bugs are planted in the throwaway version, one at a time, in the lines the fast tests run. The tests must notice at least 80% of them.</li>
 </ol>
+<p>A test file that starts with <code>// @slow</code>, such as a browser test, is a slow test. Code that only slow tests reach gets a few bugs of its own. The result shows them apart, and they do not count for the 80%.</p>
 <figure>
   <img src="img/04-testcheck.png" alt="The Test check tab with a green verdict: 22 of 24 planted bugs caught, the two that went unnoticed, and a table of five rounds." width="2880" height="1800">
   <figcaption><b>You should see</b>, after a few minutes, one verdict and one next step at the top. Here the fifth round passed. The table "Rounds so far" shows that several rounds are normal.</figcaption>
 </figure>
-<p>If the check does not pass, the box at the top names the next step and offers one button for it, usually handing the finding to pi. When pi has changed a test, run the check again.</p>
+<p>If the check does not pass, the box at the top names the next step and offers one button for it, usually handing the finding to pi. When pi has changed a test, run the check again. The next round uses the same throwaway version and the same bugs, so you can compare the two rates.</p>
+<p>You have three ways on from a rate under 80%:</p>
+<ul>
+  <li><b>Ask pi to close the gaps.</b> pi sharpens the tests. Then you run the check again.</li>
+  <li><b>Accept N% and go on.</b> You have read the bugs no test noticed, and the rate is enough for this product. The window shows the rate, the number of planted bugs and those bugs, and takes a note. Your acceptance is recorded, and the approval shows it. It is offered after a complete round, from 30% up.</li>
+  <li><b>Skip this check.</b> No result is used. A quick read-only check of the tests runs instead, and the skip is recorded.</li>
+</ul>
 </section>
 
 <section class="step">

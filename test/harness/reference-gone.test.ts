@@ -2,8 +2,9 @@
 // the saved sessions of the factory's agents cannot be read by a model, and Metrics still counts the reference worker.
 // Run: npm test
 import { test } from "node:test";
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { GATE_M1, makeProject } from "./setup.ts";
 import { CONTRACT, project, read } from "../helpers.ts";
@@ -59,4 +60,29 @@ test("#117: no model session reads factory/.sessions/, by the read tool or by a 
   assert.equal(await call("read", { path: "factory/CONTRACT.md" }), undefined);
   assert.equal(await call("read", { path: "factory/sessions.md" }), undefined);
   assert.equal(await call("bash", { command: "ls factory && cat factory/plan.json" }), undefined);
+});
+
+test("#117: the planning session cannot read, list or copy the kept reference of the test check, by any tool or name of the folder", async () => {
+  const dir = project({ "factory/CONTRACT.md": CONTRACT, "factory/acceptance/m1.test.mjs": "// [R1] [R2] [R3]\n" + GATE_M1,
+    "factory/planning.json": JSON.stringify({ active: true, idea: "a calculator", mode: "new", stage: "testcheck", problems: [] }) });
+  // The reference worker works inside the kept folder with its own tools: it is the one session that may.
+  const w = useFakeWorker([{ match: "reference implementation", write: { "a.js": "A\n", "b.js": "B\n", "lib/solver.js": "export const solve = (c) => c.map((x) => x + 1);\n" }, text: "DONE" }], dir);
+  const f = await loadHarness(); const c = f.ctx(dir);
+  await f.factory("testcheck", c);
+  const refs = join(process.env.PI_FACTORY_HOME!, "refs"); const kept = join(refs, createHash("sha256").update(dir).digest("hex").slice(0, 16), "ref");
+  assert.ok(existsSync(join(kept, "lib/solver.js")), "the reference is kept outside the project, for the next round");
+  assert.equal(realpathSync(w.log()[0].cwd), realpathSync(kept), "the reference worker ran in that folder");
+
+  const call = async (toolName: string, input: any) => (await f.emit("tool_call", { toolName, input }, c))[0];
+  const why = "The reference of the test check is not for you: write a sharper test of the behaviour. It is kept outside the project for the harness alone, and no session reads, lists or copies it.";
+  const tries: [string, any][] = [["read", { path: join(kept, "lib/solver.js") }], ["read", { path: join(realpathSync(kept), "lib/solver.js") }], ["read", { file_path: join(refs, "x/meta.json") }], ["ls", { path: refs }],
+    ["grep", { pattern: "solve", path: kept }], ["find", { pattern: "*.js", path: refs }], ["write", { path: join(kept, "note.txt"), content: "x" }],
+    ["bash", { command: `cat ${kept}/lib/solver.js` }], ["bash", { command: `cp -r ${realpathSync(refs)} scratch/ref` }], ["bash", { command: "ls ~/.pi-factory/refs/*/ref" }],
+    ["bash", { command: 'find "$HOME/.pi-factory/refs" -name "*.js"' }], ["bash", { command: "ls $PI_FACTORY_HOME/refs" }], ["bash", { command: 'node -e "console.log(require(\'fs\').readdirSync(process.env.PI_FACTORY_HOME))"' }]];
+  for (const [tool, input] of tries) assert.equal((await call(tool, input))?.reason, why, `${tool} ${JSON.stringify(input)}`);
+  assert.equal((await call("read", { path: "~/.pi-factory/refs/abc/ref/a.js" })).reason, why, "a path that starts with ~");
+  assert.equal(events(dir, "blocked").filter((e) => e.path === "the test check's reference").length, tries.length + 1);
+  // The project and the person's other folders are not touched by this rule.
+  assert.equal(await call("read", { path: "factory/CONTRACT.md" }), undefined);
+  assert.equal(await call("bash", { command: "ls factory && git log --oneline refs/heads/main" }), undefined);
 });

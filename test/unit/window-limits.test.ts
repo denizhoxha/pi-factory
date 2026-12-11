@@ -56,11 +56,11 @@ test("#119 a failed model call is shown with the provider's error, the model, an
   assert.equal(loadPage(state()).show("modelErrorHtml()", "0"), "");
 });
 
-test("#117 'Ask pi to close the gaps' says the reference is gone and asks for sharper tests of behaviour, not for a look at code", () => {
+test("#117 'Ask pi to close the gaps' says the reference is not there to be read and asks for sharper tests of behaviour, not for a look at code", () => {
   const p = loadPage(state());
   const said: string = p.run(`gapsText(${JSON.stringify({ survivors: ["js/main.js:118 === → !== — if (frame === last) stop();", "a line the page cannot read"] })})`);
   assert.match(said, /^The test check built a throwaway reference implementation from the contract, planted small bugs in it one at a time, and for the bugs below no acceptance test failed\.\n\n/);
-  assert.match(said, /That reference no longer exists\. It was deleted after the check, and its session is not kept\. Do not look for it, and do not build an implementation to try these bugs on/);
+  assert.match(said, /That reference is not there for you to read\. The harness keeps it outside the project for its own checks and deletes it when this stage is left; its session is not kept, and reading it is refused\. Do not look for it, and do not build an implementation to try these bugs on/);
   assert.match(said, /The fix is a sharper test of behaviour, not a look at code\..* Do not weaken any test\.\n- the tests did not notice this change: === → !==, in the line `if \(frame === last\) stop\(\);` \(the reference had it in js\/main\.js\)\n- a line the page cannot read$/s);
   assert.doesNotMatch(said, /main\.js:118/, "no file and line of a file that is gone");
   assert.equal(p.run("gapsText({})").endsWith("Do not weaken any test.\n- "), true);
