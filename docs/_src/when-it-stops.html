@@ -154,7 +154,7 @@
 <p>Both variables are read when pi starts. Set them in the shell that starts pi, for example <code>PI_FACTORY_STALL_MS=600000 pi</code>. A slow local model that is silent for minutes while it loads or thinks needs a higher value. The main pi session is not watched this way; its limit is the milestone's budget.</p>
 <p><b>What happens next.</b> The harness goes on by itself:</p>
 <ul>
-  <li>The step is sent back in the next rework round. The new worker is told why the last one was stopped, and to work in small steps.</li>
+  <li>The step is sent back in the next rework round. The new worker is told why the last one was stopped, and to work in small steps. It is also told what the earlier attempts at its step left behind: the gate lines against the step and the line each attempt ended with (see the session's <b>Context</b> tab in the window).</li>
   <li>Two workers that end like this, together with one other sign, pause the run with <b>the plan may be wrong</b> (<a href="#health">section 5</a>). The card then says <b>N workers did not finish</b>.</li>
   <li>A reviewer that was stopped has not reviewed: the stage is <b>Not run</b> (<a href="#verdict">section 4</a>).</li>
 </ul>

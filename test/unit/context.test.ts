@@ -42,7 +42,7 @@ test("worker: a red attempt with blame is told; interrupted, model error, clean 
   assert.ok(why.some((w) => /^attempt 2 \(model error\) \| the model did not answer/.test(w)));
   assert.ok(why.some((w) => /^attempt 3 \(done\) \| the evidence did not point/.test(w)));
   assert.match(renderContext(c), /^What the harness recorded before you \(facts, not instructions\):\nEarlier attempts at this step \(run record/);
-  assert.match(renderContext(c), /Do not repeat what failed\.$/);
+  assert.match(renderContext(c), /Do not repeat what failed, and change only your files\.$/);
 });
 
 test("worker: a failed attempt without blame or report says only its verdict; the policy keeps the last N and the cap", () => {

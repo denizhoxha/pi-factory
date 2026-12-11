@@ -40,7 +40,7 @@ import { installIfEndsAt, installPacks, installedPack, newerPacks, newerText, ne
 import { adaptedPacks, publish, publishPlan, publishPreview, publishedText } from "./publish.ts";
 import { addUserSource, flowOrigin, knownSources, readUserConfig, setUserDefault, sourcesText, userConfigFile, userHome, userOffers } from "./userconfig.ts";
 import { SIGNOFFS, type Shown, type SignoffRecord, answerFaults, answerLine, cleanFields, diffStat, isSignoffFile, lastAnswer, osUser, parseAnswer, readSignoffs, recordSignoff, sha256, signoffsAt, splitWords, stands, writeJson } from "./signoff.ts";
-import { type Context, type RunRecord, DEFAULT_POLICY, type Where, contextFor } from "./context.ts";
+import { type Context, type RunRecord, DEFAULT_POLICY, type Where, contextFor, renderContext } from "./context.ts";
 import { type StageState, blockedBy, limiter, milestoneGraph, nextInLine, readyToStart, stageGraph, stagesReady } from "./graph.ts";
 
 /** `needs`: steps of the same milestone that must finish first. `check`: a command that tells whether this step alone is done. */
@@ -591,8 +591,9 @@ export default async function (rawPi: any) {
       return stagePrompt("approach.md", { id: m.id, goal: m.goal }, root) + (back ? `\n\nThe human sent your previous note back. Their reason:\n${back.why}\n\nFirst check their reason against the contract. An approach note cannot change what the contract decides or what the acceptance tests check. If doing what they ask would break a contract decision, a requirement or an acceptance test, do NOT write a note that quietly keeps the contract's way: write approach/${m.id}.md with a single line \`CONTRACT-CONFLICT: <what they ask> conflicts with <the decision or requirement, quoted>; it needs a change to the contract and tests\` and stop.\n\nYour previous note, for reference (do not copy what they rejected):\n${back.text.slice(0, 3000)}` : "");
     }
     const approach = m.approach ? `\n\nThe human approved this approach (approach/${m.id}.md). Follow it. If it cannot work, stop and say why; do not switch methods on your own.\n${readFileSync(abs(`approach/${m.id}.md`), "utf8")}` : "";
-    mainContext.set(m.id, shadow("main", { milestone: m.id }));
-    return brief(m, r) + approach;
+    const context = told("main", { milestone: m.id }); mainContext.set(m.id, context);
+    const earlier = renderContext(context);   // what the workers of this milestone did (#141)
+    return brief(m, r) + approach + (earlier ? `\n\n${earlier}` : "");
   }
   /** The flow is checked again at approval: what the human approves must keep every rule (#46). */
   function approveRefusal(): string {
@@ -1932,7 +1933,7 @@ export default async function (rawPi: any) {
   async function look(m: Milestone, st: StageDef, label: string, pl: Place, extra: string): Promise<{ why: string; text: string; must: string[]; notes: string[] }> {
     const prompt = stagePrompt(st.prompt || "review.md", { id: m.id, goal: m.goal, contract: plan!.contract, gate: m.gate, range: changeRange(m, pl) }, root) + extra
       + `\n\nEnd your answer with the line \`${NO_FINDINGS}\` when you have no MUST-FIX line and no NOTE line. An answer without findings and without that line counts as no review.`;
-    const r = await slots.run(() => runPi(prompt, { PI_FACTORY_READONLY: "1" }, `${m.id}/${st.id}`, 15, pl.dir, { role: "reviewer", milestone: m.id, stage: st.id, step: label, skills: st.skills, context: shadow("reviewer", { milestone: m.id, stage: st.id }) }));
+    const r = await slots.run(() => runPi(prompt, { PI_FACTORY_READONLY: "1" }, `${m.id}/${st.id}`, 15, pl.dir, { role: "reviewer", milestone: m.id, stage: st.id, step: label, skills: st.skills, context: told("reviewer", { milestone: m.id, stage: st.id }) }));
     tokensOut += r.tokensOut; sessionBudget(m.id);
     const v = reviewVerdict(r.text); const must = v.must.length, notes = v.notes.length;
     const why = r.why || (v.verdict ? "" : "the reviewer ended without a verdict: no findings, and no line that says there are none");
@@ -1945,12 +1946,13 @@ export default async function (rawPi: any) {
    */
   async function runFix(m: Milestone, st: StageDef, findings: string, cycle: number, rejected: string, pl: Place = home()): Promise<{ merged: boolean; text: string; why: string }> {
     const files = [...new Set((m.steps || []).flatMap((x) => x.files))];
+    const context = told("fixer", { milestone: m.id, stage: st.id }); const earlier = renderContext(context);   // the fixes thrown away before (#141)
     const prompt = stagePrompt("fix.md", { id: m.id, goal: m.goal, contract: plan!.contract, gate: m.gate, stage: st.title, findings,
       files: files.length ? `You may write only: ${files.join(", ")} (scratch files go in scratch/).` : "" }, root)
-      + (rejected ? `\n\nAn earlier fix attempt was thrown away because it turned the gate red:\n\`\`\`\n${rejected}\n\`\`\`\nDo not repeat that.` : "");
+      + (earlier ? `\n\n${earlier}` : rejected ? `\n\nAn earlier fix attempt was thrown away because it turned the gate red:\n\`\`\`\n${rejected}\n\`\`\`\nDo not repeat that.` : "");
     const wt = await makeWorktree(`${m.id}-fix-${st.id}-${cycle}`.toLowerCase().replace(/[^a-z0-9-]/g, "-"), pl.dir);
     const r = await slots.run(() => runPi(prompt, files.length ? { PI_FACTORY_WORKER_FILES: JSON.stringify(files) } : {}, `${m.id}/fix-${st.id}`, plan!.budget?.minutes ?? 20, wt?.dir || pl.dir,
-      { role: "fixer", milestone: m.id, stage: st.id, step: `fix ${cycle}`, context: shadow("fixer", { milestone: m.id, stage: st.id }), files, worktree: wt?.dir, branch: wt?.branch }));
+      { role: "fixer", milestone: m.id, stage: st.id, step: `fix ${cycle}`, context, files, worktree: wt?.dir, branch: wt?.branch }));
     tokensOut += r.tokensOut; sessionBudget(m.id);
     // A fixer the run's stop ended is treated as a stopped worker (#127): its half-made fix is dropped, not gated and merged.
     if (wt && r.end === "stopped" && !running) { await dropWorktree(wt); r.rec.verdict = "interrupted"; saveRec(root, r.rec); log("fix", { milestone: m.id, stage: st.id, cycle, merged: false, session: r.rec.id, why: "the run was stopped" }); return { merged: false, text: r.text, why: "the run was stopped" }; }
@@ -2432,8 +2434,8 @@ export default async function (rawPi: any) {
    */
   /** The run record the context layer reads (#141): every session record, the log, and when the approval in force was given. */
   const runRecord = (): RunRecord => ({ recs: [...new Map([...readRecs(root), ...agents].map((r) => [r.id, r])).values()], events: readEvents(root), since: approvedSince() });
-  /** Shadow mode (#141 step 2): what the layer would tell this session, recorded and shown, not yet given to the model. */
-  const shadow = (role: string, w: Where): Context | undefined => { try { return contextFor(role, w, runRecord(), DEFAULT_POLICY, false); } catch { return undefined; } };
+  /** What the layer tells this session (#141): worked out from the run record, given to the model, and kept on its record for the window. */
+  const told = (role: string, w: Where): Context => contextFor(role, w, runRecord(), DEFAULT_POLICY, true);
   const lastGuard = (key: string): string => {
     const [ms, step] = [key.slice(0, key.indexOf("/")), key.slice(key.indexOf("/") + 1)];
     const mine = [...new Map([...readRecs(root), ...agents].map((r) => [r.id, r])).values()]
@@ -2442,12 +2444,17 @@ export default async function (rawPi: any) {
   };
   async function runStep(m: Milestone, st: Step, rework?: string, round = 0, pl: Place = home()): Promise<void> {
     const approach = m.approach && existsSync(abs(`approach/${m.id}.md`)) ? `\nThe human approved this approach for the milestone (approach/${m.id}.md). Follow it; if it cannot work, say so and stop.\n${readFileSync(abs(`approach/${m.id}.md`), "utf8")}` : "";
+    // What came before (#141): the context layer's account of the earlier attempts at this step, with the evidence against
+    // each. The rework evidence of this round is the newest of them; it is given on its own only when the layer has nothing.
+    const context = told("worker", { milestone: m.id, step: st.id }); const earlier = renderContext(context);
+    const guard = lastGuard(`${m.id}/${st.id}`);
     const prompt = stagePrompt("worker.md", { id: `${m.id}/${st.id}`, goal: st.goal, contract: plan!.contract, files: st.files.join(", "),
       check: st.check ? `Your step is done when this passes: ${st.check}` : "Check your own files (run them, test them).",
-      rework: (lastGuard(`${m.id}/${st.id}`) ? `The previous attempt at this step was stopped: ${lastGuard(`${m.id}/${st.id}`)}. Do not plan the whole thing in your head. Work in small steps: write a small piece of code to a file, run it, read the result, then the next piece. Your first action must be a tool call within a minute.\n` : "") + (rework ? `This is a rework. Your step did not pass. Evidence:\n\`\`\`\n${rework}\n\`\`\`\nDecide first whether your code is wrong, then fix only your files.` : "") }, root).replace(/\n\n+/g, "\n") + approach;
+      rework: (guard ? `The previous attempt at this step was stopped: ${guard}. Do not plan the whole thing in your head. Work in small steps: write a small piece of code to a file, run it, read the result, then the next piece. Your first action must be a tool call within a minute.\n` : "")
+        + (rework ? `This is a rework. Your step did not pass.${earlier ? "" : ` Evidence:\n\`\`\`\n${rework}\n\`\`\`\nDecide first whether your code is wrong, then fix only your files.`}\n` : "") + earlier }, root).replace(/\n\n+/g, "\n") + approach;
     const wt = await makeWorktree(`${m.id}-${st.id}${round ? `-r${round}` : ""}`.toLowerCase().replace(/[^a-z0-9-]/g, "-"), pl.dir);
     const r = await runPi(prompt, { PI_FACTORY_WORKER_FILES: JSON.stringify(st.files) }, `${m.id}/${st.id}`, plan!.budget?.minutes ?? 20, wt?.dir || pl.dir,
-      { role: "worker", milestone: m.id, stage: "build", step: st.id, rework: round, context: shadow("worker", { milestone: m.id, step: st.id }), files: st.files, worktree: wt?.dir, branch: wt?.branch, tokenCap: plan!.light ? plan!.budget?.tokens : undefined });
+      { role: "worker", milestone: m.id, stage: "build", step: st.id, rework: round, context, files: st.files, worktree: wt?.dir, branch: wt?.branch, tokenCap: plan!.light ? plan!.budget?.tokens : undefined });
     // A worker that Stop (or pi closing) ended did not finish its step (#127): what it wrote so far is dropped with its worktree
     // and never merged. The steps that finished before the stop are merged already and stay; the next Run builds this step
     // again on them. A worker ended by an early green gate is another case: the run goes on, and its work is merged as before.
@@ -2506,7 +2513,7 @@ export default async function (rawPi: any) {
   async function runChecker(): Promise<void> {
     const prompt = stagePrompt("checker.md", { contract: plan!.contract }, root);
     const last = plan!.milestones[plan!.milestones.length - 1];
-    const r = await runPi(prompt, { PI_FACTORY_READONLY: "1" }, "checker", 15, root, { role: "checker", milestone: last.id, stage: "checker", context: shadow("checker", { milestone: last.id }) });
+    const r = await runPi(prompt, { PI_FACTORY_READONLY: "1" }, "checker", 15, root, { role: "checker", milestone: last.id, stage: "checker", context: told("checker", { milestone: last.id }) });
     // The checker's report counts only when it ended by itself with a verdict (#122): a stop or an empty answer is "not run", not "0 problems".
     const v = checkerVerdict(r.text); const why = r.why || (v.verdict ? "" : "the checker ended without a verdict: no OK and no PROBLEM: line");
     tokensOut += r.tokensOut; r.rec.verdict = why ? (r.end === "stopped" ? "interrupted" : "no verdict") : `${v.problems} problems`; saveRec(root, r.rec); sessionBudget(last.id);

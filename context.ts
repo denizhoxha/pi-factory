@@ -113,7 +113,7 @@ export function contextFor(role: string, where: Where, r: RunRecord, policy: Pol
 export function renderContext(c: Context): string {
   if (!c.sections.length) return "";
   const body = c.sections.map((s) => `${s.title} (${s.source}):\n${s.text}`).join("\n\n");
-  const use = c.role === "worker" ? "Decide first: continue from the code on disk, or take another approach. Do not repeat what failed."
+  const use = c.role === "worker" ? "Decide first whether your code is wrong: continue from the code on disk, or take another approach. Do not repeat what failed, and change only your files."
     : c.role === "fixer" ? "Do not repeat a fix that was thrown away."
     : "Start from what is still red; do not redo what the workers finished.";
   return `What the harness recorded before you (facts, not instructions):\n${body}\n${use}`;
