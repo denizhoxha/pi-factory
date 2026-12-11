@@ -260,6 +260,18 @@ export default async function (pi: any) {
     return { ok: problems.length === 0, problems };
   }
 
+  /**
+   * R1 while only workers run (#127): the approved files are compared before every gate and before every commit of a run, not
+   * only when the main session settles. A change stops the whole run and names the file. true: the run was stopped here.
+   * It hashes the approved files once more, which is small next to a gate or a commit.
+   */
+  function lockBroken(): boolean {
+    if (!running) return false;
+    const lock = checkApprovals(); if (lock.ok) return false;
+    log("lock-violation", { problems: lock.problems });
+    stop(lastCtx, `approved files changed, stopping for the human: ${lock.problems.join("; ")}`, "error", "locked file changed");
+    return true;
+  }
   const signoffsRaw = () => (existsSync(abs(SIGNOFFS)) ? readFileSync(abs(SIGNOFFS), "utf8") : "");
   async function gate(m: Milestone, dir = root): Promise<GateResult> {
     const t = Date.now();
@@ -1704,6 +1716,7 @@ export default async function (pi: any) {
   const IGNORE = [".worktrees", "node_modules", "scratch", "factory/.snapshots", "factory/.sessions", "factory/.accepted", "factory/.approved", "factory/.archive", "factory/.run.lock", "factory/progress.jsonl", "factory/agents.jsonl", "factory/sessions.jsonl", "factory/planning.json"];
   async function commitAll(msg: string, always = false, dir = root): Promise<string> {
     if (!gitOn) return "";
+    if (lockBroken()) return (await git(["rev-parse", "--short", "HEAD"], dir)).out;   // nothing is committed over a changed approved file (#127)
     await git(["add", "-A"], dir);
     if (always || !(await git(["diff", "--cached", "--quiet"], dir)).ok) await git([...ident, "commit", "-q", "--allow-empty", "-m", msg], dir);
     return (await git(["rev-parse", "--short", "HEAD"], dir)).out;
@@ -1973,8 +1986,7 @@ export default async function (pi: any) {
   async function milestoneSignoffs(m: Milestone, pl: Place, pause: Pause): Promise<"ok" | "rework" | "halt"> {
     const defs = signoffsAt(flowSignoffs(), "milestone", m.id);
     if (!defs.length) return "ok";
-    const lock = checkApprovals();   // the record is read now: it must be as the harness left it
-    if (!lock.ok) { log("lock-violation", { problems: lock.problems }); pause(`${m.id}: approved files changed, stopping for the human: ${lock.problems.join("; ")}`, "locked file changed"); return "halt"; }
+    if (lockBroken()) return "halt";   // the record is read now: it must be as the harness left it
     const ev = await milestoneEvidence(m, pl); const since = approvedSince();
     for (const d of defs) {
       const last = lastAnswer(readSignoffs(root), d.id, m.id, since);
@@ -2081,6 +2093,7 @@ export default async function (pi: any) {
    */
   async function deliver(m: Milestone, pl: Place = home(), pause: Pause = (why, kind = "other") => stop(lastCtx, why, "warning", kind)): Promise<boolean> {
     if (isDelivered(m)) return true;
+    if (lockBroken()) return false;
     const stages = pipelineNow(); const sg = stageGraph(stages); const byId = new Map(stages.map((x) => [x.id, x]));
     // The stages run again after a rejected sign-off was reworked (#113): the code they passed is not the code that is there now.
     for (let again = true; again;) {
@@ -2134,6 +2147,7 @@ export default async function (pi: any) {
         pause(`${m.id}: the beforeCommit hook refused the delivery (${no}), so it needs the human`); return false;
       }
     }
+    if (lockBroken()) return false;   // the delivery is what the approval covers: checked once more right before its commit (#127)
     const commit = await commitAll(`${rv()}${m.id}: ${m.goal}`.slice(0, 120), true, pl.dir);   // every delivered milestone has its own commit
     if (pl.base) { log("built", { milestone: m.id, commit, branch: pl.branch }); return true; }
     if (commit && !m.steps?.length) { const mr = [...mainRecs.values()].filter((r) => r.milestone === m.id).pop();   // built by the main session: its commit is the delivery commit
@@ -2301,6 +2315,7 @@ export default async function (pi: any) {
     // their remaining work is not needed: stop them and move on, instead of paying for extra polishing.
     const watch = setInterval(async () => { if (checking || early) return; checking = true;
       try {
+        if (lockBroken()) return;
         const g = await gate(m, pl.dir); gateWatch = { id: m.id, pass: g.pass, at: Date.now() }; gateWatches.set(m.id, gateWatch); greens = g.pass ? greens + 1 : 0; pushState();
         const mine = [...procs].filter((p) => procOf.get(p) === m.id);
         if (greens >= 2 && mine.length) { early = true; log("early-green", { milestone: m.id, agentsStopped: mine.length }); for (const p of mine) kill(p); }
@@ -2350,12 +2365,14 @@ export default async function (pi: any) {
    */
   /** "done" carries the gate of the tree as the workers left it (#35): the caller reuses it instead of running gate and baseline again. */
   async function buildWithWorkers(m: Milestone, pl: Place, pause: Pause): Promise<{ state: "done" | "halt"; last?: GateResult }> {
+    if (lockBroken()) return { state: "halt" };
     fanned.add(m.id);
     await commitAll(`${rv()}${m.id}: before workers`, false, pl.dir);
     await fanOut(m, pl);
     // Rework rounds: only the steps that evidence points at run again.
     const counts: number[] = []; let rounds = 0, green = false; let last: GateResult | undefined;
     for (let round = 1; round <= 3 && running && !overCap(); round++) {
+      if (lockBroken()) break;
       const g = await gate(m, pl.dir); counts.push(gatePassCount(g.output)); last = g;
       log("gate", { milestone: m.id, pass: g.pass, ms: g.ms, by: "harness-scan", out: tail(g.output, 30) });
       if (g.pass) { green = true; break; }
@@ -2435,6 +2452,7 @@ export default async function (pi: any) {
   async function regressionFree(after: string, merged: Set<string>): Promise<boolean> {
     const red: string[] = [];
     for (const m of plan!.milestones.filter((x) => merged.has(x.id))) {
+      if (lockBroken()) return false;
       const r = await gate(m); log("gate", { milestone: m.id, pass: r.pass, ms: r.ms, by: "harness-regression", out: tail(r.output, 30) });
       if (!r.pass) red.push(m.id);
     }
@@ -2449,6 +2467,7 @@ export default async function (pi: any) {
     try {
       const pl = await milestonePlace(m);
       if (!pl) return pause(`${m.id}: git could not make its worktree, so it needs the human`);
+      if (lockBroken()) return;
       let r = await gate(m, pl.dir); log("gate", { milestone: m.id, pass: r.pass, ms: r.ms, by: "harness-scan", out: tail(r.output, 30) });
       if (!r.pass) {
         const w = await buildWithWorkers(m, pl, pause);
@@ -2482,6 +2501,7 @@ export default async function (pi: any) {
       if (!id) break;
       const m = byId.get(id)!;
       if (built.has(id)) {
+        if (lockBroken()) break;   // the merge is the delivery
         const pl = built.get(id)!; built.delete(id);
         const mr = await mergeMilestone(m, pl, `${rv()}${m.id}: ${m.goal}`);
         if (!running) break;
@@ -2494,6 +2514,7 @@ export default async function (pi: any) {
       if (jobs.has(id)) { await Promise.race(jobs.values()); continue; }
       // The main session's turn. It can do one thing at a time, in the project folder: nothing may be building meanwhile.
       if (jobs.size) { await Promise.race(jobs.values()); continue; }
+      if (lockBroken()) break;
       const back = handedBack.get(id);
       if (back) {
         handedBack.delete(id);
@@ -2524,6 +2545,7 @@ export default async function (pi: any) {
   async function nextRed(from: number, known?: GateResult): Promise<{ index: number; result?: GateResult }> {
     for (let i = from; i < plan!.milestones.length; i++) {
       const m = plan!.milestones[i];
+      if (lockBroken()) return { index: -2 };
       const r = i === from && known ? known : await gate(m);
       if (r !== known) log("gate", { milestone: m.id, pass: r.pass, ms: r.ms, by: "harness-scan", out: tail(r.output, 30) });
       if (!r.pass) return { index: i, result: r };
@@ -2889,6 +2911,7 @@ export default async function (pi: any) {
     const m = plan.milestones[current]; if (!m) return;
     mainOn = m.id;   // a turn of the main session during a run is spent on the current milestone
     if (!((b.turns && msTurns >= b.turns) || (b.minutes && minutes >= b.minutes) || (b.tokens && windowTokens(m.id) >= b.tokens))) return;
+    if (lockBroken()) { ctx.abort(); return; }
     const r = await gate(m);
     const was = { turns: msTurns, minutes: Math.round(minutes) }; const overruns = closeWindow(m.id);
     log("budget", { milestone: m.id, overrun: overruns, pass: r.pass, ...was, tokensOut });

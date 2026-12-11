@@ -93,3 +93,27 @@ test("a milestone the workers turned green is gated once, not twice: the workers
   assert.equal(readFileSync(counter, "utf8").trim().split("\n").length, events(dir, "baseline").length);
   assert.equal(events(dir, "baseline").length, 2, "the baseline ran before the build and once after the workers' green gate");
 });
+
+// #127: R1 held only where the main session settles. A run that workers alone build never settles, so an approved file
+// could be edited under it, and the edit was delivered and committed with the milestone.
+for (const graph of [false, true]) {
+  test(`#127 an approved file edited while only workers build stops the run before the gate${graph ? " (milestones in their own worktrees)" : ""}`, async () => {
+    const dir = makeProject(graph ? plan({ milestones: [{ ...plan().milestones[0], needs: [] }] }) : plan());
+    const hold = join(dir, "..", `hold-${process.pid}-${Date.now()}`);
+    useFakeWorker([{ match: "^Step M1/a:", write: { "a.js": "A\n" }, text: "DONE" }, { match: "^Step M1/b:", write: { "b.js": "B\n" }, text: "DONE", waitFor: hold }], dir);
+    const f = await loadHarness();
+    await f.factory("approve", f.ctx(dir, { hasUI: true }));
+    const going = f.factory("run", f.ctx(dir));
+    while (!events(dir, "worker").length) await new Promise((r) => setTimeout(r, 20));
+    writeFileSync(join(dir, "factory/CONTRACT.md"), readFileSync(join(dir, "factory/CONTRACT.md"), "utf8") + "\n- [R9] added by hand during the run\n");
+    writeFileSync(hold, "");
+    await going;
+    assert.deepEqual(events(dir, "lock-violation").map((e) => e.problems), [["factory/CONTRACT.md: changed after approval"]]);
+    assert.deepEqual(events(dir, "stop").map((e) => [e.kind, e.reason]), [["locked file changed", "approved files changed, stopping for the human: factory/CONTRACT.md: changed after approval"]]);
+    assert.match(f.notes.at(-1)!.text, /approved files changed, stopping for the human: factory\/CONTRACT\.md: changed after approval/);
+    assert.equal(events(dir, "delivered").length, 0, "nothing is delivered over a changed contract");
+    assert.equal(events(dir, "gate").filter((e) => Date.parse(e.at) >= Date.parse(events(dir, "worker").at(-1).at)).length, 0, "the gate after the workers did not run");
+    assert.match((await run("git", ["status", "--porcelain", "factory/CONTRACT.md"], { cwd: dir })).stdout, /^ M factory\/CONTRACT\.md/, "the edit is not committed");
+    assert.equal(existsSync(join(dir, "factory/.run.lock")), false);
+  });
+}

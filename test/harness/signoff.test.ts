@@ -148,7 +148,8 @@ test("a record changed while workers build is noticed before any sign-off is rea
   assert.deepEqual(events(dir, "lock-violation").map((e) => e.problems), [["factory/signoffs.json changed during the run"]]);
   assert.equal(events(dir, "delivered").length, 0);
   assert.equal(events(dir, "signoff-needed").length, 0);
-  assert.match(lastNote(f), /M1: approved files changed, stopping for the human: factory\/signoffs\.json changed during the run/);
+  // #127: the workers' gate comes before the sign-offs, and the lock is compared before every gate.
+  assert.match(lastNote(f), /^factory: approved files changed, stopping for the human: factory\/signoffs\.json changed during the run/);
 });
 
 test("a planning sign-off blocks the approval until a person gives it, for the documents as they are", async () => {
