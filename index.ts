@@ -2814,10 +2814,12 @@ export default async function (rawPi: any) {
    */
   let lastAssistant = "";
   const AUTO_FIX_MAX = 3;
+  /** The interview goes on until pi has written the decisions down. From then on its file is checked and sent back like any stage's. */
+  const interviewOpen = (problems: string[]) => problems.some((x) => /does not exist yet|has not finished yet/.test(x));
   const piAsksHuman = () => /\?\s*$/.test(lastAssistant.trim().slice(-400)) || /\b(should I|shall I|do you want|let me know|your call|which (one|option))\b/i.test(lastAssistant.slice(-400));
   function autoFix(ctx: any, resume = false): boolean {
     if (!planning?.active || !planning.problems.length || pending || working) return false;
-    const st = projectFlow(root, planning.mode || "new").stages.find((x) => x.id === planning!.stage); if (planning.stage !== "light" && (!st?.prompt || planning.stage === "interview")) return false;
+    const st = projectFlow(root, planning.mode || "new").stages.find((x) => x.id === planning!.stage); if (planning.stage !== "light" && (!st?.prompt || (planning.stage === "interview" && interviewOpen(planning.problems)))) return false;
     if (!resume && piAsksHuman()) return false;   // pi asked the human something: that is the human's turn
     const a = planning.autoFix?.stage === planning.stage ? planning.autoFix : { stage: planning.stage, n: 0 };
     if (a.n >= AUTO_FIX_MAX) return false;
