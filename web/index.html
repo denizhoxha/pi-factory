@@ -203,6 +203,11 @@
   .gl.pass { color: var(--green); } .gl.run { color: var(--blue); } .gl.fail { color: var(--red); } .gl.advisory, .gl.waived { color: var(--amber); } .gl.none, .gl.skip { color: var(--muted); }
   .bkv { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 3px 10px; } .bkv > div:nth-child(odd) { color: var(--muted); } .bkv .m { font: 11.5px ui-monospace, Menlo, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .btabs { display: flex; gap: 4px; margin: 10px 0 8px; } .btabs button { padding: 3px 10px; font-size: 12px; } .btabs button.on { background: var(--blue-bg); border-color: var(--blue); }
+  /* The Context sub-tab (#141): what a session was told, each part with its source, and what was left out. */
+  .ctx { font: 12.5px/1.5 -apple-system, "Segoe UI", sans-serif; } .ctx .shadow { color: var(--amber); background: var(--amber-bg); border-radius: 6px; padding: 6px 10px; margin-bottom: 8px; }
+  .ctx .sec { border: 1px solid var(--line); border-radius: 7px; margin-bottom: 6px; } .ctx .sec .h { display: flex; gap: 10px; align-items: baseline; padding: 6px 10px; }
+  .ctx .sec .src { color: var(--muted); flex: 1; } .ctx .sec .sz { font: 11.5px ui-monospace, Menlo, monospace; color: var(--muted); }
+  .ctx .sec pre { margin: 0 10px 8px; padding: 8px; min-height: 0; white-space: pre-wrap; background: var(--panel); } .ctx ul { margin: 4px 0 8px; padding-left: 20px; } .ctx .left { color: var(--muted); }
   .bout { font: 11.5px/1.55 ui-monospace, Menlo, monospace; background: var(--code); border-radius: 8px; padding: 10px 12px; white-space: pre-wrap; word-break: break-word; margin: 0; min-height: 130px; max-height: 420px; overflow: auto; }
   .bgit { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .agent { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; } .agent.live { border-color: var(--blue); }
@@ -388,6 +393,21 @@ function blocks(text, path) {
   push(); return out;
 }
 const fmtMin = (m) => (m >= 1 ? `${m.toFixed(1)} min` : `${Math.round(m * 60)} s`);
+const fmtChars = (n) => `${n >= 1000 ? (n / 1000).toFixed(1) + 'k' : n} chars`;
+/** The Context sub-tab (#141): what the harness told this session about the work before it, where each part came from, what it left out, and the context files pi read itself. */
+const contextHtml = (r, sd) => {
+  const c = sd.context; const files = (r.loaded && r.loaded.contextFiles) || []; const sizes = (r.loaded && r.loaded.contextChars) || []; const root = String(S.root || '');
+  let h = '';
+  if (!c) h += '<p class="note">No context was recorded for this session. It ran before the context layer, or its role gets none.</p>';
+  else {
+    if (!c.sent) h += '<div class="shadow">Shadow mode: the harness worked this out from the run record and shows it here, but did not give it to the model.</div>';
+    h += c.sections.map((x) => `<div class="sec"><div class="h"><b>${esc(x.title)}</b><span class="src">${esc(x.source)}</span><span class="sz">${fmtChars(x.text.length)}${x.cut ? ' · cut at the cap' : ''}</span></div><pre>${esc(x.text)}</pre></div>`).join('')
+      || '<p class="note" style="margin:0 0 8px">Nothing from earlier work: this is the first try, or nothing before it says anything about this work.</p>';
+    if (c.left.length) h += `<div class="left"><b>Left out</b><ul>${c.left.map((x) => `<li>${esc(x.what)}: <i>${esc(x.why)}</i></li>`).join('')}</ul></div>`;
+  }
+  if (files.length) h += `<div class="left"><b>Read by pi itself</b> · context files such as AGENTS.md, always given in full<ul>${files.map((f, i) => `<li><code>${esc(f)}</code>${sizes[i] != null ? ` · ${fmtChars(sizes[i])}` : ''} · ${root && f.startsWith(root) ? 'from the project' : '<span class="warn">from this machine, not part of the approved plan</span>'}</li>`).join('')}</ul></div>`;
+  return `<div class="ctx">${h}</div>`;
+};
 const fmtTok = (t) => (t >= 999950 ? `${(t / 1e6).toFixed(t >= 9995000 ? 1 : 2)}M` : t >= 1000 ? `${(t / 1000).toFixed(1)}k` : String(t));
 
 // A redraw replaces the view's HTML, which would throw away the field you are typing in. Remember it and put it back:
@@ -2161,14 +2181,14 @@ function renderBuild(v) {
     const busy = rows.filter((x) => x.rec && !x.rec.ended).pop();
     if (!rows.find((x) => x.key === cache.bs) || busy) cache.bs = (busy || rows.find((x) => x.st && (x.info.status === 'fail' || x.info.status === 'run')) || rows[0]).key;
   }
-  const R = rows.find((x) => x.key === cache.bs); const bt = cache.bt || 'live';
+  const R = rows.find((x) => x.key === cache.bs); const bt = cache.bt === 'context' && !(R && R.rec) ? 'live' : cache.bt || 'live';
   const pend = (S.approaches || []).filter((a) => a.exists && !a.approved);
   const icon = { run: '▶', pause: '✋', done: '✓', idle: '■' }[B.now.state];
   const tok = (m) => `${fmtTok(m.tokensOut)}${m.budget ? ` of ${fmtTok(m.budget)}` : ''} tok · ${fmtCost(m.cost)}`;
   const pillOf = (m) => (m.delivered ? 'green' : (m.id === S.currentId || m.inFlight || m.waitsToMerge) && S.running ? 'blue' : m.stages.gate.status === 'fail' ? 'red' : 'grey');
 
   // ---- detail of the selected row
-  let head = '', kv = '', out = '';
+  let head = '', kv = '', out = '', ctxHtml = '';
   if (R.rec) {
     const r = R.rec, stt = recState(r); const sid = r.role === 'main' ? (B.mainId || '') : r.id;
     head = `<b style="font-size:14px">${esc(recName(r, B.runs))}</b> <span class="pill ${STLABEL[stt][0]}">${esc(stt === 'fail' || stt === 'advisory' ? (r.verdict || 'failed') : stt === 'run' ? 'Running' : r.verdict && r.verdict !== 'done' ? r.verdict : 'Done')}</span>`;
@@ -2179,6 +2199,7 @@ function renderBuild(v) {
     kv = `<div>Session</div><div class="m">${esc(sid || 'not saved')}</div>
       ${cmd ? `<div>Open it</div><div>${r.role !== 'main' ? '<button id="bSessPage" title="Opens the whole session as a page in your browser: every message, tool call and result. Read-only, safe while it runs.">Read as a page</button> ' : ''}<button id="bSessCopy" ${!r.ended && r.role !== 'main' ? 'disabled title="Still running. Opening it in a second pi now would give the session two writers. Read it as a page instead."' : `title="${esc(cmd)}"`}>${cache.sessCopied === sid ? 'Copied ✓' : 'Copy terminal command'}</button>
         <div class="m" style="margin-top:4px;font-size:11px;opacity:.75;white-space:normal;word-break:break-all">${esc(cmd)}</div>${here || r.role === 'main' ? '' : '<div class="note" style="margin:2px 0 0">It ran in a worktree that is removed after the merge, so pi opens a copy of it in the project folder.</div>'}</div>` : ''}
+${r.knew ? `<div>${r.knewSent ? 'Knew' : 'Would know'}</div><div title="${r.knewSent ? 'The first line of what the harness told it about earlier work. The Context tab has all of it.' : 'Shadow mode: worked out, not given to the model. The Context tab has all of it.'}">${esc(r.knew)}</div>` : ''}
 ${r.guard ? `<div>Stopped because</div><div style="color:var(--amber,#e0a030)">${esc(r.guard)}. The next attempt at this step is told so.</div>` : ''}
       <div>Model</div><div class="m">${esc(r.model || 'same as the main session')}</div>
       <div>Worktree</div><div class="m">${esc(r.worktree || (r.role === 'reviewer' || r.role === 'checker' ? 'project folder, read-only' : 'project folder'))}</div>
@@ -2204,6 +2225,7 @@ ${r.guard ? `<div>Stopped because</div><div style="color:var(--amber,#e0a030)">$
     }
     else if (bt === 'live') out = !r.ended ? esc((r.lines || []).join('\n') || 'starting…') : esc((r.summary || (r.lines || []).join('\n') || 'Finished.').trim());
     else if (bt === 'task') { if (r.role === 'main') out = r.approach || M.waitsApproach ? `Write approach/${esc(M.id)}.md: how it wants to build this milestone (method, data structures, risks), before any code.\n\nThe plan marks ${esc(M.id)} as needing your approval of the approach. When the note is ready, this screen pauses with a card. Only after you approve do the ${(M.steps || []).length || ''} workers start.\n\nThe exact prompt the harness sent is in Chat.` : 'Build this milestone in the main session, because its plan has no separate steps. The exact brief the harness sent is in Chat.'; else if (sd) out = esc(sd.task || 'The task was not recorded.'); else { out = 'Loading…'; send({ type: 'session', id: r.id }); } }
+    else if (bt === 'context') { if (sd) ctxHtml = contextHtml(r, sd); else { out = 'Loading…'; send({ type: 'session', id: r.id }); } }
     else if (bt === 'changes') { const ch = cache['ch:' + r.id]; if (ch === undefined) { out = 'Loading…'; send({ type: 'changes', id: r.id }); } else out = ch ? null : (r.role === 'reviewer' || r.role === 'checker' ? 'Read-only. It changed nothing.' : !r.ended ? 'Still working. Its changes are shown when it finishes and is merged.' : 'No file changes were recorded for this session.'); }
     else { const k = `ev:${M.id}/${r.stage}`; if (cache[k] === undefined) { out = 'Loading…'; send({ type: 'evidence', milestone: M.id, stage: r.stage }); } else out = esc(cache[k]); }
   } else {
@@ -2223,7 +2245,7 @@ ${r.guard ? `<div>Stopped because</div><div style="color:var(--amber,#e0a030)">$
     else if (bt === 'task') out = esc(what);
     else out = 'A stage changes no files itself. Select one of its sessions to see what that session changed.';
   }
-  const outHtml = out === null ? `<div id="bOut" class="bout" style="white-space:normal">${codeDiffHtml(cache['ch:' + R.rec.id])}</div>` : `<pre id="bOut" class="bout">${out}</pre>`;
+  const outHtml = ctxHtml ? `<div id="bOut" class="bout" style="white-space:normal">${ctxHtml}</div>` : out === null ? `<div id="bOut" class="bout" style="white-space:normal">${codeDiffHtml(cache['ch:' + R.rec.id])}</div>` : `<pre id="bOut" class="bout">${out}</pre>`;
 
   const tree = `<div class="brow head"><span>Sessions in ${esc(M.id)}, by stage</span><span class="n">tokens</span><span class="n">cost</span></div>
     <div class="brow total" style="cursor:default" title="Every session since you approved this revision of the plan: all its milestones, all runs.${B.totals.earlier ? ` Earlier revisions: ${B.totals.earlier.sessions} sessions, ${fmtTok(B.totals.earlier.tokensOut)} tokens, ${fmtCost(B.totals.earlier.cost)}.` : ''}"><span class="nm"><span class="gl none">Σ</span>${B.totals.earlier ? `Revision ${B.revision}` : 'Whole run'} · ${B.totals.sessions} session${B.totals.sessions === 1 ? '' : 's'}</span><span class="n">${fmtTok(B.totals.tokensOut)}</span><span class="n">${fmtCost(B.totals.cost)}</span></div>
@@ -2285,7 +2307,7 @@ ${r.guard ? `<div>Stopped because</div><div style="color:var(--amber,#e0a030)">$
         <span class="bst">${B.stages.map((x) => `<i class="${(m.stages[x.id] || {}).status || 'none'}" title="${esc(x.title)}: ${stagePill(m.stages[x.id])[1]}"></i>`).join('')}</span></button>`).join('')}</div></div>
     <div class="bgrid"><div class="bcard" style="padding:8px 6px" id="bTree">${tree}</div>
       <div class="bcard"><div style="margin-bottom:8px">${head}</div><div class="bkv">${kv}</div>
-        <div class="btabs">${[['live', R.rec ? 'Live' : 'Result'], ['task', R.rec ? 'Its task' : 'What it is'], ['changes', 'Changes'], ['evidence', 'Evidence']].filter(([k]) => R.rec || k !== 'evidence').map(([k, l]) => `<button class="${bt === k ? 'on' : ''}" data-bt="${k}">${l}</button>`).join('')}</div>
+        <div class="btabs">${[['live', R.rec ? 'Live' : 'Result'], ['task', R.rec ? 'Its task' : 'What it is'], ['context', 'Context'], ['changes', 'Changes'], ['evidence', 'Evidence']].filter(([k]) => R.rec || (k !== 'evidence' && k !== 'context')).map(([k, l]) => `<button class="${bt === k ? 'on' : ''}" data-bt="${k}">${l}</button>`).join('')}</div>
         ${outHtml}</div></div>
     <div class="bcard bgit"><span class="note" style="margin:0">Branch</span><code>${esc(B.git.branch || 'git is off for this project')}</code>${B.git.base ? `<span class="note" style="margin:0">from <code>${esc(B.git.base)}</code></span>` : ''}
       ${B.milestones.map((m) => `<span class="pill ${m.commit ? 'green' : 'grey'}">${esc(m.id)} ${esc(m.commit || (m.delivered ? 'delivered' : 'not delivered'))}</span>`).join('')}
@@ -2294,7 +2316,7 @@ ${r.guard ? `<div>Stopped because</div><div style="color:var(--amber,#e0a030)">$
   const on = (q, fn) => v.querySelectorAll(q).forEach((el) => (el.onclick = () => fn(el)));
   on('[data-bm]', (el) => { cache.bm = el.dataset.bm; cache.bmUser = true; cache.bs = null; cache.bsUser = false; render(); });
   on('[data-early]', (el) => { cache.bEarlier = cache.bEarlier === el.dataset.early ? '' : el.dataset.early; render(); });
-  on('[data-row]', (el) => { cache.bs = el.dataset.row; cache.bsUser = true; if (el.dataset.row.startsWith('g:') && (cache.bt === 'changes')) cache.bt = 'live'; render(); });
+  on('[data-row]', (el) => { cache.bs = el.dataset.row; cache.bsUser = true; if (el.dataset.row.startsWith('g:') && (cache.bt === 'changes' || cache.bt === 'context')) cache.bt = 'live'; render(); });
   on('[data-bt]', (el) => { cache.bt = el.dataset.bt; render(); });
   linkDocs(v);
   if ($('bSessPage')) $('bSessPage').onclick = () => { const r = (B.sessions || []).find((x) => 's:' + x.id === cache.bs); if (r) send({ type: 'session-open', id: r.id }); };

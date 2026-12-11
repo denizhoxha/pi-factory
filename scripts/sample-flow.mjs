@@ -428,10 +428,15 @@ if (want('stops')) {
     await shot('stopped', M1_ROWS);
   } });
   // A gate that stays red: the workers build, the blamed step is sent back twice, then the main session has its two attempts.
-  await stopRun('gate', { rules: [worker('M1/words', 'src/words.mjs', RED[0], 'DONE: wrote src/words.mjs', { times: 1 }), worker('M1/words', 'src/words.mjs', RED[1], 'DONE: the text is trimmed before it is split'), ...GOOD], play: async ({ win, shot, mainTurn }) => {
+  await stopRun('gate', { rules: [worker('M1/words', 'src/words.mjs', RED[0], 'DONE: wrote src/words.mjs', { times: 1 }), worker('M1/words', 'src/words.mjs', RED[1], 'DONE: the text is trimmed before it is split'), ...GOOD], play: async ({ dir, win, shot, mainTurn }) => {
     await win.msg({ type: 'run' });
     await mainTurn({ 'src/words.mjs': RED[2] }, 900); await mainTurn({ 'src/words.mjs': RED[3] }, 700);
     await shot('gate', M1_ROWS);
+    // The context layer (#141): what the last worker of M1/words was told about the attempts before it, as the Context sub-tab asks for it.
+    const recs = new Map(readFileSync(join(dir, 'factory/agents.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).map((r) => [r.id, r]));
+    const last = [...recs.values()].filter((r) => r.step === 'words').sort((a, b) => a.started - b.started).at(-1);
+    await win.msg({ type: 'session', id: last.id });
+    await shot('gate-context', [], [{ sessionDetail: win.pushed().at(-1).sessionDetail }]);
   } });
   // A finding no fix settles: the reviewer asks for a decision the contract does not make, the fixer cannot make it either.
   const FINDING = 'src/words.mjs:2 — "3.14" counts as one word and "3 . 14" as three. R1 names white space only; whether a number is one word is not decided.';

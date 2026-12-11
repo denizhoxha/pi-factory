@@ -34,7 +34,7 @@ test("the window: the first state is in the page; documents, prompts, the model 
     assert.deepEqual(events(dir, "agent-model").map((e) => [e.role, e.model]), [["worker", "local/small"], ["worker", "(same as main session)"]]);
 
     await win.msg({ type: "session", id: "no-such-session" });
-    assert.deepEqual(win.pushed().at(-1).sessionDetail, { id: "no-such-session", task: "", lines: [], summary: "" });
+    assert.deepEqual(win.pushed().at(-1).sessionDetail, { id: "no-such-session", task: "", lines: [], summary: "", context: null });
     await win.msg({ type: "session-open", id: "not-an-id" });
     assert.equal(f.notes.at(-1)!.text, "factory: this session has no saved file");
     await win.msg({ type: "triage-clear" });

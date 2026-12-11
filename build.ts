@@ -9,6 +9,7 @@ import { readEvents, readJsonl } from "./ui.ts";
 import { stopKindOf } from "./db.ts";
 import type { Allowed } from "./allowlist.ts";
 import type { Loaded } from "./capabilities.ts";
+import type { Context } from "./context.ts";
 import { cmd, type Flow, flowPipeline } from "./flow.ts";
 
 /** One stage between a green gate and the commit. `agent` stages are read-only reviewers; `command` stages are scripts. */
@@ -64,6 +65,8 @@ export type Rec = {
   report?: string;
   /** Why this attempt was stopped, as the next attempt at the same step is told (#141). Empty when it ended by itself. */
   retryNote?: string;
+  /** What the context layer had for this session (#141): sections, what was left out and why, and whether it was sent. */
+  context?: Context;
   /** Where this session lives: its saved pi session log, the folder it ran in, the pi session id (main sessions), and the files its commit changed. */
   logFile?: string; cwd?: string; piSession?: string; changed?: string[];
   /** What pi had loaded into this session: tools, skills, prompt templates, extensions, and what of it is beyond pi and pi-factory (capabilities.ts). */
@@ -242,7 +245,7 @@ export function buildView(root: string, plan: any, live: Live) {
   const tot = (k: "tokensOut" | "cost", of = mineNow) => of.reduce((a, r) => a + (r[k] || 0), 0);
   return {
     stages, milestones, now, health, blocked, signoff, escalate, runs, revision, stopped, light: !!plan.light,
-    sessions: recs.map((r) => ({ ...r, task: undefined, report: undefined, lines: r.ended ? r.lines.slice(-3) : r.lines })),
+    sessions: recs.map((r) => ({ ...r, task: undefined, report: undefined, context: undefined, ...(r.context ? { knew: r.context.gist, knewSent: r.context.sent } : {}), lines: r.ended ? r.lines.slice(-3) : r.lines })),
     totals: { tokensOut: tot("tokensOut"), cost: tot("cost"), cap: live.cap ?? (plan.cap?.runTokens || 0), planCap: plan.cap?.runTokens || 0, capUsed: tot("tokensOut"), ms: mineNow.filter((r) => r.role !== "main").reduce((a, r) => a + ((r.ended || Date.now()) - r.started), 0),
       sessions: mineNow.length, earlier: before.length ? { sessions: before.length, tokensOut: tot("tokensOut", before), cost: tot("cost", before) } : null },
     git: { branch: live.branch || lastOf((e) => e.event === "git")?.branch || "", base: lastOf((e) => e.event === "git" && e.base)?.base || "", commits: milestones.filter((m: any) => m.commit).map((m: any) => ({ id: m.id, hash: m.commit })) },

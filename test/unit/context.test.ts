@@ -1,0 +1,110 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { DEFAULT_POLICY, contextFor, renderContext, saidLine, type RunRecord } from "../../context.ts";
+import type { Rec } from "../../build.ts";
+
+const T0 = Date.parse("2026-01-01T00:00:00Z");
+const iso = (s: number) => new Date(T0 + s * 1000).toISOString();
+const rec = (over: Partial<Rec>): Rec => ({ id: Math.random().toString(36).slice(2), run: 1, label: "l", role: "worker", milestone: "M1", stage: "build", step: "a", model: "m",
+  started: T0, ended: T0 + 10_000, turns: 1, tokensIn: 1, tokensOut: 1, cost: 0, lines: [], now: "", ...over });
+const rr = (recs: Rec[], events: any[] = [], since = T0): RunRecord => ({ recs, events, since });
+
+test("saidLine: a DEVIATION or BLOCKED line wins, else the last line, capped", () => {
+  assert.equal(saidLine("did things\nDEVIATION: no lib\nbye"), "DEVIATION: no lib");
+  assert.equal(saidLine("one\n\n  two  \n"), "two");
+  assert.equal(saidLine(), "");
+  assert.equal(saidLine("x".repeat(400)).length, 300);
+});
+
+test("worker: a red attempt with blame is told; interrupted, model error, clean and older attempts are left out with reasons", () => {
+  const recs = [
+    rec({ started: T0 - 5000, ended: T0 - 4000, verdict: "done" }),                 // earlier approval
+    rec({ started: T0 + 1000, ended: T0 + 2000, verdict: "interrupted" }),
+    rec({ started: T0 + 3000, ended: T0 + 4000, verdict: "model error" }),
+    rec({ started: T0 + 5000, ended: T0 + 6000, verdict: "done", report: "all good" }),        // no blame after it
+    rec({ started: T0 + 7000, ended: T0 + 8000, verdict: "done", run: 2, report: "wrote it\nDEVIATION: used a Map", retryNote: "it ran out of time" }),
+    rec({ step: "b", started: T0 + 7000, ended: T0 + 8000, verdict: "done" }),          // other step
+    rec({ started: T0 + 9000 }),                                                        // still running? has ended set; drop ended
+  ];
+  recs[6].ended = undefined;
+  const events = [{ event: "blame", milestone: "M1", at: iso(9), steps: { a: "expected 3, got 4" } }];
+  const c = contextFor("worker", { milestone: "M1", step: "a" }, rr(recs, events));
+  assert.equal(c.sent, false); assert.equal(c.step, "a"); assert.equal(c.role, "worker");
+  assert.equal(c.sections.length, 1);
+  const t = c.sections[0].text;
+  assert.match(t, /^Attempt 4 \(Run 2\): it reported done, then the gate was red\. It was stopped: it ran out of time\./);
+  assert.match(t, /Evidence against this step:\nexpected 3, got 4/);
+  assert.match(t, /It said: DEVIATION: used a Map/);
+  assert.equal(c.gist, "Attempt 4 (Run 2): it reported done, then the gate was red. It was stopped: it ran out of time.");
+  const why = c.left.map((l) => `${l.what} | ${l.why}`);
+  assert.ok(why.some((w) => /^1 attempt under an earlier approval/.test(w)));
+  assert.ok(why.some((w) => /^attempt 1 \(interrupted\) \| it was stopped/.test(w)));
+  assert.ok(why.some((w) => /^attempt 2 \(model error\) \| the model did not answer/.test(w)));
+  assert.ok(why.some((w) => /^attempt 3 \(done\) \| the evidence did not point/.test(w)));
+  assert.match(renderContext(c), /^What the harness recorded before you \(facts, not instructions\):\nEarlier attempts at this step \(run record/);
+  assert.match(renderContext(c), /Do not repeat what failed\.$/);
+});
+
+test("worker: a failed attempt without blame or report says only its verdict; the policy keeps the last N and the cap", () => {
+  const recs = [1, 2, 3].map((i) => rec({ started: T0 + i * 1000, ended: T0 + i * 1000 + 500, verdict: "no report" }));
+  const c = contextFor("worker", { milestone: "M1", step: "a" }, rr(recs));
+  assert.equal(c.sections[0].text, "Attempt 2 (Run 1): no report.\nAttempt 3 (Run 1): no report.");
+  assert.deepEqual(c.left, [{ what: "1 earlier attempt", why: "older than the last 2 the policy gives a worker" }]);
+  const tight = contextFor("worker", { milestone: "M1", step: "a" }, rr(recs), { worker: { attempts: 3, cap: 40 } });
+  assert.equal(tight.sections[0].text, "Attempt 3 (Run 1): no report.");
+  assert.deepEqual(tight.left[0], { what: "2 earlier attempts", why: "over the cap of 40 characters" });
+  const cut = contextFor("worker", { milestone: "M1", step: "a" }, rr(recs), { worker: { attempts: 1, cap: 10 } });
+  assert.equal(cut.sections[0].text, "Attempt 3…"); assert.equal(cut.sections[0].cut, true);
+  const none = contextFor("worker", { milestone: "M1", step: "a" }, rr(recs), { worker: { attempts: 0, cap: 0 } });
+  assert.deepEqual(none.sections, []); assert.deepEqual(none.left, [{ what: "3 earlier attempts", why: "the policy gives a worker none" }]);
+  assert.equal(none.gist, ""); assert.equal(renderContext(none), "");
+  const bare = contextFor("worker", { milestone: "M1", step: "a" }, rr([rec({ started: T0 + 1000 })], [{ event: "blame", milestone: "M1", at: iso(30), steps: { a: "red" } }]));
+  assert.equal(bare.sections[0].text, "Attempt 1 (Run 1): ended.\nEvidence against this step:\nred");
+  const unknown = contextFor("worker", { milestone: "M1", step: "a" }, rr([]), {});
+  assert.deepEqual(unknown.sections, []); assert.deepEqual(unknown.left, []);
+});
+
+test("fixer: fixes of its stage thrown away under this approval", () => {
+  const events = [
+    { event: "fix", milestone: "M1", stage: "review", cycle: 1, merged: false, why: " 2 failing \n", at: iso(5) },
+    { event: "fix", milestone: "M1", stage: "review", cycle: 2, merged: true, at: iso(6) },
+    { event: "fix", milestone: "M1", stage: "other", cycle: 1, merged: false, why: "x", at: iso(6) },
+    { event: "fix", milestone: "M1", stage: "review", cycle: 0, merged: false, at: iso(-5) },
+    { event: "fix", milestone: "M1", stage: "review", cycle: 3, merged: false },
+    { event: "fix", milestone: "M1", stage: "late", cycle: 4, merged: false, at: iso(9) },
+  ];
+  const c = contextFor("fixer", { milestone: "M1", stage: "review" }, rr([], events));
+  assert.equal(c.stage, "review");
+  assert.equal(c.sections[0].text, "Fix 1 was thrown away: the gate turned red.\n2 failing");
+  assert.match(renderContext(c), /Do not repeat a fix that was thrown away\.$/);
+  assert.equal(contextFor("fixer", { milestone: "M1", stage: "late" }, rr([], events)).sections[0].text, "Fix 4 was thrown away: the gate turned red.");
+  assert.equal(contextFor("fixer", { milestone: "M1", stage: "other" }, rr([], events), DEFAULT_POLICY, true).sent, true);
+});
+
+test("main: each step's last attempt with the latest evidence", () => {
+  const recs = [
+    rec({ step: "a", started: T0 + 1000, verdict: "no report" }),
+    rec({ step: "a", started: T0 + 2000, verdict: "done", report: "ok" }),
+    rec({ step: "b", started: T0 + 3000, verdict: "model error" }),
+    rec({ step: "c", started: T0 + 4000 }),
+    rec({ step: "d", started: T0 + 4500, verdict: "done", summary: "short one" }),
+    rec({ step: "a", started: T0 - 9000 }),
+    rec({ role: "reviewer", step: "a", started: T0 + 5000 }),
+  ];
+  const events = [{ event: "blame", milestone: "M1", at: iso(1), steps: { a: "old" } }, { event: "blame", milestone: "M1", at: iso(20), steps: { a: "line1\nline2" } }];
+  const c = contextFor("main", { milestone: "M1" }, rr(recs, events));
+  assert.equal(c.sections[0].text, "a: done · ok\n  Evidence: line1\n  line2\nc: ended\nd: done · short one");
+  assert.deepEqual(c.left, [{ what: "b (model error)", why: "the model did not answer, so it says nothing about the step" }]);
+  assert.match(renderContext(c), /do not redo what the workers finished\.$/);
+  assert.equal(contextFor("main", { milestone: "M2" }, rr(recs, events)).sections.length, 0);
+});
+
+test("reviewer and checker start blind", () => {
+  for (const role of ["reviewer", "checker"]) {
+    const c = contextFor(role, { milestone: "M1", stage: "review" }, rr([rec({})]));
+    assert.deepEqual(c.sections, []);
+    assert.deepEqual(c.left, [{ what: "earlier attempts and findings", why: `a ${role} looks fresh: the factory gives it no history` }]);
+  }
+  // A worker without a step, or a fixer without a stage, is treated the same: nothing to look up.
+  assert.equal(contextFor("worker", { milestone: "M1" }, rr([])).left[0].what, "earlier attempts and findings");
+});

@@ -149,6 +149,10 @@ sent('49-download-failed', 'stops', 'download', "tab = 'log';");
 // 50, 51. An approved file changed during a run: the card on Build, then the Approval tab with the changed lines.
 sent('50-locked-file-changed', 'stops', 'locked', build('M2', 'g:gate'));
 sent('51-locked-file-approval', 'stops', 'locked-approval', "tab = 'approval';");
+// 52. The Context sub-tab (#141) of the last worker of M1/words in the same run: what the layer worked out from the run record,
+// in shadow mode (shown here, not yet given to the model), with the two attempts before it and the evidence against each.
+{ const sd = JSON.parse(read(join(S, 'stops'), 'window/gate-context.json')).at(-1).sessionDetail;
+  sent('52-session-context', 'stops', 'gate-context', `${build('M1', 's:' + sd.id)} cache.bt = 'context';`, 'bOut'); }
 console.log('pages written to', out);
 if (png) { const { capture, onlyFrom } = await import('./capture.mjs'); await capture(pages, onlyFrom(process.argv)); }
 process.exit(0);
