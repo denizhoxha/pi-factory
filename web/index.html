@@ -559,9 +559,25 @@ function codeDiffHtml(text) {
 // The Documents tab's data (#89; ui.ts docsFor, flowview.ts docsView): one group per stage of the flow with its documents and
 // checks, the document to open first, the product code, and the pinned packs and bundles.
 const DOCS = () => S.docs || { stages: [], open: '', changed: [], code: [], pinned: [] };
+// Knowledge (#141 step 4; knowledge.ts): what the project decided, given to workers, fixers, the main session and reviewers.
+// Bundles are written by the harness from the bundle; the files in factory/knowledge/ are yours; lessons come from IMPROVEMENTS.md.
+const KNOW = () => S.knowledge || { items: [], roles: [], version: '', changed: false, proposals: [] };
+const KINDS = { bundle: ['grey', 'bundle', 'From the bundle the plan names. It changes with the bundle.'], yours: ['blue', 'yours', 'A file of yours in factory/knowledge/. Edit it in your editor; no model can write there.'], lesson: ['green', 'lesson', 'Proposals from IMPROVEMENTS.md you added with Add to knowledge. Edit or delete them in factory/knowledge/lessons.md.'] };
+function knowNav(row) {
+  const K = KNOW(); const who = 'Given to ' + (K.roles || []).map((r) => r === 'main' ? 'the main session' : r + 's').join(', ') + ' with every task. The checker reads only the contract.';
+  return `<h2 title="${esc(who)}">Knowledge${K.version ? ` <span class="note" style="margin:0;font-weight:400">· version ${esc(K.version)}</span>` : ''}${K.changed ? ' <span class="st chg" title="The knowledge changed since your last approval. That needs no new approval: each session records the version it saw.">✎ changed</span>' : ''}</h2>
+    ${K.items.map((k) => row(k.kind === 'bundle' ? 'knowledge:' + k.id : k.path, k.title, `<span class="pill ${KINDS[k.kind][0]}" style="margin-left:auto" title="${esc(KINDS[k.kind][2])}">${KINDS[k.kind][1]}</span>`, false)).join('')
+      || '<div class="note" style="margin:2px 0 6px">None yet. Markdown files you put in <code>factory/knowledge/</code> are given to the agents; so are the bundles\' layers and rules.</div>'}`;
+}
+/** The proposals of factory/IMPROVEMENTS.md, each with Add to knowledge: only a person moves a lesson into the knowledge. */
+function proposalsBox() {
+  const P = KNOW().proposals || []; if (!P.length) return '';
+  return `<div class="bcard" style="margin:0 0 10px"><b>Proposals</b> <span class="note" style="margin:0">Add one to the knowledge, and every session from then on gets it. Nothing else here changes the factory.</span>
+    ${P.map((p) => `<div class="row" style="margin:6px 0 0"><span style="flex:1;min-width:200px"><b>${p.n}.</b> ${esc(p.title)}</span>${p.added ? '<span class="pill green" title="In factory/knowledge/lessons.md">in the knowledge</span>' : `<button data-kadd="${p.n}" title="Appends this proposal to factory/knowledge/lessons.md">Add to knowledge</button>`}</div>`).join('')}</div>`;
+}
 // Written after planning: the summary of a change at the end of its run, and the improvements asked for in Metrics.
 const DOCS_AFTER = () => [...(S.mode === 'change' ? [['factory/CHANGE.md', 'Change summary', 'written by the harness when the last milestone is delivered']] : []), ['factory/IMPROVEMENTS.md', 'Improvements', 'written when you ask for improvements in Metrics']];
-function openDoc(path) { docPath = path; send({ type: 'doc', path }); if (path && !path.startsWith('factory/') && !path.startsWith('approach/')) send({ type: 'file-history', path }); renderView(); }
+function openDoc(path) { docPath = path; send({ type: 'doc', path }); if (path && !path.startsWith('factory/') && !path.startsWith('approach/') && !path.startsWith('knowledge:')) send({ type: 'file-history', path }); renderView(); }
 /** The flow on the approval screen: its chain, and the hooks that will run during the build. */
 function flowLine() {
   const FV = S.flowView; if (!FV || !FV.chain.length) return '';
@@ -1588,6 +1604,7 @@ function renderViewNow() {
     v.innerHTML = `<div class="docs"><nav>
         ${D.stages.map(group).join('')}
         ${apps.length ? `<h2>Approach notes</h2>${apps.map(([pth, label]) => row(pth, label, apMark(pth), false)).join('')}` : ''}
+        ${knowNav(row)}
         <h2>After the build</h2>${after.join('')}
         ${D.pinned.length ? `<h2 title="What a pack or bundle brought into the project. It is locked and hashed with your approval; you do not have to read it.">Pinned scaffolding</h2>${D.pinned.map((p) => row(`${p.dir}/${p.kind === 'flow' ? 'pack.json' : 'bundle.json'}`, `${p.ref} · ${p.files} files`, '', true)).join('')}` : ''}
         ${D.code.length ? `<h2 title="What the plan's steps write">Product code</h2>${D.code.map((f) => row(f, f, '', true)).join('')}` : ''}
@@ -1597,6 +1614,7 @@ function renderViewNow() {
         ${isCode && !isTest ? `<button id="bExplainCode" ${S.working ? 'disabled' : ''} title="pi explains this file in Chat in plain words. It changes nothing.">Explain this file</button>` : ''}
         ${isTest ? `<button id="bExplain" ${S.working ? 'disabled' : ''} title="pi explains in Chat, test by test, what this file checks and what it misses. It changes nothing.">Explain this file</button>` : ''}
         <button id="bDocR">Refresh</button></div>
+      ${docPath === 'factory/IMPROVEMENTS.md' ? proposalsBox() : ''}${docPath.startsWith('knowledge:') ? '<p class="note" style="margin:0 0 8px">What the bundle tells the agents up front, written by the harness from its <code>bundle.json</code>. It changes with the bundle, not here.</p>' : ''}
       ${(cache['fh:' + docPath] || []).length ? `<div class="note" style="margin:0 0 8px"><b>Changed by</b> ${cache['fh:' + docPath].map((x) => `<a class="open" data-sess="${esc(x.id)}" data-ms="${esc(x.milestone)}" title="${esc([x.role, x.verdict, x.commit_sha ? 'commit ' + x.commit_sha : '', 'revision ' + x.revision].filter(Boolean).join(' · '))}">${esc([x.milestone, x.step || x.stage].filter(Boolean).join('/') || x.role)}${x.off_plan ? ' (off plan)' : ''}</a>`).join(' → ')} <span style="opacity:.7">· the sessions whose commits changed this file, oldest first</span></div>` : ''}
       ${docPath === 'factory/plan.json' && S.hasPlan ? `<div class="note" style="margin:0 0 8px"><b>Limits</b> ${limitsLine()} · <a class="open" data-planctl="limits">Change…</a></div>` : ''}
       ${apOf(docPath) && !apOf(docPath).approved ? `<div class="now-box you" style="margin:0 0 8px"><b>This approach waits for your approval</b>No worker starts on ${esc(apOf(docPath).id)} before you approve it.
@@ -1610,6 +1628,7 @@ function renderViewNow() {
       <div class="reviewbar"><button class="primary" id="cmSend" ${n && !S.working ? '' : 'disabled'}>Send ${n || ''} comment${n === 1 ? '' : 's'} to pi</button>
         ${n ? '<button id="cmClear">Discard comments</button>' : ''}<span class="note" style="margin:0">${n ? (S.working ? 'pi is busy; send when it is idle.' : 'pi rewrites the file; check it again afterwards.') : 'No comments yet.'}</span></div></div></div>`;
     document.querySelectorAll('[data-doc]').forEach((b) => (b.onclick = () => openDoc(b.dataset.doc))); $('bDocR').onclick = () => openDoc(docPath);
+    document.querySelectorAll('[data-kadd]').forEach((b) => (b.onclick = () => send({ type: 'knowledge-add', n: Number(b.dataset.kadd) })));
     document.querySelectorAll('[data-chk]').forEach((el) => (el.ontoggle = () => { cache['dchk:' + el.dataset.chk] = el.open; }));
     if ($('pvRead')) { $('pvRead').onclick = () => { cache.planView = 'read'; cache['cm:' + docPath] = {}; renderView(); }; $('pvJson').onclick = () => { cache.planView = 'json'; cache['cm:' + docPath] = {}; renderView(); }; }
     if (cache.scrollToMs && d !== undefined) {
@@ -1675,6 +1694,8 @@ function renderViewNow() {
       <table class="mt" style="display:table;width:100%">${V.groups.map(grp).join('')}</table>
       ${V.pinned.length ? `<h2 style="margin-top:14px">Pinned scaffolding · ${V.pinned.length} ${V.pinned.length === 1 ? 'pack' : 'packs'}, ${nPinned} files</h2>
         <p class="note" style="margin:0 0 6px">What the flow's pack or a bundle brought into the project. You do not have to read it: it is hashed and locked with your approval like every document, and a run stops if one of its files changes. Open a line to see its files.</p>${V.pinned.map(pin).join('')}` : ''}`;
+    const K = KNOW(); const know = K.items.length ? `<h2 style="margin-top:14px">Knowledge · ${K.items.length} item${K.items.length === 1 ? '' : 's'}, version ${esc(K.version)}</h2>
+      <p class="note" style="margin:0 0 6px">Not part of what you approve: it can change between runs without a new approval, and each session records the version it saw. ${K.changed ? `<span class="warn">It changed since you approved revision ${S.revision || 1}.</span> ` : ''}It is listed in Documents.</p>` : '';
     const warn = [P.testcheck && P.testcheck.skipped ? 'You skipped “Test the tests”, so nobody has checked whether these tests would catch a wrong product.' : '',
       (S.changed || []).length ? `Changed since you accepted them: ${(S.changed || []).map(esc).join(', ')}. Open them in Documents to see what changed.` : ''].filter(Boolean);
     const head = S.approvals.ok ? `<div class="now-box ok"><b>🔒 Revision ${S.revision || 1} approved and locked</b>Every document below matches what you approved, and so does the pinned scaffolding. The model cannot change them. To change one, reopen planning; you then approve again.</div>`
@@ -1696,7 +1717,7 @@ function renderViewNow() {
     const soDue = SO().filter((x) => x.when === 'planning'), soGiven = ((S.signoffs && S.signoffs.given) || []).filter((x) => x.when === 'planning');
     const soHtml = soDue.map(signoffCard).join('') + (soGiven.length ? `<div class="bcard"><span class="note" style="margin:0">Sign-offs on record</span>${soGiven.map((x) => `<div><span class="pill ${x.decision === 'approve' ? 'green' : 'red'}">${esc(x.title)}</span> ${esc(x.line)}</div>`).join('')}</div>` : '');
     v.innerHTML = head + tcAcceptedCard() + (soHtml ? `<div style="margin-top:10px">${soHtml}</div>` : '') + (S.approvals.ok ? '' : `<div class="row" style="margin:10px 0"><button class="primary" id="bConfirm" ${d && !soDue.length ? '' : 'disabled'}>${first ? `Approve and lock ${nDocs}` : `Approve revision ${(S.revision || 1) + 1}`}</button>${confirming ? '<button id="bCancel">Not now</button>' : ''}${soDue.length ? '<span class="note" style="margin:0">Answer the sign-off above first.</span>' : ''}</div>`) +
-      (d ? `<div style="margin-top:6px">${table}${!first && d.text.trim() ? `<p class="note"><b>What changed since your approval</b></p>${diffHtml(d.text)}` : ''}</div>` : '<p class="note">Loading…</p>') +
+      (d ? `<div style="margin-top:6px">${table}${know}${!first && d.text.trim() ? `<p class="note"><b>What changed since your approval</b></p>${diffHtml(d.text)}` : ''}</div>` : '<p class="note">Loading…</p>') +
       `<h2 style="margin-top:14px">How it will be built</h2><p class="note">Two parts of the plan that are easy to overlook: what each milestone must pass, and what the build may spend.</p>` + how;
     linkDocs(v); wireSignoffs();
     if ($('bConfirm')) { $('bConfirm').onclick = () => { confirming = false; send({ type: 'approve' }); }; if ($('bCancel')) $('bCancel').onclick = () => { confirming = false; tab = 'docs'; render(); }; }

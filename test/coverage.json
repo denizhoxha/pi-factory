@@ -26,7 +26,8 @@
     "publish.ts",
     "signoff.ts",
     "downloads.ts",
-    "context.ts"
+    "context.ts",
+    "knowledge.ts"
   ],
   "ratchet": {
     "index.ts": {

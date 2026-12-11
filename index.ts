@@ -40,6 +40,7 @@ import { installIfEndsAt, installPacks, installedPack, newerPacks, newerText, ne
 import { adaptedPacks, publish, publishPlan, publishPreview, publishedText } from "./publish.ts";
 import { addUserSource, flowOrigin, knownSources, readUserConfig, setUserDefault, sourcesText, userConfigFile, userHome, userOffers } from "./userconfig.ts";
 import { SIGNOFFS, type Shown, type SignoffRecord, answerFaults, answerLine, cleanFields, diffStat, isSignoffFile, lastAnswer, osUser, parseAnswer, readSignoffs, recordSignoff, sha256, signoffsAt, splitWords, stands, writeJson } from "./signoff.ts";
+import { addLesson, knowledgeItems, knowledgeVersion, knowledgeView } from "./knowledge.ts";
 import { type Context, type RunRecord, DEFAULT_POLICY, type Where, contextFor, renderContext } from "./context.ts";
 import { type StageState, blockedBy, limiter, milestoneGraph, nextInLine, readyToStart, stageGraph, stagesReady } from "./graph.ts";
 
@@ -436,7 +437,7 @@ export default async function (rawPi: any) {
   }
   /** The Documents tab's data (#89), from what the state already holds: the flow's stages, their documents and checks. */
   const withDocs = <T extends { flowView: any; mode: string; approvals: { ok: boolean; problems: string[] }; changed: string[]; product: string[] }>(s: T) =>
-    ({ ...s, docs: docsFor(root, { view: s.flowView, planning, plan, mode: s.mode, approvals: s.approvals, changed: s.changed, product: s.product, working, docs: lockedDocs() }) });
+    ({ ...s, knowledge: knowledgeView(root, plan, lastEvent((e) => e.event === "approved")?.knowledge), docs: docsFor(root, { view: s.flowView, planning, plan, mode: s.mode, approvals: s.approvals, changed: s.changed, product: s.product, working, docs: lockedDocs() }) });
   const liveState = () => withDocs({
     tryout: tryView(),
     ...buildState(root, plan || EMPTY_PLAN, { running, scanning, current, approvals: plan ? checkApprovals() : { ok: false, problems: ["no plan yet"] } }),
@@ -627,7 +628,7 @@ export default async function (rawPi: any) {
     if (planning?.active) { planning.active = false; planning.stage = "approve"; savePlanning(); }
     rmSync(abs(APPROVED_COPY), { recursive: true, force: true });
     for (const f of Object.keys(files)) { mkdirSync(dirname(abs(join(APPROVED_COPY, f))), { recursive: true }); cpSync(abs(f), abs(join(APPROVED_COPY, f))); }
-    log("approved", { files: Object.keys(files).length, ...approvalView(root, Object.keys(files)).counts, ...(downloadsOf(plan).length ? { downloads: downloadsOf(plan).length } : {}), bundles: plan?.bundles || [], revision: readEvents(root).filter((e) => e.event === "approved").length + 1 });
+    log("approved", { files: Object.keys(files).length, ...approvalView(root, Object.keys(files)).counts, ...(downloadsOf(plan).length ? { downloads: downloadsOf(plan).length } : {}), bundles: plan?.bundles || [], knowledge: knowledgeVersion(knowledgeItems(root, plan)), revision: readEvents(root).filter((e) => e.event === "approved").length + 1 });
     return Object.keys(files).length;
   }
   /**
@@ -802,7 +803,8 @@ export default async function (rawPi: any) {
         else if (msg.type === "testcheck-accept") { const no = await acceptTestcheck(ctx, String(msg.note || "")); pushState({ done: true, acceptFault: no }); }
         else if (msg.type === "replan") { const no = reopenPlanning(String(msg.stage || "contract")); if (no) ctx.ui.notify(`factory: ${no}`, "warning"); }
         else if (msg.type === "file-history") { recordMetrics(ctx); pushState({ fileHistory: { path: msg.path, rows: fileHistory(root, msg.path) } }); }
-        else if (msg.type === "doc") pushState({ doc: { path: msg.path, text: readDoc(root, msg.path) } });
+        else if (msg.type === "doc") pushState({ doc: { path: msg.path, text: String(msg.path).startsWith("knowledge:") ? (knowledgeItems(root, plan).find((k) => `knowledge:${k.id}` === msg.path)?.text ?? "(no such knowledge)") : readDoc(root, msg.path) } });
+        else if (msg.type === "knowledge-add") { const why = addLesson(root, Number(msg.n)); if (why) ctx.ui.notify(`factory: ${why}`, "warning"); else { log("knowledge-added", { proposal: Number(msg.n), version: knowledgeVersion(knowledgeItems(root, plan)) }); ctx.ui.notify(`factory: proposal ${Number(msg.n)} is in factory/knowledge/lessons.md now. Sessions from now on get it.`, "info"); } pushState(); }
         else if (msg.type === "limits-set") {
           // Limits are money and time, so they are the human's to set, from the window (#123). Only these numbers change in the
           // plan. The harness writes the file; the approval is not renewed, so the change is approved as a new revision.
@@ -1931,9 +1933,10 @@ export default async function (rawPi: any) {
    * line that says there are none. `why` says why it does not count (a stop, a kill, a time limit, no verdict); "" when it does.
    */
   async function look(m: Milestone, st: StageDef, label: string, pl: Place, extra: string): Promise<{ why: string; text: string; must: string[]; notes: string[] }> {
-    const prompt = stagePrompt(st.prompt || "review.md", { id: m.id, goal: m.goal, contract: plan!.contract, gate: m.gate, range: changeRange(m, pl) }, root) + extra
+    const context = told("reviewer", { milestone: m.id, stage: st.id }); const decided = renderContext(context);   // knowledge only: a reviewer gets no history (#141)
+    const prompt = stagePrompt(st.prompt || "review.md", { id: m.id, goal: m.goal, contract: plan!.contract, gate: m.gate, range: changeRange(m, pl) }, root) + (decided ? `\n\n${decided}` : "") + extra
       + `\n\nEnd your answer with the line \`${NO_FINDINGS}\` when you have no MUST-FIX line and no NOTE line. An answer without findings and without that line counts as no review.`;
-    const r = await slots.run(() => runPi(prompt, { PI_FACTORY_READONLY: "1" }, `${m.id}/${st.id}`, 15, pl.dir, { role: "reviewer", milestone: m.id, stage: st.id, step: label, skills: st.skills, context: told("reviewer", { milestone: m.id, stage: st.id }) }));
+    const r = await slots.run(() => runPi(prompt, { PI_FACTORY_READONLY: "1" }, `${m.id}/${st.id}`, 15, pl.dir, { role: "reviewer", milestone: m.id, stage: st.id, step: label, skills: st.skills, context }));
     tokensOut += r.tokensOut; sessionBudget(m.id);
     const v = reviewVerdict(r.text); const must = v.must.length, notes = v.notes.length;
     const why = r.why || (v.verdict ? "" : "the reviewer ended without a verdict: no findings, and no line that says there are none");
@@ -1949,7 +1952,7 @@ export default async function (rawPi: any) {
     const context = told("fixer", { milestone: m.id, stage: st.id }); const earlier = renderContext(context);   // the fixes thrown away before (#141)
     const prompt = stagePrompt("fix.md", { id: m.id, goal: m.goal, contract: plan!.contract, gate: m.gate, stage: st.title, findings,
       files: files.length ? `You may write only: ${files.join(", ")} (scratch files go in scratch/).` : "" }, root)
-      + (earlier ? `\n\n${earlier}` : rejected ? `\n\nAn earlier fix attempt was thrown away because it turned the gate red:\n\`\`\`\n${rejected}\n\`\`\`\nDo not repeat that.` : "");
+      + (earlier ? `\n\n${earlier}` : "") + (!hasPast(context) && rejected ? `\n\nAn earlier fix attempt was thrown away because it turned the gate red:\n\`\`\`\n${rejected}\n\`\`\`\nDo not repeat that.` : "");
     const wt = await makeWorktree(`${m.id}-fix-${st.id}-${cycle}`.toLowerCase().replace(/[^a-z0-9-]/g, "-"), pl.dir);
     const r = await slots.run(() => runPi(prompt, files.length ? { PI_FACTORY_WORKER_FILES: JSON.stringify(files) } : {}, `${m.id}/fix-${st.id}`, plan!.budget?.minutes ?? 20, wt?.dir || pl.dir,
       { role: "fixer", milestone: m.id, stage: st.id, step: `fix ${cycle}`, context, files, worktree: wt?.dir, branch: wt?.branch }));
@@ -2433,7 +2436,10 @@ export default async function (rawPi: any) {
    * memory: a new Run, or pi started again, still knows. Only attempts under the approval in force count; one that a stop cut short says nothing about the step.
    */
   /** The run record the context layer reads (#141): every session record, the log, and when the approval in force was given. */
-  const runRecord = (): RunRecord => ({ recs: [...new Map([...readRecs(root), ...agents].map((r) => [r.id, r])).values()], events: readEvents(root), since: approvedSince() });
+  const runRecord = (): RunRecord => { const knowledge = knowledgeItems(root, plan);
+    return { recs: [...new Map([...readRecs(root), ...agents].map((r) => [r.id, r])).values()], events: readEvents(root), since: approvedSince(), knowledge, version: knowledgeVersion(knowledge) }; };
+  /** Whether the context holds earlier work, not only knowledge: then it replaces the single piece of evidence a retry used to get. */
+  const hasPast = (c: Context) => c.sections.some((x) => x.id !== "knowledge");
   /** What the layer tells this session (#141): worked out from the run record, given to the model, and kept on its record for the window. */
   const told = (role: string, w: Where): Context => contextFor(role, w, runRecord(), DEFAULT_POLICY, true);
   const lastGuard = (key: string): string => {
@@ -2451,7 +2457,7 @@ export default async function (rawPi: any) {
     const prompt = stagePrompt("worker.md", { id: `${m.id}/${st.id}`, goal: st.goal, contract: plan!.contract, files: st.files.join(", "),
       check: st.check ? `Your step is done when this passes: ${st.check}` : "Check your own files (run them, test them).",
       rework: (guard ? `The previous attempt at this step was stopped: ${guard}. Do not plan the whole thing in your head. Work in small steps: write a small piece of code to a file, run it, read the result, then the next piece. Your first action must be a tool call within a minute.\n` : "")
-        + (rework ? `This is a rework. Your step did not pass.${earlier ? "" : ` Evidence:\n\`\`\`\n${rework}\n\`\`\`\nDecide first whether your code is wrong, then fix only your files.`}\n` : "") + earlier }, root).replace(/\n\n+/g, "\n") + approach;
+        + (rework ? `This is a rework. Your step did not pass.${hasPast(context) ? "" : ` Evidence:\n\`\`\`\n${rework}\n\`\`\`\nDecide first whether your code is wrong, then fix only your files.`}\n` : "") + earlier }, root).replace(/\n\n+/g, "\n") + approach;
     const wt = await makeWorktree(`${m.id}-${st.id}${round ? `-r${round}` : ""}`.toLowerCase().replace(/[^a-z0-9-]/g, "-"), pl.dir);
     const r = await runPi(prompt, { PI_FACTORY_WORKER_FILES: JSON.stringify(st.files) }, `${m.id}/${st.id}`, plan!.budget?.minutes ?? 20, wt?.dir || pl.dir,
       { role: "worker", milestone: m.id, stage: "build", step: st.id, rework: round, context, files: st.files, worktree: wt?.dir, branch: wt?.branch, tokenCap: plan!.light ? plan!.budget?.tokens : undefined });

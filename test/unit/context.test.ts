@@ -108,3 +108,25 @@ test("reviewer and checker start blind", () => {
   // A worker without a step, or a fixer without a stage, is treated the same: nothing to look up.
   assert.equal(contextFor("worker", { milestone: "M1" }, rr([])).left[0].what, "earlier attempts and findings");
 });
+
+test("knowledge: first, in its own order, up to the role's cap; an item that does not fit is named, never cut", () => {
+  const knowledge = [{ id: "bundle:t", title: "Tiers", kind: "bundle" as const, path: "p", text: "ui may use api" }, { id: "k", title: "Big", kind: "yours" as const, path: "k", text: "x".repeat(100) },
+    { id: "l", title: "Lessons", kind: "lesson" as const, path: "l", text: "say the port" }];
+  const r = { ...rr([rec({ started: T0 + 1000, verdict: "no report" })]), knowledge, version: "abc123abc123" };
+  const c = contextFor("worker", { milestone: "M1", step: "a" }, r, { worker: { attempts: 2, cap: 500, knowledge: 60 } });
+  assert.deepEqual(c.sections.map((x) => x.id), ["knowledge", "attempts"]);
+  assert.equal(c.sections[0].text, "Tiers:\nui may use api\n\nLessons:\nsay the port");
+  assert.equal(c.sections[0].source, "knowledge · 2 items · version abc123abc123");
+  assert.deepEqual(c.left, [{ what: "knowledge: Big", why: "over the knowledge cap of 60 characters" }]);
+  assert.equal(c.knowledge, "abc123abc123"); assert.equal(c.gist, "Attempt 1 (Run 1): no report.", "the gist is about earlier work, not knowledge");
+  const text = renderContext(c);
+  assert.match(text, /^What this project has decided \(knowledge · 2 items · version abc123abc123\)\. Follow it:\nTiers:\nui may use api\n\nLessons:\nsay the port\n\nWhat the harness recorded before you/);
+  // A reviewer gets the knowledge and no history; a checker gets neither.
+  const rv = contextFor("reviewer", { milestone: "M1", stage: "review" }, r);
+  assert.deepEqual(rv.sections.map((x) => x.id), ["knowledge"]); assert.match(renderContext(rv), /^What this project has decided \(knowledge · 3 items · version abc123abc123\)\. Follow it:/);
+  const ck = contextFor("checker", { milestone: "M1" }, { ...r, version: "" });
+  assert.deepEqual(ck.sections, []); assert.equal(ck.left[0].what, "3 knowledge items"); assert.equal(ck.left[0].why, "the policy gives a checker no knowledge"); assert.equal(ck.knowledge, "");
+  // Nothing fits: no section, every item named.
+  assert.deepEqual(contextFor("main", { milestone: "M1" }, r, { main: { attempts: 1, cap: 100, knowledge: 5 } }).left.map((x) => x.what), ["knowledge: Tiers", "knowledge: Big", "knowledge: Lessons"]);
+  assert.equal(contextFor("main", { milestone: "M1" }, { ...rr([]), knowledge: [knowledge[0]], version: "" }, { main: { attempts: 1, cap: 100, knowledge: 100 } }).sections[0].source, "knowledge · 1 item");
+});
