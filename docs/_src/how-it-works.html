@@ -187,6 +187,7 @@ Allowed directions: ui → api, api → data. Go through the api layer instead.<
 <p><b>Declared as soon as it is known.</b> The test check comes before the plan, and its reference worker needs the same files. So the contract stage already declares them, in <code>factory/draft/downloads.json</code>: a list in the same form.</p>
 <ul>
   <li>The check of every planning stage reads that list by the rules of the plan's own list. A bad entry is refused in the contract stage.</li>
+  <li>The same check tries the fetch. A wrong address, or an <code>unpack</code> path the archive does not have, is a problem of the stage that is open, so pi corrects it in its automatic fix round, long before the test check or a run. The files go to a folder outside your project that is removed again: the project gets no file and no recorded hash. A list is tried once. It is tried again when the list changes, or when a try failed and you click <b>Check again</b>, which is what to do when the network was down.</li>
   <li>The test check fetches what is declared at that moment into the reference worker's folder, before that worker starts. It writes nothing into your project and records no hash: you have not approved anything yet. If a fetch fails, the test check stops and names the address and the reason.</li>
   <li>When the plan stage starts, the harness puts the list into <code>factory/plan.json</code>. From then on the plan's list is the one that counts, and it is what you approve. Entries that are only in the draft list are added again each time the plan stage starts.</li>
 </ul>
