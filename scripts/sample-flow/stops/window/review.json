@@ -40,7 +40,7 @@
      "gate": "node factory/acceptance/m1-count.test.mjs",
      "status": "green",
      "attempts": 0,
-     "minutes": 0.021183333333333332,
+     "minutes": 0.020983333333333333,
      "tokensOut": 2910,
      "turns": 0,
      "blocked": 0,
@@ -70,22 +70,22 @@
    ],
    "events": [
     {
-     "at": "2026-12-11T19:16:43.931Z",
+     "at": "2026-12-11T20:14:06.283Z",
      "event": "approved",
      "text": ""
     },
     {
-     "at": "2026-12-11T19:16:43.961Z",
+     "at": "2026-12-11T20:14:06.308Z",
      "event": "run",
      "text": ""
     },
     {
-     "at": "2026-12-11T19:16:44.096Z",
+     "at": "2026-12-11T20:14:06.347Z",
      "event": "git",
      "text": ""
     },
     {
-     "at": "2026-12-11T19:16:44.125Z",
+     "at": "2026-12-11T20:14:06.375Z",
      "event": "gate",
      "milestone": "M1",
      "pass": false,
@@ -93,13 +93,13 @@
      "text": ""
     },
     {
-     "at": "2026-12-11T19:16:44.141Z",
+     "at": "2026-12-11T20:14:06.386Z",
      "event": "fanout",
      "milestone": "M1",
      "text": ""
     },
     {
-     "at": "2026-12-11T19:16:45.018Z",
+     "at": "2026-12-11T20:14:07.065Z",
      "event": "worker",
      "milestone": "M1",
      "step": "words",
@@ -107,7 +107,7 @@
      "text": "DONE: wrote src/words.mjs"
     },
     {
-     "at": "2026-12-11T19:16:45.237Z",
+     "at": "2026-12-11T20:14:07.099Z",
      "event": "worker",
      "milestone": "M1",
      "step": "lines",
@@ -115,7 +115,7 @@
      "text": "DONE: wrote src/lines.mjs"
     },
     {
-     "at": "2026-12-11T19:16:45.269Z",
+     "at": "2026-12-11T20:14:07.128Z",
      "event": "gate",
      "milestone": "M1",
      "pass": true,
@@ -123,7 +123,7 @@
      "text": ""
     },
     {
-     "at": "2026-12-11T19:16:46.156Z",
+     "at": "2026-12-11T20:14:08.014Z",
      "event": "stage",
      "milestone": "M1",
      "pass": false,
@@ -131,13 +131,13 @@
      "text": ""
     },
     {
-     "at": "2026-12-11T19:16:47.008Z",
+     "at": "2026-12-11T20:14:08.630Z",
      "event": "fix",
      "milestone": "M1",
      "text": ""
     },
     {
-     "at": "2026-12-11T19:16:47.456Z",
+     "at": "2026-12-11T20:14:09.059Z",
      "event": "stage",
      "milestone": "M1",
      "pass": false,
@@ -145,13 +145,13 @@
      "text": ""
     },
     {
-     "at": "2026-12-11T19:16:48.100Z",
+     "at": "2026-12-11T20:14:09.648Z",
      "event": "fix",
      "milestone": "M1",
      "text": ""
     },
     {
-     "at": "2026-12-11T19:16:48.536Z",
+     "at": "2026-12-11T20:14:10.079Z",
      "event": "stage",
      "milestone": "M1",
      "pass": false,
@@ -159,23 +159,23 @@
      "text": ""
     },
     {
-     "at": "2026-12-11T19:16:48.539Z",
+     "at": "2026-12-11T20:14:10.081Z",
      "event": "stage-blocked",
      "milestone": "M1",
      "text": ""
     },
     {
-     "at": "2026-12-11T19:16:48.541Z",
+     "at": "2026-12-11T20:14:10.082Z",
      "event": "stop",
      "text": "M1: Review still has open findings after 2 fix cycles, so it needs the human"
     },
     {
-     "at": "2026-12-11T19:16:48.544Z",
+     "at": "2026-12-11T20:14:10.085Z",
      "event": "notice",
      "text": "factory: M1: Review still has open findings after 2 fix cycles, so it needs the human"
     }
    ],
-   "at": "2026-12-11T19:16:48.546Z",
+   "at": "2026-12-11T20:14:10.086Z",
    "hasPlan": true,
    "planning": null,
    "tcStamp": null,
@@ -230,7 +230,7 @@
        "gate": {
         "status": "pass",
         "note": "",
-        "at": "2026-12-11T19:16:45.269Z"
+        "at": "2026-12-11T20:14:07.128Z"
        },
        "build": {
         "status": "pass",
@@ -253,7 +253,7 @@
       "tokensOut": 6020,
       "tokensIn": 840,
       "cost": 0.08,
-      "ms": 4096,
+      "ms": 4037,
       "budget": 30000,
       "gateOut": "PASS src/words.mjs: R1 two words\nPASS src/words.mjs: R1 two spaces count once\nPASS src/words.mjs: R1 an empty text has no word\nPASS src/lines.mjs: R2 two lines\nPASS src/lines.mjs: R2 an empty text has no line",
       "earlier": null
@@ -323,7 +323,7 @@
     "light": false,
     "sessions": [
      {
-      "id": "da7f59fb-f179-405d-97bd-30ababfbd683",
+      "id": "3dbb168f-90d7-484a-88dc-5d989b92def8",
       "run": 1,
       "label": "M1/words",
       "role": "worker",
@@ -332,7 +332,7 @@
       "step": "words",
       "rework": 0,
       "model": "example/coder-small",
-      "started": 1797016604165,
+      "started": 1797020046403,
       "parent": "main-session",
       "allowed": {
        "skills": [],
@@ -350,16 +350,16 @@
        "src/words.mjs"
       ],
       "lines": [
-       "19:16:44  write src/words.mjs",
-       "19:16:44  says: DONE: wrote src/words.mjs"
+       "20:14:06  write src/words.mjs",
+       "20:14:06  says: DONE: wrote src/words.mjs"
       ],
       "now": "finished",
       "cwd": ".worktrees/m1-words",
-      "ended": 1797016604800,
-      "logFile": "factory/.sessions/2026-01-01_da7f59fb-f179-405d-97bd-30ababfbd683.jsonl",
+      "ended": 1797020047031,
+      "logFile": "factory/.sessions/2026-01-01_3dbb168f-90d7-484a-88dc-5d989b92def8.jsonl",
       "summary": "DONE: wrote src/words.mjs",
       "verdict": "done",
-      "commit": "1aa897b",
+      "commit": "41bf8ea",
       "offPlan": [],
       "changed": [
        "src/words.mjs"
@@ -368,7 +368,7 @@
       "knewSent": true
      },
      {
-      "id": "28fc3953-0e38-4c7c-9d7f-41c9d5a1234e",
+      "id": "f48b302d-5191-42de-b655-af45bfabb542",
       "run": 1,
       "label": "M1/lines",
       "role": "worker",
@@ -377,7 +377,7 @@
       "step": "lines",
       "rework": 0,
       "model": "example/coder-small",
-      "started": 1797016604168,
+      "started": 1797020046405,
       "parent": "main-session",
       "allowed": {
        "skills": [],
@@ -395,16 +395,16 @@
        "src/lines.mjs"
       ],
       "lines": [
-       "19:16:44  write src/lines.mjs",
-       "19:16:44  says: DONE: wrote src/lines.mjs"
+       "20:14:06  write src/lines.mjs",
+       "20:14:06  says: DONE: wrote src/lines.mjs"
       ],
       "now": "finished",
       "cwd": ".worktrees/m1-lines",
-      "ended": 1797016604804,
-      "logFile": "factory/.sessions/2026-01-01_28fc3953-0e38-4c7c-9d7f-41c9d5a1234e.jsonl",
+      "ended": 1797020047035,
+      "logFile": "factory/.sessions/2026-01-01_f48b302d-5191-42de-b655-af45bfabb542.jsonl",
       "summary": "DONE: wrote src/lines.mjs",
       "verdict": "done",
-      "commit": "6d1a5dc",
+      "commit": "d542e46",
       "offPlan": [],
       "changed": [
        "src/lines.mjs"
@@ -413,7 +413,7 @@
       "knewSent": true
      },
      {
-      "id": "6ab149e7-884c-43c1-ad1a-24378f8a3e93",
+      "id": "d8a89a57-bb93-4625-99c2-d172e56ad023",
       "run": 1,
       "label": "M1/review",
       "role": "reviewer",
@@ -421,7 +421,7 @@
       "stage": "review",
       "step": "round 1",
       "model": "example/reviewer-large",
-      "started": 1797016605286,
+      "started": 1797020047143,
       "parent": "main-session",
       "allowed": {
        "skills": [],
@@ -436,19 +436,19 @@
       "worktree": "",
       "branch": "factory/wordcount",
       "lines": [
-       "19:16:45  says: MUST-FIX: src/words.mjs:2 — \"3.14\" counts as one word and \"3 . 14\" as three. R1 names white space only; whether a number is one word is not "
+       "20:14:07  says: MUST-FIX: src/words.mjs:2 — \"3.14\" counts as one word and \"3 . 14\" as three. R1 names white space only; whether a number is one word is not "
       ],
       "now": "finished",
       "cwd": ".",
-      "ended": 1797016605720,
-      "logFile": "factory/.sessions/2026-01-01_6ab149e7-884c-43c1-ad1a-24378f8a3e93.jsonl",
+      "ended": 1797020047577,
+      "logFile": "factory/.sessions/2026-01-01_d8a89a57-bb93-4625-99c2-d172e56ad023.jsonl",
       "summary": "MUST-FIX: src/words.mjs:2 — \"3.14\" counts as one word and \"3 . 14\" as three. R1 names white space only; whether a number is one word is not decided.\nNOTE: src/lines.mjs:2 — a text that ends with a line break counts one line more than an editor shows.",
       "verdict": "1 must-fix",
       "knew": "",
       "knewSent": true
      },
      {
-      "id": "500dd24d-6401-42dd-8f42-bb7788158317",
+      "id": "414a142a-49ff-4e91-b880-5cf5b3bfa84a",
       "run": 1,
       "label": "M1/review",
       "role": "reviewer",
@@ -456,7 +456,7 @@
       "stage": "review",
       "step": "round 2",
       "model": "example/reviewer-large",
-      "started": 1797016605721,
+      "started": 1797020047579,
       "parent": "main-session",
       "allowed": {
        "skills": [],
@@ -471,19 +471,19 @@
       "worktree": "",
       "branch": "factory/wordcount",
       "lines": [
-       "19:16:45  says: VERDICT: no findings"
+       "20:14:07  says: VERDICT: no findings"
       ],
       "now": "finished",
       "cwd": ".",
-      "ended": 1797016606155,
-      "logFile": "factory/.sessions/2026-01-01_500dd24d-6401-42dd-8f42-bb7788158317.jsonl",
+      "ended": 1797020048013,
+      "logFile": "factory/.sessions/2026-01-01_414a142a-49ff-4e91-b880-5cf5b3bfa84a.jsonl",
       "summary": "VERDICT: no findings",
       "verdict": "ok",
-      "knew": "",
+      "knew": "Findings of earlier rounds of this review: MUST-FIX: src/words.mjs:2 — \"3.14\" counts as one word and \"3 . 14\" as three. R1 names white space only; whether a number is one word is not decided.",
       "knewSent": true
      },
      {
-      "id": "f512a1c5-cce1-4bfc-a1a5-39bc4ce205ea",
+      "id": "d537dfa1-6436-41de-b3b5-49c3a2aa5c13",
       "run": 1,
       "label": "M1/fix-review",
       "role": "fixer",
@@ -491,7 +491,7 @@
       "stage": "review",
       "step": "fix 1",
       "model": "example/coder-small",
-      "started": 1797016606184,
+      "started": 1797020048035,
       "parent": "main-session",
       "allowed": {
        "skills": [],
@@ -510,15 +510,15 @@
        "src/lines.mjs"
       ],
       "lines": [
-       "19:16:46  write src/words.mjs",
-       "19:16:46  says: DONE: kept the behaviour and said so in a comment. The contract does not say what a number is, so I changed nothing else."
+       "20:14:08  write src/words.mjs",
+       "20:14:08  says: DONE: kept the behaviour and said so in a comment. The contract does not say what a number is, so I changed nothing else."
       ],
       "now": "finished",
       "cwd": ".worktrees/m1-fix-review-1",
-      "ended": 1797016606723,
-      "logFile": "factory/.sessions/2026-01-01_f512a1c5-cce1-4bfc-a1a5-39bc4ce205ea.jsonl",
+      "ended": 1797020048563,
+      "logFile": "factory/.sessions/2026-01-01_d537dfa1-6436-41de-b3b5-49c3a2aa5c13.jsonl",
       "summary": "DONE: kept the behaviour and said so in a comment. The contract does not say what a number is, so I changed nothing else.",
-      "commit": "ce52126",
+      "commit": "9c2116d",
       "changed": [
        "src/words.mjs"
       ],
@@ -528,7 +528,7 @@
       "knewSent": true
      },
      {
-      "id": "0da4a8a1-364a-4603-847a-6be90ee694d4",
+      "id": "c72eefee-7d57-4875-b9bd-d1e8d4c0436c",
       "run": 1,
       "label": "M1/review",
       "role": "reviewer",
@@ -536,7 +536,7 @@
       "stage": "review",
       "step": "check 1",
       "model": "example/reviewer-large",
-      "started": 1797016607010,
+      "started": 1797020048632,
       "parent": "main-session",
       "allowed": {
        "skills": [],
@@ -551,19 +551,19 @@
       "worktree": "",
       "branch": "factory/wordcount",
       "lines": [
-       "19:16:47  says: MUST-FIX: src/words.mjs:2 — \"3.14\" counts as one word and \"3 . 14\" as three. R1 names white space only; whether a number is one word is not "
+       "20:14:08  says: MUST-FIX: src/words.mjs:2 — \"3.14\" counts as one word and \"3 . 14\" as three. R1 names white space only; whether a number is one word is not "
       ],
       "now": "finished",
       "cwd": ".",
-      "ended": 1797016607455,
-      "logFile": "factory/.sessions/2026-01-01_0da4a8a1-364a-4603-847a-6be90ee694d4.jsonl",
+      "ended": 1797020049059,
+      "logFile": "factory/.sessions/2026-01-01_c72eefee-7d57-4875-b9bd-d1e8d4c0436c.jsonl",
       "summary": "MUST-FIX: src/words.mjs:2 — \"3.14\" counts as one word and \"3 . 14\" as three. R1 names white space only; whether a number is one word is not decided. A comment in the code does not decide it.",
       "verdict": "1 must-fix",
-      "knew": "",
+      "knew": "The findings this fix was for, and the fixer's answer: MUST-FIX: src/words.mjs:2 — \"3.14\" counts as one word and \"3 . 14\" as three. R1 names white space only; whether a number is one word is not decid",
       "knewSent": true
      },
      {
-      "id": "07785fa7-f467-4210-9c20-9c8d2a12bb2c",
+      "id": "d720aefe-9c59-4efa-9364-a59c022d946c",
       "run": 1,
       "label": "M1/fix-review",
       "role": "fixer",
@@ -571,7 +571,7 @@
       "stage": "review",
       "step": "fix 2",
       "model": "example/coder-small",
-      "started": 1797016607479,
+      "started": 1797020049076,
       "parent": "main-session",
       "allowed": {
        "skills": [],
@@ -590,13 +590,13 @@
        "src/lines.mjs"
       ],
       "lines": [
-       "19:16:47  write src/words.mjs",
-       "19:16:47  says: DONE: kept the behaviour and said so in a comment. The contract does not say what a number is, so I changed nothing else."
+       "20:14:09  write src/words.mjs",
+       "20:14:09  says: DONE: kept the behaviour and said so in a comment. The contract does not say what a number is, so I changed nothing else."
       ],
       "now": "finished",
       "cwd": ".worktrees/m1-fix-review-2",
-      "ended": 1797016608020,
-      "logFile": "factory/.sessions/2026-01-01_07785fa7-f467-4210-9c20-9c8d2a12bb2c.jsonl",
+      "ended": 1797020049604,
+      "logFile": "factory/.sessions/2026-01-01_d720aefe-9c59-4efa-9364-a59c022d946c.jsonl",
       "summary": "DONE: kept the behaviour and said so in a comment. The contract does not say what a number is, so I changed nothing else.",
       "commit": "",
       "changed": [],
@@ -606,7 +606,7 @@
       "knewSent": true
      },
      {
-      "id": "ee72f4e0-6538-4f99-b572-64502a933a99",
+      "id": "bb9d31ce-16c9-43b5-bc25-6cd3f925b093",
       "run": 1,
       "label": "M1/review",
       "role": "reviewer",
@@ -614,7 +614,7 @@
       "stage": "review",
       "step": "check 2",
       "model": "example/reviewer-large",
-      "started": 1797016608103,
+      "started": 1797020049650,
       "parent": "main-session",
       "allowed": {
        "skills": [],
@@ -629,15 +629,15 @@
       "worktree": "",
       "branch": "factory/wordcount",
       "lines": [
-       "19:16:48  says: MUST-FIX: src/words.mjs:2 — \"3.14\" counts as one word and \"3 . 14\" as three. R1 names white space only; whether a number is one word is not "
+       "20:14:09  says: MUST-FIX: src/words.mjs:2 — \"3.14\" counts as one word and \"3 . 14\" as three. R1 names white space only; whether a number is one word is not "
       ],
       "now": "finished",
       "cwd": ".",
-      "ended": 1797016608535,
-      "logFile": "factory/.sessions/2026-01-01_ee72f4e0-6538-4f99-b572-64502a933a99.jsonl",
+      "ended": 1797020050078,
+      "logFile": "factory/.sessions/2026-01-01_bb9d31ce-16c9-43b5-bc25-6cd3f925b093.jsonl",
       "summary": "MUST-FIX: src/words.mjs:2 — \"3.14\" counts as one word and \"3 . 14\" as three. R1 names white space only; whether a number is one word is not decided. A comment in the code does not decide it.",
       "verdict": "1 must-fix",
-      "knew": "",
+      "knew": "The findings this fix was for, and the fixer's answer: MUST-FIX: src/words.mjs:2 — \"3.14\" counts as one word and \"3 . 14\" as three. R1 names white space only; whether a number is one word is not decid",
       "knewSent": true
      }
     ],
@@ -647,7 +647,7 @@
      "cap": 300000,
      "planCap": 300000,
      "capUsed": 6020,
-     "ms": 4096,
+     "ms": 4037,
      "sessions": 8,
      "earlier": null
     },
@@ -662,7 +662,7 @@
    "notice": {
     "text": "factory: M1: Review still has open findings after 2 fix cycles, so it needs the human",
     "level": "warning",
-    "at": "2026-12-11T19:16:48.544Z",
+    "at": "2026-12-11T20:14:10.085Z",
     "n": 1
    },
    "flowView": {
@@ -915,7 +915,7 @@
    ],
    "agents": [
     {
-     "id": "da7f59fb-f179-405d-97bd-30ababfbd683",
+     "id": "3dbb168f-90d7-484a-88dc-5d989b92def8",
      "run": 1,
      "label": "M1/words",
      "role": "worker",
@@ -924,7 +924,7 @@
      "step": "words",
      "rework": 0,
      "model": "example/coder-small",
-     "started": 1797016604165,
+     "started": 1797020046403,
      "parent": "main-session",
      "allowed": {
       "skills": [],
@@ -942,8 +942,8 @@
       "src/words.mjs"
      ],
      "lines": [
-      "19:16:44  write src/words.mjs",
-      "19:16:44  says: DONE: wrote src/words.mjs"
+      "20:14:06  write src/words.mjs",
+      "20:14:06  says: DONE: wrote src/words.mjs"
      ],
      "now": "finished",
      "context": {
@@ -957,12 +957,12 @@
       "knowledge": ""
      },
      "cwd": ".worktrees/m1-words",
-     "ended": 1797016604800,
-     "logFile": "factory/.sessions/2026-01-01_da7f59fb-f179-405d-97bd-30ababfbd683.jsonl",
+     "ended": 1797020047031,
+     "logFile": "factory/.sessions/2026-01-01_3dbb168f-90d7-484a-88dc-5d989b92def8.jsonl",
      "summary": "DONE: wrote src/words.mjs",
      "report": "DONE: wrote src/words.mjs",
      "verdict": "done",
-     "commit": "1aa897b",
+     "commit": "41bf8ea",
      "offPlan": [],
      "changed": [
       "src/words.mjs"
@@ -970,7 +970,7 @@
      "seconds": 1
     },
     {
-     "id": "28fc3953-0e38-4c7c-9d7f-41c9d5a1234e",
+     "id": "f48b302d-5191-42de-b655-af45bfabb542",
      "run": 1,
      "label": "M1/lines",
      "role": "worker",
@@ -979,7 +979,7 @@
      "step": "lines",
      "rework": 0,
      "model": "example/coder-small",
-     "started": 1797016604168,
+     "started": 1797020046405,
      "parent": "main-session",
      "allowed": {
       "skills": [],
@@ -997,8 +997,8 @@
       "src/lines.mjs"
      ],
      "lines": [
-      "19:16:44  write src/lines.mjs",
-      "19:16:44  says: DONE: wrote src/lines.mjs"
+      "20:14:06  write src/lines.mjs",
+      "20:14:06  says: DONE: wrote src/lines.mjs"
      ],
      "now": "finished",
      "context": {
@@ -1012,12 +1012,12 @@
       "knowledge": ""
      },
      "cwd": ".worktrees/m1-lines",
-     "ended": 1797016604804,
-     "logFile": "factory/.sessions/2026-01-01_28fc3953-0e38-4c7c-9d7f-41c9d5a1234e.jsonl",
+     "ended": 1797020047035,
+     "logFile": "factory/.sessions/2026-01-01_f48b302d-5191-42de-b655-af45bfabb542.jsonl",
      "summary": "DONE: wrote src/lines.mjs",
      "report": "DONE: wrote src/lines.mjs",
      "verdict": "done",
-     "commit": "6d1a5dc",
+     "commit": "d542e46",
      "offPlan": [],
      "changed": [
       "src/lines.mjs"
@@ -1025,7 +1025,7 @@
      "seconds": 1
     },
     {
-     "id": "6ab149e7-884c-43c1-ad1a-24378f8a3e93",
+     "id": "d8a89a57-bb93-4625-99c2-d172e56ad023",
      "run": 1,
      "label": "M1/review",
      "role": "reviewer",
@@ -1033,7 +1033,7 @@
      "stage": "review",
      "step": "round 1",
      "model": "example/reviewer-large",
-     "started": 1797016605286,
+     "started": 1797020047143,
      "parent": "main-session",
      "allowed": {
       "skills": [],
@@ -1048,7 +1048,7 @@
      "worktree": "",
      "branch": "factory/wordcount",
      "lines": [
-      "19:16:45  says: MUST-FIX: src/words.mjs:2 — \"3.14\" counts as one word and \"3 . 14\" as three. R1 names white space only; whether a number is one word is not "
+      "20:14:07  says: MUST-FIX: src/words.mjs:2 — \"3.14\" counts as one word and \"3 . 14\" as three. R1 names white space only; whether a number is one word is not "
      ],
      "now": "finished",
      "context": {
@@ -1058,7 +1058,7 @@
       "sections": [],
       "left": [
        {
-        "what": "earlier attempts and findings",
+        "what": "how the code was built (earlier attempts, fixes and their findings)",
         "why": "a reviewer looks fresh: the factory gives it no history"
        }
       ],
@@ -1067,15 +1067,15 @@
       "knowledge": ""
      },
      "cwd": ".",
-     "ended": 1797016605720,
-     "logFile": "factory/.sessions/2026-01-01_6ab149e7-884c-43c1-ad1a-24378f8a3e93.jsonl",
+     "ended": 1797020047577,
+     "logFile": "factory/.sessions/2026-01-01_d8a89a57-bb93-4625-99c2-d172e56ad023.jsonl",
      "summary": "MUST-FIX: src/words.mjs:2 — \"3.14\" counts as one word and \"3 . 14\" as three. R1 names white space only; whether a number is one word is not decided.\nNOTE: src/lines.mjs:2 — a text that ends with a line break counts one line more than an editor shows.",
      "report": "MUST-FIX: src/words.mjs:2 — \"3.14\" counts as one word and \"3 . 14\" as three. R1 names white space only; whether a number is one word is not decided.\nNOTE: src/lines.mjs:2 — a text that ends with a line break counts one line more than an editor shows.",
      "verdict": "1 must-fix",
      "seconds": 0
     },
     {
-     "id": "500dd24d-6401-42dd-8f42-bb7788158317",
+     "id": "414a142a-49ff-4e91-b880-5cf5b3bfa84a",
      "run": 1,
      "label": "M1/review",
      "role": "reviewer",
@@ -1083,7 +1083,7 @@
      "stage": "review",
      "step": "round 2",
      "model": "example/reviewer-large",
-     "started": 1797016605721,
+     "started": 1797020047579,
      "parent": "main-session",
      "allowed": {
       "skills": [],
@@ -1098,34 +1098,41 @@
      "worktree": "",
      "branch": "factory/wordcount",
      "lines": [
-      "19:16:45  says: VERDICT: no findings"
+      "20:14:07  says: VERDICT: no findings"
      ],
      "now": "finished",
      "context": {
       "role": "reviewer",
       "milestone": "M1",
       "stage": "review",
-      "sections": [],
+      "sections": [
+       {
+        "id": "review",
+        "title": "Findings of earlier rounds of this review",
+        "source": "this stage · rounds 1-1",
+        "text": "MUST-FIX: src/words.mjs:2 — \"3.14\" counts as one word and \"3 . 14\" as three. R1 names white space only; whether a number is one word is not decided.\nNOTE: src/lines.mjs:2 — a text that ends with a line break counts one line more than an editor shows."
+       }
+      ],
       "left": [
        {
-        "what": "earlier attempts and findings",
+        "what": "how the code was built (earlier attempts, fixes and their findings)",
         "why": "a reviewer looks fresh: the factory gives it no history"
        }
       ],
-      "gist": "",
+      "gist": "Findings of earlier rounds of this review: MUST-FIX: src/words.mjs:2 — \"3.14\" counts as one word and \"3 . 14\" as three. R1 names white space only; whether a number is one word is not decided.",
       "sent": true,
       "knowledge": ""
      },
      "cwd": ".",
-     "ended": 1797016606155,
-     "logFile": "factory/.sessions/2026-01-01_500dd24d-6401-42dd-8f42-bb7788158317.jsonl",
+     "ended": 1797020048013,
+     "logFile": "factory/.sessions/2026-01-01_414a142a-49ff-4e91-b880-5cf5b3bfa84a.jsonl",
      "summary": "VERDICT: no findings",
      "report": "VERDICT: no findings",
      "verdict": "ok",
      "seconds": 0
     },
     {
-     "id": "f512a1c5-cce1-4bfc-a1a5-39bc4ce205ea",
+     "id": "d537dfa1-6436-41de-b3b5-49c3a2aa5c13",
      "run": 1,
      "label": "M1/fix-review",
      "role": "fixer",
@@ -1133,7 +1140,7 @@
      "stage": "review",
      "step": "fix 1",
      "model": "example/coder-small",
-     "started": 1797016606184,
+     "started": 1797020048035,
      "parent": "main-session",
      "allowed": {
       "skills": [],
@@ -1152,8 +1159,8 @@
       "src/lines.mjs"
      ],
      "lines": [
-      "19:16:46  write src/words.mjs",
-      "19:16:46  says: DONE: kept the behaviour and said so in a comment. The contract does not say what a number is, so I changed nothing else."
+      "20:14:08  write src/words.mjs",
+      "20:14:08  says: DONE: kept the behaviour and said so in a comment. The contract does not say what a number is, so I changed nothing else."
      ],
      "now": "finished",
      "context": {
@@ -1167,11 +1174,11 @@
       "knowledge": ""
      },
      "cwd": ".worktrees/m1-fix-review-1",
-     "ended": 1797016606723,
-     "logFile": "factory/.sessions/2026-01-01_f512a1c5-cce1-4bfc-a1a5-39bc4ce205ea.jsonl",
+     "ended": 1797020048563,
+     "logFile": "factory/.sessions/2026-01-01_d537dfa1-6436-41de-b3b5-49c3a2aa5c13.jsonl",
      "summary": "DONE: kept the behaviour and said so in a comment. The contract does not say what a number is, so I changed nothing else.",
      "report": "DONE: kept the behaviour and said so in a comment. The contract does not say what a number is, so I changed nothing else.",
-     "commit": "ce52126",
+     "commit": "9c2116d",
      "changed": [
       "src/words.mjs"
      ],
@@ -1180,7 +1187,7 @@
      "seconds": 1
     },
     {
-     "id": "0da4a8a1-364a-4603-847a-6be90ee694d4",
+     "id": "c72eefee-7d57-4875-b9bd-d1e8d4c0436c",
      "run": 1,
      "label": "M1/review",
      "role": "reviewer",
@@ -1188,7 +1195,7 @@
      "stage": "review",
      "step": "check 1",
      "model": "example/reviewer-large",
-     "started": 1797016607010,
+     "started": 1797020048632,
      "parent": "main-session",
      "allowed": {
       "skills": [],
@@ -1203,34 +1210,41 @@
      "worktree": "",
      "branch": "factory/wordcount",
      "lines": [
-      "19:16:47  says: MUST-FIX: src/words.mjs:2 — \"3.14\" counts as one word and \"3 . 14\" as three. R1 names white space only; whether a number is one word is not "
+      "20:14:08  says: MUST-FIX: src/words.mjs:2 — \"3.14\" counts as one word and \"3 . 14\" as three. R1 names white space only; whether a number is one word is not "
      ],
      "now": "finished",
      "context": {
       "role": "reviewer",
       "milestone": "M1",
       "stage": "review",
-      "sections": [],
+      "sections": [
+       {
+        "id": "review",
+        "title": "The findings this fix was for, and the fixer's answer",
+        "source": "this stage · fix 1",
+        "text": "MUST-FIX: src/words.mjs:2 — \"3.14\" counts as one word and \"3 . 14\" as three. R1 names white space only; whether a number is one word is not decided.\nThe fixer answered:\nDONE: kept the behaviour and said so in a comment. The contract does not say what a number is, so I changed nothing else."
+       }
+      ],
       "left": [
        {
-        "what": "earlier attempts and findings",
+        "what": "how the code was built (earlier attempts, fixes and their findings)",
         "why": "a reviewer looks fresh: the factory gives it no history"
        }
       ],
-      "gist": "",
+      "gist": "The findings this fix was for, and the fixer's answer: MUST-FIX: src/words.mjs:2 — \"3.14\" counts as one word and \"3 . 14\" as three. R1 names white space only; whether a number is one word is not decid",
       "sent": true,
       "knowledge": ""
      },
      "cwd": ".",
-     "ended": 1797016607455,
-     "logFile": "factory/.sessions/2026-01-01_0da4a8a1-364a-4603-847a-6be90ee694d4.jsonl",
+     "ended": 1797020049059,
+     "logFile": "factory/.sessions/2026-01-01_c72eefee-7d57-4875-b9bd-d1e8d4c0436c.jsonl",
      "summary": "MUST-FIX: src/words.mjs:2 — \"3.14\" counts as one word and \"3 . 14\" as three. R1 names white space only; whether a number is one word is not decided. A comment in the code does not decide it.",
      "report": "MUST-FIX: src/words.mjs:2 — \"3.14\" counts as one word and \"3 . 14\" as three. R1 names white space only; whether a number is one word is not decided. A comment in the code does not decide it.",
      "verdict": "1 must-fix",
      "seconds": 0
     },
     {
-     "id": "07785fa7-f467-4210-9c20-9c8d2a12bb2c",
+     "id": "d720aefe-9c59-4efa-9364-a59c022d946c",
      "run": 1,
      "label": "M1/fix-review",
      "role": "fixer",
@@ -1238,7 +1252,7 @@
      "stage": "review",
      "step": "fix 2",
      "model": "example/coder-small",
-     "started": 1797016607479,
+     "started": 1797020049076,
      "parent": "main-session",
      "allowed": {
       "skills": [],
@@ -1257,8 +1271,8 @@
       "src/lines.mjs"
      ],
      "lines": [
-      "19:16:47  write src/words.mjs",
-      "19:16:47  says: DONE: kept the behaviour and said so in a comment. The contract does not say what a number is, so I changed nothing else."
+      "20:14:09  write src/words.mjs",
+      "20:14:09  says: DONE: kept the behaviour and said so in a comment. The contract does not say what a number is, so I changed nothing else."
      ],
      "now": "finished",
      "context": {
@@ -1272,8 +1286,8 @@
       "knowledge": ""
      },
      "cwd": ".worktrees/m1-fix-review-2",
-     "ended": 1797016608020,
-     "logFile": "factory/.sessions/2026-01-01_07785fa7-f467-4210-9c20-9c8d2a12bb2c.jsonl",
+     "ended": 1797020049604,
+     "logFile": "factory/.sessions/2026-01-01_d720aefe-9c59-4efa-9364-a59c022d946c.jsonl",
      "summary": "DONE: kept the behaviour and said so in a comment. The contract does not say what a number is, so I changed nothing else.",
      "report": "DONE: kept the behaviour and said so in a comment. The contract does not say what a number is, so I changed nothing else.",
      "commit": "",
@@ -1283,7 +1297,7 @@
      "seconds": 1
     },
     {
-     "id": "ee72f4e0-6538-4f99-b572-64502a933a99",
+     "id": "bb9d31ce-16c9-43b5-bc25-6cd3f925b093",
      "run": 1,
      "label": "M1/review",
      "role": "reviewer",
@@ -1291,7 +1305,7 @@
      "stage": "review",
      "step": "check 2",
      "model": "example/reviewer-large",
-     "started": 1797016608103,
+     "started": 1797020049650,
      "parent": "main-session",
      "allowed": {
       "skills": [],
@@ -1306,27 +1320,34 @@
      "worktree": "",
      "branch": "factory/wordcount",
      "lines": [
-      "19:16:48  says: MUST-FIX: src/words.mjs:2 — \"3.14\" counts as one word and \"3 . 14\" as three. R1 names white space only; whether a number is one word is not "
+      "20:14:09  says: MUST-FIX: src/words.mjs:2 — \"3.14\" counts as one word and \"3 . 14\" as three. R1 names white space only; whether a number is one word is not "
      ],
      "now": "finished",
      "context": {
       "role": "reviewer",
       "milestone": "M1",
       "stage": "review",
-      "sections": [],
+      "sections": [
+       {
+        "id": "review",
+        "title": "The findings this fix was for, and the fixer's answer",
+        "source": "this stage · fix 2",
+        "text": "MUST-FIX: src/words.mjs:2 — \"3.14\" counts as one word and \"3 . 14\" as three. R1 names white space only; whether a number is one word is not decided. A comment in the code does not decide it.\nThe fixer answered:\nDONE: kept the behaviour and said so in a comment. The contract does not say what a number is, so I changed nothing else."
+       }
+      ],
       "left": [
        {
-        "what": "earlier attempts and findings",
+        "what": "how the code was built (earlier attempts, fixes and their findings)",
         "why": "a reviewer looks fresh: the factory gives it no history"
        }
       ],
-      "gist": "",
+      "gist": "The findings this fix was for, and the fixer's answer: MUST-FIX: src/words.mjs:2 — \"3.14\" counts as one word and \"3 . 14\" as three. R1 names white space only; whether a number is one word is not decid",
       "sent": true,
       "knowledge": ""
      },
      "cwd": ".",
-     "ended": 1797016608535,
-     "logFile": "factory/.sessions/2026-01-01_ee72f4e0-6538-4f99-b572-64502a933a99.jsonl",
+     "ended": 1797020050078,
+     "logFile": "factory/.sessions/2026-01-01_bb9d31ce-16c9-43b5-bc25-6cd3f925b093.jsonl",
      "summary": "MUST-FIX: src/words.mjs:2 — \"3.14\" counts as one word and \"3 . 14\" as three. R1 names white space only; whether a number is one word is not decided. A comment in the code does not decide it.",
      "report": "MUST-FIX: src/words.mjs:2 — \"3.14\" counts as one word and \"3 . 14\" as three. R1 names white space only; whether a number is one word is not decided. A comment in the code does not decide it.",
      "verdict": "1 must-fix",
@@ -1358,7 +1379,7 @@
    },
    "sessions": [
     {
-     "at": "2026-12-11T19:16:43.922Z",
+     "at": "2026-12-11T20:14:06.275Z",
      "id": "main-session",
      "file": "~/code/wordcount/.main-session.jsonl",
      "reason": "window",
@@ -1534,7 +1555,7 @@
     {
      "role": "tool",
      "text": "factory: M1: Review still has open findings after 2 fix cycles, so it needs the human",
-     "at": "2026-12-11T19:16:48.544Z"
+     "at": "2026-12-11T20:14:10.085Z"
     }
    ],
    "working": false,
@@ -1811,7 +1832,7 @@
  {
   "evidence": {
    "key": "M1/gate",
-   "text": "$ node factory/acceptance/m1-count.test.mjs\nPASS src/words.mjs: R1 two words\nPASS src/words.mjs: R1 two spaces count once\nPASS src/words.mjs: R1 an empty text has no word\nPASS src/lines.mjs: R2 two lines\nPASS src/lines.mjs: R2 an empty text has no line\n\npassed · last checked 19:16:45 UTC"
+   "text": "$ node factory/acceptance/m1-count.test.mjs\nPASS src/words.mjs: R1 two words\nPASS src/words.mjs: R1 two spaces count once\nPASS src/words.mjs: R1 an empty text has no word\nPASS src/lines.mjs: R2 two lines\nPASS src/lines.mjs: R2 an empty text has no line\n\npassed · last checked 20:14:07 UTC"
   }
  },
  {

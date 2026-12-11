@@ -1,16 +1,16 @@
-{"at":"2026-12-11T19:16:43.931Z","event":"approved","files":6,"documents":6,"pinned":{},"bundles":[],"knowledge":"","revision":1}
-{"at":"2026-12-11T19:16:43.961Z","event":"run"}
-{"at":"2026-12-11T19:16:44.096Z","event":"git","on":true,"branch":"factory/wordcount","base":"master","commit":"7005865"}
-{"at":"2026-12-11T19:16:44.125Z","event":"gate","milestone":"M1","pass":false,"ms":28,"by":"harness-scan","out":"FAIL src/words.mjs loads: Cannot find module './src/words.mjs' imported from ./factory/acceptance/m1-count.test.mjs\nFAIL src/lines.mjs loads: Cannot find module './src/lines.mjs' imported from ./factory/acceptance/m1-count.test.mjs"}
-{"at":"2026-12-11T19:16:44.141Z","event":"fanout","milestone":"M1","steps":2,"waves":[["words","lines"]],"derived":[]}
-{"at":"2026-12-11T19:16:45.018Z","event":"worker","milestone":"M1","step":"words","verdict":"done","rework":false,"code":0,"turns":2,"tokensOut":1505,"ms":635,"session":"da7f59fb-f179-405d-97bd-30ababfbd683","summary":"DONE: wrote src/words.mjs"}
-{"at":"2026-12-11T19:16:45.237Z","event":"worker","milestone":"M1","step":"lines","verdict":"done","rework":false,"code":0,"turns":2,"tokensOut":1405,"ms":636,"session":"28fc3953-0e38-4c7c-9d7f-41c9d5a1234e","summary":"DONE: wrote src/lines.mjs"}
-{"at":"2026-12-11T19:16:45.269Z","event":"gate","milestone":"M1","pass":true,"ms":30,"by":"harness-scan","out":"PASS src/words.mjs: R1 two words\nPASS src/words.mjs: R1 two spaces count once\nPASS src/words.mjs: R1 an empty text has no word\nPASS src/lines.mjs: R2 two lines\nPASS src/lines.mjs: R2 an empty text has no line"}
-{"at":"2026-12-11T19:16:46.156Z","event":"stage","milestone":"M1","stage":"review","title":"Review","pass":false,"mustFix":1,"found":1,"notes":1,"attempt":1,"blocking":true}
-{"at":"2026-12-11T19:16:47.008Z","event":"fix","milestone":"M1","stage":"review","cycle":1,"merged":true,"session":"f512a1c5-cce1-4bfc-a1a5-39bc4ce205ea"}
-{"at":"2026-12-11T19:16:47.456Z","event":"stage","milestone":"M1","stage":"review","title":"Review","pass":false,"mustFix":1,"found":1,"notes":1,"attempt":2,"blocking":true}
-{"at":"2026-12-11T19:16:48.100Z","event":"fix","milestone":"M1","stage":"review","cycle":2,"merged":true,"session":"07785fa7-f467-4210-9c20-9c8d2a12bb2c"}
-{"at":"2026-12-11T19:16:48.536Z","event":"stage","milestone":"M1","stage":"review","title":"Review","pass":false,"mustFix":1,"found":1,"notes":1,"attempt":3,"blocking":true}
-{"at":"2026-12-11T19:16:48.539Z","event":"stage-blocked","milestone":"M1","stage":"review","title":"Review","text":"Still open after 2 fix cycles:\nMUST-FIX: src/words.mjs:2 — \"3.14\" counts as one word and \"3 . 14\" as three. R1 names white space only; whether a number is one word is not decided. A comment in the code does not decide it."}
-{"at":"2026-12-11T19:16:48.541Z","event":"stop","reason":"M1: Review still has open findings after 2 fix cycles, so it needs the human","kind":"review findings left","turns":0,"tokensIn":0,"tokensOut":6020}
-{"at":"2026-12-11T19:16:48.544Z","event":"notice","level":"warning","summary":"factory: M1: Review still has open findings after 2 fix cycles, so it needs the human"}
+{"at":"2026-12-11T20:14:06.283Z","event":"approved","files":6,"documents":6,"pinned":{},"bundles":[],"knowledge":"","revision":1}
+{"at":"2026-12-11T20:14:06.308Z","event":"run"}
+{"at":"2026-12-11T20:14:06.347Z","event":"git","on":true,"branch":"factory/wordcount","base":"master","commit":"d684238"}
+{"at":"2026-12-11T20:14:06.375Z","event":"gate","milestone":"M1","pass":false,"ms":27,"by":"harness-scan","out":"FAIL src/words.mjs loads: Cannot find module './src/words.mjs' imported from ./factory/acceptance/m1-count.test.mjs\nFAIL src/lines.mjs loads: Cannot find module './src/lines.mjs' imported from ./factory/acceptance/m1-count.test.mjs"}
+{"at":"2026-12-11T20:14:06.386Z","event":"fanout","milestone":"M1","steps":2,"waves":[["words","lines"]],"derived":[]}
+{"at":"2026-12-11T20:14:07.065Z","event":"worker","milestone":"M1","step":"words","verdict":"done","rework":false,"code":0,"turns":2,"tokensOut":1505,"ms":629,"session":"3dbb168f-90d7-484a-88dc-5d989b92def8","summary":"DONE: wrote src/words.mjs"}
+{"at":"2026-12-11T20:14:07.099Z","event":"worker","milestone":"M1","step":"lines","verdict":"done","rework":false,"code":0,"turns":2,"tokensOut":1405,"ms":630,"session":"f48b302d-5191-42de-b655-af45bfabb542","summary":"DONE: wrote src/lines.mjs"}
+{"at":"2026-12-11T20:14:07.128Z","event":"gate","milestone":"M1","pass":true,"ms":27,"by":"harness-scan","out":"PASS src/words.mjs: R1 two words\nPASS src/words.mjs: R1 two spaces count once\nPASS src/words.mjs: R1 an empty text has no word\nPASS src/lines.mjs: R2 two lines\nPASS src/lines.mjs: R2 an empty text has no line"}
+{"at":"2026-12-11T20:14:08.014Z","event":"stage","milestone":"M1","stage":"review","title":"Review","pass":false,"mustFix":1,"found":1,"notes":1,"attempt":1,"blocking":true}
+{"at":"2026-12-11T20:14:08.630Z","event":"fix","milestone":"M1","stage":"review","cycle":1,"merged":true,"session":"d537dfa1-6436-41de-b3b5-49c3a2aa5c13"}
+{"at":"2026-12-11T20:14:09.059Z","event":"stage","milestone":"M1","stage":"review","title":"Review","pass":false,"mustFix":1,"found":1,"notes":1,"attempt":2,"blocking":true}
+{"at":"2026-12-11T20:14:09.648Z","event":"fix","milestone":"M1","stage":"review","cycle":2,"merged":true,"session":"d720aefe-9c59-4efa-9364-a59c022d946c"}
+{"at":"2026-12-11T20:14:10.079Z","event":"stage","milestone":"M1","stage":"review","title":"Review","pass":false,"mustFix":1,"found":1,"notes":1,"attempt":3,"blocking":true}
+{"at":"2026-12-11T20:14:10.081Z","event":"stage-blocked","milestone":"M1","stage":"review","title":"Review","text":"Still open after 2 fix cycles:\nMUST-FIX: src/words.mjs:2 — \"3.14\" counts as one word and \"3 . 14\" as three. R1 names white space only; whether a number is one word is not decided. A comment in the code does not decide it."}
+{"at":"2026-12-11T20:14:10.082Z","event":"stop","reason":"M1: Review still has open findings after 2 fix cycles, so it needs the human","kind":"review findings left","turns":0,"tokensIn":0,"tokensOut":6020}
+{"at":"2026-12-11T20:14:10.085Z","event":"notice","level":"warning","summary":"factory: M1: Review still has open findings after 2 fix cycles, so it needs the human"}

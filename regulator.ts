@@ -139,6 +139,8 @@ export function notAllowed(cmd: string, plan: any, root: string, also?: (part: s
     if (head === "git" && !GIT_READ.test(p)) return { head: "git", reason: `Agents only read from git (status, diff, log, show); the harness makes the commits. ${tail}` };
     if (head === "npm" && !NPM_RUN.test(p)) return { head: "npm", reason: `Of npm, agents may run only test and run. ${tail}` };
     if (BASIC.has(head) || own.includes(head)) continue;
+    // `check` is the harness's tool, not a shell command: say how to call it (#155).
+    if (head === "check") return { head, reason: "`check` is a tool, not a shell command. Call the check tool with the project command's name as `name` and its arguments as `args`; name \"list\" lists the commands." };
     return { head, reason: `\`${head}\` is not a command an agent may run in this project. You may run: ${allowedSummary(plan)}. ${tail}` };
   }
   return null;
@@ -155,4 +157,38 @@ export function outsideDelete(cmd: string, root: string, cwd: string, tmp: strin
     }
   }
   return "";
+}
+/**
+ * The files a command's shell redirects write to (`> f`, `>> f`, `2> f`). A `>` inside quotes is text, not a redirect:
+ * `node -e "x => x > 1"` writes nothing (bug #151). A string handed to a shell (`sh -c "…"`, `bash -c '…'`, `eval "…"`) is
+ * read as a command again, so its redirects count. Quotes around a target are dropped.
+ */
+export function redirectTargets(cmd: string): string[] {
+  const out: string[] = []; let i = 0;
+  const word = (from: number) => {
+    let j = from, w = "";
+    while (j < cmd.length && /\s/.test(cmd[j])) j++;
+    while (j < cmd.length && !/[\s;|&<>()]/.test(cmd[j])) {
+      const q = cmd[j];
+      if (q === '"' || q === "'") { const end = cmd.indexOf(q, j + 1); if (end < 0) { w += cmd.slice(j + 1); j = cmd.length; break; } w += cmd.slice(j + 1, end); j = end + 1; }
+      else { w += q; j++; }
+    }
+    return { w, j };
+  };
+  while (i < cmd.length) {
+    const c = cmd[i];
+    if (c === '"' || c === "'") {
+      const end = cmd.indexOf(c, i + 1), inner = cmd.slice(i + 1, end < 0 ? cmd.length : end);
+      if (/(?:^|[\s;|&(])(?:(?:ba|z|da|k)?sh\s+(?:-\w+\s+)*-c|eval)\s+$/.test(cmd.slice(0, i))) out.push(...redirectTargets(inner));
+      i = end < 0 ? cmd.length : end + 1; continue;
+    }
+    if (c === "\\") { i += 2; continue; }
+    if (c === ">" && !/[&>]/.test(cmd[i - 1] || "")) {
+      let j = i + 1; if (cmd[j] === ">") j++;
+      if (cmd[j] === "&" || cmd[j] === "(") { i = j + 1; continue; }   // >&2 duplicates a stream; >(…) is a process
+      const { w, j: next } = word(j); if (w) out.push(w); i = Math.max(next, j); continue;
+    }
+    i++;
+  }
+  return out;
 }

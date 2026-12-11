@@ -483,7 +483,7 @@ function renderNow() {
   $('milestones').innerHTML = S.milestones.map((m) => {
     const [cls, label] = m.id === S.currentId && m.status !== 'green' ? ['blue', '▶ working'] : STATUS[m.status];
     const meta = [m.workers ? `${m.workers} worker${m.workers > 1 ? 's' : ''}` : '', m.attempts ? `${m.attempts} attempt${m.attempts > 1 ? 's' : ''}` : '', m.sinceMin ? `${fmtMin(m.sinceMin)} since last gate` : '',
-      m.id === S.currentId && (S.agents || []).some((a) => !a.ended) ? (S.agents || []).filter((a) => !a.ended).map((a) => `${a.label.split('/').pop()}: ${a.now}`).join(' · ').slice(0, 90) : '', m.blocked ? `${m.blocked} blocked` : '', m.lint ? `${m.lint} lint` : '', m.budget ? `${m.budget} budget overrun${m.budget > 1 ? 's' : ''}` : ''].filter(Boolean);
+      m.id === S.currentId && (S.agents || []).some((a) => !a.ended) ? (S.agents || []).filter((a) => !a.ended).map((a) => `${a.label.split('/').pop()}: ${a.now}`).join(' · ').slice(0, 90) : '', m.blocked ? `${m.blocked} refused command${m.blocked > 1 ? 's' : ''}` : '', m.lint ? `${m.lint} lint` : '', m.budget ? `${m.budget} budget overrun${m.budget > 1 ? 's' : ''}` : ''].filter(Boolean);
     return `<div class="ms ${m.id === sel ? 'sel' : ''}" data-id="${m.id}" title="${m.status === 'unknown' && m.id !== S.currentId ? 'Show this milestone in the plan' : 'Show the output of its gate'}">
       <span class="pill ${cls}">${label}</span><b>${m.id}</b>
       <span class="goal" title="${esc(m.goal)}">${esc(m.goal)}</span>
@@ -1329,7 +1329,7 @@ function renderViewNow() {
         ${tile('Tool output kept in context', k(T.carried), `${k(T.resultTokens)} tokens of output, re-sent on later turns`, T.carried > 200000)}
         ${tile('Compactions', T.compactions, T.contextPct ? `context ${Math.round(T.contextPct)}% full` : 'context summarized to fit', T.compactions >= 1 || T.contextPct >= 60)}
         ${tile('Time', sec(T.wallMs), `${sec(T.humanMs)} waiting for you`)}
-        ${tile('Harness', `${H.redGates} red gates`, `${H.blocked} blocked · ${H.lint} lint · ${H.budget} budget · ${H.workers} workers`, H.budget > 0 || H.redGates >= 3)}
+        ${tile('Harness', `${H.redGates} red gates`, `${H.blocked} refused · ${H.lint} lint · ${H.budget} budget · ${H.workers} workers`, H.budget > 0 || H.redGates >= 3)}
       </div>
       <h2 style="margin-top:2px">By model</h2>
       <p class="note">Who produced the totals above, counted from the same logs. The time between two entries of a session goes to the model at work in it.</p>

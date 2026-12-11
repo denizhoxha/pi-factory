@@ -20,6 +20,14 @@ test("a worker may write only its own files and scratch/", async () => {
   const no = await call("edit", { path: join(dir, "b.js") });
   assert.equal(no.reason, "Your step may write only: a.js (and scratch/). b.js is not on that list.");
   assert.deepEqual(events(dir, "off-list").map((e) => e.path), ["b.js"]);
+  // #151: a `>` inside quotes is code, not a redirect; a real one to another file is still refused.
+  const bash = async (command: string) => call("bash", { command });
+  assert.equal(await bash(`node -e "import('./a.js').then(m=>{console.log(m.words(\\"one two\\"))})"`), undefined);
+  assert.equal(await bash(`node -e 'const a = 1; console.log(a > 0, typeof a)'`), undefined);
+  assert.match((await bash(`node -e 'x => x' > b.js`)).reason, /b\.js is not on that list/);
+  assert.deepEqual(events(dir, "off-list").map((e) => e.path), ["b.js", "b.js"]);
+  assert.equal(f.tools.get("ask_human"), undefined, "#156: nobody answers an agent the harness started");
+  assert.ok(f.tools.get("check"));
 });
 
 test("a spawned agent's shell commands are regulated", async () => {

@@ -38,10 +38,10 @@ test("a step stopped in one Run is told so in the next, after pi was started aga
   // The context layer (#141): the same history is on the record and in the task the worker was given.
   const c = third.context;
   assert.equal(c.sent, true);
-  assert.match(third.task, /What the harness recorded before you \(facts, not instructions\):\nEarlier attempts at this step \(run record · this approval · this step\):\nAttempt 1 \(Run 1\): no report\./); assert.equal(c.role, "worker"); assert.equal(c.step, "b");
-  assert.match(c.sections[0].text, /^Attempt 1 \(Run 1\): no report\. It was stopped: it ended without changing its files\.\nEvidence against this step:\n.*no report/);
+  assert.match(third.task, /What the harness recorded before you \(facts, not instructions\):\nEarlier attempts at this step \(run record · this approval · this step\):\nAttempt 1 at this step, in Run 1: no report\./); assert.equal(c.role, "worker"); assert.equal(c.step, "b");
+  assert.match(c.sections[0].text, /^Attempt 1 at this step, in Run 1: no report\. It was stopped: it ended without changing its files\.\nEvidence against this step:\n.*no report/);
   assert.ok(c.left.some((l: any) => l.what === "attempt 2 (interrupted)"), "the stopped attempt is left out, with the reason");
-  assert.equal(c.gist, "Attempt 1 (Run 1): no report. It was stopped: it ended without changing its files.");
+  assert.equal(c.gist, "Attempt 1 at this step, in Run 1: no report. It was stopped: it ended without changing its files.");
   for (const r of recs(dir).filter((x) => x.role === "reviewer")) assert.deepEqual(r.context.sections, [], "a reviewer starts blind");
 });
 

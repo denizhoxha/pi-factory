@@ -1,8 +1,8 @@
-{"at":"2026-12-11T19:16:38.995Z","event":"approved","files":6,"documents":6,"pinned":{},"bundles":[],"knowledge":"","revision":1}
-{"at":"2026-12-11T19:16:39.036Z","event":"run"}
-{"at":"2026-12-11T19:16:39.179Z","event":"git","on":true,"branch":"factory/wordcount","base":"master","commit":"d09b41f"}
-{"at":"2026-12-11T19:16:39.210Z","event":"gate","milestone":"M1","pass":false,"ms":28,"by":"harness-scan","out":"FAIL src/words.mjs loads: Cannot find module './src/words.mjs' imported from ./factory/acceptance/m1-count.test.mjs\nFAIL src/lines.mjs loads: Cannot find module './src/lines.mjs' imported from ./factory/acceptance/m1-count.test.mjs"}
-{"at":"2026-12-11T19:16:39.228Z","event":"fanout","milestone":"M1","steps":2,"waves":[["words","lines"]],"derived":[]}
-{"at":"2026-12-11T19:16:40.110Z","event":"worker","milestone":"M1","step":"lines","verdict":"done","rework":false,"code":0,"turns":2,"tokensOut":1405,"ms":629,"session":"0bbd38ac-2eaa-4d59-9975-3e7761bd1506","summary":"DONE: wrote src/lines.mjs"}
-{"at":"2026-12-11T19:16:40.788Z","event":"stop","reason":"stopped by the human","kind":"you stopped it","turns":0,"tokensIn":0,"tokensOut":1405}
-{"at":"2026-12-11T19:16:40.811Z","event":"worker","milestone":"M1","step":"words","verdict":"interrupted","rework":false,"code":0,"turns":1,"tokensOut":50,"ms":1549,"session":"62aa5e15-c2db-480f-b467-9873c2d88aa4","summary":""}
+{"at":"2026-12-11T20:14:02.235Z","event":"approved","files":6,"documents":6,"pinned":{},"bundles":[],"knowledge":"","revision":1}
+{"at":"2026-12-11T20:14:02.267Z","event":"run"}
+{"at":"2026-12-11T20:14:02.306Z","event":"git","on":true,"branch":"factory/wordcount","base":"master","commit":"eccf604"}
+{"at":"2026-12-11T20:14:02.332Z","event":"gate","milestone":"M1","pass":false,"ms":24,"by":"harness-scan","out":"FAIL src/words.mjs loads: Cannot find module './src/words.mjs' imported from ./factory/acceptance/m1-count.test.mjs\nFAIL src/lines.mjs loads: Cannot find module './src/lines.mjs' imported from ./factory/acceptance/m1-count.test.mjs"}
+{"at":"2026-12-11T20:14:02.346Z","event":"fanout","milestone":"M1","steps":2,"waves":[["words","lines"]],"derived":[]}
+{"at":"2026-12-11T20:14:03.034Z","event":"worker","milestone":"M1","step":"lines","verdict":"done","rework":false,"code":0,"turns":2,"tokensOut":1405,"ms":629,"session":"5c4bc9b2-2d80-4559-b203-5e164829c3ca","summary":"DONE: wrote src/lines.mjs"}
+{"at":"2026-12-11T20:14:03.914Z","event":"stop","reason":"stopped by the human","kind":"you stopped it","turns":0,"tokensIn":0,"tokensOut":1405}
+{"at":"2026-12-11T20:14:03.931Z","event":"worker","milestone":"M1","step":"words","verdict":"interrupted","rework":false,"code":0,"turns":1,"tokensOut":50,"ms":1555,"session":"c29cd49f-e278-4d3f-96f7-889ad8d8280f","summary":""}

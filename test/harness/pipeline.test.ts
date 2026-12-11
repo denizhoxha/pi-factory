@@ -56,8 +56,15 @@ test("a fix that turns the gate red is thrown away; a fix that settles the findi
   assert.deepEqual(fixers[0].context!.sections, []);
   assert.match(fixers[1].task!, /Earlier fixes of these findings \(run record · this approval · this stage\):\nFix 1 was thrown away: the gate turned red\.\n[\s\S]*Do not repeat a fix that was thrown away\./);
   assert.equal(fixers[1].context!.sent, true);
-  // The reviewers start blind: their record says so.
-  assert.ok(readRecs(dir).filter((r) => r.role === "reviewer").every((r) => !r.context!.sections.length && /looks fresh/.test(r.context!.left[0].why)));
+  // The reviewers get no history of how the code was built: their record says so. What their own stage found before is in
+  // their context, so the record shows what they were told (#152): earlier rounds' findings, or the findings a fix was for.
+  const reviewers = readRecs(dir).filter((r) => r.role === "reviewer");
+  assert.ok(reviewers.every((r) => /looks fresh/.test(r.context!.left[0].why)));
+  for (const r of reviewers) assert.deepEqual(r.context!.sections.map((x) => x.id), r.step === "round 1" ? [] : ["review"], r.step);
+  const later = reviewers.find((r) => r.step === "round 2")!, check = reviewers.find((r) => /^check/.test(r.step || ""))!;
+  assert.match(later.task!, /Findings of earlier rounds of this review \(this stage · rounds 1-1\):\n[\s\S]*This is review round 2\. Look for what the earlier rounds missed/);
+  assert.equal(later.context!.sections[0].title, "Findings of earlier rounds of this review");
+  assert.match(check.task!, /The findings this fix was for, and the fixer's answer \(this stage · fix \d\):\nMUST-FIX:[\s\S]*\nThe fixer answered:\n[\s\S]*This is a check after a fix\./);
   const d = events(dir, "delivered"); assert.equal(d.length, 1);
   const stages = events(dir, "stage").map((x) => `${x.stage}:${x.pass}`);
   assert.ok(stages.includes("sec:true")); assert.ok(stages.includes("cmd:true"));

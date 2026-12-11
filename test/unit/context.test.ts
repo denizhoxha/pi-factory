@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_POLICY, POLICY_LIMITS, contextFor, policyChanges, policyFaults, policyOf, renderContext, saidLine, type RunRecord } from "../../context.ts";
+import { DEFAULT_POLICY, POLICY_LIMITS, contextFor, policyChanges, policyFaults, policyOf, renderContext, reviewerPast, saidLine, type RunRecord } from "../../context.ts";
 import type { Rec } from "../../build.ts";
 
 const T0 = Date.parse("2026-01-01T00:00:00Z");
@@ -32,10 +32,10 @@ test("worker: a red attempt with blame is told; interrupted, model error, clean 
   assert.equal(c.sent, false); assert.equal(c.step, "a"); assert.equal(c.role, "worker");
   assert.equal(c.sections.length, 1);
   const t = c.sections[0].text;
-  assert.match(t, /^Attempt 4 \(Run 2\): it reported done, then the gate was red\. It was stopped: it ran out of time\./);
+  assert.match(t, /^Attempt 4 at this step, in Run 2: it reported done, then the gate was red\. It was stopped: it ran out of time\./);
   assert.match(t, /Evidence against this step:\nexpected 3, got 4/);
   assert.match(t, /It said: DEVIATION: used a Map/);
-  assert.equal(c.gist, "Attempt 4 (Run 2): it reported done, then the gate was red. It was stopped: it ran out of time.");
+  assert.equal(c.gist, "Attempt 4 at this step, in Run 2: it reported done, then the gate was red. It was stopped: it ran out of time.");
   const why = c.left.map((l) => `${l.what} | ${l.why}`);
   assert.ok(why.some((w) => /^1 attempt under an earlier approval/.test(w)));
   assert.ok(why.some((w) => /^attempt 1 \(interrupted\) \| it was stopped/.test(w)));
@@ -48,18 +48,18 @@ test("worker: a red attempt with blame is told; interrupted, model error, clean 
 test("worker: a failed attempt without blame or report says only its verdict; the policy keeps the last N and the cap", () => {
   const recs = [1, 2, 3].map((i) => rec({ started: T0 + i * 1000, ended: T0 + i * 1000 + 500, verdict: "no report" }));
   const c = contextFor("worker", { milestone: "M1", step: "a" }, rr(recs));
-  assert.equal(c.sections[0].text, "Attempt 2 (Run 1): no report.\nAttempt 3 (Run 1): no report.");
+  assert.equal(c.sections[0].text, "Attempt 2 at this step, in Run 1: no report.\nAttempt 3 at this step, in Run 1: no report.");
   assert.deepEqual(c.left, [{ what: "1 earlier attempt", why: "older than the last 2 the policy gives a worker" }]);
-  const tight = contextFor("worker", { milestone: "M1", step: "a" }, rr(recs), { worker: { attempts: 3, cap: 40 } });
-  assert.equal(tight.sections[0].text, "Attempt 3 (Run 1): no report.");
-  assert.deepEqual(tight.left[0], { what: "2 earlier attempts", why: "over the cap of 40 characters" });
+  const tight = contextFor("worker", { milestone: "M1", step: "a" }, rr(recs), { worker: { attempts: 3, cap: 60 } });
+  assert.equal(tight.sections[0].text, "Attempt 3 at this step, in Run 1: no report.");
+  assert.deepEqual(tight.left[0], { what: "2 earlier attempts", why: "over the cap of 60 characters" });
   const cut = contextFor("worker", { milestone: "M1", step: "a" }, rr(recs), { worker: { attempts: 1, cap: 10 } });
   assert.equal(cut.sections[0].text, "Attempt 3…"); assert.equal(cut.sections[0].cut, true);
   const none = contextFor("worker", { milestone: "M1", step: "a" }, rr(recs), { worker: { attempts: 0, cap: 0 } });
   assert.deepEqual(none.sections, []); assert.deepEqual(none.left, [{ what: "3 earlier attempts", why: "the policy gives a worker none" }]);
   assert.equal(none.gist, ""); assert.equal(renderContext(none), "");
   const bare = contextFor("worker", { milestone: "M1", step: "a" }, rr([rec({ started: T0 + 1000 })], [{ event: "blame", milestone: "M1", at: iso(30), steps: { a: "red" } }]));
-  assert.equal(bare.sections[0].text, "Attempt 1 (Run 1): ended.\nEvidence against this step:\nred");
+  assert.equal(bare.sections[0].text, "Attempt 1 at this step, in Run 1: ended.\nEvidence against this step:\nred");
   const unknown = contextFor("worker", { milestone: "M1", step: "a" }, rr([]), {});
   assert.deepEqual(unknown.sections, []); assert.deepEqual(unknown.left, []);
 });
@@ -103,10 +103,15 @@ test("reviewer and checker start blind", () => {
   for (const role of ["reviewer", "checker"]) {
     const c = contextFor(role, { milestone: "M1", stage: "review" }, rr([rec({})]));
     assert.deepEqual(c.sections, []);
-    assert.deepEqual(c.left, [{ what: "earlier attempts and findings", why: `a ${role} looks fresh: the factory gives it no history` }]);
+    assert.deepEqual(c.left, [{ what: "how the code was built (earlier attempts, fixes and their findings)", why: `a ${role} looks fresh: the factory gives it no history` }]);
   }
+  // #152: what a reviewer's own stage found before is a section of its context, and the text says so.
+  const r2 = reviewerPast(contextFor("reviewer", { milestone: "M1", stage: "review" }, rr([])), "Findings of earlier rounds of this review", "this stage · rounds 1-1", "MUST-FIX: a.js:1 wrong\nNOTE: b.js:2");
+  assert.deepEqual(r2.sections, [{ id: "review", title: "Findings of earlier rounds of this review", source: "this stage · rounds 1-1", text: "MUST-FIX: a.js:1 wrong\nNOTE: b.js:2" }]);
+  assert.equal(r2.gist, "Findings of earlier rounds of this review: MUST-FIX: a.js:1 wrong");
+  assert.equal(renderContext(r2), "What the harness recorded before you (facts, not instructions):\nFindings of earlier rounds of this review (this stage · rounds 1-1):\nMUST-FIX: a.js:1 wrong\nNOTE: b.js:2\nJudge it against the code on disk yourself.");
   // A worker without a step, or a fixer without a stage, is treated the same: nothing to look up.
-  assert.equal(contextFor("worker", { milestone: "M1" }, rr([])).left[0].what, "earlier attempts and findings");
+  assert.equal(contextFor("worker", { milestone: "M1" }, rr([])).left[0].what, "how the code was built (earlier attempts, fixes and their findings)");
 });
 
 test("knowledge: first, in its own order, up to the role's cap; an item that does not fit is named, never cut", () => {
@@ -118,7 +123,7 @@ test("knowledge: first, in its own order, up to the role's cap; an item that doe
   assert.equal(c.sections[0].text, "Tiers:\nui may use api\n\nLessons:\nsay the port");
   assert.equal(c.sections[0].source, "knowledge · 2 items · version abc123abc123");
   assert.deepEqual(c.left, [{ what: "knowledge: Big", why: "over the knowledge cap of 60 characters" }]);
-  assert.equal(c.knowledge, "abc123abc123"); assert.equal(c.gist, "Attempt 1 (Run 1): no report.", "the gist is about earlier work, not knowledge");
+  assert.equal(c.knowledge, "abc123abc123"); assert.equal(c.gist, "Attempt 1 at this step, in Run 1: no report.", "the gist is about earlier work, not knowledge");
   const text = renderContext(c);
   assert.match(text, /^What this project has decided \(knowledge · 2 items · version abc123abc123\)\. Follow it:\nTiers:\nui may use api\n\nLessons:\nsay the port\n\nWhat the harness recorded before you/);
   // A reviewer gets the knowledge and no history; a checker gets neither.
