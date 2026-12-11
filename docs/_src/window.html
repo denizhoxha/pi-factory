@@ -19,6 +19,7 @@
 <table class="wrapfirst">
   <tr><td><b>Top bar</b></td><td>The project, whether the plan is approved, and whether pi is working or idle. On the right: <b>Approve…</b>, <b>Run</b>, <b>Stop</b>, and <b>Check all gates</b>, which runs every gate without calling the model. <b>Run</b> is off while a sign-off card waits for you on the Build tab: answering the card continues the run. Hover over the button for the reason.</td></tr>
   <tr><td><b>Tabs</b></td><td>One row under the top bar, across the whole window. Tabs that have nothing to show yet are left out, so a new project starts with few. The rest of this page goes through them.</td></tr>
+  <tr><td><b>Notice</b></td><td>A bar under the tabs, on every tab. It appears when the harness refuses what you clicked or warns you: for example <b>Run</b> before the plan is approved, or a test check that cannot start because a download failed. The text is the same that pi's terminal shows. A refusal is red, a warning is amber. The bar stays until you click <b>Close</b> or a newer notice takes its place. The same text is a line in Chat and in the Log, so you can read it again after you closed it. A command typed in pi's terminal while the window is open is shown the same way. Plain information, such as "approved 5 files", is not a notice.</td></tr>
   <tr><td><b>Left column</b></td><td>Under the tabs, beside the open tab. Where you are in planning and the one next step for it; the milestones with their status, tokens and time; and what the harness enforces for this project. The line under the milestones counts two things apart: how many are delivered, and how many gates are green. A milestone that waits for its sign-off or its review has a green gate and is not delivered yet.</td></tr>
 </table>
 <p>One rule holds on every screen: when something needs you, a box at the top says what happened, what it means, and offers the next step as a button. <a href="when-it-stops.html">When the run stops for you</a> goes through each of these boxes: why it appears, what each button does, and what is written to the log.</p>
@@ -129,5 +130,5 @@
 <h2 id="always">Any time</h2>
 <table class="wrapfirst">
   <tr><td><b>Prompts</b></td><td>Every instruction the factory gives a model, in full, with who gets it, when, and where the idea came from. A project can replace any of them with its own copy in <code>factory/stages/</code>, and you can choose a model per kind of agent.</td></tr>
-  <tr><td><b>Log</b></td><td>Every event in order: gates, blocked commands, stops, approvals, your decisions.</td></tr>
+  <tr><td><b>Log</b></td><td>Every event in order: gates, blocked commands, stops, approvals, your decisions, and every notice the window showed.</td></tr>
 </table>

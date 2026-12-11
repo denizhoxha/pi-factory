@@ -18,7 +18,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { APPROVED_COPY, SNAPSHOTS, approvalView, buildHtml, buildState, docsFor, projectStageDocs, readDoc, runAlive, snapshot, snapshotNames } from "./ui.ts";
 import { CHECKS, PLANNING, STAGES, type StageId, packPrompt, promptPath, checkLight, checkStage, deriveWaves, nextRequirement, flowPreview, isSlow, listMutants, clearStaleChecks, acceptRefusal, acceptedLine, reachedLines, testcheckSettings, unreachedCode, type Mutant, type SlowPass, type TestcheckAccepted, type V8Report, promptList, PROMPTS, reviewRounds, TOOLS, sourceFiles, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinks } from "./planning.ts";
 import { mkdtempSync, renameSync } from "node:fs";
-import { DOWNLOADS, DOWNLOAD_LOCK, declaredDownloads, downloadFaults, downloadsOf, draftFaults, fetchDownloads, mergeDraft, readRecords, writeRecords } from "./downloads.ts";
+import { DOWNLOADS, DOWNLOAD_LOCK, DRAFT_DOWNLOADS, declaredDownloads, downloadFaults, downloadsOf, draftFaults, fetchDownloads, mergeDraft, readRecords, writeRecords } from "./downloads.ts";
 import { analyze, figuresOnly, signalsText } from "./metrics.ts";
 import { families, fileHistory, forgetProject, snapshotDb, stats, syncDb, trend, whereSession } from "./db.ts";
 import { readEvents } from "./ui.ts";
@@ -126,10 +126,28 @@ const THINK_LIMIT = Number(process.env.PI_FACTORY_THINK_LIMIT) || 60_000;   // c
 const STALL_MS = Number(process.env.PI_FACTORY_STALL_MS) || 240_000;        // silence from a worker before it counts as hung
 const CMD_LIMIT_S = Number(process.env.PI_FACTORY_CMD_LIMIT) || 120;        // longest a spawned agent's shell command may run
 
-export default async function (pi: any) {
+export default async function (rawPi: any) {
   // Loaded once per process, even when it is both installed globally and passed with -e.
   if ((globalThis as any).__piFactoryLoaded) return;
   (globalThis as any).__piFactoryLoaded = true;
+  /**
+   * Every context pi hands the harness (a command's, an event's, a tool's) goes through here (#125): it is the same context,
+   * except that what the harness says with `ui.notify` is also given to `noticed`, which shows a warning or an error in the
+   * window. So no place that notifies has to think of the window.
+   */
+  const tapped = new WeakMap<object, any>();
+  const like = (o: any, own: (k: string | symbol) => unknown): any => new Proxy({}, { get: (_t, k) => { const mine = own(k); if (mine !== undefined) return mine; const v = o[k]; return typeof v === "function" ? v.bind(o) : v; } });
+  const tap = (ctx: any) => {
+    if (!ctx || typeof ctx !== "object") return ctx;
+    if (!tapped.has(ctx)) tapped.set(ctx, like(ctx, (k) => { const ui = k === "ui" && ctx.ui; if (!ui || typeof ui.notify !== "function") return undefined;
+      if (!tapped.has(ui)) tapped.set(ui, like(ui, (n) => (n === "notify" ? (text: string, level?: string) => { ui.notify(text, level); noticed(String(text), level || "info"); } : undefined)));
+      return tapped.get(ui); }));
+    return tapped.get(ctx);
+  };
+  const pi = like(rawPi, (k) => k === "on" ? (name: string, fn: (e: any, ctx: any) => any) => rawPi.on(name, (e: any, ctx: any) => fn(e, tap(ctx)))
+    : k === "registerCommand" ? (name: string, c: any) => rawPi.registerCommand(name, { ...c, handler: (args: string, ctx: any) => c.handler(args, tap(ctx)) })
+    : k === "registerTool" ? (t: any) => rawPi.registerTool({ ...t, execute: (id: string, params: any, signal: any, onUpdate: any, ctx: any) => t.execute(id, params, signal, onUpdate, tap(ctx)) })
+    : undefined);
   const Type = await import("typebox").then((m: any) => m.Type).catch(() => null);
   let root = "";
   let plan: Plan | null = null;
@@ -338,6 +356,19 @@ export default async function (pi: any) {
   // ---------- window (/factory ui) ----------
   let win: any = null;
   let winTimer: any = null;
+  /**
+   * What the harness last refused or warned about while the window was open (#125): the window shows it on every tab until the
+   * person closes it or a newer one takes its place. It is also a line in Chat and in the Log. An info is not a notice.
+   */
+  let notice: { text: string; level: string; at: string; n: number } | null = null; let noticeNo = 0;
+  function noticed(text: string, level: string) {
+    if (!win || (level !== "warning" && level !== "error")) return;
+    notice = { text, level, at: new Date().toISOString(), n: ++noticeNo };
+    // A model call that failed is already in Chat, as the failure that waits for the person: it is not said twice there.
+    if (!(modelError && chat.at(-1)?.role === "error")) { chat.push({ role: "tool", text: text.slice(0, 6000), at: notice.at }); if (chat.length > 400) chat.shift(); }
+    // The Log is the project's factory/progress.jsonl: a folder that is not a factory project yet does not get one for a notice.
+    if (existsSync(abs("factory"))) log("notice", { level, summary: text.slice(0, 2000) }); else pushState();
+  }
   // Until the plan gives the project a name, it is called after its folder.
   const folderName = () => (root.split("/").filter(Boolean).pop() || "project").replace(/\.nosync$/, "");
   const EMPTY_PLAN: any = { get name() { return folderName(); }, milestones: [], approved: [], locked: [], maxAttempts: 0 };
@@ -393,7 +424,7 @@ export default async function (pi: any) {
     hasPlan: !!plan, planning, tcStamp: tcStamp(), tcRuns: planning?.active && (planning.stage === "testcheck" || planning.testcheck?.accepted) ? readEvents(root).filter((e) => e.event === "testcheck" && e.ok !== undefined).slice(-12).map((e) => ({ at: e.at, ok: !!e.ok, rate: e.rate || 0, mutants: e.mutants || 0, failing: e.failing || 0, round: e.round || 0, reference: e.reference || "", refRound: e.refRound || 0, required: e.required || 80, slow: e.slow || null })) : [],
     tcSettings: testcheckSettings(settings().testcheck), revision: readEvents(root).filter((e) => e.event === "approved").length, ideaDraft, gateWatch, triage, light: lightView(),
     build: plan ? buildView(root, plan, { running, current, working, agents, branch, gateWatch, mainId: session.id, awaiting, cap: capNow(), inFlight: [...inFlight], flow: existsSync(abs(RESOLVED)) ? projectFlow(root, modeNow()) : null }) : null,
-    modelError, flowView: windowFlow(), flowRefused, adapt: adaptView(root), adapting, adaptSince, adaptSessions: adaptSessions(), signoffs: signoffView(),
+    modelError, notice, flowView: windowFlow(), flowRefused, adapt: adaptView(root), adapting, adaptSince, adaptSessions: adaptSessions(), signoffs: signoffView(),
     // The flows this project can plan with, for the picker next to "Start planning" (#111), by planning mode.
     // The flows the person's settings name a source for are listed too, and their default flow is shown first (#110).
     flowPick: planning?.active ? null : (() => { const u = readUserConfig(); const user = { offers: userOffers(u), defaultFlow: u.defaultFlow };
@@ -655,7 +686,7 @@ export default async function (pi: any) {
     if (host) { if (before === undefined) delete process.env.GLIMPSE_BINARY_PATH; else process.env.GLIMPSE_BINARY_PATH = before; }
     winTimer = setInterval(() => pushState(), 4000);
     if (planning?.active && !working) refreshProblems().then(() => setTimeout(() => { if (ctx.isIdle?.() !== false) autoFix(ctx, true); }, 1500)).catch(() => {});   // also shows runs driven from another session
-    win.on("closed", () => { clearInterval(winTimer); win = null; metricsWatch = ""; });
+    win.on("closed", () => { clearInterval(winTimer); win = null; metricsWatch = ""; notice = null; });
     win.on("message", async (msg: any) => {
       try {
         // The plan on disk is the plan (#123): a person may have edited the file since it was read. Every message from the window
@@ -736,7 +767,8 @@ export default async function (pi: any) {
           }
           pushState();
         }
-        else if (msg.type === "stage-check") { await refreshProblems(); pushState({ done: true }); }
+        else if (msg.type === "notice-close") { if (notice && (msg.n === undefined || msg.n === notice.n)) notice = null; pushState(); }
+        else if (msg.type === "stage-check") { await refreshProblems(true); pushState({ done: true }); }
         else if (msg.type === "stage-next") await nextStage(ctx, !!msg.skip);
         else if (msg.type === "stage-fix") { if (planning) { planning.autoFix = undefined; savePlanning(); } if (planning?.problems.length) say(`The check for this planning stage found problems. Fix them:\n- ${planning.problems.join("\n- ")}`, ctx); }
         else if (msg.type === "testcheck") await runTestcheck(ctx, { fresh: !!msg.fresh, slow: msg.slow !== false });
@@ -970,16 +1002,48 @@ export default async function (pi: any) {
     const r = await pi.exec("bash", ["-c", cmd], { cwd, timeout: timeoutMs });
     return { code: r.code, out: `${r.stdout || ""}${r.stderr || ""}` };
   };
-  async function refreshProblems() {
+  /**
+   * Whether what is declared for download can be fetched (#125), found while the plan is still being written and not first at
+   * the test check or at Run. Each file is fetched once into a folder outside the project, which is removed again: the project
+   * gets nothing, and factory/downloads.json is not written. The answer is kept for the list as it is (and what was recorded
+   * for it), so a check of the same list fetches nothing; `again` (the person's "Check again") tries a list that failed once more.
+   */
+  let fetchTried: { key: string; failed: boolean; why: Promise<string> } | null = null;
+  async function downloadProblems(again: boolean): Promise<string[]> {
+    const list = declaredDownloads(plan, root);
+    if (!list.length || downloadFaults(plan).length || draftFaults(root).length) return [];   // a list that is not valid is a problem already
+    const known = readRecords(root).filter((k) => list.some((d) => d.to === k.to));
+    const key = JSON.stringify([root, list, known]);
+    if (!fetchTried || fetchTried.key !== key || (again && fetchTried.failed)) {
+      const t: NonNullable<typeof fetchTried> = { key, failed: false, why: Promise.resolve("") };
+      t.why = (async () => {
+        const tmp = mkdtempSync(join(tmpdir(), "pf-downloads-"));
+        try {
+          const r = await fetchDownloads(tmp, list, known, { fetch: (url, init) => fetch(url, init) });
+          if (r.ok) { log("downloads-checked", { downloads: list.length, summary: `${list.map((d) => d.to).join(", ")}: fetched as a check, nothing was put into the project` }); return ""; }
+          t.failed = true; log("download-failed", { why: r.why.slice(0, 600), during: "planning" }); return r.why;
+        } finally { rmSync(tmp, { recursive: true, force: true }); }
+      })();
+      fetchTried = t;
+    }
+    const why = await fetchTried.why;
+    return why ? [`A declared download cannot be fetched: ${why} Correct its "url" or "unpack" in ${existsSync(abs(DRAFT_DOWNLOADS)) ? DRAFT_DOWNLOADS : PLAN} (the list of downloads). If the address is right and the network was not, Check again tries once more`] : [];
+  }
+  async function refreshProblems(again = false) {
     if (!planning) return;
+    const p = planning; const stage = p.stage;
+    // A download that cannot be fetched is a problem of the stage that is open, in every stage that is checked by its files.
+    const withDownloads = async () => { loadPlanOnly(); const dl = await downloadProblems(again); if (planning === p && p.stage === stage) p.problems = [...p.problems, ...dl]; savePlanning(); };
     // A rework repairs an approved plan: it is checked as a whole and goes straight back to approval, no planning stage is repeated.
-    if (planning.rework && planning.stage !== "approve") { planning.problems = [...await checkStage(root, "contract", shell), ...await checkStage(root, "plan", shell)]; loadPlanOnly(); savePlanning(); return; }
+    if (planning.rework && planning.stage !== "approve") { planning.problems = [...await checkStage(root, "contract", shell), ...await checkStage(root, "plan", shell)]; return withDownloads(); }
     planning.problems = planning.light && planning.stage === "light" ? await checkLight(root, shell) : planning.stage === "testcheck" && planning.mode === "change"
       // A change has no throwaway reference: its tests were run on the real code at the tests stage. What is left is the quick look for tests that cannot pass.
       ? (planning.quick?.state === "done" && !planning.quick.findings.length ? [] : [planning.quick?.findings?.length ? `The quick check found tests that cannot pass:\n- ${planning.quick.findings.join("\n- ")}` : "The tests have not been checked yet (Test check runs the quick check)"])
       : planning.stage === "testcheck"
       ? (planning.testcheck?.ok || planning.testcheck?.accepted ? [] : [planning.testcheck ? "The test check did not pass (see its result)" : "The tests have not been checked yet"])
       : planning.stage === "approve" ? [] : [...ranProblems(), ...await checkStage(root, planning.stage as StageId, shell)];
+    // The test check fetches for its reference itself, and at the approval nothing is checked any more.
+    if (stage !== "testcheck" && stage !== "approve") return withDownloads();
     loadPlanOnly(); savePlanning();
   }
   /** A command or agent stage of the flow is not done before what it runs has finished, and passed. */
