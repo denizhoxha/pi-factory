@@ -3,7 +3,7 @@
   "state": {
    "tryout": null,
    "name": "Wordcount",
-   "root": "~/code/wordcount",
+   "you": "~/code/wordcount",
    "approvals": {
     "ok": true,
     "problems": []
@@ -66,22 +66,32 @@
    "snapshots": [],
    "events": [
     {
-     "at": "2026-12-11T14:51:24.792Z",
+     "at": "2026-12-11T18:28:29.404Z",
      "event": "approved",
      "text": ""
     },
     {
-     "at": "2026-12-11T14:51:24.820Z",
+     "at": "2026-12-11T18:28:29.432Z",
      "event": "download-failed",
      "text": "could not fetch https://files.example.com/stopwords/2.1.0/stopwords-en.json for data/stopwords-en.json: HTTP 503. Nothing was written."
     },
     {
-     "at": "2026-12-11T14:51:24.835Z",
+     "at": "2026-12-11T18:28:29.434Z",
+     "event": "notice",
+     "text": "factory: cannot run. could not fetch https://files.example.com/stopwords/2.1.0/stopwords-en.json for data/stopwords-en.json: HTTP 503. Nothing was written."
+    },
+    {
+     "at": "2026-12-11T18:28:29.444Z",
      "event": "download-failed",
      "text": "data/common-words.txt: the file at https://files.example.com/wordlists/1.4.0/common-words.txt has sha256 f369b10c6169bbcdbb9350db0b3c5cccec08ff334a4a22034f5aec74a76513dc, and the plan says 92ca03fdc5e019838bc758bdac3d63b151066c2b85303d00e9a8aa248177024c. Nothing was written. If the plan's hash is wrong, reopen planning and correct it."
+    },
+    {
+     "at": "2026-12-11T18:28:29.446Z",
+     "event": "notice",
+     "text": "factory: cannot run. data/common-words.txt: the file at https://files.example.com/wordlists/1.4.0/common-words.txt has sha256 f369b10c6169bbcdbb9350db0b3c5cccec08ff334a4a22034f5aec74a76513dc, and the plan says 92ca03fdc5e019838bc758bdac3d63b151066c2b85303d00e9a8aa248177024c. Nothing was written. If the plan's hash is wrong, reopen planning and correct it."
     }
    ],
-   "at": "2026-12-11T14:51:24.838Z",
+   "at": "2026-12-11T18:28:29.447Z",
    "hasPlan": true,
    "planning": null,
    "tcStamp": null,
@@ -236,6 +246,12 @@
     "mainId": "main-session"
    },
    "modelError": null,
+   "notice": {
+    "text": "factory: cannot run. data/common-words.txt: the file at https://files.example.com/wordlists/1.4.0/common-words.txt has sha256 f369b10c6169bbcdbb9350db0b3c5cccec08ff334a4a22034f5aec74a76513dc, and the plan says 92ca03fdc5e019838bc758bdac3d63b151066c2b85303d00e9a8aa248177024c. Nothing was written. If the plan's hash is wrong, reopen planning and correct it.",
+    "level": "error",
+    "at": "2026-12-11T18:28:29.446Z",
+    "n": 2
+   },
    "flowView": {
     "chain": [
      "standard@1.0.0"
@@ -508,7 +524,7 @@
    },
    "sessions": [
     {
-     "at": "2026-12-11T14:51:24.785Z",
+     "at": "2026-12-11T18:28:29.396Z",
      "id": "main-session",
      "file": "~/code/wordcount/.main-session.jsonl",
      "reason": "window",
@@ -680,7 +696,18 @@
     "dirty": [],
     "reason": "not a git repository"
    },
-   "chat": [],
+   "chat": [
+    {
+     "role": "tool",
+     "text": "factory: cannot run. could not fetch https://files.example.com/stopwords/2.1.0/stopwords-en.json for data/stopwords-en.json: HTTP 503. Nothing was written.",
+     "at": "2026-12-11T18:28:29.434Z"
+    },
+    {
+     "role": "tool",
+     "text": "factory: cannot run. data/common-words.txt: the file at https://files.example.com/wordlists/1.4.0/common-words.txt has sha256 f369b10c6169bbcdbb9350db0b3c5cccec08ff334a4a22034f5aec74a76513dc, and the plan says 92ca03fdc5e019838bc758bdac3d63b151066c2b85303d00e9a8aa248177024c. Nothing was written. If the plan's hash is wrong, reopen planning and correct it.",
+     "at": "2026-12-11T18:28:29.446Z"
+    }
+   ],
    "working": false,
    "awaiting": "",
    "approaches": [],

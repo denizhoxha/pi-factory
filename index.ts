@@ -124,6 +124,10 @@ const tryCurl = (seg: string) => {
 const SPAWNED = !!process.env.PI_FACTORY_LOG;                 // this process is an agent the harness started, not the human's own pi
 // What the harness gave this session on purpose (allowlist.ts): MCP servers by name, files by absolute path, and where the servers are defined.
 const ALLOWED: { mcp: string[]; paths: string[]; mcpFile: string } = { mcp: [], paths: [], mcpFile: "", ...JSON.parse(process.env.PI_FACTORY_ALLOWED || "{}") };
+/** How much of a session's last answer the record keeps (#141): the summary is for a glance, the report for the next attempt. */
+const REPORT_MAX = 4000;
+/** How much of the evidence against one step a `blame` event keeps. */
+const BLAME_MAX = 2000;
 const THINK_LIMIT = Number(process.env.PI_FACTORY_THINK_LIMIT) || 60_000;   // characters of thinking in one turn before a worker is stopped
 const STALL_MS = Number(process.env.PI_FACTORY_STALL_MS) || 240_000;        // silence from a worker before it counts as hung
 const CMD_LIMIT_S = Number(process.env.PI_FACTORY_CMD_LIMIT) || 120;        // longest a spawned agent's shell command may run
@@ -578,8 +582,11 @@ export default async function (rawPi: any) {
   /** What the model gets when it enters a milestone: the approach request first, when one is needed; otherwise the brief. */
   function enter(m: Milestone, r: GateResult): string {
     if (m.approach && !approachApproved(m)) {
-      awaiting = m.id; log("approach-requested", { milestone: m.id });
-      const back = rejected[m.id]; delete rejected[m.id];
+      awaiting = m.id;
+      // The last note the human sent back under this approval, and why (#141): from the log, so a new pi session is told too.
+      const said = lastEvent((e) => e.event === "approach-rejected" && e.milestone === m.id);
+      const back = rejected[m.id] || (said ? { why: String(said.why || ""), text: String(said.note || "") } : undefined); delete rejected[m.id];
+      log("approach-requested", { milestone: m.id });
       return stagePrompt("approach.md", { id: m.id, goal: m.goal }, root) + (back ? `\n\nThe human sent your previous note back. Their reason:\n${back.why}\n\nFirst check their reason against the contract. An approach note cannot change what the contract decides or what the acceptance tests check. If doing what they ask would break a contract decision, a requirement or an acceptance test, do NOT write a note that quietly keeps the contract's way: write approach/${m.id}.md with a single line \`CONTRACT-CONFLICT: <what they ask> conflicts with <the decision or requirement, quoted>; it needs a change to the contract and tests\` and stop.\n\nYour previous note, for reference (do not copy what they rejected):\n${back.text.slice(0, 3000)}` : "");
     }
     const approach = m.approach ? `\n\nThe human approved this approach (approach/${m.id}.md). Follow it. If it cannot work, stop and say why; do not switch methods on your own.\n${readFileSync(abs(`approach/${m.id}.md`), "utf8")}` : "";
@@ -809,7 +816,7 @@ export default async function (rawPi: any) {
           const f = `approach/${msg.id}.md`;
           if (!running && plan && existsSync(abs(f)) && String(msg.why || "").trim()) {
             rejected[msg.id] = { why: String(msg.why).trim().slice(0, 2000), text: readFileSync(abs(f), "utf8") };
-            rmSync(abs(f), { force: true }); log("approach-rejected", { milestone: msg.id, why: rejected[msg.id].why.slice(0, 300) }); await doRun(ctx);
+            rmSync(abs(f), { force: true }); log("approach-rejected", { milestone: msg.id, why: rejected[msg.id].why, note: rejected[msg.id].text.slice(0, 3000) }); await doRun(ctx);
           }
         }
         else if (msg.type === "approve-approach") { if (!running) { approveApproach(msg.id); await doRun(ctx); } }
@@ -1761,7 +1768,7 @@ export default async function (rawPi: any) {
         if (end === "model-error") { rec.verdict = "model error"; rec.error = lastErr; }
         const why = end === "self" ? "" : end === "model-error" ? `the model did not answer: ${lastErr}${rec.model ? ` (${rec.model})` : ""}` : end === "timeout" ? `it reached its time limit of ${timeoutMin} min` : end === "guard" ? `it was stopped: ${rec.guard}` : end === "stopped" ? "it was stopped before it finished"
           : end === "budget" ? "it went over its token budget" : `its session ended with exit ${code}`;
-        try { const f = readdirSync(abs("factory/.sessions")).find((n) => n.endsWith(`_${id}.jsonl`)); if (f) rec.logFile = `factory/.sessions/${f}`; } catch { /* not saved */ } rec.now = last; rec.summary = tail(text || tail(err, 5), 4).slice(0, 500); saveRec(root, rec); pushAgents();
+        try { const f = readdirSync(abs("factory/.sessions")).find((n) => n.endsWith(`_${id}.jsonl`)); if (f) rec.logFile = `factory/.sessions/${f}`; } catch { /* not saved */ } rec.now = last; rec.summary = tail(text || tail(err, 5), 4).slice(0, 500); rec.report = (text || tail(err, 20)).slice(-REPORT_MAX); saveRec(root, rec); pushAgents();
         if (end === "model-error") modelFailed(lastErr, rec.model, label);
         done({ code, text: text || tail(err, 5), tokensOut: rec.tokensOut, turns: rec.turns, ms: Date.now() - t0, rec, end, why }); };
       proc.stdout.on("data", (d: Buffer) => { buf += d.toString(); const lines = buf.split("\n"); buf = lines.pop() || ""; lines.forEach(onLine); });
@@ -1954,7 +1961,7 @@ export default async function (rawPi: any) {
       else { why = gateOut; await dropWorktree(wt); }
     } else if (!merged) why = gateOut;
     r.rec.verdict = r.end === "model-error" ? "model error" : !merged ? "rejected: gate red" : /BLOCKED:/.test(r.text) ? "blocked" : /DEVIATION:/.test(r.text) ? "deviation" : "done"; saveRec(root, r.rec);
-    log("fix", { milestone: m.id, stage: st.id, cycle, merged, session: r.rec.id, ...(merged ? {} : { why: why.slice(0, 300) }) });
+    log("fix", { milestone: m.id, stage: st.id, cycle, merged, session: r.rec.id, ...(merged ? {} : { why: why.slice(0, 3000) }) });
     return { merged, text: r.text, why };
   }
   /**
@@ -2415,12 +2422,21 @@ export default async function (rawPi: any) {
     return faults;
   }
   const verdicts = new Map<string, string>();   // "M1/step" → last worker verdict
-  const lastGuard = new Map<string, string>();  // "M1/step" → why the last attempt was stopped, told to the next attempt
+  /**
+   * Why the last attempt at this step was stopped, told to the next attempt (#141). Read from the run record, not kept in
+   * memory: a new Run, or pi started again, still knows. Only attempts under the approval in force count; one that a stop cut short says nothing about the step.
+   */
+  const lastGuard = (key: string): string => {
+    const [ms, step] = [key.slice(0, key.indexOf("/")), key.slice(key.indexOf("/") + 1)];
+    const mine = [...new Map([...readRecs(root), ...agents].map((r) => [r.id, r])).values()]
+      .filter((r) => r.role === "worker" && r.milestone === ms && r.step === step && r.ended && r.verdict !== "interrupted" && r.started >= approvedSince()).sort((a, b) => a.started - b.started);
+    return mine.at(-1)?.retryNote || "";
+  };
   async function runStep(m: Milestone, st: Step, rework?: string, round = 0, pl: Place = home()): Promise<void> {
     const approach = m.approach && existsSync(abs(`approach/${m.id}.md`)) ? `\nThe human approved this approach for the milestone (approach/${m.id}.md). Follow it; if it cannot work, say so and stop.\n${readFileSync(abs(`approach/${m.id}.md`), "utf8")}` : "";
     const prompt = stagePrompt("worker.md", { id: `${m.id}/${st.id}`, goal: st.goal, contract: plan!.contract, files: st.files.join(", "),
       check: st.check ? `Your step is done when this passes: ${st.check}` : "Check your own files (run them, test them).",
-      rework: (lastGuard.get(`${m.id}/${st.id}`) ? `The previous attempt at this step was stopped: ${lastGuard.get(`${m.id}/${st.id}`)}. Do not plan the whole thing in your head. Work in small steps: write a small piece of code to a file, run it, read the result, then the next piece. Your first action must be a tool call within a minute.\n` : "") + (rework ? `This is a rework. Your step did not pass. Evidence:\n\`\`\`\n${rework}\n\`\`\`\nDecide first whether your code is wrong, then fix only your files.` : "") }, root).replace(/\n\n+/g, "\n") + approach;
+      rework: (lastGuard(`${m.id}/${st.id}`) ? `The previous attempt at this step was stopped: ${lastGuard(`${m.id}/${st.id}`)}. Do not plan the whole thing in your head. Work in small steps: write a small piece of code to a file, run it, read the result, then the next piece. Your first action must be a tool call within a minute.\n` : "") + (rework ? `This is a rework. Your step did not pass. Evidence:\n\`\`\`\n${rework}\n\`\`\`\nDecide first whether your code is wrong, then fix only your files.` : "") }, root).replace(/\n\n+/g, "\n") + approach;
     const wt = await makeWorktree(`${m.id}-${st.id}${round ? `-r${round}` : ""}`.toLowerCase().replace(/[^a-z0-9-]/g, "-"), pl.dir);
     const r = await runPi(prompt, { PI_FACTORY_WORKER_FILES: JSON.stringify(st.files) }, `${m.id}/${st.id}`, plan!.budget?.minutes ?? 20, wt?.dir || pl.dir,
       { role: "worker", milestone: m.id, stage: "build", step: st.id, rework: round, files: st.files, worktree: wt?.dir, branch: wt?.branch, tokenCap: plan!.light ? plan!.budget?.tokens : undefined });
@@ -2434,7 +2450,8 @@ export default async function (rawPi: any) {
     // "done" is something the worker has to say or the gate has to show. A worker that ended without a report did not finish.
     const verdict = r.end === "model-error" ? "model error" : cut ? "interrupted" : r.rec.verdict === "over budget" ? "over budget" : (r.rec.verdict === "thinking loop" || r.rec.verdict === "hung") && !stoppedGreen ? r.rec.verdict : r.rec.verdict === "timed out" && !stoppedGreen ? "timed out" : !merged.ok ? "merge-conflict" : /BLOCKED:/.test(r.text) ? "blocked" : /DEVIATION:/.test(r.text) ? "deviation"
       : stoppedGreen || (r.code === 0 && /\bDONE\b/.test(r.text)) ? "done" : r.code === 0 ? "no report" : "failed";
-    tokensOut += r.tokensOut; sessionBudget(m.id); verdicts.set(`${m.id}/${st.id}`, verdict); lastGuard.set(`${m.id}/${st.id}`, r.rec.guard && verdict === r.rec.verdict ? r.rec.guard : verdict === "timed out" || verdict === "no report" ? `it ${verdict === "timed out" ? "ran out of time" : "ended"} without changing its files` : "");
+    tokensOut += r.tokensOut; sessionBudget(m.id); verdicts.set(`${m.id}/${st.id}`, verdict);
+    r.rec.retryNote = r.rec.guard && verdict === r.rec.verdict ? r.rec.guard : verdict === "timed out" || verdict === "no report" ? `it ${verdict === "timed out" ? "ran out of time" : "ended"} without changing its files` : undefined;
     r.rec.verdict = verdict; r.rec.commit = merged.commit; r.rec.offPlan = merged.offPlan; r.rec.changed = merged.ok ? merged.changed : []; saveRec(root, r.rec);
     log("worker", { milestone: m.id, step: st.id, verdict, rework: !!rework, code: r.code, turns: r.turns, tokensOut: r.tokensOut, ms: r.ms, session: r.rec.id, summary: tail(r.text, 3).slice(0, 300) });
   }
@@ -2514,11 +2531,14 @@ export default async function (rawPi: any) {
       const g = await gate(m, pl.dir); counts.push(gatePassCount(g.output)); last = g;
       log("gate", { milestone: m.id, pass: g.pass, ms: g.ms, by: "harness-scan", out: tail(g.output, 30) });
       if (g.pass) { green = true; break; }
+      // Which steps the evidence points at is kept in the run record every red round (#141), also when no rework follows:
+      // the next attempt at a step, in this Run or a later one, is told why its step failed.
+      const bad = await failedSteps(m, g.output, pl.dir);
+      log("blame", { milestone: m.id, round, steps: Object.fromEntries([...bad].map(([k, v]) => [k, v.slice(0, BLAME_MAX)])) });
       if (round > 2 || (plan!.light && (round > 1 || lightTriggers(m).length))) break;   // a light task gets one rework, and none once it has left its limits
       if (!budgetLeft(m)) break;   // the budget is used up: no more rework is paid for (#92)
       // Before paying for another round: if the workers already say they are blocked and the gate did not move, it is the plan.
       if (round === 2 && healthSignals(agents.filter((a) => a.run === runNo && a.milestone === m.id && a.role === "worker"), counts, rounds).length >= 2) break;
-      const bad = await failedSteps(m, g.output, pl.dir);
       if (!bad.size) { log("rework", { milestone: m.id, round, steps: [], note: "no step can be blamed from the evidence" }); break; }
       log("rework", { milestone: m.id, round, steps: [...bad.keys()] }); rounds = round;
       const order = deriveWaves(m).waves.map((wave) => wave.filter((st) => bad.has(st.id))).filter((wave) => wave.length);

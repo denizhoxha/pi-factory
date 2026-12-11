@@ -3,7 +3,7 @@
   "state": {
    "tryout": null,
    "name": "Wordcount",
-   "root": "~/code/wordcount",
+   "you": "~/code/wordcount",
    "approvals": {
     "ok": true,
     "problems": []
@@ -40,7 +40,7 @@
      "gate": "node factory/acceptance/m1-count.test.mjs",
      "status": "red",
      "attempts": 0,
-     "minutes": 0.03328333333333334,
+     "minutes": 0.031466666666666664,
      "tokensOut": 4415,
      "turns": 0,
      "blocked": 0,
@@ -69,22 +69,22 @@
    ],
    "events": [
     {
-     "at": "2026-12-11T14:51:16.776Z",
+     "at": "2026-12-11T18:28:21.265Z",
      "event": "approved",
      "text": ""
     },
     {
-     "at": "2026-12-11T14:51:16.807Z",
+     "at": "2026-12-11T18:28:21.292Z",
      "event": "run",
      "text": ""
     },
     {
-     "at": "2026-12-11T14:51:16.920Z",
+     "at": "2026-12-11T18:28:21.422Z",
      "event": "git",
      "text": ""
     },
     {
-     "at": "2026-12-11T14:51:16.983Z",
+     "at": "2026-12-11T18:28:21.452Z",
      "event": "gate",
      "milestone": "M1",
      "pass": false,
@@ -92,13 +92,13 @@
      "text": ""
     },
     {
-     "at": "2026-12-11T14:51:17.008Z",
+     "at": "2026-12-11T18:28:21.463Z",
      "event": "fanout",
      "milestone": "M1",
      "text": ""
     },
     {
-     "at": "2026-12-11T14:51:17.824Z",
+     "at": "2026-12-11T18:28:22.343Z",
      "event": "worker",
      "milestone": "M1",
      "step": "words",
@@ -106,7 +106,7 @@
      "text": "BLOCKED: R1 says several spaces count once, but not whether a tab or a line break separates words. I cannot choose for you."
     },
     {
-     "at": "2026-12-11T14:51:17.915Z",
+     "at": "2026-12-11T18:28:22.541Z",
      "event": "worker",
      "milestone": "M1",
      "step": "lines",
@@ -114,7 +114,7 @@
      "text": "DEVIATION: an empty text has 0 lines as R2 says, but \"a\\n\" counts 2 lines. R2 does not say what a line break at the end means."
     },
     {
-     "at": "2026-12-11T14:51:17.974Z",
+     "at": "2026-12-11T18:28:22.569Z",
      "event": "gate",
      "milestone": "M1",
      "pass": false,
@@ -122,13 +122,19 @@
      "text": ""
     },
     {
-     "at": "2026-12-11T14:51:17.975Z",
+     "at": "2026-12-11T18:28:22.570Z",
+     "event": "blame",
+     "milestone": "M1",
+     "text": ""
+    },
+    {
+     "at": "2026-12-11T18:28:22.571Z",
      "event": "rework",
      "milestone": "M1",
      "text": ""
     },
     {
-     "at": "2026-12-11T14:51:18.724Z",
+     "at": "2026-12-11T18:28:23.237Z",
      "event": "worker",
      "milestone": "M1",
      "step": "words",
@@ -136,7 +142,7 @@
      "text": "BLOCKED: R1 says several spaces count once, but not whether a tab or a line break separates words. I cannot choose for you."
     },
     {
-     "at": "2026-12-11T14:51:18.783Z",
+     "at": "2026-12-11T18:28:23.263Z",
      "event": "gate",
      "milestone": "M1",
      "pass": false,
@@ -144,18 +150,29 @@
      "text": ""
     },
     {
-     "at": "2026-12-11T14:51:18.785Z",
+     "at": "2026-12-11T18:28:23.264Z",
+     "event": "blame",
+     "milestone": "M1",
+     "text": ""
+    },
+    {
+     "at": "2026-12-11T18:28:23.265Z",
      "event": "plan-health",
      "milestone": "M1",
      "text": ""
     },
     {
-     "at": "2026-12-11T14:51:18.786Z",
+     "at": "2026-12-11T18:28:23.267Z",
      "event": "stop",
      "text": "M1: the plan may be wrong (3 workers reported a blocker; No gate progress), so it needs the human"
+    },
+    {
+     "at": "2026-12-11T18:28:23.269Z",
+     "event": "notice",
+     "text": "factory: M1: the plan may be wrong (3 workers reported a blocker; No gate progress), so it needs the human"
     }
    ],
-   "at": "2026-12-11T14:51:18.788Z",
+   "at": "2026-12-11T18:28:23.270Z",
    "hasPlan": true,
    "planning": null,
    "tcStamp": null,
@@ -210,7 +227,7 @@
        "gate": {
         "status": "fail",
         "note": "3 of 5 pass",
-        "at": "2026-12-11T14:51:18.783Z"
+        "at": "2026-12-11T18:28:23.263Z"
        },
        "build": {
         "status": "fail",
@@ -233,7 +250,7 @@
       "tokensOut": 4415,
       "tokensIn": 330,
       "cost": 0.03,
-      "ms": 1994,
+      "ms": 1887,
       "budget": 30000,
       "gateOut": "PASS src/words.mjs: R1 two words\nFAIL src/words.mjs: R1 two spaces count once\nFAIL src/words.mjs: R1 an empty text has no word\nPASS src/lines.mjs: R2 two lines\nPASS src/lines.mjs: R2 an empty text has no line",
       "earlier": null
@@ -310,7 +327,7 @@
     "light": false,
     "sessions": [
      {
-      "id": "811dd625-2817-4f36-8f76-dacfa91cd05d",
+      "id": "f79d9fdf-b90f-4e6a-bf09-cf9c451ce832",
       "run": 1,
       "label": "M1/words",
       "role": "worker",
@@ -319,7 +336,7 @@
       "step": "words",
       "rework": 0,
       "model": "example/coder-small",
-      "started": 1797000677058,
+      "started": 1797013701483,
       "parent": "main-session",
       "allowed": {
        "skills": [],
@@ -337,23 +354,23 @@
        "src/words.mjs"
       ],
       "lines": [
-       "15:51:17  write src/words.mjs",
-       "15:51:17  says: BLOCKED: R1 says several spaces count once, but not whether a tab or a line break separates words. I cannot choose for you."
+       "18:28:21  write src/words.mjs",
+       "18:28:21  says: BLOCKED: R1 says several spaces count once, but not whether a tab or a line break separates words. I cannot choose for you."
       ],
       "now": "finished",
       "cwd": ".worktrees/m1-words",
-      "ended": 1797000677723,
-      "logFile": "factory/.sessions/2026-01-01_811dd625-2817-4f36-8f76-dacfa91cd05d.jsonl",
+      "ended": 1797013702109,
+      "logFile": "factory/.sessions/2026-01-01_f79d9fdf-b90f-4e6a-bf09-cf9c451ce832.jsonl",
       "summary": "BLOCKED: R1 says several spaces count once, but not whether a tab or a line break separates words. I cannot choose for you.",
       "verdict": "blocked",
-      "commit": "268c204",
+      "commit": "ea4c9d1",
       "offPlan": [],
       "changed": [
        "src/words.mjs"
       ]
      },
      {
-      "id": "ea24f8bd-99dc-472c-9aef-72214d0482de",
+      "id": "844d08bf-cf9b-4a62-913e-cd324a3fe909",
       "run": 1,
       "label": "M1/lines",
       "role": "worker",
@@ -362,7 +379,7 @@
       "step": "lines",
       "rework": 0,
       "model": "example/coder-small",
-      "started": 1797000677061,
+      "started": 1797013701485,
       "parent": "main-session",
       "allowed": {
        "skills": [],
@@ -380,23 +397,23 @@
        "src/lines.mjs"
       ],
       "lines": [
-       "15:51:17  write src/lines.mjs",
-       "15:51:17  says: DEVIATION: an empty text has 0 lines as R2 says, but \"a\\n\" counts 2 lines. R2 does not say what a line break at the end means."
+       "18:28:21  write src/lines.mjs",
+       "18:28:21  says: DEVIATION: an empty text has 0 lines as R2 says, but \"a\\n\" counts 2 lines. R2 does not say what a line break at the end means."
       ],
       "now": "finished",
       "cwd": ".worktrees/m1-lines",
-      "ended": 1797000677727,
-      "logFile": "factory/.sessions/2026-01-01_ea24f8bd-99dc-472c-9aef-72214d0482de.jsonl",
+      "ended": 1797013702114,
+      "logFile": "factory/.sessions/2026-01-01_844d08bf-cf9b-4a62-913e-cd324a3fe909.jsonl",
       "summary": "DEVIATION: an empty text has 0 lines as R2 says, but \"a\\n\" counts 2 lines. R2 does not say what a line break at the end means.",
       "verdict": "deviation",
-      "commit": "a5bdd60",
+      "commit": "e6297bb",
       "offPlan": [],
       "changed": [
        "src/lines.mjs"
       ]
      },
      {
-      "id": "44dd7dcf-0837-44ad-a2db-228b0dd4c8ae",
+      "id": "afda03b2-b46e-40e1-bf57-9cff4c249f7f",
       "run": 1,
       "label": "M1/words",
       "role": "worker",
@@ -405,7 +422,7 @@
       "step": "words",
       "rework": 1,
       "model": "example/coder-small",
-      "started": 1797000678021,
+      "started": 1797013702588,
       "parent": "main-session",
       "allowed": {
        "skills": [],
@@ -423,18 +440,19 @@
        "src/words.mjs"
       ],
       "lines": [
-       "15:51:18  write src/words.mjs",
-       "15:51:18  says: BLOCKED: R1 says several spaces count once, but not whether a tab or a line break separates words. I cannot choose for you."
+       "18:28:22  write src/words.mjs",
+       "18:28:22  says: BLOCKED: R1 says several spaces count once, but not whether a tab or a line break separates words. I cannot choose for you."
       ],
       "now": "finished",
       "cwd": ".worktrees/m1-words-r1",
-      "ended": 1797000678684,
-      "logFile": "factory/.sessions/2026-01-01_44dd7dcf-0837-44ad-a2db-228b0dd4c8ae.jsonl",
+      "ended": 1797013703220,
+      "logFile": "factory/.sessions/2026-01-01_afda03b2-b46e-40e1-bf57-9cff4c249f7f.jsonl",
       "summary": "BLOCKED: R1 says several spaces count once, but not whether a tab or a line break separates words. I cannot choose for you.",
       "verdict": "blocked",
       "commit": "",
       "offPlan": [],
-      "changed": []
+      "changed": [],
+      "attempt": 2
      }
     ],
     "totals": {
@@ -443,7 +461,7 @@
      "cap": 300000,
      "planCap": 300000,
      "capUsed": 4415,
-     "ms": 1994,
+     "ms": 1887,
      "sessions": 3,
      "earlier": null
     },
@@ -455,6 +473,12 @@
     "mainId": "main-session"
    },
    "modelError": null,
+   "notice": {
+    "text": "factory: M1: the plan may be wrong (3 workers reported a blocker; No gate progress), so it needs the human",
+    "level": "warning",
+    "at": "2026-12-11T18:28:23.269Z",
+    "n": 1
+   },
    "flowView": {
     "chain": [
      "standard@1.0.0"
@@ -705,7 +729,7 @@
    ],
    "agents": [
     {
-     "id": "811dd625-2817-4f36-8f76-dacfa91cd05d",
+     "id": "f79d9fdf-b90f-4e6a-bf09-cf9c451ce832",
      "run": 1,
      "label": "M1/words",
      "role": "worker",
@@ -714,7 +738,7 @@
      "step": "words",
      "rework": 0,
      "model": "example/coder-small",
-     "started": 1797000677058,
+     "started": 1797013701483,
      "parent": "main-session",
      "allowed": {
       "skills": [],
@@ -732,16 +756,17 @@
       "src/words.mjs"
      ],
      "lines": [
-      "15:51:17  write src/words.mjs",
-      "15:51:17  says: BLOCKED: R1 says several spaces count once, but not whether a tab or a line break separates words. I cannot choose for you."
+      "18:28:21  write src/words.mjs",
+      "18:28:21  says: BLOCKED: R1 says several spaces count once, but not whether a tab or a line break separates words. I cannot choose for you."
      ],
      "now": "finished",
      "cwd": ".worktrees/m1-words",
-     "ended": 1797000677723,
-     "logFile": "factory/.sessions/2026-01-01_811dd625-2817-4f36-8f76-dacfa91cd05d.jsonl",
+     "ended": 1797013702109,
+     "logFile": "factory/.sessions/2026-01-01_f79d9fdf-b90f-4e6a-bf09-cf9c451ce832.jsonl",
      "summary": "BLOCKED: R1 says several spaces count once, but not whether a tab or a line break separates words. I cannot choose for you.",
+     "report": "BLOCKED: R1 says several spaces count once, but not whether a tab or a line break separates words. I cannot choose for you.",
      "verdict": "blocked",
-     "commit": "268c204",
+     "commit": "ea4c9d1",
      "offPlan": [],
      "changed": [
       "src/words.mjs"
@@ -749,7 +774,7 @@
      "seconds": 1
     },
     {
-     "id": "ea24f8bd-99dc-472c-9aef-72214d0482de",
+     "id": "844d08bf-cf9b-4a62-913e-cd324a3fe909",
      "run": 1,
      "label": "M1/lines",
      "role": "worker",
@@ -758,7 +783,7 @@
      "step": "lines",
      "rework": 0,
      "model": "example/coder-small",
-     "started": 1797000677061,
+     "started": 1797013701485,
      "parent": "main-session",
      "allowed": {
       "skills": [],
@@ -776,16 +801,17 @@
       "src/lines.mjs"
      ],
      "lines": [
-      "15:51:17  write src/lines.mjs",
-      "15:51:17  says: DEVIATION: an empty text has 0 lines as R2 says, but \"a\\n\" counts 2 lines. R2 does not say what a line break at the end means."
+      "18:28:21  write src/lines.mjs",
+      "18:28:21  says: DEVIATION: an empty text has 0 lines as R2 says, but \"a\\n\" counts 2 lines. R2 does not say what a line break at the end means."
      ],
      "now": "finished",
      "cwd": ".worktrees/m1-lines",
-     "ended": 1797000677727,
-     "logFile": "factory/.sessions/2026-01-01_ea24f8bd-99dc-472c-9aef-72214d0482de.jsonl",
+     "ended": 1797013702114,
+     "logFile": "factory/.sessions/2026-01-01_844d08bf-cf9b-4a62-913e-cd324a3fe909.jsonl",
      "summary": "DEVIATION: an empty text has 0 lines as R2 says, but \"a\\n\" counts 2 lines. R2 does not say what a line break at the end means.",
+     "report": "DEVIATION: an empty text has 0 lines as R2 says, but \"a\\n\" counts 2 lines. R2 does not say what a line break at the end means.",
      "verdict": "deviation",
-     "commit": "a5bdd60",
+     "commit": "e6297bb",
      "offPlan": [],
      "changed": [
       "src/lines.mjs"
@@ -793,7 +819,7 @@
      "seconds": 1
     },
     {
-     "id": "44dd7dcf-0837-44ad-a2db-228b0dd4c8ae",
+     "id": "afda03b2-b46e-40e1-bf57-9cff4c249f7f",
      "run": 1,
      "label": "M1/words",
      "role": "worker",
@@ -802,7 +828,7 @@
      "step": "words",
      "rework": 1,
      "model": "example/coder-small",
-     "started": 1797000678021,
+     "started": 1797013702588,
      "parent": "main-session",
      "allowed": {
       "skills": [],
@@ -820,14 +846,15 @@
       "src/words.mjs"
      ],
      "lines": [
-      "15:51:18  write src/words.mjs",
-      "15:51:18  says: BLOCKED: R1 says several spaces count once, but not whether a tab or a line break separates words. I cannot choose for you."
+      "18:28:22  write src/words.mjs",
+      "18:28:22  says: BLOCKED: R1 says several spaces count once, but not whether a tab or a line break separates words. I cannot choose for you."
      ],
      "now": "finished",
      "cwd": ".worktrees/m1-words-r1",
-     "ended": 1797000678684,
-     "logFile": "factory/.sessions/2026-01-01_44dd7dcf-0837-44ad-a2db-228b0dd4c8ae.jsonl",
+     "ended": 1797013703220,
+     "logFile": "factory/.sessions/2026-01-01_afda03b2-b46e-40e1-bf57-9cff4c249f7f.jsonl",
      "summary": "BLOCKED: R1 says several spaces count once, but not whether a tab or a line break separates words. I cannot choose for you.",
+     "report": "BLOCKED: R1 says several spaces count once, but not whether a tab or a line break separates words. I cannot choose for you.",
      "verdict": "blocked",
      "commit": "",
      "offPlan": [],
@@ -860,7 +887,7 @@
    },
    "sessions": [
     {
-     "at": "2026-12-11T14:51:16.768Z",
+     "at": "2026-12-11T18:28:21.256Z",
      "id": "main-session",
      "file": "~/code/wordcount/.main-session.jsonl",
      "reason": "window",
@@ -1032,7 +1059,13 @@
     "dirty": [],
     "reason": "not a git repository"
    },
-   "chat": [],
+   "chat": [
+    {
+     "role": "tool",
+     "text": "factory: M1: the plan may be wrong (3 workers reported a blocker; No gate progress), so it needs the human",
+     "at": "2026-12-11T18:28:23.269Z"
+    }
+   ],
    "working": false,
    "awaiting": "",
    "approaches": [],
@@ -1275,13 +1308,13 @@
  {
   "evidence": {
    "key": "M1/build",
-   "text": "words: blocked\nBLOCKED: R1 says several spaces count once, but not whether a tab or a line break separates words. I cannot choose for you.\n\nlines: deviation\nDEVIATION: an empty text has 0 lines as R2 says, but \"a\\n\" counts 2 lines. R2 does not say what a line break at the end means.\n\nwords · rework 1: blocked\nBLOCKED: R1 says several spaces count once, but not whether a tab or a line break separates words. I cannot choose for you."
+   "text": "words: blocked\nBLOCKED: R1 says several spaces count once, but not whether a tab or a line break separates words. I cannot choose for you.\n\nlines: deviation\nDEVIATION: an empty text has 0 lines as R2 says, but \"a\\n\" counts 2 lines. R2 does not say what a line break at the end means.\n\nwords · attempt 2: blocked\nBLOCKED: R1 says several spaces count once, but not whether a tab or a line break separates words. I cannot choose for you."
   }
  },
  {
   "evidence": {
    "key": "M1/gate",
-   "text": "$ node factory/acceptance/m1-count.test.mjs\nPASS src/words.mjs: R1 two words\nFAIL src/words.mjs: R1 two spaces count once\nFAIL src/words.mjs: R1 an empty text has no word\nPASS src/lines.mjs: R2 two lines\nPASS src/lines.mjs: R2 an empty text has no line\n\nfailed · last checked 14:51:18 UTC"
+   "text": "$ node factory/acceptance/m1-count.test.mjs\nPASS src/words.mjs: R1 two words\nFAIL src/words.mjs: R1 two spaces count once\nFAIL src/words.mjs: R1 an empty text has no word\nPASS src/lines.mjs: R2 two lines\nPASS src/lines.mjs: R2 an empty text has no line\n\nfailed · last checked 18:28:23 UTC"
   }
  },
  {
