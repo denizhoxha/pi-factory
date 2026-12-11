@@ -213,6 +213,10 @@ test("#121: an acceptance is refused under the floor, when the reference failed 
   assert.match(lastNote(f), /is not accepted: the reference failed a test in the last round, so no rate was measured/);
   assert.equal(planning(dir).stage, "testcheck");
   assert.equal(events(dir, "testcheck-accepted").length, 0);
+  // Nor can it be skipped past (#131): the test is known to fail on a correct product. Once the test changed, the skip is open again.
+  await f.factory("next skip", c);
+  assert.match(lastNote(f), /^factory: the skip is refused\. The last test check showed tests that fail on a product built from the contract: factory\/acceptance\/m1-calc\.test\.mjs\./);
+  assert.deepEqual([planning(dir).stage, events(dir, "testcheck-skipped").length], ["testcheck", 0]);
   win.close();
 });
 

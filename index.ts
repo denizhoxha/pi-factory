@@ -1418,6 +1418,9 @@ export default async function (rawPi: any) {
       return;
     }
     if (skip && planning.stage === "testcheck" && !planning.testcheck?.ok) {
+      // A test the last round saw fail on a correct product cannot be skipped past (R3): it would reach the build and keep its gate red.
+      const fails: string[] = (planning.testcheck?.failing || []).map((x: string) => x.split(":")[0]); const st = tcStamp();
+      if (fails.length && !(st && st.at && st.changed > st.at + 2000)) return ctx.ui.notify(`factory: the skip is refused. The last test check showed tests that fail on a product built from the contract: ${[...new Set(fails)].join(", ")}. Have pi fix them (Test check tab, "Ask pi to fix"), or build a new reference if you think the reference was wrong. After a test or the contract changed, the skip is open again`, "warning");
       // Skipping the full check still costs one quick look: a test that cannot pass must not reach the build.
       if (planning.quick?.state === "running") return ctx.ui.notify("factory: the quick check of the tests is still running", "info");
       const q = await runQuick(ctx); if (!planning?.active || planning.stage !== "testcheck") return;
