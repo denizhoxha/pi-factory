@@ -151,8 +151,11 @@ export function tarMember(tgz: Uint8Array, member: string, maxBytes = MAX_BYTES)
 /** The bytes at a URL, with a time limit and a size limit. Anything else than a full answer throws, with the reason. */
 export async function fetchBytes(url: string, fetchFn: FetchLike, maxBytes = MAX_BYTES, timeoutMs = TIME_LIMIT_MS): Promise<Buffer> {
   const big = new Error(`it is larger than ${mb(maxBytes)}`);
+  // An own timer, not AbortSignal.timeout: that one does not keep the process alive, and a wait on it alone ends without an answer.
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(new DOMException("timed out", "TimeoutError")), timeoutMs);
   try {
-    const r = await fetchFn(url, { signal: AbortSignal.timeout(timeoutMs) });
+    const r = await fetchFn(url, { signal: stop.signal });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     if (Number(r.headers.get("content-length")) > maxBytes) throw big;
     const parts: Uint8Array[] = []; let n = 0;
@@ -161,7 +164,7 @@ export async function fetchBytes(url: string, fetchFn: FetchLike, maxBytes = MAX
     return Buffer.concat(parts);
   } catch (e: any) {
     throw e.name === "TimeoutError" ? new Error(`no full answer within ${Math.round(timeoutMs / 1000)} s`) : e;
-  }
+  } finally { clearTimeout(timer); }
 }
 
 /** Why the harness will not write to this place ("" when it will): a link must not lead the file out of the project. */
