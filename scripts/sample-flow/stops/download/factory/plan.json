@@ -133,6 +133,14 @@
   "humanGates": [
     "the counts of a real text look right"
   ],
+  "context": {
+    "fixer": {
+      "attempts": 2
+    },
+    "main": {
+      "cap": 2000
+    }
+  },
   "downloads": [
     {
       "url": "https://files.example.com/stopwords/2.1.0/stopwords-en.json",

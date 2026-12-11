@@ -54,3 +54,25 @@ test("workers and reviewers get the project's knowledge, the checker does not; a
   assert.equal(win.pushed().at(-1).doc.text, "(no such knowledge)");
   win.close();
 });
+
+test("the plan's context policy: a narrower worker is told less; a reviewer with history is refused at approval", async () => {
+  const dir = makeProject(plan({ context: { worker: { attempts: 1 }, reviewer: { attempts: 2 } } }));
+  useFakeWorker([], dir);
+  const f = await loadHarness();
+  await f.factory("approve", f.ctx(dir, { hasUI: true }));
+  assert.match(f.notes.at(-1)!.text, /^factory: cannot approve, the plan's context policy is refused:\n- context\.reviewer\.attempts is refused: a reviewer looks with fresh eyes/);
+  assert.equal(events(dir, "approved").length, 0); assert.equal(events(dir, "context-refused").length, 1);
+
+  // Without the reviewer line the plan is approved, and the Approval tab lists what differs from the default.
+  const ok = makeProject(plan({ context: { worker: { attempts: 1 } } }));
+  useFakeWorker([{ match: "^Step M1/a:", write: { "a.js": "A\n" }, text: "DONE" }, { match: "^Step M1/b:", times: 2, write: { "b.js": "wrong\n" }, text: "DONE: first" }, { match: "^Step M1/b:", write: { "b.js": "B\n" }, text: "DONE" }], ok);
+  const g = await loadHarness(); const win = await openWindow(g, ok);
+  await win.msg({ type: "approve" });
+  assert.deepEqual(win.state().contextPolicy, [{ role: "worker", key: "attempts", from: 2, to: 1 }]);
+  await win.msg({ type: "run" });
+  const b = readRecs(ok).filter((r) => r.step === "b").sort((x, y) => x.started - y.started);
+  assert.equal(b.length, 3);
+  assert.deepEqual(b[2].context!.left.map((l) => l.why), ["older than the last 1 the policy gives a worker"], "the plan's narrower policy is the one in force");
+  assert.match(b[2].context!.sections[0].text, /^Attempt 2 \(Run 1\)/);
+  win.close();
+});

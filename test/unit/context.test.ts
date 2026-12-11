@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_POLICY, contextFor, renderContext, saidLine, type RunRecord } from "../../context.ts";
+import { DEFAULT_POLICY, POLICY_LIMITS, contextFor, policyChanges, policyFaults, policyOf, renderContext, saidLine, type RunRecord } from "../../context.ts";
 import type { Rec } from "../../build.ts";
 
 const T0 = Date.parse("2026-01-01T00:00:00Z");
@@ -129,4 +129,28 @@ test("knowledge: first, in its own order, up to the role's cap; an item that doe
   // Nothing fits: no section, every item named.
   assert.deepEqual(contextFor("main", { milestone: "M1" }, r, { main: { attempts: 1, cap: 100, knowledge: 5 } }).left.map((x) => x.what), ["knowledge: Tiers", "knowledge: Big", "knowledge: Lessons"]);
   assert.equal(contextFor("main", { milestone: "M1" }, { ...rr([]), knowledge: [knowledge[0]], version: "" }, { main: { attempts: 1, cap: 100, knowledge: 100 } }).sections[0].source, "knowledge · 1 item");
+});
+
+test("policy in the plan: numbers within the limits, narrowing allowed, no history for a reviewer or the checker", () => {
+  assert.deepEqual(policyFaults(undefined), []);
+  assert.deepEqual(policyFaults({ worker: { attempts: 1, cap: 800 }, fixer: { attempts: 0 }, reviewer: { knowledge: 0, attempts: 0 }, checker: { knowledge: 1000 } }), []);
+  assert.deepEqual(policyFaults([]), ['"context" must be an object: { "<role>": { "attempts": n, "cap": n, "knowledge": n } }']);
+  assert.deepEqual(policyFaults(null), policyFaults("x"));
+  assert.deepEqual(policyFaults({ tester: {}, worker: 3, main: [], fixer: { depth: 1, attempts: 1.5, cap: -1, knowledge: POLICY_LIMITS.knowledge + 1 } }), [
+    '"context" names an unknown role "tester"; the roles are worker, fixer, main, reviewer, checker',
+    'context.worker must be an object with "attempts", "cap" or "knowledge"',
+    'context.main must be an object with "attempts", "cap" or "knowledge"',
+    'context.fixer has an unknown key "depth"; the keys are attempts, cap, knowledge',
+    "context.fixer.attempts must be a whole number from 0 to 5",
+    "context.fixer.cap must be a whole number from 0 to 6000",
+    "context.fixer.knowledge must be a whole number from 0 to 8000"]);
+  assert.deepEqual(policyFaults({ reviewer: { attempts: 2 }, checker: { cap: 500 } }), [
+    "context.reviewer.attempts is refused: a reviewer looks with fresh eyes, so the factory gives it no history of the run (earlier attempts, findings, fixes). A plan may narrow what a role gets, not widen this",
+    "context.checker.cap is refused: a checker looks with fresh eyes, so the factory gives it no history of the run (earlier attempts, findings, fixes). A plan may narrow what a role gets, not widen this"]);
+  const plan = { context: { worker: { attempts: 1 }, checker: { knowledge: 1000 }, main: "x" } };
+  assert.deepEqual(policyOf(plan).worker, { attempts: 1, cap: 1500, knowledge: 3000 });
+  assert.deepEqual(policyOf(plan).main, DEFAULT_POLICY.main);
+  assert.deepEqual(policyOf(null), Object.fromEntries(Object.entries(DEFAULT_POLICY)));
+  assert.deepEqual(policyChanges(plan), [{ role: "worker", key: "attempts", from: 2, to: 1 }, { role: "checker", key: "knowledge", from: 0, to: 1000 }]);
+  assert.deepEqual(policyChanges({}), []);
 });

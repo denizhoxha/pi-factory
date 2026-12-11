@@ -153,6 +153,8 @@ sent('51-locked-file-approval', 'stops', 'locked-approval', "tab = 'approval';")
 // as given to the model: the two attempts before it and the evidence against each.
 { const sd = JSON.parse(read(join(S, 'stops'), 'window/gate-context.json')).at(-1).sessionDetail;
   sent('52-session-context', 'stops', 'gate-context', `${build('M1', 's:' + sd.id)} cache.bt = 'context';`, 'bOut'); }
+// 54. The Context policy on the Approval tab (#141), in the same run as 51: the two numbers the plan changes against the default.
+sent('54-context-policy', 'stops', 'locked-approval', `tab = 'approval'; ${into('h2', 'Context policy')}`);
 console.log('pages written to', out);
 if (png) { const { capture, onlyFrom } = await import('./capture.mjs'); await capture(pages, onlyFrom(process.argv)); }
 process.exit(0);

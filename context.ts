@@ -22,6 +22,42 @@ export const DEFAULT_POLICY: Policy = {
   reviewer: { attempts: 0, cap: 0, knowledge: 3000 },
   checker: { attempts: 0, cap: 0 },
 };
+/** The roles a policy names, the most a plan may give, and the roles that look with fresh eyes. */
+export const ROLES = ["worker", "fixer", "main", "reviewer", "checker"];
+export const POLICY_LIMITS: Required<RolePolicy> = { attempts: 5, cap: 6000, knowledge: 8000 };
+export const FRESH_EYES = ["reviewer", "checker"];
+/**
+ * What is wrong with a plan's `context` key (#141 step 5). A plan may change the numbers of a role within the limits, and
+ * narrow what any role gets. It may not give a reviewer or the checker any history: they judge the work, not its story.
+ */
+export function policyFaults(c: unknown): string[] {
+  if (c === undefined) return [];
+  if (!c || typeof c !== "object" || Array.isArray(c)) return ['"context" must be an object: { "<role>": { "attempts": n, "cap": n, "knowledge": n } }'];
+  const out: string[] = [];
+  for (const [role, v] of Object.entries(c as Record<string, unknown>)) {
+    if (!ROLES.includes(role)) { out.push(`"context" names an unknown role "${role}"; the roles are ${ROLES.join(", ")}`); continue; }
+    if (!v || typeof v !== "object" || Array.isArray(v)) { out.push(`context.${role} must be an object with "attempts", "cap" or "knowledge"`); continue; }
+    for (const [k, n] of Object.entries(v as Record<string, unknown>)) {
+      const max = POLICY_LIMITS[k as keyof RolePolicy];
+      if (max === undefined) { out.push(`context.${role} has an unknown key "${k}"; the keys are attempts, cap, knowledge`); continue; }
+      if (!Number.isInteger(n) || (n as number) < 0 || (n as number) > max) { out.push(`context.${role}.${k} must be a whole number from 0 to ${max}`); continue; }
+      if (FRESH_EYES.includes(role) && k !== "knowledge" && (n as number) > 0)
+        out.push(`context.${role}.${k} is refused: a ${role} looks with fresh eyes, so the factory gives it no history of the run (earlier attempts, findings, fixes). A plan may narrow what a role gets, not widen this`);
+    }
+  }
+  return out;
+}
+/** The policy in force: the factory default, with what the plan's `context` changes. A plan with faults is never approved. */
+export function policyOf(plan: any): Policy {
+  const c = plan?.context && typeof plan.context === "object" ? plan.context : {};
+  return Object.fromEntries(ROLES.map((r) => [r, { ...DEFAULT_POLICY[r], ...(c[r] && typeof c[r] === "object" ? c[r] : {}) }]));
+}
+/** What the plan changes against the default, for the Approval tab: one line per number. */
+export function policyChanges(plan: any): { role: string; key: string; from: number; to: number }[] {
+  const p = policyOf(plan); const out: { role: string; key: string; from: number; to: number }[] = [];
+  for (const r of ROLES) for (const k of ["attempts", "cap", "knowledge"] as const) { const from = DEFAULT_POLICY[r][k] ?? 0, to = p[r][k] ?? 0; if (from !== to) out.push({ role: r, key: k, from, to }); }
+  return out;
+}
 /** One part of what an agent is told: where it comes from, and whether a cap cut it. */
 export type Section = { id: string; title: string; source: string; text: string; cut?: boolean };
 /** Something the record holds that this agent is not told, and why. */
