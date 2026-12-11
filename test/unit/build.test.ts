@@ -322,6 +322,8 @@ test("#122 reviewVerdict: findings or the no-findings line are a verdict; anythi
   assert.equal(NO_FINDINGS, "VERDICT: no findings");
   assert.deepEqual(reviewVerdict("I read the change.\n  MUST-FIX: a.js:1 — wrong\nNOTE: b.js:2 — fine\nnot a NOTE: line"), { must: ["MUST-FIX: a.js:1 — wrong"], notes: ["NOTE: b.js:2 — fine"], verdict: true });
   for (const said of ["VERDICT: no findings", "Looked at it.\n**VERDICT: no findings**", "verdict:  no findings.", "OK", "`OK`", "NONE", "None."]) assert.deepEqual(reviewVerdict(said), { must: [], notes: [], verdict: true }, said);
+  for (const said of ["MUST-FIX: none found. The change is fine.", "MUST-FIX: None", "**MUST-FIX:** n/a\nNOTE: nothing to add", "MUST-FIX: no issues"]) assert.deepEqual(reviewVerdict(said), { must: [], notes: [], verdict: true }, `#150 ${said}`);
+  assert.deepEqual(reviewVerdict("MUST-FIX: none of the inputs is checked, a.js:3").must, ["MUST-FIX: none of the inputs is checked, a.js:3"], "#150 only a line that says there is nothing is empty");
   for (const said of ["", "   \n", "DONE", "Nothing to fix.", "It looks OK to me", "VERDICT: no findings, except one", "Error: 400 the model server refused"]) assert.equal(reviewVerdict(said).verdict, false, said);
 });
 

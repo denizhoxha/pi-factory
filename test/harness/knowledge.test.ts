@@ -75,6 +75,6 @@ test("the plan's context policy: a narrower worker is told less; a reviewer with
   const b = readRecs(ok).filter((r) => r.step === "b").sort((x, y) => x.started - y.started);
   assert.equal(b.length, 3);
   assert.deepEqual(b[2].context!.left.map((l) => l.why), ["older than the last 1 the policy gives a worker"], "the plan's narrower policy is the one in force");
-  assert.match(b[2].context!.sections[0].text, /^Attempt 2 \(Run 1\)/);
+  assert.match(b[2].context!.sections[0].text, /^Attempt 2 at this step, in Run 1/);
   win.close();
 });

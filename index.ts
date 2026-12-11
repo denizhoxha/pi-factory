@@ -27,7 +27,7 @@ import { parseDecision } from "./decide.ts";
 import { inventory, origin } from "./capabilities.ts";
 import { MCP_FILE, allowedFor, allowedPaths, mcpServers, piArgs, serverOf, toolVerdict, type Grant } from "./allowlist.ts";
 import { FACTORY_HELP, fillCommand } from "./commands.ts";
-import { DISK_SCAN, bareWait, judged, notAllowed, outsideDelete, segments } from "./regulator.ts";
+import { DISK_SCAN, bareWait, judged, notAllowed, outsideDelete, redirectTargets, segments } from "./regulator.ts";
 import { agentBrief, tryExample, tryOrigin, tryStart, tryState, tryStop, tryoutOf } from "./tryout.ts";
 import { CHANGE, DISCOVERY, SELF_REFUSAL, holdsSelf, type Mode, type Repo, TESTS, changeStarter, changeSummary, discoveryBlock, inspectRepo, readTests, repoSummary, strangers } from "./brownfield.ts";
 import { BASE, BUILTIN, bundleView, catalogText, parseRef, starterKeys, withBundles } from "./bundles.ts";
@@ -41,7 +41,7 @@ import { adaptedPacks, publish, publishPlan, publishPreview, publishedText } fro
 import { addUserSource, flowOrigin, knownSources, readUserConfig, setUserDefault, sourcesText, userConfigFile, userHome, userOffers } from "./userconfig.ts";
 import { SIGNOFFS, type Shown, type SignoffRecord, answerFaults, answerLine, cleanFields, diffStat, isSignoffFile, lastAnswer, osUser, parseAnswer, readSignoffs, recordSignoff, sha256, signoffsAt, splitWords, stands, writeJson } from "./signoff.ts";
 import { addLesson, knowledgeItems, knowledgeVersion, knowledgeView } from "./knowledge.ts";
-import { type Context, type RunRecord, type Where, contextFor, policyChanges, policyFaults, policyOf, renderContext } from "./context.ts";
+import { type Context, type RunRecord, type Where, contextFor, policyChanges, policyFaults, policyOf, renderContext, reviewerPast } from "./context.ts";
 import { type StageState, blockedBy, limiter, milestoneGraph, nextInLine, readyToStart, stageGraph, stagesReady } from "./graph.ts";
 
 /** `needs`: steps of the same milestone that must finish first. `check`: a command that tells whether this step alone is done. */
@@ -1936,9 +1936,10 @@ export default async function (rawPi: any) {
    * A look counts only when the reviewer ended by itself with a verdict the harness can read (#122): its findings, or the
    * line that says there are none. `why` says why it does not count (a stop, a kill, a time limit, no verdict); "" when it does.
    */
-  async function look(m: Milestone, st: StageDef, label: string, pl: Place, extra: string): Promise<{ why: string; text: string; must: string[]; notes: string[] }> {
-    const context = told("reviewer", { milestone: m.id, stage: st.id }); const decided = renderContext(context);   // knowledge only: a reviewer gets no history (#141)
-    const prompt = stagePrompt(st.prompt || "review.md", { id: m.id, goal: m.goal, contract: plan!.contract, gate: m.gate, range: changeRange(m, pl) }, root) + (decided ? `\n\n${decided}` : "") + extra
+  async function look(m: Milestone, st: StageDef, label: string, pl: Place, past?: { title: string; source: string; text: string; ask: string }): Promise<{ why: string; text: string; must: string[]; notes: string[] }> {
+    // Knowledge, and what this stage found before (past): a reviewer gets no history of how the code was built (#141, #152).
+    const fresh = told("reviewer", { milestone: m.id, stage: st.id }), context = past ? reviewerPast(fresh, past.title, past.source, past.text) : fresh; const decided = renderContext(context);
+    const prompt = stagePrompt(st.prompt || "review.md", { id: m.id, goal: m.goal, contract: plan!.contract, gate: m.gate, range: changeRange(m, pl) }, root) + (decided ? `\n\n${decided}` : "") + (past ? `\n\n${past.ask}` : "")
       + `\n\nEnd your answer with the line \`${NO_FINDINGS}\` when you have no MUST-FIX line and no NOTE line. An answer without findings and without that line counts as no review.`;
     const r = await slots.run(() => runPi(prompt, { PI_FACTORY_READONLY: "1" }, `${m.id}/${st.id}`, 15, pl.dir, { role: "reviewer", milestone: m.id, stage: st.id, step: label, skills: st.skills, context }));
     tokensOut += r.tokensOut; sessionBudget(m.id);
@@ -2000,8 +2001,8 @@ export default async function (rawPi: any) {
       // An advisory stage only reports: one look by default (#92). A blocking stage looks until a round finds nothing new.
       const rounds = reviewRounds(st);
       for (let round = 1; round <= rounds && running && !overCap() && (round === 1 || budgetLeft(m)); round++) {
-        const r = await look(m, st, `round ${round}`, pl, round === 1 ? "" :
-          `\n\nThis is review round ${round}. Earlier rounds already found:\n\`\`\`\n${[...open, ...notes].join("\n") || "(nothing)"}\n\`\`\`\nLook for what they missed: other files, other requirements, edge cases. Report ONLY findings that are not in the list above. If you find nothing new, answer with the single line: ${NO_FINDINGS}`);
+        const r = await look(m, st, `round ${round}`, pl, round === 1 ? undefined : { title: "Findings of earlier rounds of this review", source: `this stage · rounds 1-${round - 1}`, text: [...open, ...notes].join("\n") || "(nothing)",
+          ask: `This is review round ${round}. Look for what the earlier rounds missed: other files, other requirements, edge cases. Report ONLY findings that are not in the list above. If you find nothing new, answer with the single line: ${NO_FINDINGS}` });
         report += `--- Review round ${round}\n${r.text.trim() || "(no answer)"}\n\n`;
         if (r.why) { notRun = r.why; break; }
         const must = r.must.filter((l) => !open.includes(l)), nts = r.notes.filter((l) => !notes.includes(l));
@@ -2025,7 +2026,8 @@ export default async function (rawPi: any) {
       rejected = "";
       if (st.kind === "command") { const r = await cmd(); open = r.pass ? [] : [r.text]; report += `--- Check after fix ${cycle}\n${r.text}\n\n`; }
       else {
-        const r = await look(m, st, `check ${cycle}`, pl, `\n\nThis is a check after a fix. These were the findings:\n\`\`\`\n${open.join("\n")}\n\`\`\`\nThe fixer answered:\n\`\`\`\n${tail(fx.text.trim(), 12)}\n\`\`\`\nFor each finding, decide: is it fixed now, or did the fixer show it was not a defect? Then look at what the fix changed for anything it broke. Repeat a MUST-FIX line only if it is still true, add one only for a defect the fix introduced. Do not add NOTE lines. If nothing is open, answer: ${NO_FINDINGS}`);
+        const r = await look(m, st, `check ${cycle}`, pl, { title: "The findings this fix was for, and the fixer's answer", source: `this stage · fix ${cycle}`, text: `${open.join("\n")}\nThe fixer answered:\n${tail(fx.text.trim(), 12)}`,
+          ask: `This is a check after a fix. For each finding, decide: is it fixed now, or did the fixer show it was not a defect? Then look at what the fix changed for anything it broke. Repeat a MUST-FIX line only if it is still true, add one only for a defect the fix introduced. Do not add NOTE lines. If nothing is open, answer: ${NO_FINDINGS}` });
         report += `--- Check after fix ${cycle}\n${r.text.trim() || "(no answer)"}\n\n`;
         if (r.why) { notRun = r.why; return cutOff(cycle + 1); }   // the findings stay open: nobody said they are fixed
         open = r.must;
@@ -3009,7 +3011,8 @@ export default async function (rawPi: any) {
         return { block: true, reason: isDownload(hit) ? `This command may modify ${hit}: ${DOWNLOAD_LOCK}. Read or import it where it is.` : `This command may modify locked files (${hit}). Locked files are approved by the human.` };
       }
       // A worker's shell redirect to a project file outside its step is refused like a write tool would be (R6, bug #52).
-      const offList = WORKER_FILES ? [...cmd.matchAll(REDIRECT_TARGETS)].map((m) => m[1].replace(/^["']|["']$/g, "")).filter((t) => !/[$`]/.test(t)).map(rel).find((t) => !t.startsWith("..") && !isAbsolute(t) && !t.startsWith("scratch/") && !mayWrite(t, WORKER_FILES)) : undefined;
+      // Only real redirects count: a `>` inside quotes, such as the arrow of `node -e "x => x"`, is text (#151).
+      const offList = WORKER_FILES ? redirectTargets(cmd).filter((t) => !/[$`]/.test(t)).map(rel).find((t) => !t.startsWith("..") && !isAbsolute(t) && !t.startsWith("scratch/") && !mayWrite(t, WORKER_FILES)) : undefined;
       if (offList) { log("off-list", { path: offList, tool: "bash" }); return { block: true, reason: `Your step may write only: ${WORKER_FILES!.join(", ")} (and scratch/). ${offList} is not on that list.` }; }
     }
   });
@@ -3029,7 +3032,8 @@ export default async function (rawPi: any) {
   });
 
   // Structured questions: the model asks with options, the human answers with one click in the window.
-  pi.registerTool({
+  // Only the person's own pi offers it: nobody answers an agent the harness started, so it would only hand its decision away (#156).
+  if (!SPAWNED) pi.registerTool({
     name: "ask_human",
     label: "Ask the human",
     description: "Ask the human ONE question with 2 to 4 short answer options. Put your recommended option first and name it in `recommended`. The human can click an option or type another answer. Use this for every interview question and every decision that is the human's to make.",

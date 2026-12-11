@@ -40,7 +40,7 @@
      "gate": "node factory/acceptance/m1-count.test.mjs",
      "status": "red",
      "attempts": 0,
-     "minutes": 0.04306666666666666,
+     "minutes": 0.04185,
      "tokensOut": 6520,
      "turns": 0,
      "blocked": 0,
@@ -69,22 +69,22 @@
    ],
    "events": [
     {
-     "at": "2026-12-11T19:16:50.666Z",
+     "at": "2026-12-11T20:14:11.666Z",
      "event": "approved",
      "text": ""
     },
     {
-     "at": "2026-12-11T19:16:50.698Z",
+     "at": "2026-12-11T20:14:11.690Z",
      "event": "run",
      "text": ""
     },
     {
-     "at": "2026-12-11T19:16:50.842Z",
+     "at": "2026-12-11T20:14:11.725Z",
      "event": "git",
      "text": ""
     },
     {
-     "at": "2026-12-11T19:16:50.878Z",
+     "at": "2026-12-11T20:14:11.751Z",
      "event": "gate",
      "milestone": "M1",
      "pass": false,
@@ -92,20 +92,20 @@
      "text": ""
     },
     {
-     "at": "2026-12-11T19:16:50.900Z",
+     "at": "2026-12-11T20:14:11.762Z",
      "event": "fanout",
      "milestone": "M1",
      "text": ""
     },
     {
-     "at": "2026-12-11T19:16:51.849Z",
+     "at": "2026-12-11T20:14:12.434Z",
      "event": "budget",
      "milestone": "M1",
      "by": "sessions",
      "text": ""
     },
     {
-     "at": "2026-12-11T19:16:51.850Z",
+     "at": "2026-12-11T20:14:12.436Z",
      "event": "worker",
      "milestone": "M1",
      "step": "words",
@@ -113,7 +113,7 @@
      "text": "DONE: wrote src/words.mjs"
     },
     {
-     "at": "2026-12-11T19:16:52.084Z",
+     "at": "2026-12-11T20:14:12.465Z",
      "event": "worker",
      "milestone": "M1",
      "step": "lines",
@@ -121,7 +121,7 @@
      "text": "DONE: wrote src/lines.mjs"
     },
     {
-     "at": "2026-12-11T19:16:52.126Z",
+     "at": "2026-12-11T20:14:12.491Z",
      "event": "gate",
      "milestone": "M1",
      "pass": false,
@@ -129,19 +129,19 @@
      "text": ""
     },
     {
-     "at": "2026-12-11T19:16:52.128Z",
+     "at": "2026-12-11T20:14:12.492Z",
      "event": "blame",
      "milestone": "M1",
      "text": ""
     },
     {
-     "at": "2026-12-11T19:16:52.130Z",
+     "at": "2026-12-11T20:14:12.493Z",
      "event": "rework",
      "milestone": "M1",
      "text": ""
     },
     {
-     "at": "2026-12-11T19:16:53.024Z",
+     "at": "2026-12-11T20:14:13.168Z",
      "event": "worker",
      "milestone": "M1",
      "step": "words",
@@ -149,7 +149,7 @@
      "text": "DONE: the text is trimmed before it is split"
     },
     {
-     "at": "2026-12-11T19:16:53.058Z",
+     "at": "2026-12-11T20:14:13.197Z",
      "event": "gate",
      "milestone": "M1",
      "pass": false,
@@ -157,26 +157,26 @@
      "text": ""
     },
     {
-     "at": "2026-12-11T19:16:53.060Z",
+     "at": "2026-12-11T20:14:13.198Z",
      "event": "blame",
      "milestone": "M1",
      "text": ""
     },
     {
-     "at": "2026-12-11T19:16:53.061Z",
+     "at": "2026-12-11T20:14:13.199Z",
      "event": "rework",
      "milestone": "M1",
      "text": ""
     },
     {
-     "at": "2026-12-11T19:16:53.756Z",
+     "at": "2026-12-11T20:14:13.861Z",
      "event": "budget",
      "milestone": "M1",
      "by": "sessions",
      "text": ""
     },
     {
-     "at": "2026-12-11T19:16:53.758Z",
+     "at": "2026-12-11T20:14:13.863Z",
      "event": "worker",
      "milestone": "M1",
      "step": "words",
@@ -184,7 +184,7 @@
      "text": "DONE: the text is trimmed before it is split"
     },
     {
-     "at": "2026-12-11T19:16:53.809Z",
+     "at": "2026-12-11T20:14:13.887Z",
      "event": "gate",
      "milestone": "M1",
      "pass": false,
@@ -192,23 +192,23 @@
      "text": ""
     },
     {
-     "at": "2026-12-11T19:16:53.812Z",
+     "at": "2026-12-11T20:14:13.888Z",
      "event": "blame",
      "milestone": "M1",
      "text": ""
     },
     {
-     "at": "2026-12-11T19:16:53.814Z",
+     "at": "2026-12-11T20:14:13.889Z",
      "event": "stop",
      "text": "M1 used its budget of 3000 output tokens 2 times (its workers, reviewers and fixers together) and its gate is still red, so it needs the human"
     },
     {
-     "at": "2026-12-11T19:16:53.819Z",
+     "at": "2026-12-11T20:14:13.892Z",
      "event": "notice",
      "text": "factory: M1 used its budget of 3000 output tokens 2 times (its workers, reviewers and fixers together) and its gate is still red, so it needs the human"
     }
    ],
-   "at": "2026-12-11T19:16:53.821Z",
+   "at": "2026-12-11T20:14:13.893Z",
    "hasPlan": true,
    "planning": null,
    "tcStamp": null,
@@ -263,7 +263,7 @@
        "gate": {
         "status": "fail",
         "note": "3 of 5 pass",
-        "at": "2026-12-11T19:16:53.809Z"
+        "at": "2026-12-11T20:14:13.887Z"
        },
        "build": {
         "status": "fail",
@@ -286,7 +286,7 @@
       "tokensOut": 6520,
       "tokensIn": 440,
       "cost": 0.04,
-      "ms": 2582,
+      "ms": 2509,
       "budget": 3000,
       "gateOut": "PASS src/words.mjs: R1 two words\nFAIL src/words.mjs: R1 two spaces count once\nFAIL src/words.mjs: R1 an empty text has no word\nPASS src/lines.mjs: R2 two lines\nPASS src/lines.mjs: R2 an empty text has no line",
       "earlier": null
@@ -351,7 +351,7 @@
     "light": false,
     "sessions": [
      {
-      "id": "f123dcb1-2961-4c66-a9f0-0863780dd79c",
+      "id": "213d3cdd-89f4-4f88-a2ae-4fdff064dd1b",
       "run": 1,
       "label": "M1/words",
       "role": "worker",
@@ -360,7 +360,7 @@
       "step": "words",
       "rework": 0,
       "model": "example/coder-small",
-      "started": 1797016610931,
+      "started": 1797020051778,
       "parent": "main-session",
       "allowed": {
        "skills": [],
@@ -378,16 +378,16 @@
        "src/words.mjs"
       ],
       "lines": [
-       "19:16:50  write src/words.mjs",
-       "19:16:50  says: DONE: wrote src/words.mjs"
+       "20:14:11  write src/words.mjs",
+       "20:14:11  says: DONE: wrote src/words.mjs"
       ],
       "now": "finished",
       "cwd": ".worktrees/m1-words",
-      "ended": 1797016611575,
-      "logFile": "factory/.sessions/2026-01-01_f123dcb1-2961-4c66-a9f0-0863780dd79c.jsonl",
+      "ended": 1797020052404,
+      "logFile": "factory/.sessions/2026-01-01_213d3cdd-89f4-4f88-a2ae-4fdff064dd1b.jsonl",
       "summary": "DONE: wrote src/words.mjs",
       "verdict": "done",
-      "commit": "d521eab",
+      "commit": "8884a32",
       "offPlan": [],
       "changed": [
        "src/words.mjs"
@@ -396,7 +396,7 @@
       "knewSent": true
      },
      {
-      "id": "b53c699c-8509-4ba5-a5a6-757ee5e36275",
+      "id": "47f106d7-c7a8-4536-929d-7421dd118666",
       "run": 1,
       "label": "M1/lines",
       "role": "worker",
@@ -405,7 +405,7 @@
       "step": "lines",
       "rework": 0,
       "model": "example/coder-small",
-      "started": 1797016610934,
+      "started": 1797020051780,
       "parent": "main-session",
       "allowed": {
        "skills": [],
@@ -423,16 +423,16 @@
        "src/lines.mjs"
       ],
       "lines": [
-       "19:16:50  write src/lines.mjs",
-       "19:16:50  says: DONE: wrote src/lines.mjs"
+       "20:14:11  write src/lines.mjs",
+       "20:14:11  says: DONE: wrote src/lines.mjs"
       ],
       "now": "finished",
       "cwd": ".worktrees/m1-lines",
-      "ended": 1797016611579,
-      "logFile": "factory/.sessions/2026-01-01_b53c699c-8509-4ba5-a5a6-757ee5e36275.jsonl",
+      "ended": 1797020052407,
+      "logFile": "factory/.sessions/2026-01-01_47f106d7-c7a8-4536-929d-7421dd118666.jsonl",
       "summary": "DONE: wrote src/lines.mjs",
       "verdict": "done",
-      "commit": "ed44867",
+      "commit": "1e8fd70",
       "offPlan": [],
       "changed": [
        "src/lines.mjs"
@@ -441,7 +441,7 @@
       "knewSent": true
      },
      {
-      "id": "e6a3362c-21d1-4a88-b399-7681ce4516c7",
+      "id": "715b0207-f5c5-4dd0-b466-74f137573b99",
       "run": 1,
       "label": "M1/words",
       "role": "worker",
@@ -450,7 +450,7 @@
       "step": "words",
       "rework": 1,
       "model": "example/coder-small",
-      "started": 1797016612157,
+      "started": 1797020052511,
       "parent": "main-session",
       "allowed": {
        "skills": [],
@@ -468,26 +468,26 @@
        "src/words.mjs"
       ],
       "lines": [
-       "19:16:52  write src/words.mjs",
-       "19:16:52  says: DONE: the text is trimmed before it is split"
+       "20:14:12  write src/words.mjs",
+       "20:14:12  says: DONE: the text is trimmed before it is split"
       ],
       "now": "finished",
       "cwd": ".worktrees/m1-words-r1",
-      "ended": 1797016612805,
-      "logFile": "factory/.sessions/2026-01-01_e6a3362c-21d1-4a88-b399-7681ce4516c7.jsonl",
+      "ended": 1797020053136,
+      "logFile": "factory/.sessions/2026-01-01_715b0207-f5c5-4dd0-b466-74f137573b99.jsonl",
       "summary": "DONE: the text is trimmed before it is split",
       "verdict": "done",
-      "commit": "f9daf0a",
+      "commit": "1f1358c",
       "offPlan": [],
       "changed": [
        "src/words.mjs"
       ],
       "attempt": 2,
-      "knew": "Attempt 1 (Run 1): it reported done, then the gate was red.",
+      "knew": "Attempt 1 at this step, in Run 1: it reported done, then the gate was red.",
       "knewSent": true
      },
      {
-      "id": "cafe251c-8a46-45ed-bb96-06c14706ef42",
+      "id": "0b54b83e-488c-41c4-98da-a639edc9f007",
       "run": 1,
       "label": "M1/words",
       "role": "worker",
@@ -496,7 +496,7 @@
       "step": "words",
       "rework": 2,
       "model": "example/coder-small",
-      "started": 1797016613085,
+      "started": 1797020053215,
       "parent": "main-session",
       "allowed": {
        "skills": [],
@@ -514,20 +514,20 @@
        "src/words.mjs"
       ],
       "lines": [
-       "19:16:53  write src/words.mjs",
-       "19:16:53  says: DONE: the text is trimmed before it is split"
+       "20:14:13  write src/words.mjs",
+       "20:14:13  says: DONE: the text is trimmed before it is split"
       ],
       "now": "finished",
       "cwd": ".worktrees/m1-words-r2",
-      "ended": 1797016613730,
-      "logFile": "factory/.sessions/2026-01-01_cafe251c-8a46-45ed-bb96-06c14706ef42.jsonl",
+      "ended": 1797020053846,
+      "logFile": "factory/.sessions/2026-01-01_0b54b83e-488c-41c4-98da-a639edc9f007.jsonl",
       "summary": "DONE: the text is trimmed before it is split",
       "verdict": "done",
       "commit": "",
       "offPlan": [],
       "changed": [],
       "attempt": 3,
-      "knew": "Attempt 2 (Run 1): it reported done, then the gate was red.",
+      "knew": "Attempt 2 at this step, in Run 1: it reported done, then the gate was red.",
       "knewSent": true
      }
     ],
@@ -537,7 +537,7 @@
      "cap": 300000,
      "planCap": 300000,
      "capUsed": 6520,
-     "ms": 2582,
+     "ms": 2509,
      "sessions": 4,
      "earlier": null
     },
@@ -552,7 +552,7 @@
    "notice": {
     "text": "factory: M1 used its budget of 3000 output tokens 2 times (its workers, reviewers and fixers together) and its gate is still red, so it needs the human",
     "level": "warning",
-    "at": "2026-12-11T19:16:53.819Z",
+    "at": "2026-12-11T20:14:13.892Z",
     "n": 1
    },
    "flowView": {
@@ -805,7 +805,7 @@
    ],
    "agents": [
     {
-     "id": "f123dcb1-2961-4c66-a9f0-0863780dd79c",
+     "id": "213d3cdd-89f4-4f88-a2ae-4fdff064dd1b",
      "run": 1,
      "label": "M1/words",
      "role": "worker",
@@ -814,7 +814,7 @@
      "step": "words",
      "rework": 0,
      "model": "example/coder-small",
-     "started": 1797016610931,
+     "started": 1797020051778,
      "parent": "main-session",
      "allowed": {
       "skills": [],
@@ -832,8 +832,8 @@
       "src/words.mjs"
      ],
      "lines": [
-      "19:16:50  write src/words.mjs",
-      "19:16:50  says: DONE: wrote src/words.mjs"
+      "20:14:11  write src/words.mjs",
+      "20:14:11  says: DONE: wrote src/words.mjs"
      ],
      "now": "finished",
      "context": {
@@ -847,12 +847,12 @@
       "knowledge": ""
      },
      "cwd": ".worktrees/m1-words",
-     "ended": 1797016611575,
-     "logFile": "factory/.sessions/2026-01-01_f123dcb1-2961-4c66-a9f0-0863780dd79c.jsonl",
+     "ended": 1797020052404,
+     "logFile": "factory/.sessions/2026-01-01_213d3cdd-89f4-4f88-a2ae-4fdff064dd1b.jsonl",
      "summary": "DONE: wrote src/words.mjs",
      "report": "DONE: wrote src/words.mjs",
      "verdict": "done",
-     "commit": "d521eab",
+     "commit": "8884a32",
      "offPlan": [],
      "changed": [
       "src/words.mjs"
@@ -860,7 +860,7 @@
      "seconds": 1
     },
     {
-     "id": "b53c699c-8509-4ba5-a5a6-757ee5e36275",
+     "id": "47f106d7-c7a8-4536-929d-7421dd118666",
      "run": 1,
      "label": "M1/lines",
      "role": "worker",
@@ -869,7 +869,7 @@
      "step": "lines",
      "rework": 0,
      "model": "example/coder-small",
-     "started": 1797016610934,
+     "started": 1797020051780,
      "parent": "main-session",
      "allowed": {
       "skills": [],
@@ -887,8 +887,8 @@
       "src/lines.mjs"
      ],
      "lines": [
-      "19:16:50  write src/lines.mjs",
-      "19:16:50  says: DONE: wrote src/lines.mjs"
+      "20:14:11  write src/lines.mjs",
+      "20:14:11  says: DONE: wrote src/lines.mjs"
      ],
      "now": "finished",
      "context": {
@@ -902,12 +902,12 @@
       "knowledge": ""
      },
      "cwd": ".worktrees/m1-lines",
-     "ended": 1797016611579,
-     "logFile": "factory/.sessions/2026-01-01_b53c699c-8509-4ba5-a5a6-757ee5e36275.jsonl",
+     "ended": 1797020052407,
+     "logFile": "factory/.sessions/2026-01-01_47f106d7-c7a8-4536-929d-7421dd118666.jsonl",
      "summary": "DONE: wrote src/lines.mjs",
      "report": "DONE: wrote src/lines.mjs",
      "verdict": "done",
-     "commit": "ed44867",
+     "commit": "1e8fd70",
      "offPlan": [],
      "changed": [
       "src/lines.mjs"
@@ -915,7 +915,7 @@
      "seconds": 1
     },
     {
-     "id": "e6a3362c-21d1-4a88-b399-7681ce4516c7",
+     "id": "715b0207-f5c5-4dd0-b466-74f137573b99",
      "run": 1,
      "label": "M1/words",
      "role": "worker",
@@ -924,7 +924,7 @@
      "step": "words",
      "rework": 1,
      "model": "example/coder-small",
-     "started": 1797016612157,
+     "started": 1797020052511,
      "parent": "main-session",
      "allowed": {
       "skills": [],
@@ -942,8 +942,8 @@
       "src/words.mjs"
      ],
      "lines": [
-      "19:16:52  write src/words.mjs",
-      "19:16:52  says: DONE: the text is trimmed before it is split"
+      "20:14:12  write src/words.mjs",
+      "20:14:12  says: DONE: the text is trimmed before it is split"
      ],
      "now": "finished",
      "context": {
@@ -955,21 +955,21 @@
         "id": "attempts",
         "title": "Earlier attempts at this step",
         "source": "run record · this approval · this step",
-        "text": "Attempt 1 (Run 1): it reported done, then the gate was red.\nEvidence against this step:\nthe gate output names your files:\nFAIL src/words.mjs: R1 two spaces count once\nFAIL src/words.mjs: R1 an empty text has no word\nIt said: DONE: wrote src/words.mjs"
+        "text": "Attempt 1 at this step, in Run 1: it reported done, then the gate was red.\nEvidence against this step:\nthe gate output names your files:\nFAIL src/words.mjs: R1 two spaces count once\nFAIL src/words.mjs: R1 an empty text has no word\nIt said: DONE: wrote src/words.mjs"
        }
       ],
       "left": [],
-      "gist": "Attempt 1 (Run 1): it reported done, then the gate was red.",
+      "gist": "Attempt 1 at this step, in Run 1: it reported done, then the gate was red.",
       "sent": true,
       "knowledge": ""
      },
      "cwd": ".worktrees/m1-words-r1",
-     "ended": 1797016612805,
-     "logFile": "factory/.sessions/2026-01-01_e6a3362c-21d1-4a88-b399-7681ce4516c7.jsonl",
+     "ended": 1797020053136,
+     "logFile": "factory/.sessions/2026-01-01_715b0207-f5c5-4dd0-b466-74f137573b99.jsonl",
      "summary": "DONE: the text is trimmed before it is split",
      "report": "DONE: the text is trimmed before it is split",
      "verdict": "done",
-     "commit": "f9daf0a",
+     "commit": "1f1358c",
      "offPlan": [],
      "changed": [
       "src/words.mjs"
@@ -977,7 +977,7 @@
      "seconds": 1
     },
     {
-     "id": "cafe251c-8a46-45ed-bb96-06c14706ef42",
+     "id": "0b54b83e-488c-41c4-98da-a639edc9f007",
      "run": 1,
      "label": "M1/words",
      "role": "worker",
@@ -986,7 +986,7 @@
      "step": "words",
      "rework": 2,
      "model": "example/coder-small",
-     "started": 1797016613085,
+     "started": 1797020053215,
      "parent": "main-session",
      "allowed": {
       "skills": [],
@@ -1004,8 +1004,8 @@
       "src/words.mjs"
      ],
      "lines": [
-      "19:16:53  write src/words.mjs",
-      "19:16:53  says: DONE: the text is trimmed before it is split"
+      "20:14:13  write src/words.mjs",
+      "20:14:13  says: DONE: the text is trimmed before it is split"
      ],
      "now": "finished",
      "context": {
@@ -1017,17 +1017,17 @@
         "id": "attempts",
         "title": "Earlier attempts at this step",
         "source": "run record · this approval · this step",
-        "text": "Attempt 1 (Run 1): it reported done, then the gate was red.\nEvidence against this step:\nthe gate output names your files:\nFAIL src/words.mjs: R1 two spaces count once\nFAIL src/words.mjs: R1 an empty text has no word\nIt said: DONE: wrote src/words.mjs\nAttempt 2 (Run 1): it reported done, then the gate was red.\nEvidence against this step:\nthe gate output names your files:\nFAIL src/words.mjs: R1 two spaces count once\nFAIL src/words.mjs: R1 an empty text has no word\nIt said: DONE: the text is trimmed before it is split"
+        "text": "Attempt 1 at this step, in Run 1: it reported done, then the gate was red.\nEvidence against this step:\nthe gate output names your files:\nFAIL src/words.mjs: R1 two spaces count once\nFAIL src/words.mjs: R1 an empty text has no word\nIt said: DONE: wrote src/words.mjs\nAttempt 2 at this step, in Run 1: it reported done, then the gate was red.\nEvidence against this step:\nthe gate output names your files:\nFAIL src/words.mjs: R1 two spaces count once\nFAIL src/words.mjs: R1 an empty text has no word\nIt said: DONE: the text is trimmed before it is split"
        }
       ],
       "left": [],
-      "gist": "Attempt 2 (Run 1): it reported done, then the gate was red.",
+      "gist": "Attempt 2 at this step, in Run 1: it reported done, then the gate was red.",
       "sent": true,
       "knowledge": ""
      },
      "cwd": ".worktrees/m1-words-r2",
-     "ended": 1797016613730,
-     "logFile": "factory/.sessions/2026-01-01_cafe251c-8a46-45ed-bb96-06c14706ef42.jsonl",
+     "ended": 1797020053846,
+     "logFile": "factory/.sessions/2026-01-01_0b54b83e-488c-41c4-98da-a639edc9f007.jsonl",
      "summary": "DONE: the text is trimmed before it is split",
      "report": "DONE: the text is trimmed before it is split",
      "verdict": "done",
@@ -1062,7 +1062,7 @@
    },
    "sessions": [
     {
-     "at": "2026-12-11T19:16:50.657Z",
+     "at": "2026-12-11T20:14:11.659Z",
      "id": "main-session",
      "file": "~/code/wordcount/.main-session.jsonl",
      "reason": "window",
@@ -1238,7 +1238,7 @@
     {
      "role": "tool",
      "text": "factory: M1 used its budget of 3000 output tokens 2 times (its workers, reviewers and fixers together) and its gate is still red, so it needs the human",
-     "at": "2026-12-11T19:16:53.819Z"
+     "at": "2026-12-11T20:14:13.892Z"
     }
    ],
    "working": false,
@@ -1515,7 +1515,7 @@
  {
   "evidence": {
    "key": "M1/gate",
-   "text": "$ node factory/acceptance/m1-count.test.mjs\nPASS src/words.mjs: R1 two words\nFAIL src/words.mjs: R1 two spaces count once\nFAIL src/words.mjs: R1 an empty text has no word\nPASS src/lines.mjs: R2 two lines\nPASS src/lines.mjs: R2 an empty text has no line\n\nfailed · last checked 19:16:53 UTC"
+   "text": "$ node factory/acceptance/m1-count.test.mjs\nPASS src/words.mjs: R1 two words\nFAIL src/words.mjs: R1 two spaces count once\nFAIL src/words.mjs: R1 an empty text has no word\nPASS src/lines.mjs: R2 two lines\nPASS src/lines.mjs: R2 an empty text has no line\n\nfailed · last checked 20:14:13 UTC"
   }
  },
  {

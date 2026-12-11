@@ -1,16 +1,16 @@
-{"at":"2026-12-11T19:16:53.868Z","event":"approved","files":6,"documents":6,"pinned":{},"bundles":[],"knowledge":"","revision":1}
-{"at":"2026-12-11T19:16:53.915Z","event":"run"}
-{"at":"2026-12-11T19:16:54.082Z","event":"git","on":true,"branch":"factory/wordcount","base":"master","commit":"3b6481c"}
-{"at":"2026-12-11T19:16:54.120Z","event":"gate","milestone":"M1","pass":false,"ms":36,"by":"harness-scan","out":"FAIL src/words.mjs loads: Cannot find module './src/words.mjs' imported from ./factory/acceptance/m1-count.test.mjs\nFAIL src/lines.mjs loads: Cannot find module './src/lines.mjs' imported from ./factory/acceptance/m1-count.test.mjs"}
-{"at":"2026-12-11T19:16:54.138Z","event":"fanout","milestone":"M1","steps":2,"waves":[["words","lines"]],"derived":[]}
-{"at":"2026-12-11T19:16:55.058Z","event":"worker","milestone":"M1","step":"words","verdict":"done","rework":false,"code":0,"turns":2,"tokensOut":1505,"ms":645,"session":"b833b1f8-008e-4bb2-aeae-96644d9c4a46","summary":"DONE: wrote src/words.mjs"}
-{"at":"2026-12-11T19:16:55.303Z","event":"worker","milestone":"M1","step":"lines","verdict":"done","rework":false,"code":0,"turns":2,"tokensOut":1405,"ms":644,"session":"4553aa76-3f00-47e0-a4a1-87d3c8ad8632","summary":"DONE: wrote src/lines.mjs"}
-{"at":"2026-12-11T19:16:55.348Z","event":"gate","milestone":"M1","pass":true,"ms":42,"by":"harness-scan","out":"PASS src/words.mjs: R1 two words\nPASS src/words.mjs: R1 two spaces count once\nPASS src/words.mjs: R1 an empty text has no word\nPASS src/lines.mjs: R2 two lines\nPASS src/lines.mjs: R2 an empty text has no line"}
-{"at":"2026-12-11T19:16:56.270Z","event":"stage","milestone":"M1","stage":"review","title":"Review","pass":true,"mustFix":0,"found":0,"notes":0,"attempt":1,"blocking":true}
-{"at":"2026-12-11T19:16:56.387Z","event":"delivered","milestone":"M1","commit":"45e161d","branch":"factory/wordcount"}
-{"at":"2026-12-11T19:16:56.445Z","event":"gate","milestone":"M2","pass":false,"ms":55,"by":"harness-scan","out":"FAIL src/top.mjs loads: Cannot find module './src/top.mjs' imported from ./factory/acceptance/m2-top.test.mjs"}
-{"at":"2026-12-11T19:16:56.465Z","event":"fanout","milestone":"M2","steps":1,"waves":[["top"]],"derived":[]}
-{"at":"2026-12-11T19:16:57.384Z","event":"worker","milestone":"M2","step":"top","verdict":"done","rework":false,"code":0,"turns":2,"tokensOut":2305,"ms":638,"session":"b740e169-9eea-4aff-a418-1dc25fbcd9a5","summary":"DONE: wrote src/top.mjs"}
-{"at":"2026-12-11T19:16:57.386Z","event":"cap","tokensOut":6215,"cap":6000}
-{"at":"2026-12-11T19:16:57.388Z","event":"stop","reason":"the run reached its cap of 6000 output tokens, so it needs the human","kind":"token cap","turns":0,"tokensIn":0,"tokensOut":6215}
-{"at":"2026-12-11T19:16:57.392Z","event":"notice","level":"warning","summary":"factory: the run reached its cap of 6000 output tokens, so it needs the human"}
+{"at":"2026-12-11T20:14:13.917Z","event":"approved","files":6,"documents":6,"pinned":{},"bundles":[],"knowledge":"","revision":1}
+{"at":"2026-12-11T20:14:13.940Z","event":"run"}
+{"at":"2026-12-11T20:14:13.974Z","event":"git","on":true,"branch":"factory/wordcount","base":"master","commit":"6c51545"}
+{"at":"2026-12-11T20:14:14.000Z","event":"gate","milestone":"M1","pass":false,"ms":25,"by":"harness-scan","out":"FAIL src/words.mjs loads: Cannot find module './src/words.mjs' imported from ./factory/acceptance/m1-count.test.mjs\nFAIL src/lines.mjs loads: Cannot find module './src/lines.mjs' imported from ./factory/acceptance/m1-count.test.mjs"}
+{"at":"2026-12-11T20:14:14.011Z","event":"fanout","milestone":"M1","steps":2,"waves":[["words","lines"]],"derived":[]}
+{"at":"2026-12-11T20:14:14.689Z","event":"worker","milestone":"M1","step":"words","verdict":"done","rework":false,"code":0,"turns":2,"tokensOut":1505,"ms":629,"session":"038e4e56-ea10-4bc9-afc0-79a817227ec8","summary":"DONE: wrote src/words.mjs"}
+{"at":"2026-12-11T20:14:14.720Z","event":"worker","milestone":"M1","step":"lines","verdict":"done","rework":false,"code":0,"turns":2,"tokensOut":1405,"ms":630,"session":"5737f4ef-9610-4670-ba19-58e29776c23d","summary":"DONE: wrote src/lines.mjs"}
+{"at":"2026-12-11T20:14:14.747Z","event":"gate","milestone":"M1","pass":true,"ms":26,"by":"harness-scan","out":"PASS src/words.mjs: R1 two words\nPASS src/words.mjs: R1 two spaces count once\nPASS src/words.mjs: R1 an empty text has no word\nPASS src/lines.mjs: R2 two lines\nPASS src/lines.mjs: R2 an empty text has no line"}
+{"at":"2026-12-11T20:14:15.613Z","event":"stage","milestone":"M1","stage":"review","title":"Review","pass":true,"mustFix":0,"found":0,"notes":0,"attempt":1,"blocking":true}
+{"at":"2026-12-11T20:14:15.628Z","event":"delivered","milestone":"M1","commit":"ea77b6e","branch":"factory/wordcount"}
+{"at":"2026-12-11T20:14:15.656Z","event":"gate","milestone":"M2","pass":false,"ms":25,"by":"harness-scan","out":"FAIL src/top.mjs loads: Cannot find module './src/top.mjs' imported from ./factory/acceptance/m2-top.test.mjs"}
+{"at":"2026-12-11T20:14:15.666Z","event":"fanout","milestone":"M2","steps":1,"waves":[["top"]],"derived":[]}
+{"at":"2026-12-11T20:14:16.344Z","event":"worker","milestone":"M2","step":"top","verdict":"done","rework":false,"code":0,"turns":2,"tokensOut":2305,"ms":629,"session":"9058fde0-fe34-4892-aeeb-1505227513d1","summary":"DONE: wrote src/top.mjs"}
+{"at":"2026-12-11T20:14:16.346Z","event":"cap","tokensOut":6215,"cap":6000}
+{"at":"2026-12-11T20:14:16.347Z","event":"stop","reason":"the run reached its cap of 6000 output tokens, so it needs the human","kind":"token cap","turns":0,"tokensIn":0,"tokensOut":6215}
+{"at":"2026-12-11T20:14:16.350Z","event":"notice","level":"warning","summary":"factory: the run reached its cap of 6000 output tokens, so it needs the human"}

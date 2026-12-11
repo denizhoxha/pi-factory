@@ -42,11 +42,14 @@ export const NO_FINDINGS = "VERDICT: no findings";
  * What a reviewer's answer says (#122). It holds a verdict only when it lists findings (MUST-FIX: or NOTE: lines) or has the
  * line that says there are none (`VERDICT: no findings`; the earlier forms `OK` and `NONE`, alone on a line, still count).
  * An answer without either (nothing printed, a cut-off answer, an error text) is no verdict: that review did not run.
+ * A finding line that says there is nothing ("MUST-FIX: none found.", "NOTE: n/a") is not a finding: it says there are none
+ * (bug #150, seen in a real run, where it sent a fixer to fix nothing).
  */
 export function reviewVerdict(text: string): { must: string[]; notes: string[]; verdict: boolean } {
   const lines = text.split("\n").map((l) => l.trim());
-  const must = lines.filter((l) => /^MUST-FIX:/.test(l)), notes = lines.filter((l) => /^NOTE:/.test(l));
-  return { must, notes, verdict: must.length + notes.length > 0 || lines.some((l) => /^(VERDICT:\s*no findings|OK|NONE)\.?$/i.test(l.replace(/[*`]/g, "").trim())) };
+  const empty = (l: string) => /^(?:MUST-FIX|NOTE):\s*(?:none|nothing|n\/a|no (?:findings?|issues?|problems?|must-fix(?:es)?|notes?))(?:\s+(?:found|to (?:fix|add|report)))?\s*(?:[.,;:!—–-]|$)/i.test(l.replace(/[*_`]/g, ""));
+  const must = lines.filter((l) => /^MUST-FIX:/.test(l) && !empty(l)), notes = lines.filter((l) => /^NOTE:/.test(l) && !empty(l));
+  return { must, notes, verdict: must.length + notes.length > 0 || lines.some((l) => empty(l) || /^(VERDICT:\s*no findings|OK|NONE)\.?$/i.test(l.replace(/[*`]/g, "").trim())) };
 }
 /** The checker's answer (#122): it has a verdict when it names a problem or says OK. */
 export const checkerVerdict = (text: string): { problems: number; verdict: boolean } => {

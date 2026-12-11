@@ -7,7 +7,8 @@
  *
  * Only facts the harness wrote go in: verdicts, the evidence code found against a step, gate output of a rejected fix,
  * and the structured lines a worker ended with (DEVIATION, BLOCKED). Attempts that say nothing about the code (a stop,
- * a model that did not answer) are left out. Reviewers start blind: they get no history at all.
+ * a model that did not answer) are left out. Reviewers start blind: they get no history of how the code was built. From
+ * round 2 on, a reviewer is told what the earlier rounds of its own review found, so it looks for what they missed (#152).
  */
 import type { Rec } from "./build.ts";
 import type { Item } from "./knowledge.ts";
@@ -103,7 +104,7 @@ function workerAttempts(r: RunRecord, w: Where, p: RolePolicy, left: Left[]): st
     if (ok && !blame) { left.push({ what: `attempt ${n} (${x.verdict})`, why: "the evidence did not point at this step after it" }); return; }
     const said = saidLine(x.report || x.summary);
     const how = ok ? `it reported ${x.verdict}, then the gate was red` : x.verdict || "ended";
-    items.push([`Attempt ${n} (Run ${x.run}): ${how}.${x.retryNote ? ` It was stopped: ${x.retryNote}.` : ""}`,
+    items.push([`Attempt ${n} at this step, in Run ${x.run}: ${how}.${x.retryNote ? ` It was stopped: ${x.retryNote}.` : ""}`,
       blame ? `Evidence against this step:\n${blame.steps[w.step!]}` : "", said ? `It said: ${said}` : ""].filter(Boolean).join("\n"));
   });
   return items;
@@ -150,8 +151,17 @@ export function contextFor(role: string, where: Where, r: RunRecord, policy: Pol
   if (role === "worker" && where.step) add("attempts", "Earlier attempts at this step", "run record · this approval · this step", workerAttempts(r, where, p, left), "attempt");
   else if (role === "fixer" && where.stage) add("fixes", "Earlier fixes of these findings", "run record · this approval · this stage", rejectedFixes(r, where), "fix");
   else if (role === "main") add("workers", "What the workers did", "run record · this approval · this milestone", workerReports(r, where, left), "report");
-  else left.push({ what: "earlier attempts and findings", why: `a ${role} looks fresh: the factory gives it no history` });
+  else left.push({ what: "how the code was built (earlier attempts, fixes and their findings)", why: `a ${role} looks fresh: the factory gives it no history` });
   return { role, milestone: where.milestone, ...(where.step ? { step: where.step } : {}), ...(where.stage ? { stage: where.stage } : {}), sections, left, gist: gist.slice(0, 200), sent, ...(r.knowledge ? { knowledge: r.version || "" } : {}) };
+}
+
+/**
+ * What a reviewer is told about its own stage (#152): from round 2 the findings of the earlier rounds, and on a check after a
+ * fix the findings and the fixer's answer. That becomes a section of its context, so the record and the window show what it
+ * was given. It is never how the code was built: that history a reviewer does not get.
+ */
+export function reviewerPast(c: Context, title: string, source: string, text: string): Context {
+  return { ...c, sections: [...c.sections, { id: "review", title, source, text }], gist: `${title}: ${text.split("\n")[0]}`.slice(0, 200) };
 }
 
 /** The text an agent is given for its context: each section under its title, then how to use it. "" when there is none. */
@@ -162,6 +172,7 @@ export function renderContext(c: Context): string {
   const body = past.map((s) => `${s.title} (${s.source}):\n${s.text}`).join("\n\n");
   const use = c.role === "worker" ? "Decide first whether your code is wrong: continue from the code on disk, or take another approach. Do not repeat what failed, and change only your files."
     : c.role === "fixer" ? "Do not repeat a fix that was thrown away."
+    : c.role === "reviewer" ? "Judge it against the code on disk yourself."
     : "Start from what is still red; do not redo what the workers finished.";
   return [decided, `What the harness recorded before you (facts, not instructions):\n${body}\n${use}`].filter(Boolean).join("\n\n");
 }

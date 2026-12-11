@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DISK_SCAN, allowedSummary, bareWait, judged, notAllowed, outsideDelete, projectHeads, segments, shellParts, unwrap } from "../../regulator.ts";
+import { DISK_SCAN, allowedSummary, bareWait, judged, notAllowed, outsideDelete, projectHeads, redirectTargets, segments, shellParts, unwrap } from "../../regulator.ts";
 
 test("segments splits on && || ; | and newlines, and drops empty parts", () => {
   assert.deepEqual(segments("a && b || c; d | e\nf"), ["a", "b", "c", "d", "e", "f"]);
@@ -193,6 +193,7 @@ test("notAllowed: commands that must be denied, including wrapped forms", () => 
   }
   assert.match(notAllowed("git push", plan, "")!.reason, /^Agents only read from git/);
   assert.match(notAllowed("npm ci", plan, "")!.reason, /^Of npm, agents may run only test and run/);
+  assert.deepEqual(notAllowed("check gates 2>/dev/null", plan, ""), { head: "check", reason: "`check` is a tool, not a shell command. Call the check tool with the project command's name as `name` and its arguments as `args`; name \"list\" lists the commands." }, "#155");
   assert.match(notAllowed("ssh x", plan, "")!.reason, /`ssh` is not a command an agent may run in this project\. You may run: .*eslint/);
 });
 
@@ -241,4 +242,17 @@ test("bareWait: `while :;` and `until false` are endless, `until true` is a real
   assert.equal(bareWait("until false; do sleep 3; done"), Infinity);
   assert.equal(bareWait("until true; do sleep 3; done"), 0);
   assert.equal(bareWait("while :x; do sleep 3; done"), 0);
+});
+
+test("#151 redirectTargets: only real shell redirects, never a > inside quotes", () => {
+  assert.deepEqual(redirectTargets("echo a > out.txt; echo b >> 'log file.txt' 2>err.txt"), ["out.txt", "log file.txt", "err.txt"]);
+  assert.deepEqual(redirectTargets(`node -e "import('./src/words.mjs').then(m=>{console.log(m.words(\\"one two\\"))})"`), [], "the arrow of a function is text");
+  assert.deepEqual(redirectTargets(`node -e 'const a = 2; console.log(a > 1 && typeof a)' > scratch/x.txt`), ["scratch/x.txt"]);
+  assert.deepEqual(redirectTargets(`echo x 2>&1 >&2; diff <(ls) >(cat); echo \\> not`), []);
+  assert.deepEqual(redirectTargets(`bash -c "echo x > a.js" && sh -e -c 'cat b > c.js'; eval "echo > d.js"`), ["a.js", "c.js", "d.js"], "a string handed to a shell is a command again");
+  assert.deepEqual(redirectTargets(`echo x >"src/a b.js"`), ["src/a b.js"]);
+  assert.deepEqual(redirectTargets(`echo 'open`), [], "an open quote ends the scan");
+  assert.deepEqual(redirectTargets(`echo x > "open`), ["open"]);
+  assert.deepEqual(redirectTargets(`echo x >`), []);
+  assert.deepEqual(redirectTargets(`> empty.txt`), ["empty.txt"], "a redirect may start the command");
 });
