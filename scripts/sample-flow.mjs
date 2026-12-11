@@ -14,6 +14,8 @@
 //   calc/      one project from the interview to a build (#118 to #123, downloads): the interview's buttons, two rounds of the
 //              test check and an accepted rate, the plan's downloads, a failed model call, a review without a verdict.
 //              Its window/ folder holds what the harness sent the window at six moments
+//   stops/     the moments a run stops for the person (docs/when-it-stops.html): eight runs of one small project, each
+//              ending where the window asks. Its window/ folder holds what the harness sent the window then
 // Usage: node --experimental-strip-types scripts/sample-flow.mjs [name…]   (then scripts/flow-shots.mjs)
 //   With names, only those samples are made again: node scripts/sample-flow.mjs signoff pinned
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -347,5 +349,133 @@ if (want('calc')) {
   keep(dir, 'calc', ['factory', 'src', 'assets', 'vendor']);
   writeWindows();
   scrubFiles(join(OUT, 'calc'), dir, AS);
+}
+// 10. The moments a run stops for the person (docs/when-it-stops.html). Each is a run of its own on the same small project,
+// a word counter with two milestones, and each ends where the window asks. The workers, reviewers and fixers are the
+// scripted fake pi. Where the main session builds, this script plays it as the tests do: it writes the file and sends pi's
+// events (a turn's end with its tokens, then the end of the agent's work), and the harness gates what is there.
+//   stopped   Stop while a worker of M1 was still working
+//   gate      M1 red after two rework rounds of its workers and two attempts of the main session (maxAttempts 2)
+//   review    M1's review still has a finding after its two fix cycles
+//   health    M1's workers report BLOCKED and DEVIATION and the gate does not move: the plan may be wrong
+//   budget    M1 used its token budget twice and is still red
+//   cap       M1 is delivered, and M2's worker takes the run over its token cap
+//   download  two refused starts: an address that answers 503, then a file whose hash is not the pinned one
+//   locked    a person changes an approved test while the main session builds M2
+// Each run's folder keeps its plan, log, session records, evidence and code; stops/window/ holds what the harness sent the window.
+if (want('stops')) {
+  const { fakeWeb } = await import(`${F}/test/helpers.ts`);
+  const { sha256 } = await import(`${F}/downloads.ts`);
+  const AS = '~/code/wordcount';
+  rmSync(join(OUT, 'stops'), { recursive: true, force: true });
+  const CONTRACT_WC = '# Contract: wordcount\n\n## Problem\nWriters want to know how long a text is and which word they use most.\n\n## Solution\nThree small functions a command line tool can call.\n\n## Requirements\n- R1. words("one two") returns 2. Words are separated by white space; several spaces count once.\n- R2. lines("a\\nb") returns 2. An empty text has 0 lines.\n- R3. top("a b a") returns "a": the most frequent word, upper and lower case counted together.\n\n## Seams\nwords, lines, top.\n\n## Decisions\n1. Plain JavaScript modules, no dependency.\n\n## Out of scope\nReading files.\n';
+  // A gate prints one line per check. A failing line names the file it is about: that is how code finds the step to send back.
+  const test = (reqs, body) => `// ${reqs}\nlet bad = 0; const ok = (name, c) => { console.log((c ? "PASS " : "FAIL ") + name); if (!c) bad++; };\n${body}process.exit(bad ? 1 : 0);\n`;
+  const part = (file, names, checks) => `try {\n  const { ${names} } = await import("../../${file}");\n${checks.map(([name, c]) => `  ok(${JSON.stringify(`${file}: ${name}`)}, ${c});\n`).join('')}} catch (e) { ok("${file} loads: " + e.message, false); }\n`;
+  const M1_TEST = test('[R1] [R2]', part('src/words.mjs', 'words', [['R1 two words', 'words("one two") === 2'], ['R1 two spaces count once', 'words("one  two") === 2'], ['R1 an empty text has no word', 'words("") === 0']])
+    + part('src/lines.mjs', 'lines', [['R2 two lines', 'lines("a\\nb") === 2'], ['R2 an empty text has no line', 'lines("") === 0']]));
+  const M2_CHECKS = [['R3 the most frequent word', 'top("a b a") === "a"'], ['R3 upper and lower case are one word', 'top("B a b") === "b"'], ['R3 an empty text has no word', 'top("") === ""']];
+  const M2_TEST = test('[R3]', part('src/top.mjs', 'top', M2_CHECKS));
+  const WORDS = 'export function words(text) {\n  return text.split(/\\s+/).filter(Boolean).length;\n}\n';
+  const LINES = 'export function lines(text) {\n  return text === "" ? 0 : text.split("\\n").length;\n}\n';
+  const TOP = 'export function top(text) {\n  const n = new Map();\n  for (const w of text.toLowerCase().split(/\\s+/).filter(Boolean)) n.set(w, (n.get(w) || 0) + 1);\n  return [...n].sort((a, b) => b[1] - a[1])[0]?.[0] || "";\n}\n';
+  // Four ways to count words that keep the gate red: two spaces make an empty word, and an empty text counts as one.
+  const RED = ['return text.split(" ").length;', 'return text.trim().split(" ").length;', 'return text.split(" ").filter((w) => w !== " ").length;', 'return text.trim().split(/ /).length;'].map((line) => `export function words(text) {\n  ${line}\n}\n`);
+  const review = { id: 'review', title: 'Review', kind: 'agent', prompt: 'review.md', blocking: true, fixCycles: 2 };
+  const planOf = (over = {}) => ({
+    name: 'Wordcount', contract: 'factory/CONTRACT.md',
+    approved: ['factory/CONTRACT.md', 'factory/plan.json', 'factory/acceptance/**', 'tools/**'], locked: ['factory/**', 'tools/**'],
+    maxAttempts: 2, parallel: 2, budget: { minutes: 15, tokens: 30000, turns: 40, maxOverruns: 2 }, cap: { runTokens: 300000 }, ...starter(), tryout: { kind: 'none' },
+    pipeline: [review],
+    milestones: [{ id: 'M1', goal: 'Count words and lines', gate: 'node factory/acceptance/m1-count.test.mjs', steps: [{ id: 'words', goal: 'Count the words of a text', files: ['src/words.mjs'] }, { id: 'lines', goal: 'Count the lines of a text', files: ['src/lines.mjs'] }] },
+      { id: 'M2', goal: 'Name the most frequent word', gate: 'node factory/acceptance/m2-top.test.mjs', steps: [{ id: 'top', goal: 'Find the most frequent word', files: ['src/top.mjs'] }] }],
+    humanGates: ['the counts of a real text look right'], ...over });
+  const worker = (step, file, text, say, more = {}) => ({ match: `^Step ${step}:`, write: { [file]: text }, text: say, tokens: 1500, sleepMs: 600, ...more });
+  const GOOD = [worker('M1/words', 'src/words.mjs', WORDS, 'DONE: wrote src/words.mjs'), worker('M1/lines', 'src/lines.mjs', LINES, 'DONE: wrote src/lines.mjs', { tokens: 1400 }), worker('M2/top', 'src/top.mjs', TOP, 'DONE: wrote src/top.mjs', { tokens: 1800 })];
+  const NO_FINDINGS = { match: '^You are the reviewer', text: 'VERDICT: no findings', tokens: 500, sleepMs: 400 };
+  /** One run: the project, the scripted sessions, the approval in the window, then `play`. `shot` keeps what the window was sent. */
+  const stopRun = async (moment, { plan = planOf(), rules, play }) => {
+    const dir = project({ 'factory/plan.json': JSON.stringify(plan, null, 2) + '\n', 'factory/CONTRACT.md': CONTRACT_WC, 'factory/acceptance/m1-count.test.mjs': M1_TEST, 'factory/acceptance/m2-top.test.mjs': M2_TEST,
+      'factory/settings.json': JSON.stringify({ models: { worker: 'example/coder-small', reviewer: 'example/reviewer-large' } }, null, 1) + '\n', 'tools/lint.mjs': 'process.exit(0);\n' });
+    writeFileSync(join(dir, RESOLVED), JSON.stringify(startFlow(dir, 'new').flow, null, 1) + '\n');
+    const fake = useFakeWorker(rules, dir);
+    const f = await loadHarness(); const win = await openWindow(f, dir); const c = win.ctx; c.model = { provider: 'example', id: 'planner-large' };
+    await win.msg({ type: 'approve' });
+    const shot = async (name, rows = [], extra = []) => {
+      const msgs = [{ state: win.state() }, ...extra];
+      for (const [milestone, stage] of rows) { await win.msg({ type: 'evidence', milestone, stage }); msgs.push({ evidence: win.pushed().at(-1).evidence }); }
+      keepWindow('stops', name, msgs, dir, AS);
+    };
+    // The main session, played: one turn that spent `output` tokens and left `files` behind, then the end of its work.
+    const mainTurn = async (files, output) => {
+      await f.emit('agent_start', {}, c); await f.emit('turn_end', { message: { usage: { input: 1200, output } } }, c);
+      write(dir, files); await f.emit('agent_before_settle', { entries: [] }, c); await f.emit('agent_settled', {}, c);
+    };
+    await play({ dir, f, win, c, shot, mainTurn, fake });
+    console.log(`stops, ${moment}:`, f.notes.at(-1)?.text.split('\n')[0]);
+    win.close();
+    keep(dir, `stops/${moment}`, ['factory/plan.json', 'factory/progress.jsonl', 'factory/agents.jsonl', 'factory/evidence', 'factory/downloads.json', 'src']);
+    scrubFiles(join(OUT, `stops/${moment}`), dir, AS);
+  };
+  const M1_ROWS = [['M1', 'build'], ['M1', 'gate'], ['M1', 'review'], ['M1', 'commit']];
+
+  // Stop while the worker of M1/words was still working. Like pi, it exits with 0 when it is terminated; it had written nothing yet.
+  await stopRun('stopped', { rules: [{ match: '^Step M1/words:', text: '', sleepMs: 20_000, onTerm: 0 }, ...GOOD, NO_FINDINGS], play: async ({ win, shot, fake }) => {
+    const run = win.msg({ type: 'run' });
+    for (let i = 0; i < 200 && fake.log().filter((x) => x.step.startsWith('M1/')).length < 2; i++) await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, 1500));   // the worker of M1/lines ends and its work is merged
+    await win.msg({ type: 'stop' }); await run;
+    await shot('stopped', M1_ROWS);
+  } });
+  // A gate that stays red: the workers build, the blamed step is sent back twice, then the main session has its two attempts.
+  await stopRun('gate', { rules: [worker('M1/words', 'src/words.mjs', RED[0], 'DONE: wrote src/words.mjs', { times: 1 }), worker('M1/words', 'src/words.mjs', RED[1], 'DONE: the text is trimmed before it is split'), ...GOOD], play: async ({ win, shot, mainTurn }) => {
+    await win.msg({ type: 'run' });
+    await mainTurn({ 'src/words.mjs': RED[2] }, 900); await mainTurn({ 'src/words.mjs': RED[3] }, 700);
+    await shot('gate', M1_ROWS);
+  } });
+  // A finding no fix settles: the reviewer asks for a decision the contract does not make, the fixer cannot make it either.
+  const FINDING = 'src/words.mjs:2 — "3.14" counts as one word and "3 . 14" as three. R1 names white space only; whether a number is one word is not decided.';
+  await stopRun('review', { rules: [...GOOD,
+    { match: 'This is a check after a fix', text: `MUST-FIX: ${FINDING} A comment in the code does not decide it.`, tokens: 400, sleepMs: 400 },
+    { match: 'This is review round 2', text: 'VERDICT: no findings', tokens: 300, sleepMs: 400 },
+    { match: '^You are the reviewer', text: `MUST-FIX: ${FINDING}\nNOTE: src/lines.mjs:2 — a text that ends with a line break counts one line more than an editor shows.`, tokens: 600, sleepMs: 400 },
+    { match: '^You fix findings', write: { 'src/words.mjs': WORDS.replace('  return', '  // A number such as 3.14 has no white space inside, so it is one word.\n  return') }, text: 'DONE: kept the behaviour and said so in a comment. The contract does not say what a number is, so I changed nothing else.', tokens: 700, sleepMs: 500 }],
+    play: async ({ win, shot }) => { await win.msg({ type: 'run' }); await shot('review', M1_ROWS); } });
+  // Workers that report instead of finishing, and a gate that does not move: code counts the signs and asks before a third round.
+  await stopRun('health', { rules: [
+    worker('M1/words', 'src/words.mjs', RED[0], 'BLOCKED: R1 says several spaces count once, but not whether a tab or a line break separates words. I cannot choose for you.'),
+    worker('M1/lines', 'src/lines.mjs', LINES, 'DEVIATION: an empty text has 0 lines as R2 says, but "a\\n" counts 2 lines. R2 does not say what a line break at the end means.', { tokens: 1400 })],
+    play: async ({ win, shot }) => { await win.msg({ type: 'run' }); await shot('health', M1_ROWS); } });
+  // A milestone over its budget: 3000 output tokens for all its sessions together, used up twice while the gate stays red.
+  await stopRun('budget', { plan: planOf({ budget: { minutes: 15, tokens: 3000, turns: 40, maxOverruns: 2 } }),
+    rules: [worker('M1/words', 'src/words.mjs', RED[0], 'DONE: wrote src/words.mjs', { times: 1, tokens: 1700 }), worker('M1/words', 'src/words.mjs', RED[1], 'DONE: the text is trimmed before it is split', { tokens: 1700 }), ...GOOD],
+    play: async ({ win, shot }) => { await win.msg({ type: 'run' }); await shot('budget', M1_ROWS); } });
+  // The run at its cap: 6000 output tokens for everything under this approval. M1 is delivered; M2's worker goes over.
+  await stopRun('cap', { plan: planOf({ cap: { runTokens: 6000 } }), rules: [...GOOD.slice(0, 2), worker('M2/top', 'src/top.mjs', TOP, 'DONE: wrote src/top.mjs', { tokens: 2300 }), NO_FINDINGS],
+    play: async ({ win, shot }) => { await win.msg({ type: 'run' }); await shot('cap', [['M2', 'build'], ['M2', 'gate'], ['M2', 'review'], ['M2', 'commit']]); } });
+  // Two starts the harness refuses because of a download. Both addresses are answered from this table: nothing reaches the network.
+  {
+    const STOP = 'https://files.example.com/stopwords/2.1.0/stopwords-en.json', COMMON = 'https://files.example.com/wordlists/1.4.0/common-words.txt';
+    const web = fakeWeb({ [STOP]: 503, [COMMON]: 'the\nof\nand\nto\n' });
+    globalThis.fetch = web.fetch;
+    const downloads = [{ url: STOP, to: 'data/stopwords-en.json' }, { url: COMMON, to: 'data/common-words.txt', sha256: sha256(Buffer.from('the\nof\nand\n')) }];
+    await stopRun('download', { plan: planOf({ downloads }), rules: GOOD, play: async ({ win, shot }) => {
+      await win.msg({ type: 'run' });                      // the first address answers 503
+      web.pages[STOP] = '["a", "an", "the"]\n';
+      await win.msg({ type: 'run' });                      // it answers now; the second file is not the one whose hash the plan pins
+      await shot('download');
+    } });
+  }
+  // An approved file changed by hand during a run. M2 has no steps here, so the main session builds it; the harness checks the
+  // hashes when that session ends its work. The person's edit takes a check out of M2's test.
+  await stopRun('locked', { plan: planOf({ milestones: planOf().milestones.map((m) => (m.id === 'M2' ? { id: m.id, goal: m.goal, gate: m.gate } : m)) }), rules: [...GOOD, NO_FINDINGS], play: async ({ dir, win, shot, mainTurn }) => {
+    await win.msg({ type: 'run' });
+    write(dir, { 'factory/acceptance/m2-top.test.mjs': test('[R3]', part('src/top.mjs', 'top', M2_CHECKS.filter((x) => !x[0].includes('upper')))) });
+    await mainTurn({ 'src/top.mjs': TOP }, 1100);
+    await shot('locked', [['M2', 'build'], ['M2', 'gate'], ['M2', 'review'], ['M2', 'commit']]);
+    await win.msg({ type: 'approval' });
+    await shot('locked-approval', [], [{ approval: win.pushed().findLast((m) => m.approval).approval }]);
+  } });
+  writeWindows();
 }
 process.exit(0);

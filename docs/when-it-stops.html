@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>When the run stops for you · pi-factory</title>
+<meta name="description" content="Every situation in which the factory pauses, refuses or needs a decision: what you see, why, what each button does, and what is written to the log.">
+<link rel="icon" href="img/icon.png">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<header class="top"><div class="in">
+  <a class="brand" href="index.html"><img src="img/icon.png" alt="">pi-factory</a>
+  <nav aria-label="Pages"><a href="getting-started.html">Getting started</a><a href="how-it-works.html">How it works</a><a href="window.html">The window</a><a href="when-it-stops.html" aria-current="page">When it stops</a><a href="reference.html">Reference</a><a href="writing-bundles.html">Writing a bundle</a><a href="writing-flows.html">Writing a flow</a><a href="adapt.html">Adapt</a><a href="acknowledgements.html">Acknowledgements</a><a href="https://github.com/denizhoxha/pi-factory">GitHub</a></nav>
+</div></header>
+<main>
+<div class="kicker">When it stops</div>
+<h1>When the run stops for you</h1>
+<p class="lead">The factory stops when a decision is yours, or when going on would break one of its rules. This page goes through each case: what you see, why it happened, what each button or command does, and what is written to the log.</p>
+<p>The log is <code>factory/progress.jsonl</code>: one line per event, with the time. The <b>Log</b> tab of the window shows the same lines. The words in <code>this type</code> under <b>In the log</b> are event names you can search for in that file.</p>
+<p>Three things hold in every case:</p>
+<ul>
+  <li><b>What is delivered stays.</b> Each delivered milestone has its own commit on the run's branch, <code>factory/&lt;project&gt;</code>. No stop takes one back.</li>
+  <li><b>Run goes on where the run stopped.</b> <b>Run</b>, or <code>/factory run</code>, checks the gates from the first milestone on. A delivered milestone is skipped. Work starts at the first one that is not delivered.</li>
+  <li><b>Some refusals have no banner.</b> When <b>Run</b> refuses to start (a download, uncommitted files, a red baseline), the reason is a line in the terminal where pi runs, and a line in the Log tab. The Build tab does not change. The sections below say where to look.</li>
+</ul>
+
+<h2 id="find">Find your case</h2>
+<table class="wrapfirst">
+  <tr><th>What you see</th><th>Section</th></tr>
+  <tr><td><b>Stopped · stopped by the human</b></td><td><a href="#stop">1. You stopped the run</a></td></tr>
+  <tr><td><b>M1 is still red after every allowed attempt</b></td><td><a href="#gate">2. A gate that stays red</a></td></tr>
+  <tr><td><b>Paused for you · M1: Review did not pass</b>, and a card with <b>Accept the findings and continue</b></td><td><a href="#review">3. A review with open findings</a></td></tr>
+  <tr><td>The same headline, and a card that says <b>did not run</b>; the stage's pill says <b>Not run</b> or <b>Interrupted</b></td><td><a href="#verdict">4. A review without a verdict</a></td></tr>
+  <tr><td><b>Paused for you · M1: the plan may be wrong</b></td><td><a href="#health">5. The plan may be wrong</a></td></tr>
+  <tr><td><b>M1 is still red after using its time and token budget twice</b>, or <b>The token cap for this revision is used up</b></td><td><a href="#limits">6. A budget or the cap is used up</a></td></tr>
+  <tr><td>A worker with a cross that ended as <b>hung</b>, <b>thinking loop</b> or <b>timed out</b></td><td><a href="#hang">7. A worker that hangs or thinks without end</a></td></tr>
+  <tr><td><b>The model did not answer</b></td><td><a href="#model">8. The model did not answer</a></td></tr>
+  <tr><td><b>The tests miss 1 of 4 planted bugs</b></td><td><a href="#testcheck">9. The test check is under the required rate</a></td></tr>
+  <tr><td>Run does not start, and the Log tab has a line <b>download-failed</b></td><td><a href="#download">10. A download fails, or its hash is not the expected one</a></td></tr>
+  <tr><td><b>A file you approved was changed</b>, or <b>needs your approval</b> in the top bar</td><td><a href="#locked">11. An approved file was changed</a></td></tr>
+  <tr><td>In the terminal: <b>cannot run</b>, with uncommitted changes or a red baseline</td><td><a href="#dirty">12. Uncommitted files, or a red baseline</a></td></tr>
+  <tr><td><b>Your sign-off is needed</b>, or <b>Sign-off needed</b> above the Approve button</td><td><a href="#signoff">13. A sign-off waits, or was rejected</a></td></tr>
+  <tr><td><b>your flow's beforeCommit hook did not let the delivery through</b>, or a stage that is not accepted because of its hook</td><td><a href="#hooks">14. A hook of your flow refuses</a></td></tr>
+  <tr><td>You want to change the plan, or begin planning again</td><td><a href="#replan">15. Reopen planning, and start over</a></td></tr>
+  <tr><td>The window is gone, or pi was closed during a run</td><td><a href="#closed">16. The window or pi was closed</a></td></tr>
+</table>
+<p>The pictures 43 to 51 on this page come from <code>scripts/sample-flow/stops</code>: one small project, a word counter with two milestones, run once for each case. The harness, git, the gates and the stages are the real ones. The workers, reviewers and fixers are the scripted stand-in the tests use instead of a model, so the numbers are small. The other pictures are from the samples the captions name.</p>
+
+<h2 id="stop">1. You stopped the run</h2>
+<p><b>What you see.</b> The headline of the Build tab says <b>Stopped · stopped by the human</b>, and under it <b>Run continues from the first milestone that is not delivered</b>. The terminal says <code>factory: stopped by the human</code>.</p>
+<figure><img src="img/43-stopped.png" alt="The Build tab with the headline Stopped, stopped by the human. Run continues from the first milestone that is not delivered. M1 has two red bars. Its sessions: the worker lines with a tick and 1.4k tokens, the worker words with a cross and 50 tokens. The result says lines: done, words: no report. The line at the bottom says M1 not delivered, M2 not delivered." width="2880" height="1800"><figcaption><b>Stopped in the middle of a worker.</b> Notice the two workers of M1: <b>lines</b> had finished and its file is merged; <b>words</b> was still working and ended with <b>no report</b>. Nothing is delivered yet, and nothing was thrown away. Rendered from <code>scripts/sample-flow/stops</code>.</figcaption></figure>
+<p><b>Why.</b> You clicked <b>Stop</b>, in the top bar or on the Build tab, or typed <code>/factory stop</code>.</p>
+<p><b>What the stop does.</b></p>
+<ul>
+  <li>The harness ends every session it started: workers, reviewers and fixers.</li>
+  <li>What a stopped worker had written to the files of its step is committed and merged into the run's branch. Its record says how it ended, for example <b>no report</b>.</li>
+  <li>A review that was cut off is recorded as <b>Interrupted</b>, never as passed (<a href="#verdict">section 4</a>).</li>
+  <li>The harness does not interrupt the main pi session. If pi is in the middle of a turn, it finishes that turn. The harness then runs no gate and starts nothing.</li>
+</ul>
+<p><b>What to do.</b></p>
+<table class="wrapfirst">
+  <tr><th>Action</th><th>What it does</th></tr>
+  <tr><td><b>Run</b>, or <code>/factory run</code></td><td>Checks the gates from the first milestone on. Delivered milestones are skipped. For the first milestone that is not delivered, the workers build all of its steps again, on top of what was merged. A stage that had passed for a milestone is not repeated; a stage that was interrupted starts again.</td></tr>
+</table>
+<p>Two counters behave differently. The budget of a milestone starts fresh at each Run. The token cap does not: it covers all work since your approval, so stopping and running again does not refill it (<a href="#limits">section 6</a>).</p>
+<p><b>In the log.</b> <code>stop</code>, with the reason <code>stopped by the human</code> and the tokens so far. Each worker that ended has a <code>worker</code> line with its verdict. A review that was cut off has a <code>stage</code> line with the status <code>interrupted</code>. The next Run writes <code>run</code>.</p>
+
+<h2 id="gate">2. A gate that stays red</h2>
+<p><b>What you see.</b> The headline says <b>Stopped · M1 is still red after 2 attempts, so it needs the human</b>. A card under it says <b>M1 is still red after every allowed attempt</b>, with what the milestone cost and how many checks of the gate pass.</p>
+<figure><img src="img/44-gate-still-red.png" alt="The Build tab with the headline Stopped, M1 is still red after 2 attempts, so it needs the human. A card: M1 is still red after every allowed attempt. 7.5k tokens and 3 s went into it; the gate shows 3 of 5 pass. The harness stopped so it does not keep spending. Buttons: Rework the plan for M1, Give it one more try, See the gate output. The sessions of M1: lines, words, words rework 1, words rework 2, main session. The gate result on the right lists three PASS lines and two FAIL lines that name src/words.mjs." width="2880" height="1800"><figcaption><b>A gate that stayed red.</b> Notice the sessions: the step <b>words</b> was sent back twice, then the main session took over. <b>lines</b> was never sent back, because no failing line of the gate names its file. Rendered from <code>scripts/sample-flow/stops</code>; the plan sets <code>maxAttempts</code> to 2.</figcaption></figure>
+<p><b>Why.</b> A red gate goes back to the build in two bounded loops, and both are used up:</p>
+<ol>
+  <li><b>The workers, at most two rework rounds.</b> After the workers finish, the harness runs the gate. If it is red, code finds the steps to send back: a step whose own check fails, a step whose worker did not report DONE, or a step whose file is named in a failing line of the gate. Only those steps are built again. When no step can be blamed, no rework runs.</li>
+  <li><b>The main session, at most <code>maxAttempts</code> attempts.</b> What is still red goes to the main pi session with the gate output. Each time pi stops, the harness runs the gate. A red gate goes back to pi with <b>The M1 gate is still red (attempt 1/2)</b>. After the last attempt the run stops. <code>maxAttempts</code> is a number in <code>factory/plan.json</code>; the left column shows it as <b>Attempts per milestone</b>.</li>
+</ol>
+<p><b>What to do.</b></p>
+<table class="wrapfirst">
+  <tr><th>Button</th><th>What it does</th></tr>
+  <tr><td><b>Rework the plan for M1</b></td><td>Reopens planning for this milestone and opens Chat. pi gets the gate output and what the workers reported. It is told to change no file yet, to say what in the contract, the tests or the plan caused this, and to propose the smallest change. When the change is made, <b>Check and go to approval</b> in the planning panel runs the checks of the contract and the plan and a quick check of the tests, then takes you to the approval. No planning stage is repeated. You approve a new revision, then Run.</td></tr>
+  <tr><td><b>Give it one more try</b></td><td>The same as <b>Run</b>. The milestone starts again with a fresh budget and fresh attempts: workers, rework rounds, then the main session.</td></tr>
+  <tr><td><b>See the gate output</b></td><td>Opens the <b>Gate output</b> tab. Nothing is recorded.</td></tr>
+</table>
+<p>From the terminal there is <code>/factory run</code>. Reworking the plan is a button of the window.</p>
+<p><b>In the log.</b> <code>gate</code> for every run of the gate: <code>by: "harness-scan"</code> after the workers, <code>by: "harness"</code> with the attempt number for the main session. <code>rework</code> with the round and the steps sent back. <code>worker</code> for every worker. <code>stop</code> with the reason. Reworking the plan writes <code>replan</code>.</p>
+
+<h2 id="review">3. A review with open findings</h2>
+<p><b>What you see.</b> The headline says <b>Paused for you · M1: Review did not pass</b>, and under it <b>Send it back, or accept the findings and continue</b>. A card says <b>M1: Review still has open findings after every fix cycle</b> and lists the findings that are still open.</p>
+<figure><img src="img/45-review-findings.png" alt="The Build tab with the headline Paused for you, M1: Review did not pass. Send it back, or accept the findings and continue. A card: M1: Review still has open findings after every fix cycle. Still open after 2 fix cycles: one MUST-FIX line about src/words.mjs line 2, whether a number is one word is not decided. Buttons: Accept the findings and continue, Discuss in Chat, and the words To have it fixed, tell pi in Chat what to change, then click Run. M1 has green bars for build and gate and a red one for review. The sessions of the review: reviewer round 1, reviewer round 2, fixer fix 1, reviewer check 1, fixer fix 2, reviewer check 2." width="2880" height="1800"><figcaption><b>A finding no fix settled.</b> Notice the rows under <b>Review</b>: two rounds of looking, then two times a fix and its check. The reviewer asks for a decision the contract does not make, so the fixer cannot settle it. M1 has a green gate and is not committed. Rendered from <code>scripts/sample-flow/stops</code>; the reviewer's and the fixer's words are the scripted model's.</figcaption></figure>
+<p><b>Why.</b> Review is a blocking stage. The reviewer looks until a round finds nothing new. A fixer then changes the code in its own worktree, and the harness runs the gate there: a green fix is merged, a red one is thrown away. The reviewer checks again. This repeats for the stage's fix cycles (<code>fixCycles</code> in the pipeline, 3 if the plan does not say). You are asked only when a finding is still open after the last cycle. Other stages of the milestone that do not wait for this one finish first, so every finding is on the table.</p>
+<p><b>What to do.</b></p>
+<table class="wrapfirst">
+  <tr><th>Action</th><th>What it does and records</th></tr>
+  <tr><td><b>Send it back</b>: <b>Discuss in Chat</b>, then <b>Run</b></td><td>Tell pi in Chat what to change; pi changes the code. Then click Run: the stage starts again on the code as it is now, with new review rounds and new fix cycles. The log gets <code>run</code> and the stage's new result.</td></tr>
+  <tr><td><b>Accept the findings and continue</b></td><td>Records your decision as a <code>stage</code> line with <code>status: "waived"</code> and <code>by: "human"</code>. The run then continues by itself with the next stage and the commit. The stage's row in Build says <b>accepted by you</b>. The findings stay in the stage's evidence file.</td></tr>
+</table>
+<p>When a finding is about the contract and not about the code, as in the picture, neither is right: use <b>Reopen planning</b> (<a href="#replan">section 15</a>) and decide it there.</p>
+<p><b>Accept the findings and continue</b> is a button of the window; there is no command for it. It is not offered when the stage gave no verdict (section 4), and never for a hook (section 14).</p>
+<p><b>In the log.</b> <code>stage</code> after the review rounds and after each check, with <code>pass</code>, <code>mustFix</code> and <code>notes</code>. <code>fix</code> for each fix cycle, with <code>merged</code>. <code>stage-blocked</code> with the stage and the open findings. <code>stop</code> with the reason <code>M1: Review still has open findings after 2 fix cycles, so it needs the human</code>.</p>
+
+<h2 id="verdict">4. A review without a verdict</h2>
+<p><b>What you see.</b> The same headline, <b>Paused for you · M1: Review did not pass</b>, with another line under it: <b>It gave no verdict, so there is nothing to accept: click Run to start it again</b>. The card says <b>M1: Review did not run</b> and why. The stage's pill says <b>Not run</b> or <b>Interrupted</b>, not Failed. The result ends with a line such as <code>--- Not run: the reviewer ended without a verdict: no findings, and no line that says there are none. This stage did not pass. It runs again at the next Run.</code></p>
+<figure><img src="img/42-review-not-run.png" alt="The Build tab with the banner Paused for you, M1: Review did not pass. It gave no verdict, so there is nothing to accept: click Run to start it again. A card titled M1: Review did not run, with the reason. Under the card one button, Discuss in Chat, and the words: A stage that gave no verdict has no findings to accept. Click Run to start it again. The row Review says did not run, and the pill next to the stage's name says Not run." width="2880" height="1800"><figcaption><b>A review that gave no verdict.</b> Notice what is missing: the card has no <b>Accept the findings and continue</b> button. Rendered from <code>scripts/sample-flow/calc</code>.</figcaption></figure>
+<p><b>Why.</b> A review counts only when the reviewer ended by itself with findings, or with the line <code>VERDICT: no findings</code> (<a href="how-it-works.html#verdict">how it works</a>). The card names what happened instead: the reviewer was stopped, reached its time limit, was stopped as hung or thinking without end, its session ended with an error, the model did not answer, or the run reached its token cap before the review.</p>
+<p><b>What to do.</b> Click <b>Run</b>. The stage starts again. There is nothing to accept, because nobody reviewed.</p>
+<p><b>In the log.</b> <code>stage</code> with <code>status: "not-run"</code>, or <code>"interrupted"</code> when the run was stopped or at its cap, and <code>why</code>. When the run paused for it: <code>stage-blocked</code> with <code>notRun</code>, and <code>stop</code>.</p>
+
+<h2 id="health">5. The plan may be wrong</h2>
+<p><b>What you see.</b> The headline says <b>Paused for you · M1: the plan may be wrong</b>, and under it <b>No worker starts until you decide</b>. A card says <b>M1: the plan may be wrong, not the work</b>, with the number of signals and one row for each. <b>Run</b> is off.</p>
+<figure><img src="img/46-plan-may-be-wrong.png" alt="The Build tab with the headline Paused for you, M1: the plan may be wrong. No worker starts until you decide. The Run button is off. A card: M1: the plan may be wrong, not the work, 2 signals. First row: 3 workers reported a blocker, with the worker's words BLOCKED: R1 says several spaces count once, but not whether a tab or a line break separates words. Second row: No gate progress, 1 rework round, still 3 tests passing. Buttons: Rework the plan, Proceed anyway. The sessions of M1 all have a cross: lines, words, words rework 1." width="2880" height="1800"><figcaption><b>Two signs that point at the plan.</b> Notice the two rows: what the workers said, in their own words, and a gate that did not move. The harness stopped before a second rework round. Rendered from <code>scripts/sample-flow/stops</code>; the workers' words are the scripted model's.</figcaption></figure>
+<p><b>Why.</b> While the gate of a milestone is red, code counts three signs. Two or more pause the run before more tokens are spent:</p>
+<table class="wrapfirst">
+  <tr><th>Sign</th><th>What code counted</th></tr>
+  <tr><td><b>N workers reported a blocker</b>, or <b>N workers did not finish</b></td><td>Two or more workers of the milestone ended with <code>BLOCKED:</code> or <code>DEVIATION:</code> in their answer, or timed out, hung, thought without end, went over budget, or ended without a report.</td></tr>
+  <tr><td><b>No gate progress</b></td><td>After a rework round the gate passes no more checks than before it.</td></tr>
+  <tr><td><b>Changes outside the plan</b></td><td>A worker changed a file that its step does not list.</td></tr>
+</table>
+<p><b>What to do.</b></p>
+<table class="wrapfirst">
+  <tr><th>Button</th><th>What it does and records</th></tr>
+  <tr><td><b>Rework the plan</b></td><td>Reopens planning for this milestone and opens Chat, as in <a href="#gate">section 2</a>. pi gets the signals, the gate output and what the workers reported. Records <code>replan</code> with the milestone.</td></tr>
+  <tr><td><b>Proceed anyway</b></td><td>Use it when you think the plan is right. Records <code>plan-health-waived</code> and starts the run. No worker starts again for this milestone: the main session takes it over with the gate output, and has its <code>maxAttempts</code>.</td></tr>
+</table>
+<p>Both are buttons of the window; there is no command for either.</p>
+<p><b>In the log.</b> <code>plan-health</code> with the milestone and the signals, then <code>stop</code>. Your choice writes <code>replan</code> or <code>plan-health-waived</code>.</p>
+
+<h2 id="limits">6. A budget or the cap is used up</h2>
+<p>There are two limits, and each has its own card.</p>
+<h3>A milestone over its budget</h3>
+<p><b>What you see.</b> The headline says <b>Stopped · M1 used its budget of 3000 output tokens 2 times (its workers, reviewers and fixers together) and its gate is still red, so it needs the human</b>. The card says <b>M1 is still red after using its time and token budget twice</b>.</p>
+<figure><img src="img/47-budget-used.png" alt="The Build tab with the headline Stopped, M1 used its budget of 3000 output tokens 2 times, its workers, reviewers and fixers together, and its gate is still red. A card: M1 is still red after using its time and token budget twice. 6.5k tokens and 3 s went into it; the gate shows 3 of 5 pass. Buttons: Rework the plan for M1, Give it one more try, See the gate output. The tile of M1 says 6.5k of 3.0k tok." width="2880" height="1800"><figcaption><b>A milestone over its budget.</b> Notice the tile of M1: <b>6.5k of 3.0k tok</b>. Four worker sessions used the budget of 3000 tokens twice, and the gate is still red. Rendered from <code>scripts/sample-flow/stops</code>, with a budget set low for the picture.</figcaption></figure>
+<p><b>Why.</b> The plan gives each milestone a budget: output tokens, minutes and turns (<code>budget</code> in <code>factory/plan.json</code>). The tokens of all sessions that work on the milestone count together. Each time the budget is used up is one overrun. When the main session is building, the harness checks the gate at an overrun and, if it is red, tells pi to step back and simplify. After <code>maxOverruns</code> overruns (2 if the plan does not say) no further rework round, review round or fix starts, and the run stops.</p>
+<p><b>What to do.</b> The card has the buttons of <a href="#gate">section 2</a>. <b>Give it one more try</b> runs the milestone again with a fresh budget. <b>Rework the plan for M1</b> is the first choice the card offers: a milestone that used its budget twice is often too large, or asks for something the contract does not settle. To give every milestone a larger budget, use the Limits form below.</p>
+<h3>The run at its cap</h3>
+<p><b>What you see.</b> The headline says <b>Stopped · the run reached its cap of 6000 output tokens, so it needs the human</b>. The card says <b>The token cap for this revision is used up</b>, how much is spent, and which milestone used most.</p>
+<figure><img src="img/48-cap-reached.png" alt="The Build tab with the headline Stopped, the run reached its cap of 6000 output tokens, so it needs the human. A card: The token cap for this revision is used up. 6.2k of 6.0k tokens are spent. M1 alone used 3.9k. Nothing runs until you decide. Buttons: Add 100k tokens and continue, Add 300k and continue, Change the limits, Rework the plan for M2. Below: Adding tokens is recorded as your decision. The plan and its approval stay as they are. M1 has four green bars and its commit; M2 has two red bars." width="2880" height="1800"><figcaption><b>The run at its cap.</b> Notice the counter at the right, <b>6.2k of 6.0k tok cap</b>, in amber. M1 is delivered and keeps its commit. M2's worker took the run over the cap, so its gate was not run. Rendered from <code>scripts/sample-flow/stops</code>, with a cap set low for the picture.</figcaption></figure>
+<p><b>Why.</b> The cap (<code>cap.runTokens</code> in the plan) covers all output tokens spent since you approved this revision, in every run of it. Stopping and running again does not refill it. Approving a new revision does.</p>
+<p><b>What to do.</b></p>
+<table class="wrapfirst">
+  <tr><th>Button</th><th>What it does and records</th></tr>
+  <tr><td><b>Add 100k tokens and continue</b>, <b>Add 300k and continue</b></td><td>Grants more tokens for this revision and starts the run. The grant is written into <code>factory/approvals.json</code> and logged as <code>allowance</code>, with <code>by: "human"</code>. The plan and its approval stay as they are.</td></tr>
+  <tr><td><b>Change the limits…</b></td><td>Opens the <b>Pipeline</b> tab, where the <b>Limits</b> form is under the stages. See below.</td></tr>
+  <tr><td><b>Rework the plan for M2</b></td><td>Reopens planning for the milestone that is not delivered, as in <a href="#gate">section 2</a>. The card puts this button first when that milestone alone took more than half of the cap.</td></tr>
+  <tr><td>Nothing</td><td>The run stays stopped. Nothing more is spent.</td></tr>
+</table>
+<h3>The Limits form</h3>
+<p>The form has four numbers: output tokens for one milestone, output tokens for the whole build, minutes for one worker, and turns of the main session on one milestone. <b>Save limits</b> has the harness write them into <code>factory/plan.json</code>. The plan then differs from what you approved: the top bar says <b>needs your approval</b>, and the Approval tab shows the changed lines with the button <b>Approve revision 2</b>. After you approve, Run. The form is off during a run.</p>
+<figure><img src="img/40-limits.png" alt="The Pipeline tab of an approved plan, scrolled to its end. A card Limits with four rows: One milestone, 30000 tokens; Whole build, 300000 tokens; One worker, 15 minutes; Turns, 40 turns. Then the button Save limits, with the words: Saving writes the numbers into the plan. A plan you approved then needs your approval again, as a new revision." width="2880" height="1800"><figcaption><b>The Limits form.</b> Notice the line next to <b>Save limits</b>: a saved limit is a change to the plan, so it is approved like one. Rendered from <code>scripts/sample-flow/calc</code>.</figcaption></figure>
+<p><b>In the log.</b> <code>budget</code> for each overrun, with the milestone and the count. <code>cap</code> when the cap is reached, with the tokens and the cap. <code>stop</code> with the reason. <code>allowance</code> for tokens you added. <code>limits</code> for the form, with the numbers before and after, then <code>approved</code> for the new revision.</p>
+
+<h2 id="hang">7. A worker that hangs or thinks without end</h2>
+<p><b>What you see.</b> At first, no pause. In Build the worker has a cross, and its result says how it ended: <b>hung</b>, <b>thinking loop</b> or <b>timed out</b>. Its last line says why, for example <code>stopped: nothing came from it for 4 min; the last thing it did: …</code> or <code>stopped: it thought for 61k characters in one turn without doing anything</code>.</p>
+<p><b>Why.</b> A worker has nobody to interrupt it, so the harness watches each session it starts:</p>
+<table class="wrapfirst">
+  <tr><th>It ends as</th><th>When</th><th>Set with</th></tr>
+  <tr><td><b>hung</b></td><td>Nothing came from it for 240 seconds.</td><td><code>PI_FACTORY_STALL_MS</code>, in milliseconds. Default 240000.</td></tr>
+  <tr><td><b>thinking loop</b></td><td>It thought for more than 60000 characters in one turn without doing anything, or its reply reached the model's output limit before it did anything.</td><td><code>PI_FACTORY_THINK_LIMIT</code>, in characters. Default 60000.</td></tr>
+  <tr><td><b>timed out</b></td><td>A worker or fixer ran longer than the plan's minutes for one worker (20 if the plan gives none). A reviewer has 15 minutes.</td><td><b>One worker</b> in the Limits form (<a href="#limits">section 6</a>).</td></tr>
+</table>
+<p>Both variables are read when pi starts. Set them in the shell that starts pi, for example <code>PI_FACTORY_STALL_MS=600000 pi</code>. A slow local model that is silent for minutes while it loads or thinks needs a higher value. The main pi session is not watched this way; its limit is the milestone's budget.</p>
+<p><b>What happens next.</b> The harness goes on by itself:</p>
+<ul>
+  <li>The step is sent back in the next rework round. The new worker is told why the last one was stopped, and to work in small steps.</li>
+  <li>Two workers that end like this, together with one other sign, pause the run with <b>the plan may be wrong</b> (<a href="#health">section 5</a>). The card then says <b>N workers did not finish</b>.</li>
+  <li>A reviewer that was stopped has not reviewed: the stage is <b>Not run</b> (<a href="#verdict">section 4</a>).</li>
+</ul>
+<p><b>What to do.</b> Nothing, unless the run pauses. If the same step ends this way again and again, the step is too large for the model, or the model is too slow for the limit: rework the plan, choose another model for workers on the <b>Prompts</b> tab, or raise the limit.</p>
+<p><b>In the log.</b> <code>worker</code> with the verdict <code>hung</code>, <code>thinking loop</code> or <code>timed out</code>. Then <code>rework</code>, and <code>plan-health</code> if the run pauses. The full reason is on the session's row in Build.</p>
+
+<h2 id="model">8. The model did not answer</h2>
+<p><b>What you see.</b> Chat shows a box where the answer would be: <b>The model did not answer:</b> and the first line of the provider's error, then the model and the session, and <b>pi did not run, so nothing was tried and nothing was counted. Check the model server, or choose another model.</b> The top bar says <b>the model did not answer</b>. In a run, the headline of Build says <b>Stopped · the model did not answer</b> with the same error.</p>
+<figure><img src="img/41-model-error.png" alt="The Chat tab after a run stopped. A box says: The model did not answer: HTTP 503: the model server did not answer in 60 s. Below it: example/coder-small, M1/calc. pi did not run, so nothing was tried and nothing was counted. Check the model server, or choose another model. Then the button Try again, with the words Try again starts the run again where it stopped. The top bar says the model did not answer." width="2880" height="1800"><figcaption><b>A model call that failed.</b> Notice the model and the session under the error, and what <b>Try again</b> will do. Rendered from <code>scripts/sample-flow/calc</code>; the error text is the scripted model's.</figcaption></figure>
+<p><b>Why.</b> The provider answered a model call with an error: the server is down, or a request was refused. The model did no work, so the harness does not judge any. A run stops at once. No gate attempt, rework round or fix cycle is spent (<a href="how-it-works.html#model-error">how it works</a>).</p>
+<p><b>What to do.</b> Check the model server. To use another model for one kind of agent, choose it on the <b>Prompts</b> tab. Then:</p>
+<table class="wrapfirst">
+  <tr><th>Action</th><th>What it does</th></tr>
+  <tr><td><b>Try again</b>, in Chat</td><td>Does what was cut off. After a run: starts the run again, as <b>Run</b> does. After a test check: runs the test check again. In planning: asks pi to go on where it stopped.</td></tr>
+  <tr><td><b>Run</b>, or <code>/factory run</code></td><td>The same, after a run.</td></tr>
+</table>
+<p><b>In the log.</b> <code>model-error</code> for every failed call, with the model, the role, the milestone and the error; Metrics counts them per model as <b>failed calls</b>. In a run, <code>stop</code> with the reason. A test check that could not build its reference writes <code>testcheck</code> with <code>phase: "model-error"</code>.</p>
+
+<h2 id="testcheck">9. The test check is under the required rate</h2>
+<p><b>What you see.</b> On the <b>Test check</b> tab, an amber box: <b>The tests miss 1 of 4 planted bugs</b>, and <b>75% caught, 80% needed</b>. Under it the buttons, and the planted bugs no test noticed. Planning does not go on to the Plan stage.</p>
+<figure><img src="img/35-testcheck-kinds.png" alt="The Test check tab with an amber verdict: The tests miss 1 of 4 planted bugs, 75% caught, 80% needed. Four buttons: Ask pi to close the gaps, Run the check again, Accept 75% and go on, New reference. The table Planted bugs no test noticed has six rows, one marked the fast tests run this line: counts." width="2880" height="1800"><figcaption><b>A test check under the required rate.</b> Notice the four buttons under the verdict. Rendered from <code>scripts/sample-flow/calc</code>.</figcaption></figure>
+<p><b>Why.</b> A fresh worker built a throwaway product from the contract alone, all tests passed on it, and then small bugs were planted in it one at a time. The tests must notice 80% of them (<a href="how-it-works.html#testcheck">how it works</a>). The rate is <code>testcheck.required</code> in <code>factory/settings.json</code>.</p>
+<p><b>What to do.</b></p>
+<table class="wrapfirst">
+  <tr><th>Action</th><th>What it does and records</th></tr>
+  <tr><td><b>Ask pi to close the gaps</b>, then <b>Run the check again</b> (<code>/factory testcheck</code>)</td><td>Sends pi the bugs in lines the fast tests run. pi writes sharper tests. The next round uses the same reference and plants the same bugs, so the two rates compare. Each round writes <code>testcheck</code> with the rate.</td></tr>
+  <tr><td><b>New reference</b> (<code>/factory testcheck new</code>)</td><td>Builds a new reference and plants new bugs. Use it when you think the reference is wrong, not the tests. The rate then does not compare with the rounds before.</td></tr>
+  <tr><td><b>Accept 75% and go on</b> (<code>/factory testcheck accept [note]</code>)</td><td>Offered after a complete round at or above the floor: 30%, or <code>testcheck.acceptFloor</code> in <code>factory/settings.json</code>. It shows the rate, the bugs no test noticed and a field for your note, and asks you to confirm. Only a person at the keyboard can do it. It records <code>testcheck-accepted</code> with the rate, the bugs, your note and your user name, and planning goes on. The Approval tab shows it above the Approve button.</td></tr>
+  <tr><td><b>Skip this check</b> (<code>/factory next skip</code>)</td><td>First a quick check: a fresh read-only agent reads the contract and every test for tests that no correct product could pass. If it finds one, the skip is refused and the box says <b>Skip refused</b>. Otherwise planning goes on and <code>testcheck-skipped</code> is recorded. The Approval tab then says that you skipped the check.</td></tr>
+</table>
+<figure><img src="img/37-testcheck-accept.png" alt="The Test check tab with a second box under the verdict: Accept 75% and go on? The tests caught 3 of 4 planted bugs: 75%, and 80% is needed. No test noticed this bug: one line in src/calc.mjs, then five lines marked in code only the slow tests reach. A line says the acceptance is recorded with your user name and the approval shows it. A text box holds a note. Buttons: Accept 75% and go on, Cancel." width="2880" height="1800"><figcaption><b>Accepting a rate.</b> Nothing is recorded before the second click.</figcaption></figure>
+<figure><img src="img/38-approval-accepted.png" alt="The Approval tab. Under the box Last step: approve and lock 6 documents, a card says: Test check: 75% of 4 planted bugs caught, accepted by you on 2026-12-11, with the note and the planted bugs no test noticed. Below it the button Approve and lock 6 documents." width="2880" height="1800"><figcaption><b>The accepted rate at the approval.</b> Whoever approves the plan sees the rate, who accepted it, the note and the bugs. The sample writes the OS user as "you".</figcaption></figure>
+<p>An acceptance is refused, with the reason, when no round has finished, when the reference failed a test in the last round, when the rate is under the floor, or when a test or the contract changed after the last round. In the last case, run the check again first.</p>
+<p><b>In the log.</b> <code>testcheck</code> for each round, with <code>ok</code>, <code>rate</code>, the number of planted bugs and whether the reference was <code>new</code> or the <code>same</code>. <code>testcheck-accepted</code>. <code>quickcheck</code> and <code>testcheck-skipped</code> for a skip.</p>
+
+<h2 id="download">10. A download fails, or its hash is not the expected one</h2>
+<p><b>What you see.</b> You click <b>Run</b> and no run starts. The reason is in pi's terminal, starting with <code>factory: cannot run.</code> In the window, the <b>Log</b> tab has a line <b>download-failed</b> with the same reason. The Build tab does not change.</p>
+<figure><img src="img/49-download-failed.png" alt="The Log tab with three lines, newest first. download-failed: data/common-words.txt: the file at https://files.example.com/wordlists/1.4.0/common-words.txt has sha256 f369 and so on, and the plan says 92ca and so on. Nothing was written. If the plan's hash is wrong, reopen planning and correct it. download-failed: could not fetch https://files.example.com/stopwords/2.1.0/stopwords-en.json for data/stopwords-en.json: HTTP 503. Nothing was written. approved. The left column says both milestones are not run." width="2880" height="1800"><figcaption><b>Two starts the harness refused.</b> Read from the bottom: the plan was approved; the first Run could not fetch a file (HTTP 503); at the second Run that address answered, and the other file was not the one whose hash the plan pins. No milestone was started. Rendered from <code>scripts/sample-flow/stops</code>; both addresses are answered from a table in the script, not from the network.</figcaption></figure>
+<p><b>Why.</b> The files the plan lists under <code>downloads</code> are fetched by the harness at the start of a run, before the first commit and before any worker (<a href="how-it-works.html#downloads">how it works</a>). All of them are checked before the first is written, so a failure writes nothing. A file that is already in place with the right hash is not fetched again.</p>
+<table class="wrapfirst">
+  <tr><th>The reason says</th><th>What happened</th><th>What to do</th></tr>
+  <tr><td><code>could not fetch &lt;address&gt; for &lt;file&gt;: HTTP 503. Nothing was written.</code></td><td>The address did not give the file. Instead of the HTTP status the reason can say that no full answer came within 120 s, that the file is larger than 50 MB, or that an archive has no such file.</td><td>Check the address and the network, then <b>Run</b> again. If the address in the plan is wrong, reopen planning and correct it.</td></tr>
+  <tr><td><code>&lt;file&gt;: the file at &lt;address&gt; has sha256 …, and the plan says …. Nothing was written. If the plan's hash is wrong, reopen planning and correct it.</code></td><td>The plan pins a <code>sha256</code>, and the file at the address has another.</td><td>If the plan's hash is wrong: <b>Reopen planning</b>, correct it in the plan's <code>downloads</code>, approve the new revision. If the plan is right, the address no longer serves the file you approved: do not run with it.</td></tr>
+  <tr><td><code>&lt;file&gt;: the file at &lt;address&gt; changed since it was first fetched (sha256 then …, now …). Nothing was written. If the change is meant, reopen planning and pin the new sha256 in the plan's downloads.</code></td><td>The plan pins no hash, so the harness recorded one at the first fetch, in <code>factory/downloads.json</code>. The address now gives another file.</td><td>If the change is meant: <b>Reopen planning</b>, write the new <code>sha256</code> into the plan's <code>downloads</code>, approve the new revision.</td></tr>
+  <tr><td><code>The plan's downloads are not valid: …</code></td><td>An entry breaks a rule of the plan check.</td><td>Reopen planning and correct the entry.</td></tr>
+</table>
+<p>The test check fetches the declared files for its reference too. When that fails, the terminal says <code>factory: the test check cannot start.</code> with the same reason, and the same line is logged.</p>
+<p><b>In the log.</b> <code>download-failed</code> with the reason. A fetch that worked writes <code>download</code> with the file, its size, its hash and the time it took. A start that was refused writes no <code>run</code> line: the run did not start.</p>
+
+<h2 id="locked">11. An approved file was changed</h2>
+<p><b>What you see.</b> During a run: the headline says <b>Stopped · approved files changed, stopping for the human: factory/acceptance/m2-top.test.mjs: changed after approval</b>, and a card says <b>A file you approved was changed</b> with the button <b>See what changed</b>. The top bar says <b>needs your approval</b>, and <b>Run</b> is off. Before a run, the terminal says <code>factory: cannot run. approvals: …</code> with the same list.</p>
+<figure><img src="img/50-locked-file-changed.png" alt="The Build tab with the headline Stopped, approved files changed, stopping for the human: factory/acceptance/m2-top.test.mjs: changed after approval. A card: A file you approved was changed, with the same line and the button See what changed. The top bar says needs your approval, and Run is off. M1 has four green bars and its commit. M2 has two red bars." width="2880" height="1800"><figcaption><b>An approved test changed during a run.</b> Notice the file's name in the headline, and the top bar. M1 was delivered before the change and keeps its commit. Rendered from <code>scripts/sample-flow/stops</code>: while the main session built M2, the script changed M2's test as a person would with an editor.</figcaption></figure>
+<p><b>Why.</b> Rule R1: what you approved is locked. An approval stores a hash of every file it covers: the contract, the acceptance tests, the plan, <code>tools/</code>, the flow, and the documents the flow's stages wrote. A model's write to one of them is refused. A change made another way, by you in an editor or by a command, is found when the harness compares the hashes. Each problem names its file:</p>
+<ul>
+  <li><code>&lt;file&gt;: changed after approval</code></li>
+  <li><code>&lt;file&gt;: missing</code></li>
+  <li><code>&lt;file&gt;: added after approval</code>, for a new file in a folder the approval covers</li>
+</ul>
+<p>The hashes are compared at every <b>Run</b>, each time the main session ends its work during a run, and before a milestone's sign-off. The top bar shows <b>needs your approval</b> as soon as the window notices the change. A milestone that workers alone build has no check of its own between Run and its commit, so a change made during it is found at the next of those moments.</p>
+<p><b>What to do.</b> Click <b>See what changed</b>. The Approval tab lists the files and shows the changed lines.</p>
+<figure><img src="img/51-locked-file-approval.png" alt="The Approval tab with an amber box: Revision 2: changed since revision 1, which you approved. A run cannot start until you approve this revision. The exact lines are below. One entry: factory/acceptance/m2-top.test.mjs: changed after approval. Under it the button Approve revision 2. In the list of documents, m2-top.test.mjs is marked changed since revision 1. Under What changed since your approval, a diff with one removed line, a check that upper and lower case are one word." width="2880" height="1800"><figcaption><b>What changed, line by line.</b> Notice the red line: a check was taken out of the test. The button approves the files as they are now, as revision 2. The same run.</figcaption></figure>
+<table class="wrapfirst">
+  <tr><th>If the change</th><th>Do this</th></tr>
+  <tr><td>was a mistake</td><td>Put the file back. The harness keeps a copy of every approved file under <code>factory/.approved/</code>, at the same path. When the file matches again, the top bar says <b>approved</b> and <b>Run</b> is on. Nothing is recorded for it.</td></tr>
+  <tr><td>is what you want</td><td><b>Approve revision 2</b> on the Approval tab, or <code>/factory approve</code>. This approves the files as they are. It does not run the planning checks again: a changed test is not tested again. To have the checks run, use <b>Reopen planning</b> instead (<a href="#replan">section 15</a>).</td></tr>
+</table>
+<p>What a new revision means for the build is in <a href="#revision">section 15</a>.</p>
+<p><b>In the log.</b> <code>lock-violation</code> with the list of problems, then <code>stop</code>. A write the model tried is <code>blocked</code>, with the file. A new approval is <code>approved</code>, with its revision number.</p>
+
+<h2 id="dirty">12. Uncommitted files, or a red baseline</h2>
+<p>Both are refusals at <b>Run</b>. The reason is in pi's terminal and no run starts. The Log tab gets a line; the Build tab does not change.</p>
+<h3>Uncommitted files</h3>
+<p><b>What you see.</b> <code>factory: cannot run. 2 files have uncommitted changes that are not part of the plan. Commit or stash them first, the factory never commits them: …</code> with the files.</p>
+<p><b>Why.</b> The run makes its own branch from yours and commits there. It never sweeps your uncommitted work into its first commit. The check applies when the folder is a git repository with commits and you are not on the factory's branch. Files under <code>factory/</code>, <code>.gitignore</code>, the approved files and the plan's downloads do not count.</p>
+<p><b>What to do.</b> Commit or stash the files it names, then Run. The same rule holds when you start planning a change: <code>factory: cannot start a change on a dirty working tree. Commit or stash these first, the factory never commits them: …</code></p>
+<p><b>In the log.</b> <code>dirty</code>, with the files.</p>
+<h3>A red baseline</h3>
+<p><b>What you see.</b> <code>factory: cannot run. The existing suite (baseline `npm test`) is red before any change. Leave the known failures out of the baseline in the plan, or fix them first:</code> and the last lines of the suite's output.</p>
+<p><b>Why.</b> A change to an existing project names the existing suite as its baseline (<code>baseline.run</code> in the plan). The first run after an approval runs it before anything is built. If it is red already, the factory could not tell later what the change broke.</p>
+<p><b>What to do.</b> Fix the failing tests on your own branch and commit, then Run. Or reopen planning and leave the known failures out of the baseline command; you then approve the new revision.</p>
+<p><b>In the log.</b> <code>baseline</code>, with the command, <code>pass: false</code> and the output.</p>
+
+<h2 id="signoff">13. A sign-off waits, or was rejected</h2>
+<p>Only with a flow that declares <a href="writing-flows.html#signoffs">sign-offs</a>. The standard flow has none.</p>
+<p><b>What you see.</b> A card <b>Sign-off needed</b> with the title and who is asked.</p>
+<ul>
+  <li><b>Before the approval.</b> The card is on the Approval tab, above the Approve button. The button is off, with <b>Answer the sign-off above first</b>. <code>/factory approve</code> answers <code>factory: cannot approve yet. The flow asks for a sign-off on these documents first: …</code></li>
+  <li><b>Before a milestone's commit.</b> The run pauses. The headline of Build says <b>Your sign-off is needed · M2: Security review</b>, and under it <b>Approve to deliver the milestone, or reject to send it back with your reason</b>. <b>Run</b> is off: answering the card continues the run.</li>
+  <li><b>Before the run is done.</b> The headline says <b>Your sign-off is needed</b> with the title, and <b>Approve to finish the run, or reject with your reason</b>.</li>
+</ul>
+<figure><img src="img/30-signoff-build.png" alt="The Build tab with the banner Your sign-off is needed, M2: Security review. Below it a card Sign-off needed, M2: Security review, marked security engineer: 1 file changed, the gate green, the fields Reviewer, Ticket and Note, and the buttons Approve and Reject. M1 has its commit; M2 waits." width="2880" height="1800"><figcaption><b>A sign-off before a milestone is committed.</b> The card shows what is signed: the files, the changes, the gate and what each stage found. Rendered from <code>scripts/sample-flow/signoff</code>.</figcaption></figure>
+<p><b>Why.</b> The flow says that a person decides here. Only a person at the keyboard can answer: a model cannot, and neither can <code>pi -p</code>.</p>
+<p><b>What to do.</b> Fill in the fields, write a note, and click <b>Approve</b> or <b>Reject</b>. A field with a star is required for an approval. A rejection needs a note: it is the reason. Without the window: <code>/factory signoff &lt;id&gt; approve|reject [note]</code>, with <code>&lt;id&gt;@M2</code> for a milestone.</p>
+<table class="wrapfirst">
+  <tr><th>When</th><th>Approve</th><th>Reject</th></tr>
+  <tr><td>Before the approval</td><td>When every sign-off is given, the Approve button of the plan is on.</td><td>The plan is not approved. On the card, <b>If you reject</b> can name a planning stage to reopen; pi then gets your reason there. Without one, planning stays where it is: change what your reason names, and the sign-off is asked again.</td></tr>
+  <tr><td>Before a milestone's commit</td><td>The run continues by itself and the milestone is committed. No Run is needed.</td><td>The milestone goes back with your reason: a fixer changes the code, the gate runs, the stages run again, and you are asked again. If the fixer's change turns the gate red it is thrown away, and the run stops with <b>the rework after the rejected sign-off … did not pass the gate</b>; Run then asks you again.</td></tr>
+  <tr><td>Before the run is done</td><td>The run is done.</td><td>The run is not done. Tell pi in Chat what to change, or reopen planning. Run asks for the sign-off again.</td></tr>
+</table>
+<figure><img src="img/31-signoff-approval.png" alt="The Approval tab. A card Sign-off needed: Architecture sign-off, marked architect, with a Note field, a list If you reject, and the buttons Approve and Reject. Below it the button Approve and lock 7 documents is off, with the words Answer the sign-off above first." width="2880" height="1800"><figcaption><b>A sign-off before the plan is approved.</b> Notice the button under the card: it is off until the sign-off is given. The same sample.</figcaption></figure>
+<p>An answer holds for what was shown. When the documents or the milestone's changes are different afterwards, the sign-off is asked again. A new revision is signed anew.</p>
+<p><b>In the log.</b> <code>signoff-needed</code> when the card opens, with the title, the role and what was shown. <code>signoff</code> for your answer, with the decision, your user name and the note. <code>signoff-rework</code> for the fix after a rejection. <code>replan</code> when a rejection reopens a planning stage. The answers themselves are in <code>factory/signoffs.json</code>, written by the harness.</p>
+
+<h2 id="hooks">14. A hook of your flow refuses</h2>
+<p>Only with a flow that declares <a href="writing-flows.html#hooks">hooks</a>. A hook is a command of your company. It refuses by ending with a code other than 0, or by running longer than its time limit (120 seconds if the flow gives none).</p>
+<h3>beforeAccept: a planning stage is not accepted</h3>
+<p><b>What you see.</b> You click <b>Accept and go on</b>, or type <code>/factory next</code>, and planning stays in its stage. The terminal says <code>factory: Plan is not accepted, its beforeAccept hook refused: …</code> with what the hook checks and how it ended, for example <code>exited 1</code>. The Log tab has a line <b>hook-refused</b>.</p>
+<p><b>What to do.</b> Read what the hook printed: <code>factory/evidence/planning/&lt;stage&gt;.beforeAccept.txt</code>. Change what it names, or have pi change it, then accept the stage again. The hook runs again each time.</p>
+<h3>beforeCommit: a milestone is not delivered</h3>
+<p><b>What you see.</b> The headline says <b>Paused for you · M2: beforeCommit hook did not pass</b>, and under it <b>Your flow's hook can only be passed: do what its message names, then Run</b>. The card says <b>M2: your flow's beforeCommit hook did not let the delivery through</b> and shows what the hook said.</p>
+<figure><img src="img/18-flow-build.png" alt="The Build tab: M1 delivered; M2 stopped at Before commit, with the licence check's output: src/total.js has no ACME licence header." width="2880" height="1800"><figcaption><b>A delivery the company's hook refused.</b> M2 passed its gate and its stages; the hook runs last, before the commit. Rendered from <code>scripts/sample-flow/build</code>.</figcaption></figure>
+<p><b>What to do.</b> Do what the hook's message names: tell pi in Chat what to fix, or provide what only a person can. Then click <b>Run</b>. The stages that passed are not repeated; the hook runs again. A hook cannot be accepted away: the card has no such button. Its full output is in <code>factory/evidence/&lt;milestone&gt;/beforeCommit.txt</code>, and on the <b>Before commit</b> row in Build.</p>
+<h3>on.delivered, and the other hooks that are only told</h3>
+<p>A hook under <code>on</code> (for <code>approved</code>, <code>delivered</code>, <code>stage-blocked</code> and <code>done</code>) is told about an event. It cannot refuse. When it fails, <b>the run goes on</b>: the Log tab gets a line <b>hook-failed</b> with the event and why, and what the hook printed is in <code>factory/evidence/hooks/&lt;event&gt;.txt</code>. Look there when a notice you expected did not arrive.</p>
+<p><b>In the log.</b> <code>hook-refused</code> with the hook, the stage or milestone, and why. For beforeCommit also <code>stage-blocked</code> and <code>stop</code>. <code>hook-failed</code> for a hook under <code>on</code> that failed, <code>hook-ran</code> for one that passed.</p>
+
+<h2 id="replan">15. Reopen planning, and start over</h2>
+<h3>Reopen planning, after an approval</h3>
+<p><b>Where.</b> The button <b>Reopen planning</b> is in the planning panel, in the left column, when the project has a plan. It is off during a run.</p>
+<p><b>What it does.</b> Planning is open again at the Contract stage. While planning is open nothing is locked: pi can change the contract, the tests and the plan. You go through the stages again from Contract with <b>Accept and go on</b>: contract, tests, test check, plan. The test check has to run again, or be skipped. At the end you approve, and that approval is a new revision.</p>
+<p>The buttons <b>Rework the plan</b> of sections 2, 5 and 6 are a shorter way for one milestone: pi gets the evidence of the build, and <b>Check and go to approval</b> goes straight to the approval without repeating a stage.</p>
+<h3 id="revision">What a new revision means</h3>
+<ul>
+  <li>The commits of delivered milestones stay on the run's branch.</li>
+  <li>The next Run checks every gate again under the new revision. A milestone whose gate is green is not built again; it passes the stages again and gets a commit whose name starts with the revision, for example <code>r2 M1: …</code>.</li>
+  <li>The evidence of the earlier revision moves to <code>factory/.archive/</code>. Nothing is deleted.</li>
+  <li>The token cap starts again from the plan's number. Tokens you added with <b>Add 100k tokens</b> belonged to the old revision.</li>
+  <li>Sign-offs are asked anew.</li>
+</ul>
+<p><b>In the log.</b> <code>replan</code> with the stage, and the milestone for a rework. <code>planning</code> for each stage you accept. <code>approved</code> with the new revision number, and <code>evidence-archived</code>.</p>
+<h3>Start over, before any approval</h3>
+<p><b>Where.</b> <b>Start over from scratch</b> in the planning panel, while planning is open and nothing is approved. It asks <b>Start over with a fresh pi session? Drafts are archived, not deleted.</b> with <b>Yes, start over</b> and <b>Cancel</b>. The command is <code>/factory restart</code>.</p>
+<p><b>What it does.</b> The drafts move to <code>factory/.archive/&lt;time&gt;/</code>: <code>factory/draft/</code>, <code>factory/CONTRACT.md</code>, <code>factory/acceptance/</code> and <code>factory/plan.json</code>. Nothing is deleted. pi starts a new session with an empty context, the window opens again, and planning begins at its first stage with the same idea: for the standard flow, the interview from question 1.</p>
+<p>In an approved project the command answers <code>factory: this project is approved. Use Reopen planning to change it; restart is for planning that was never approved.</code></p>
+<p><b>In the log.</b> <code>planning-restart</code>, with the folder the drafts moved to.</p>
+
+<h2 id="closed">16. The window or pi was closed</h2>
+<h3>You closed the window during a run</h3>
+<p>The run goes on. The window only shows it; pi runs it. Type <code>/factory ui</code> in pi and the window opens again with the run as it is now. Nothing is logged for closing or opening the window.</p>
+<p>A window opened from another pi session in the same folder shows the run too. Its top bar says <b>building M1 in another session</b>, and its <b>Approve…</b> and <b>Run</b> are off: the session that started the run drives it.</p>
+<h3>You quit pi during a run</h3>
+<p><b>What happens.</b> Closing pi stops the run. The harness ends its workers and writes the stop to the log. If pi was killed or its terminal was closed, the stop could not be written; the next pi that starts in the folder writes it then.</p>
+<p><b>What to do.</b> Start pi in the project folder again and type <code>/factory ui</code>. The headline of Build says <b>Stopped · pi was closed</b>, or <b>Stopped · pi ended without stopping the run (its terminal was closed, or it crashed)</b>. Click <b>Run</b>: it goes on as after a Stop (<a href="#stop">section 1</a>). To come back to the same conversation with pi, the left column's <b>Session</b> box has the command, <code>pi --session &lt;id&gt;</code>.</p>
+<p>A test check that was running when pi ended is marked as interrupted: <code>factory: the test check was interrupted: pi ended while it ran. Run /factory testcheck again.</code></p>
+<p><b>In the log.</b> <code>stop</code> with the reason <code>pi was closed</code>, or <code>pi ended without stopping the run (its terminal was closed, or it crashed)</code>. For a test check: <code>testcheck</code> with <code>phase: "interrupted"</code>.</p>
+<div class="next"><a href="window.html">← The window</a><a href="reference.html">Reference →</a></div>
+</main>
+<footer><div class="in"><span>pi-factory · MIT licence</span><a href="https://github.com/denizhoxha/pi-factory">Source on GitHub</a><a href="acknowledgements.html">Built on the work of others</a><a href="https://github.com/denizhoxha/pi-factory/issues">Report a problem</a></div></footer>
+</body>
+</html>

@@ -1,0 +1,18 @@
+--- Review round 1
+MUST-FIX: src/words.mjs:2 — "3.14" counts as one word and "3 . 14" as three. R1 names white space only; whether a number is one word is not decided.
+NOTE: src/lines.mjs:2 — a text that ends with a line break counts one line more than an editor shows.
+
+--- Review round 2
+VERDICT: no findings
+
+--- Fix 1: merged, the gate is green
+DONE: kept the behaviour and said so in a comment. The contract does not say what a number is, so I changed nothing else.
+
+--- Check after fix 1
+MUST-FIX: src/words.mjs:2 — "3.14" counts as one word and "3 . 14" as three. R1 names white space only; whether a number is one word is not decided. A comment in the code does not decide it.
+
+--- Fix 2: merged, the gate is green
+DONE: kept the behaviour and said so in a comment. The contract does not say what a number is, so I changed nothing else.
+
+--- Check after fix 2
+MUST-FIX: src/words.mjs:2 — "3.14" counts as one word and "3 . 14" as three. R1 names white space only; whether a number is one word is not decided. A comment in the code does not decide it.

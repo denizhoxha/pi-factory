@@ -130,6 +130,25 @@ sent('40-limits', 'calc', 'limits', "tab = 'pipeline';", 'limitsCard');
 sent('41-model-error', 'calc', 'model-error', "tab = 'chat';");
 // 42. Build after Try again (#122): M1 is built and its gate is green, and the review did not run to a verdict.
 sent('42-review-not-run', 'calc', 'review', "cache.bm = 'M1'; cache.bmUser = true; cache.bs = 'g:review'; cache.bsUser = true; tab = 'build';");
+// 43 to 51. The moments a run stops for the person (scripts/sample-flow/stops): one run each, as the harness sent it to the window.
+const build = (m, row) => `cache.bm = '${m}'; cache.bmUser = true; cache.bs = '${row}'; cache.bsUser = true; tab = 'build';`;
+// 43. Stop while a worker was working: the headline says who stopped it, and what Run does next.
+sent('43-stopped', 'stops', 'stopped', build('M1', 'g:build'));
+// 44. A gate still red after the workers' two rework rounds and the main session's attempts (maxAttempts 2).
+sent('44-gate-still-red', 'stops', 'gate', build('M1', 'g:gate'));
+// 45. A review whose finding is still open after its fix cycles: the card with Accept the findings and continue.
+sent('45-review-findings', 'stops', 'review', build('M1', 'g:review'));
+// 46. The plan may be wrong: the signs code counted, and the two choices.
+sent('46-plan-may-be-wrong', 'stops', 'health', build('M1', 'g:build'));
+// 47. A milestone that used its budget twice and is still red.
+sent('47-budget-used', 'stops', 'budget', build('M1', 'g:build'));
+// 48. The run at its token cap.
+sent('48-cap-reached', 'stops', 'cap', build('M2', 'g:build'));
+// 49. Two starts refused because of a download: the Log tab has a line for each, with the reason.
+sent('49-download-failed', 'stops', 'download', "tab = 'log';");
+// 50, 51. An approved file changed during a run: the card on Build, then the Approval tab with the changed lines.
+sent('50-locked-file-changed', 'stops', 'locked', build('M2', 'g:gate'));
+sent('51-locked-file-approval', 'stops', 'locked-approval', "tab = 'approval';");
 console.log('pages written to', out);
 if (png) { const { capture, onlyFrom } = await import('./capture.mjs'); await capture(pages, onlyFrom(process.argv)); }
 process.exit(0);

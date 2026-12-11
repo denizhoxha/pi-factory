@@ -1,0 +1,8 @@
+{"at":"2026-12-11T14:22:06.744Z","event":"approved","files":6,"documents":6,"pinned":{},"bundles":[],"revision":1}
+{"at":"2026-12-11T14:22:06.771Z","event":"run"}
+{"at":"2026-12-11T14:22:06.852Z","event":"git","on":true,"branch":"factory/wordcount","base":"master","commit":"dfd67e6"}
+{"at":"2026-12-11T14:22:06.901Z","event":"gate","milestone":"M1","pass":false,"ms":47,"by":"harness-scan","out":"FAIL src/words.mjs loads: Cannot find module './src/words.mjs' imported from ./factory/acceptance/m1-count.test.mjs\nFAIL src/lines.mjs loads: Cannot find module './src/lines.mjs' imported from ./factory/acceptance/m1-count.test.mjs"}
+{"at":"2026-12-11T14:22:06.923Z","event":"fanout","milestone":"M1","steps":2,"waves":[["words","lines"]],"derived":[]}
+{"at":"2026-12-11T14:22:07.722Z","event":"worker","milestone":"M1","step":"lines","verdict":"done","rework":false,"code":0,"turns":2,"tokensOut":1405,"ms":662,"session":"0036fca9-ed69-434b-9beb-d8fcc6204193","summary":"DONE: wrote src/lines.mjs"}
+{"at":"2026-12-11T14:22:08.519Z","event":"stop","reason":"stopped by the human","turns":0,"tokensIn":0,"tokensOut":1405}
+{"at":"2026-12-11T14:22:08.580Z","event":"worker","milestone":"M1","step":"words","verdict":"no report","rework":false,"code":0,"turns":1,"tokensOut":50,"ms":1574,"session":"bc3632bc-461a-45e8-9b81-bf4998a53924","summary":""}
