@@ -40,7 +40,7 @@
      "gate": "node factory/acceptance/m1-count.test.mjs",
      "status": "red",
      "attempts": 0,
-     "minutes": 0.03726666666666667,
+     "minutes": 0.03741666666666667,
      "tokensOut": 1455,
      "turns": 0,
      "blocked": 0,
@@ -69,22 +69,22 @@
    ],
    "events": [
     {
-     "at": "2026-12-11T14:22:06.744Z",
+     "at": "2026-12-11T14:51:07.218Z",
      "event": "approved",
      "text": ""
     },
     {
-     "at": "2026-12-11T14:22:06.771Z",
+     "at": "2026-12-11T14:51:07.249Z",
      "event": "run",
      "text": ""
     },
     {
-     "at": "2026-12-11T14:22:06.852Z",
+     "at": "2026-12-11T14:51:07.348Z",
      "event": "git",
      "text": ""
     },
     {
-     "at": "2026-12-11T14:22:06.901Z",
+     "at": "2026-12-11T14:51:07.407Z",
      "event": "gate",
      "milestone": "M1",
      "pass": false,
@@ -92,13 +92,13 @@
      "text": ""
     },
     {
-     "at": "2026-12-11T14:22:06.923Z",
+     "at": "2026-12-11T14:51:07.433Z",
      "event": "fanout",
      "milestone": "M1",
      "text": ""
     },
     {
-     "at": "2026-12-11T14:22:07.722Z",
+     "at": "2026-12-11T14:51:08.237Z",
      "event": "worker",
      "milestone": "M1",
      "step": "lines",
@@ -106,20 +106,20 @@
      "text": "DONE: wrote src/lines.mjs"
     },
     {
-     "at": "2026-12-11T14:22:08.519Z",
+     "at": "2026-12-11T14:51:09.049Z",
      "event": "stop",
      "text": "stopped by the human"
     },
     {
-     "at": "2026-12-11T14:22:08.580Z",
+     "at": "2026-12-11T14:51:09.080Z",
      "event": "worker",
      "milestone": "M1",
      "step": "words",
-     "verdict": "no report",
+     "verdict": "interrupted",
      "text": ""
     }
    ],
-   "at": "2026-12-11T14:22:08.582Z",
+   "at": "2026-12-11T14:51:09.082Z",
    "hasPlan": true,
    "planning": null,
    "tcStamp": null,
@@ -174,7 +174,7 @@
        "gate": {
         "status": "fail",
         "note": "0 of 2 pass",
-        "at": "2026-12-11T14:22:06.901Z"
+        "at": "2026-12-11T14:51:07.407Z"
        },
        "build": {
         "status": "fail",
@@ -197,7 +197,7 @@
       "tokensOut": 1455,
       "tokensIn": 210,
       "cost": 0.02,
-      "ms": 2234,
+      "ms": 2243,
       "budget": 30000,
       "gateOut": "FAIL src/words.mjs loads: Cannot find module '~/code/wordcount/src/words.mjs' imported from ~/code/wordcount/factory/acceptance/m1-count.test.mjs\nFAIL src/lines.mjs loads: Cannot find module '~/code/wordcount/src/lines.mjs' imported from ~/code/wordcount/factory/acceptance/m1-count.test.mjs",
       "earlier": null
@@ -262,7 +262,7 @@
     "light": false,
     "sessions": [
      {
-      "id": "0036fca9-ed69-434b-9beb-d8fcc6204193",
+      "id": "14f969c3-df97-4980-8a3a-b57a9e6e9495",
       "run": 1,
       "label": "M1/lines",
       "role": "worker",
@@ -271,7 +271,7 @@
       "step": "lines",
       "rework": 0,
       "model": "example/coder-small",
-      "started": 1796998926962,
+      "started": 1797000667481,
       "parent": "main-session",
       "allowed": {
        "skills": [],
@@ -289,23 +289,23 @@
        "src/lines.mjs"
       ],
       "lines": [
-       "15:22:07  write src/lines.mjs",
-       "15:22:07  says: DONE: wrote src/lines.mjs"
+       "15:51:07  write src/lines.mjs",
+       "15:51:07  says: DONE: wrote src/lines.mjs"
       ],
       "now": "finished",
       "cwd": ".worktrees/m1-lines",
-      "ended": 1796998927622,
-      "logFile": "factory/.sessions/2026-01-01_0036fca9-ed69-434b-9beb-d8fcc6204193.jsonl",
+      "ended": 1797000668145,
+      "logFile": "factory/.sessions/2026-01-01_14f969c3-df97-4980-8a3a-b57a9e6e9495.jsonl",
       "summary": "DONE: wrote src/lines.mjs",
       "verdict": "done",
-      "commit": "91bf400",
+      "commit": "c2bc849",
       "offPlan": [],
       "changed": [
        "src/lines.mjs"
       ]
      },
      {
-      "id": "bc3632bc-461a-45e8-9b81-bf4998a53924",
+      "id": "af39635f-0e99-4cb4-b0d8-a6a49fc4910b",
       "run": 1,
       "label": "M1/words",
       "role": "worker",
@@ -314,7 +314,7 @@
       "step": "words",
       "rework": 0,
       "model": "example/coder-small",
-      "started": 1796998926963,
+      "started": 1797000667481,
       "parent": "main-session",
       "allowed": {
        "skills": [],
@@ -334,10 +334,10 @@
       "lines": [],
       "now": "stopped before it finished",
       "cwd": ".worktrees/m1-words",
-      "ended": 1796998928537,
-      "logFile": "factory/.sessions/2026-01-01_bc3632bc-461a-45e8-9b81-bf4998a53924.jsonl",
+      "ended": 1797000669060,
+      "logFile": "factory/.sessions/2026-01-01_af39635f-0e99-4cb4-b0d8-a6a49fc4910b.jsonl",
       "summary": "",
-      "verdict": "no report",
+      "verdict": "interrupted",
       "commit": "",
       "offPlan": [],
       "changed": []
@@ -349,7 +349,7 @@
      "cap": 300000,
      "planCap": 300000,
      "capUsed": 1455,
-     "ms": 2234,
+     "ms": 2243,
      "sessions": 2,
      "earlier": null
     },
@@ -611,51 +611,7 @@
    ],
    "agents": [
     {
-     "id": "0036fca9-ed69-434b-9beb-d8fcc6204193",
-     "run": 1,
-     "label": "M1/lines",
-     "role": "worker",
-     "milestone": "M1",
-     "stage": "build",
-     "step": "lines",
-     "rework": 0,
-     "model": "example/coder-small",
-     "started": 1796998926962,
-     "parent": "main-session",
-     "allowed": {
-      "skills": [],
-      "extensions": [],
-      "prompts": [],
-      "mcp": []
-     },
-     "turns": 2,
-     "tokensIn": 110,
-     "tokensOut": 1405,
-     "cost": 0.01,
-     "worktree": ".worktrees/m1-lines",
-     "branch": "factory/wt-m1-lines",
-     "files": [
-      "src/lines.mjs"
-     ],
-     "lines": [
-      "15:22:07  write src/lines.mjs",
-      "15:22:07  says: DONE: wrote src/lines.mjs"
-     ],
-     "now": "finished",
-     "cwd": ".worktrees/m1-lines",
-     "ended": 1796998927622,
-     "logFile": "factory/.sessions/2026-01-01_0036fca9-ed69-434b-9beb-d8fcc6204193.jsonl",
-     "summary": "DONE: wrote src/lines.mjs",
-     "verdict": "done",
-     "commit": "91bf400",
-     "offPlan": [],
-     "changed": [
-      "src/lines.mjs"
-     ],
-     "seconds": 1
-    },
-    {
-     "id": "bc3632bc-461a-45e8-9b81-bf4998a53924",
+     "id": "af39635f-0e99-4cb4-b0d8-a6a49fc4910b",
      "run": 1,
      "label": "M1/words",
      "role": "worker",
@@ -664,7 +620,7 @@
      "step": "words",
      "rework": 0,
      "model": "example/coder-small",
-     "started": 1796998926963,
+     "started": 1797000667481,
      "parent": "main-session",
      "allowed": {
       "skills": [],
@@ -684,14 +640,58 @@
      "lines": [],
      "now": "stopped before it finished",
      "cwd": ".worktrees/m1-words",
-     "ended": 1796998928537,
-     "logFile": "factory/.sessions/2026-01-01_bc3632bc-461a-45e8-9b81-bf4998a53924.jsonl",
+     "ended": 1797000669060,
+     "logFile": "factory/.sessions/2026-01-01_af39635f-0e99-4cb4-b0d8-a6a49fc4910b.jsonl",
      "summary": "",
-     "verdict": "no report",
+     "verdict": "interrupted",
      "commit": "",
      "offPlan": [],
      "changed": [],
      "seconds": 2
+    },
+    {
+     "id": "14f969c3-df97-4980-8a3a-b57a9e6e9495",
+     "run": 1,
+     "label": "M1/lines",
+     "role": "worker",
+     "milestone": "M1",
+     "stage": "build",
+     "step": "lines",
+     "rework": 0,
+     "model": "example/coder-small",
+     "started": 1797000667481,
+     "parent": "main-session",
+     "allowed": {
+      "skills": [],
+      "extensions": [],
+      "prompts": [],
+      "mcp": []
+     },
+     "turns": 2,
+     "tokensIn": 110,
+     "tokensOut": 1405,
+     "cost": 0.01,
+     "worktree": ".worktrees/m1-lines",
+     "branch": "factory/wt-m1-lines",
+     "files": [
+      "src/lines.mjs"
+     ],
+     "lines": [
+      "15:51:07  write src/lines.mjs",
+      "15:51:07  says: DONE: wrote src/lines.mjs"
+     ],
+     "now": "finished",
+     "cwd": ".worktrees/m1-lines",
+     "ended": 1797000668145,
+     "logFile": "factory/.sessions/2026-01-01_14f969c3-df97-4980-8a3a-b57a9e6e9495.jsonl",
+     "summary": "DONE: wrote src/lines.mjs",
+     "verdict": "done",
+     "commit": "c2bc849",
+     "offPlan": [],
+     "changed": [
+      "src/lines.mjs"
+     ],
+     "seconds": 1
     }
    ],
    "changed": [],
@@ -718,7 +718,7 @@
    },
    "sessions": [
     {
-     "at": "2026-12-11T14:22:06.728Z",
+     "at": "2026-12-11T14:51:07.201Z",
      "id": "main-session",
      "file": "~/code/wordcount/.main-session.jsonl",
      "reason": "window",
@@ -1132,13 +1132,13 @@
  {
   "evidence": {
    "key": "M1/build",
-   "text": "lines: done\nDONE: wrote src/lines.mjs\n\nwords: no report\n"
+   "text": "lines: done\nDONE: wrote src/lines.mjs\n\nwords: interrupted\n"
   }
  },
  {
   "evidence": {
    "key": "M1/gate",
-   "text": "$ node factory/acceptance/m1-count.test.mjs\nFAIL src/words.mjs loads: Cannot find module '~/code/wordcount/src/words.mjs' imported from ~/code/wordcount/factory/acceptance/m1-count.test.mjs\nFAIL src/lines.mjs loads: Cannot find module '~/code/wordcount/src/lines.mjs' imported from ~/code/wordcount/factory/acceptance/m1-count.test.mjs\n\nfailed · last checked 14:22:06 UTC"
+   "text": "$ node factory/acceptance/m1-count.test.mjs\nFAIL src/words.mjs loads: Cannot find module '~/code/wordcount/src/words.mjs' imported from ~/code/wordcount/factory/acceptance/m1-count.test.mjs\nFAIL src/lines.mjs loads: Cannot find module '~/code/wordcount/src/lines.mjs' imported from ~/code/wordcount/factory/acceptance/m1-count.test.mjs\n\nfailed · last checked 14:51:07 UTC"
   }
  },
  {

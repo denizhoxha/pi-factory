@@ -1,15 +1,15 @@
-{"at":"2026-12-11T14:22:11.455Z","event":"approved","files":6,"documents":6,"pinned":{},"bundles":[],"revision":1}
-{"at":"2026-12-11T14:22:11.476Z","event":"run"}
-{"at":"2026-12-11T14:22:11.554Z","event":"git","on":true,"branch":"factory/wordcount","base":"master","commit":"411ac21"}
-{"at":"2026-12-11T14:22:11.602Z","event":"gate","milestone":"M1","pass":false,"ms":47,"by":"harness-scan","out":"FAIL src/words.mjs loads: Cannot find module './src/words.mjs' imported from ./factory/acceptance/m1-count.test.mjs\nFAIL src/lines.mjs loads: Cannot find module './src/lines.mjs' imported from ./factory/acceptance/m1-count.test.mjs"}
-{"at":"2026-12-11T14:22:11.624Z","event":"fanout","milestone":"M1","steps":2,"waves":[["words","lines"]],"derived":[]}
-{"at":"2026-12-11T14:22:12.420Z","event":"worker","milestone":"M1","step":"lines","verdict":"done","rework":false,"code":0,"turns":2,"tokensOut":1405,"ms":661,"session":"e9586050-b649-4327-817a-9b7a107117a5","summary":"DONE: wrote src/lines.mjs"}
-{"at":"2026-12-11T14:22:12.489Z","event":"worker","milestone":"M1","step":"words","verdict":"done","rework":false,"code":0,"turns":2,"tokensOut":1505,"ms":668,"session":"df287ec9-350a-4247-9aa5-0ebe50ba7588","summary":"DONE: wrote src/words.mjs"}
-{"at":"2026-12-11T14:22:12.536Z","event":"gate","milestone":"M1","pass":true,"ms":45,"by":"harness-scan","out":"PASS src/words.mjs: R1 two words\nPASS src/words.mjs: R1 two spaces count once\nPASS src/words.mjs: R1 an empty text has no word\nPASS src/lines.mjs: R2 two lines\nPASS src/lines.mjs: R2 an empty text has no line"}
-{"at":"2026-12-11T14:22:13.501Z","event":"stage","milestone":"M1","stage":"review","title":"Review","pass":false,"mustFix":1,"found":1,"notes":1,"attempt":1,"blocking":true}
-{"at":"2026-12-11T14:22:14.284Z","event":"fix","milestone":"M1","stage":"review","cycle":1,"merged":true,"session":"beea41ec-c296-44f9-acd9-255306b6b88c"}
-{"at":"2026-12-11T14:22:14.743Z","event":"stage","milestone":"M1","stage":"review","title":"Review","pass":false,"mustFix":1,"found":1,"notes":1,"attempt":2,"blocking":true}
-{"at":"2026-12-11T14:22:15.485Z","event":"fix","milestone":"M1","stage":"review","cycle":2,"merged":true,"session":"e8d437d6-58c5-49bc-b4fc-23a5ec9f6131"}
-{"at":"2026-12-11T14:22:15.944Z","event":"stage","milestone":"M1","stage":"review","title":"Review","pass":false,"mustFix":1,"found":1,"notes":1,"attempt":3,"blocking":true}
-{"at":"2026-12-11T14:22:15.950Z","event":"stage-blocked","milestone":"M1","stage":"review","title":"Review","text":"Still open after 2 fix cycles:\nMUST-FIX: src/words.mjs:2 — \"3.14\" counts as one word and \"3 . 14\" as three. R1 names white space only; whether a number is one word is not decided. A comment in the code does not decide it."}
-{"at":"2026-12-11T14:22:15.954Z","event":"stop","reason":"M1: Review still has open findings after 2 fix cycles, so it needs the human","turns":0,"tokensIn":0,"tokensOut":6020}
+{"at":"2026-12-11T14:51:12.120Z","event":"approved","files":6,"documents":6,"pinned":{},"bundles":[],"revision":1}
+{"at":"2026-12-11T14:51:12.149Z","event":"run"}
+{"at":"2026-12-11T14:51:12.252Z","event":"git","on":true,"branch":"factory/wordcount","base":"master","commit":"ed3c40e"}
+{"at":"2026-12-11T14:51:12.309Z","event":"gate","milestone":"M1","pass":false,"ms":55,"by":"harness-scan","out":"FAIL src/words.mjs loads: Cannot find module './src/words.mjs' imported from ./factory/acceptance/m1-count.test.mjs\nFAIL src/lines.mjs loads: Cannot find module './src/lines.mjs' imported from ./factory/acceptance/m1-count.test.mjs"}
+{"at":"2026-12-11T14:51:12.338Z","event":"fanout","milestone":"M1","steps":2,"waves":[["words","lines"]],"derived":[]}
+{"at":"2026-12-11T14:51:13.150Z","event":"worker","milestone":"M1","step":"words","verdict":"done","rework":false,"code":0,"turns":2,"tokensOut":1505,"ms":666,"session":"e484d873-1378-403a-806e-3aaffbe1c22e","summary":"DONE: wrote src/words.mjs"}
+{"at":"2026-12-11T14:51:13.241Z","event":"worker","milestone":"M1","step":"lines","verdict":"done","rework":false,"code":0,"turns":2,"tokensOut":1405,"ms":665,"session":"8647b905-1962-4ffc-b20b-63f52ef025b8","summary":"DONE: wrote src/lines.mjs"}
+{"at":"2026-12-11T14:51:13.299Z","event":"gate","milestone":"M1","pass":true,"ms":56,"by":"harness-scan","out":"PASS src/words.mjs: R1 two words\nPASS src/words.mjs: R1 two spaces count once\nPASS src/words.mjs: R1 an empty text has no word\nPASS src/lines.mjs: R2 two lines\nPASS src/lines.mjs: R2 an empty text has no line"}
+{"at":"2026-12-11T14:51:14.274Z","event":"stage","milestone":"M1","stage":"review","title":"Review","pass":false,"mustFix":1,"found":1,"notes":1,"attempt":1,"blocking":true}
+{"at":"2026-12-11T14:51:15.070Z","event":"fix","milestone":"M1","stage":"review","cycle":1,"merged":true,"session":"ee688c2d-7e08-4645-90de-9a2c0c5778ec"}
+{"at":"2026-12-11T14:51:15.537Z","event":"stage","milestone":"M1","stage":"review","title":"Review","pass":false,"mustFix":1,"found":1,"notes":1,"attempt":2,"blocking":true}
+{"at":"2026-12-11T14:51:16.262Z","event":"fix","milestone":"M1","stage":"review","cycle":2,"merged":true,"session":"7c845bad-744b-4f64-b870-095c25e384db"}
+{"at":"2026-12-11T14:51:16.729Z","event":"stage","milestone":"M1","stage":"review","title":"Review","pass":false,"mustFix":1,"found":1,"notes":1,"attempt":3,"blocking":true}
+{"at":"2026-12-11T14:51:16.734Z","event":"stage-blocked","milestone":"M1","stage":"review","title":"Review","text":"Still open after 2 fix cycles:\nMUST-FIX: src/words.mjs:2 — \"3.14\" counts as one word and \"3 . 14\" as three. R1 names white space only; whether a number is one word is not decided. A comment in the code does not decide it."}
+{"at":"2026-12-11T14:51:16.737Z","event":"stop","reason":"M1: Review still has open findings after 2 fix cycles, so it needs the human","kind":"review findings left","turns":0,"tokensIn":0,"tokensOut":6020}

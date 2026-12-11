@@ -66,22 +66,22 @@
    "snapshots": [],
    "events": [
     {
-     "at": "2026-12-11T14:22:23.675Z",
+     "at": "2026-12-11T14:51:24.792Z",
      "event": "approved",
      "text": ""
     },
     {
-     "at": "2026-12-11T14:22:23.698Z",
+     "at": "2026-12-11T14:51:24.820Z",
      "event": "download-failed",
      "text": "could not fetch https://files.example.com/stopwords/2.1.0/stopwords-en.json for data/stopwords-en.json: HTTP 503. Nothing was written."
     },
     {
-     "at": "2026-12-11T14:22:23.711Z",
+     "at": "2026-12-11T14:51:24.835Z",
      "event": "download-failed",
      "text": "data/common-words.txt: the file at https://files.example.com/wordlists/1.4.0/common-words.txt has sha256 f369b10c6169bbcdbb9350db0b3c5cccec08ff334a4a22034f5aec74a76513dc, and the plan says 92ca03fdc5e019838bc758bdac3d63b151066c2b85303d00e9a8aa248177024c. Nothing was written. If the plan's hash is wrong, reopen planning and correct it."
     }
    ],
-   "at": "2026-12-11T14:22:23.713Z",
+   "at": "2026-12-11T14:51:24.838Z",
    "hasPlan": true,
    "planning": null,
    "tcStamp": null,
@@ -508,7 +508,7 @@
    },
    "sessions": [
     {
-     "at": "2026-12-11T14:22:23.669Z",
+     "at": "2026-12-11T14:51:24.785Z",
      "id": "main-session",
      "file": "~/code/wordcount/.main-session.jsonl",
      "reason": "window",
