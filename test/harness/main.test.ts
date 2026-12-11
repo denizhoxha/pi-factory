@@ -128,6 +128,7 @@ test("status, stop and the commands a human types", async () => {
   assert.match(f.notes.at(-1)!.text, /stop the run first/);
   await f.factory("stop", c);
   assert.match(f.notes.at(-1)!.text, /factory: stopped by the human/);
+  assert.equal(events(dir, "stop").at(-1).kind, "you stopped it", "#127: the stop carries its kind");
   await f.factory("validate", c);
   assert.match(f.notes.at(-1)!.text, /plan\.json: no fault/);
   await f.factory("flow", c);

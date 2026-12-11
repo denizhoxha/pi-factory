@@ -24,6 +24,18 @@ describe("stopKind", () => {
       ["all 3 gates are green", "finished"], ["Every milestone is delivered", "finished"], ["something else", "other"]];
     for (const [r, k] of cases) assert.equal(db.stopKind(r), k, r);
   });
+  test("#127: approved files changed is tested first, whatever the file is called", () => {
+    for (const r of ["approved files changed, stopping for the human: src/budget.js: changed after approval", "M1: approved files changed, stopping for the human: docs/cap notes.md: missing",
+      "approved files changed, stopping for the human: tools/open findings.mjs: added after approval"]) assert.equal(db.stopKind(r), "locked file changed", r);
+  });
+  test("#127: a stop that carries its kind is not read from its text", () => {
+    assert.equal(db.stopKindOf({ kind: "you stopped it", reason: "the provider said: budget cap reached" }), "you stopped it");
+    assert.equal(db.stopKindOf({ kind: "other", reason: "the model did not answer (x): monthly budget used up" }), "other");
+    assert.equal(db.stopKindOf({ reason: "M1 used its budget 2 times" }), "budget used up", "an older log has no kind: the text decides");
+    assert.equal(db.stopKindOf({ kind: "not a kind", reason: "stopped by the human" }), "you stopped it", "a kind the harness does not know is not believed");
+    assert.equal(db.stopKindOf({}), "other");
+    assert.ok(db.STOP_KINDS.includes(db.stopKind("anything")));
+  });
 });
 
 describe("the store", () => {

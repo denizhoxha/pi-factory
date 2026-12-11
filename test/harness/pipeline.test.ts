@@ -75,4 +75,5 @@ test("the token cap stops the workers before the gate", async () => {
   await approveAndRun(f, dir);
   assert.equal(events(dir, "cap").length, 1);
   assert.match(events(dir, "stop").at(-1).reason, /reached its cap of 60 output tokens/);
+  assert.equal(events(dir, "stop").at(-1).kind, "token cap", "#127: the stop says its kind where it is raised");
 });

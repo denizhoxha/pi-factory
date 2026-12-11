@@ -6,7 +6,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { readEvents, readJsonl } from "./ui.ts";
-import { stopKind } from "./db.ts";
+import { stopKindOf } from "./db.ts";
 import type { Allowed } from "./allowlist.ts";
 import type { Loaded } from "./capabilities.ts";
 import { cmd, type Flow, flowPipeline } from "./flow.ts";
@@ -204,7 +204,7 @@ export function buildView(root: string, plan: any, live: Live) {
   })();
   // Why the last run stopped, when it is still stopped: every stop that needs the human gets its actions in the window.
   const stopped = !live.running && lastStop && lastRun && Date.parse(lastStop.at) >= Date.parse(lastRun.at)
-    ? { kind: stopKind(String(lastStop.reason || "")), reason: String(lastStop.reason || "").split("\n")[0].slice(0, 200), milestone: (String(lastStop.reason || "").match(/^(M\d+\w*)\b/) || [])[1] || plan.milestones.find((m: any) => !milestones.find((x: any) => x.id === m.id)?.delivered)?.id || "" } : null;
+    ? { kind: stopKindOf(lastStop), reason: String(lastStop.reason || "").split("\n")[0].slice(0, 200), milestone: (String(lastStop.reason || "").match(/^(M\d+\w*)\b/) || [])[1] || plan.milestones.find((m: any) => !milestones.find((x: any) => x.id === m.id)?.delivered)?.id || "" } : null;
   const busy = recs.filter((r) => !r.ended && r.role !== "main");
   const allDone = milestones.length > 0 && milestones.every((m: any) => m.delivered);
   const rework = lastOf((e) => e.event === "rework" || e.event === "fanout");

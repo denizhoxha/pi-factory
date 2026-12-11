@@ -20,7 +20,7 @@ import { CHECKS, PLANNING, STAGES, type StageId, packPrompt, promptPath, checkLi
 import { mkdtempSync, renameSync } from "node:fs";
 import { DOWNLOADS, DOWNLOAD_LOCK, declaredDownloads, downloadFaults, downloadsOf, draftFaults, fetchDownloads, mergeDraft, readRecords, writeRecords } from "./downloads.ts";
 import { analyze, figuresOnly, signalsText } from "./metrics.ts";
-import { families, fileHistory, forgetProject, snapshotDb, stats, syncDb, trend, whereSession } from "./db.ts";
+import { families, fileHistory, forgetProject, snapshotDb, stats, syncDb, trend, whereSession, type StopKind } from "./db.ts";
 import { readEvents } from "./ui.ts";
 import { tmpdir } from "node:os";
 import { parseDecision } from "./decide.ts";
@@ -46,6 +46,8 @@ import { type StageState, blockedBy, limiter, milestoneGraph, nextInLine, readyT
 type Step = { id: string; goal: string; files: string[]; needs?: string[]; check?: string };
 /** Where a milestone is built: the project folder on the integration branch, or its own worktree (graph runs, issue #2). `base`: the commit it started from. */
 type Place = { dir: string; branch: string; base: string };
+/** A milestone waits for the human: why, and the kind of stop that is (#127). Without a kind it is "other". */
+type Pause = (why: string, kind?: StopKind) => void;
 /** A milestone with `steps` is a parallel group: one fresh worker process per step, then the gate. Steps must not share files. */
 /** `approach: true`: the model first writes approach/<id>.md and the human approves it before any code. */
 type Milestone = { id: string; goal: string; gate: string; steps?: Step[]; approach?: boolean; /** Milestones that must be delivered first (graph plans). */ needs?: string[] };
@@ -625,13 +627,13 @@ export default async function (pi: any) {
     if (!snapshotNames(root).length) snapshot(root, "base");
     modelArg = ctx.model?.provider && ctx.model?.id ? `${ctx.model.provider}/${ctx.model.id}` : "";
     lastCtx = ctx; runNo = readEvents(root).filter((e) => e.event === "run").length + 1; revNo = readEvents(root).filter((e) => e.event === "approved").length; mainRecs.clear();
-    fanned.clear(); overOf.clear(); helperBase.clear(); mainOn = ""; inFlight.clear(); built.clear(); handedBack.clear(); paused.clear(); notWorker.clear(); graphLogged = false; slots = limiter(plan!.parallel ?? 3);
+    fanned.clear(); overOf.clear(); helperBase.clear(); mainOn = ""; inFlight.clear(); built.clear(); handedBack.clear(); paused.clear(); pausedKind.clear(); notWorker.clear(); graphLogged = false; slots = limiter(plan!.parallel ?? 3);
     running = true; log("run", plan!.bundles?.length ? { bundles: plan!.bundles } : {});
     try { writeFileSync(abs("factory/.run.lock"), JSON.stringify({ pid: process.pid, at: new Date().toISOString() })); } catch { /* no folder */ }
     await gitSetup();
     const next = await advance(0).finally(() => { scanning = false; });
     if (!running) return;
-    if (next.index === -1) { const why = (await runSignoffs()) || (await finishChange()); if (why) return stop(ctx, why, "warning"); if (plan!.checker) await runChecker(); if (!running) return; log("done", { milestones: plan!.milestones.length }); return stop(ctx, `all ${plan!.milestones.length} gates are green`); }
+    if (next.index === -1) { const why = (await runSignoffs()) || (await finishChange()); if (why) return stop(ctx, why, "warning", "other"); if (plan!.checker) await runChecker(); if (!running) return; log("done", { milestones: plan!.milestones.length }); return stop(ctx, `all ${plan!.milestones.length} gates are green`, "info", "finished"); }
     startMilestone(next.index);
     pi.sendUserMessage(enter(plan!.milestones[current], next.result!));
   }
@@ -664,7 +666,7 @@ export default async function (pi: any) {
         if (!plan && ["approve", "run", "scan", "gate", "diff", "approval", "approve-approach", "command"].includes(msg.type)) { pushState({ done: true, approval: { files: [], text: "" } }); return; }
         if (msg.type === "approve") { const no = approveRefusal(); if (no) { ctx.ui.notify(no, "error"); return; } if (!running && !liveState().elsewhere) doApprove(); pushState({ approval: await approvalDiff() }); }
         else if (msg.type === "run") { await doRun(ctx); pushState(); }
-        else if (msg.type === "stop") stop(ctx, "stopped by the human");
+        else if (msg.type === "stop") stop(ctx, "stopped by the human", "info", "you stopped it");
         else if (msg.type === "scan") { for (const m of plan!.milestones) { const r = await gate(m); log("gate", { milestone: m.id, pass: r.pass, ms: r.ms, by: "harness-scan", out: tail(r.output, 30) }); } pushState({ done: true }); }
         else if (msg.type === "gate") { const m = plan!.milestones.find((x) => x.id === msg.id)!; const r = await gate(m); log("gate", { milestone: m.id, pass: r.pass, ms: r.ms, by: "harness-scan", out: tail(r.output, 30) }); pushState({ gate: { id: m.id, out: r.output } }); }
         else if (msg.type === "answer") { if (pending && pending.id === msg.id) { const p = pending; pending = null; addChat("user", String(msg.text || "")); p.resolve(String(msg.text || "")); } }
@@ -845,7 +847,7 @@ export default async function (pi: any) {
   }
   pi.on("session_shutdown", async () => { (globalThis as any).__piFactoryLoaded = false; savePlanRec(); tryStop("pi was closed");
     // A run never ends silently: closing pi stops it and says so in the log.
-    if (running && !WORKER_FILES && !READ_ONLY) { running = false; for (const p of procs) kill(p); saveMain(); rmSync(abs("factory/.run.lock"), { force: true }); try { log("stop", { reason: "pi was closed", turns, tokensIn, tokensOut }); } catch { /* no folder */ } } clearInterval(winTimer); try { win?.close(); } catch { /* already closed */ } win = null; });
+    if (running && !WORKER_FILES && !READ_ONLY) { running = false; for (const p of procs) kill(p); saveMain(); rmSync(abs("factory/.run.lock"), { force: true }); try { log("stop", { reason: "pi was closed", kind: "pi was closed", turns, tokensIn, tokensOut }); } catch { /* no folder */ } } clearInterval(winTimer); try { win?.close(); } catch { /* already closed */ } win = null; });
   const tail = (s: string, n = 40) => s.split("\n").slice(-n).join("\n");
 
   /** How many test checks this process is running now: their "running" state on disk is real, not left over (#112). */
@@ -860,7 +862,7 @@ export default async function (pi: any) {
     // Not while this process runs it: a command typed during a run (a sign-off answered in the terminal, #115) is not a crash.
     if (!running && !WORKER_FILES && !READ_ONLY && plan) { try {
       const ev = readEvents(root); const names = ev.map((e) => e.event);
-      if (names.lastIndexOf("run") > names.lastIndexOf("stop") && !runAlive(root)) { rmSync(join(root, "factory/.run.lock"), { force: true }); log("stop", { reason: "pi ended without stopping the run (its terminal was closed, or it crashed)" }); }
+      if (names.lastIndexOf("run") > names.lastIndexOf("stop") && !runAlive(root)) { rmSync(join(root, "factory/.run.lock"), { force: true }); log("stop", { reason: "pi ended without stopping the run (its terminal was closed, or it crashed)", kind: "pi was closed" }); }
     } catch { /* nothing to repair */ } }
   }
 
@@ -1592,7 +1594,7 @@ export default async function (pi: any) {
     const by = [model, who].filter(Boolean).join(", ");
     modelError = { text, model, who, note, retry: wasRunning ? "run" : who === "main session" ? "main" : who === "reference" ? "testcheck" : "", at: new Date().toISOString() };
     if (fresh) addChat("error", `The model did not answer: ${text}\n${by}${note ? `\n${note}` : ""}`);
-    if (wasRunning) return stop(ctx || lastCtx, `the model did not answer (${by}): ${text}. Nothing was judged and no attempt was counted. Check the model server or choose another model, then Run`, "warning");
+    if (wasRunning) return stop(ctx || lastCtx, `the model did not answer (${by}): ${text}. Nothing was judged and no attempt was counted. Check the model server or choose another model, then Run`, "warning", "other");
     if (fresh) try { (ctx || lastCtx)?.ui.notify(`factory: the model did not answer (${by}): ${text}${note ? `. ${note}` : ""}`, "warning"); } catch { /* no terminal */ }
     pushState();
   }
@@ -1968,18 +1970,18 @@ export default async function (pi: any) {
    * rejection was sent back as a fix (the same fixer a review finding gets) and merged, so the stages run again and the
    * person is asked again. "halt": the run waits for the person.
    */
-  async function milestoneSignoffs(m: Milestone, pl: Place, pause: (why: string) => void): Promise<"ok" | "rework" | "halt"> {
+  async function milestoneSignoffs(m: Milestone, pl: Place, pause: Pause): Promise<"ok" | "rework" | "halt"> {
     const defs = signoffsAt(flowSignoffs(), "milestone", m.id);
     if (!defs.length) return "ok";
     const lock = checkApprovals();   // the record is read now: it must be as the harness left it
-    if (!lock.ok) { log("lock-violation", { problems: lock.problems }); pause(`${m.id}: approved files changed, stopping for the human: ${lock.problems.join("; ")}`); return "halt"; }
+    if (!lock.ok) { log("lock-violation", { problems: lock.problems }); pause(`${m.id}: approved files changed, stopping for the human: ${lock.problems.join("; ")}`, "locked file changed"); return "halt"; }
     const ev = await milestoneEvidence(m, pl); const since = approvedSince();
     for (const d of defs) {
       const last = lastAnswer(readSignoffs(root), d.id, m.id, since);
       if (stands(last, { diff: ev.shown.diff, files: {} })) continue;
       const reworked = last && lastEvent((e) => e.event === "signoff-rework" && e.milestone === m.id && e.signoff === d.id && Date.parse(e.at) >= Date.parse(last.at));
       if (last?.decision === "reject" && !reworked) {
-        if (!budgetLeft(m)) { pause(budgetStop(m, `the sign-off "${d.title}" was rejected`)); return "halt"; }
+        if (!budgetLeft(m)) { pause(budgetStop(m, `the sign-off "${d.title}" was rejected`), "budget used up"); return "halt"; }
         const n = sinceApproved().filter((e) => e.event === "signoff-rework" && e.milestone === m.id).length + 1;
         const fx = await runFix(m, { id: `signoff-${d.id}`, title: `Sign-off: ${d.title}`, kind: "agent" }, `${d.role || "The person who was asked"} rejected the sign-off "${d.title}" and gave this reason:\n${last.note}`, n, "", pl);
         if (!running) return "halt";
@@ -2077,7 +2079,7 @@ export default async function (pi: any) {
    * stages that need it; the rest finish, then the milestone pauses with every finding on the table.
    * In its own worktree (graph runs) the milestone is only "built" here; runGraph() merges it in plan order.
    */
-  async function deliver(m: Milestone, pl: Place = home(), pause = (why: string) => stop(lastCtx, why, "warning")): Promise<boolean> {
+  async function deliver(m: Milestone, pl: Place = home(), pause: Pause = (why, kind = "other") => stop(lastCtx, why, "warning", kind)): Promise<boolean> {
     if (isDelivered(m)) return true;
     const stages = pipelineNow(); const sg = stageGraph(stages); const byId = new Map(stages.map((x) => [x.id, x]));
     // The stages run again after a rejected sign-off was reworked (#113): the code they passed is not the code that is there now.
@@ -2098,7 +2100,7 @@ export default async function (pi: any) {
         await commitAll(`${rv()}${m.id}: before ${ready.map((id) => byId.get(id)!.title).join(", ")}`, false, pl.dir);
         const results = await Promise.all(ready.map((id) => runStage(m, byId.get(id)!, pl)));
         if (!running) return false;
-        if (overCap()) { log("cap", { tokensOut, cap: capNow() }); stop(lastCtx, `the run reached its cap of ${capNow()} output tokens, so it needs the human`, "warning"); return false; }
+        if (overCap()) { log("cap", { tokensOut, cap: capNow() }); stop(lastCtx, `the run reached its cap of ${capNow()} output tokens, so it needs the human`, "warning", "token cap"); return false; }
         ready.forEach((id, i) => { texts[id] = results[i].text; if (results[i].notRun) notRun[id] = results[i].notRun!; done[id] = results[i].pass ? "pass" : byId.get(id)!.blocking === false ? "advisory" : "fail"; });
       }
       // The human is asked only when the build could not settle it: every fix cycle is used up and something is still open.
@@ -2111,7 +2113,8 @@ export default async function (pi: any) {
         const titles = `${names(found)} still ${found.length > 1 ? "have" : "has"} open findings`;
         // A stage without a verdict is not a finding the build could not fix: say what happened, and that Run starts it again.
         const noVerdict = cut.length ? `${names(cut)} did not run to a verdict (${notRun[cut[0]]}). Run starts ${cut.length > 1 ? "them" : "it"} again` : "";
-        pause(!found.length ? `${m.id}: ${noVerdict}` : (budgetLeft(m) ? `${m.id}: ${titles} after ${first.fixCycles ?? 3} fix cycles, so it needs the human` : budgetStop(m, titles)) + (noVerdict ? `. ${noVerdict}` : ""));
+        pause(!found.length ? `${m.id}: ${noVerdict}` : (budgetLeft(m) ? `${m.id}: ${titles} after ${first.fixCycles ?? 3} fix cycles, so it needs the human` : budgetStop(m, titles)) + (noVerdict ? `. ${noVerdict}` : ""),
+          !found.length ? "other" : budgetLeft(m) ? "review findings left" : "budget used up");
         return false;
       }
       // The flow's sign-offs (#113): a person decides, after every engine check and before the hooks and the commit.
@@ -2346,7 +2349,7 @@ export default async function (pi: any) {
    * red goes to the main session). "halt": the run stopped, or the milestone paused for the human through `pause`.
    */
   /** "done" carries the gate of the tree as the workers left it (#35): the caller reuses it instead of running gate and baseline again. */
-  async function buildWithWorkers(m: Milestone, pl: Place, pause: (why: string) => void): Promise<{ state: "done" | "halt"; last?: GateResult }> {
+  async function buildWithWorkers(m: Milestone, pl: Place, pause: Pause): Promise<{ state: "done" | "halt"; last?: GateResult }> {
     fanned.add(m.id);
     await commitAll(`${rv()}${m.id}: before workers`, false, pl.dir);
     await fanOut(m, pl);
@@ -2368,17 +2371,17 @@ export default async function (pi: any) {
       for (const wave of order) { if (!running || overCap()) break; await runWave(m, wave, bad, round, pl); }
     }
     if (!running) return { state: "halt" };
-    if (overCap()) { log("cap", { tokensOut, cap: capNow() }); stop(lastCtx, `the run reached its cap of ${capNow()} output tokens, so it needs the human`, "warning"); return { state: "halt" }; }
+    if (overCap()) { log("cap", { tokensOut, cap: capNow() }); stop(lastCtx, `the run reached its cap of ${capNow()} output tokens, so it needs the human`, "warning", "token cap"); return { state: "halt" }; }
     if (!green && plan!.light) {
       // A light plan promised a small change. It did not hold: stop here and offer the full plan, instead of growing the task.
       const reasons = [...lightTriggers(m), { title: "The gate is still red", detail: `after the build${rounds ? " and one rework" : ""}: ${counts[counts.length - 1] ?? 0} test${counts[counts.length - 1] === 1 ? "" : "s"} passing` }];
-      log("escalate", { milestone: m.id, reasons }); stop(lastCtx, `${m.id}: this is bigger than a light task (${reasons.map((x) => x.title).join("; ")}), so it needs the human`, "warning"); return { state: "halt" };
+      log("escalate", { milestone: m.id, reasons }); stop(lastCtx, `${m.id}: this is bigger than a light task (${reasons.map((x) => x.title).join("; ")}), so it needs the human`, "warning", "light task escalated"); return { state: "halt" };
     }
-    if (!green && !budgetLeft(m)) { pause(budgetStop(m, "its gate is still red")); return { state: "halt" }; }
+    if (!green && !budgetLeft(m)) { pause(budgetStop(m, "its gate is still red"), "budget used up"); return { state: "halt" }; }
     if (!green) {
       // Still red: is it the work or the plan? Code counts the signs. Two or more: the human decides, before more tokens are spent.
       const signals = healthSignals(agents.filter((a) => a.run === runNo && a.milestone === m.id && a.role === "worker"), counts, rounds);
-      if (signals.length >= 2) { log("plan-health", { milestone: m.id, signals }); pause(`${m.id}: the plan may be wrong (${signals.map((x) => x.title).join("; ")}), so it needs the human`); return { state: "halt" }; }
+      if (signals.length >= 2) { log("plan-health", { milestone: m.id, signals }); pause(`${m.id}: the plan may be wrong (${signals.map((x) => x.title).join("; ")}), so it needs the human`, "plan health"); return { state: "halt" }; }
     }
     return { state: "done", last };
   }
@@ -2392,7 +2395,7 @@ export default async function (pi: any) {
       const m = plan!.milestones[next.index];
       if (!workerMilestone(m)) return next;
       current = next.index; msStart = Date.now();
-      const w = await buildWithWorkers(m, home(), (why) => stop(lastCtx, why, "warning"));
+      const w = await buildWithWorkers(m, home(), (why, kind = "other") => stop(lastCtx, why, "warning", kind));
       if (w.state === "halt") return next;
       i = next.index; known = w.last;   // the workers' last gate decides: green moves on, red goes to the main session
     }
@@ -2405,6 +2408,7 @@ export default async function (pi: any) {
   const built = new Map<string, Place>();         // built and committed in their worktree, waiting for their turn to merge
   const handedBack = new Map<string, Place>();    // still red after the workers: their work merges, then the main session takes over
   const paused = new Map<string, string>();       // milestone → why it waits for the human (this run)
+  const pausedKind = new Map<string, StopKind>(); // milestone → the kind of that wait, where the pause said one
   let graphLogged = false;
   const notWorker = new Set<string>();           // ready milestones the main session builds (asked once per run)
   /** The milestone's own worktree. A branch kept from an earlier run (a paused milestone) is picked up where it stopped. */
@@ -2436,12 +2440,12 @@ export default async function (pi: any) {
     }
     if (!red.length) return true;
     log("regression", { milestone: after, red });
-    stop(lastCtx, `${after}: after it was merged, the gate of ${red.join(", ")} is red on ${branch}, so it needs the human`, "warning");
+    stop(lastCtx, `${after}: after it was merged, the gate of ${red.join(", ")} is red on ${branch}, so it needs the human`, "warning", "other");
     return false;
   }
   /** One milestone, built by workers in its own worktree: gate, workers and rework if red, then its pipeline and its commit. */
   async function buildMilestone(m: Milestone): Promise<void> {
-    const pause = (why: string) => { paused.set(m.id, why); };
+    const pause: Pause = (why, kind = "other") => { paused.set(m.id, why); pausedKind.set(m.id, kind); };
     try {
       const pl = await milestonePlace(m);
       if (!pl) return pause(`${m.id}: git could not make its worktree, so it needs the human`);
@@ -2499,7 +2503,7 @@ export default async function (pi: any) {
       const r = await gate(m); log("gate", { milestone: id, pass: r.pass, ms: r.ms, by: "harness-scan", out: tail(r.output, 30) });
       if (!r.pass) { current = ms.indexOf(m); return { index: current, result: r }; }
       if (!snapshotNames(root).includes(id)) snapshot(root, id);
-      if (!(await deliver(m, home(), (why) => paused.set(id, why)))) { if (!running) break; continue; }
+      if (!(await deliver(m, home(), (why, kind = "other") => { paused.set(id, why); pausedKind.set(id, kind); }))) { if (!running) break; continue; }
       merged.add(id);
       if (!(await regressionFree(id, merged))) break;
     }
@@ -2508,7 +2512,8 @@ export default async function (pi: any) {
     if (paused.size) {
       const waits = blockedBy(g, new Set(paused.keys()));
       const why = [...paused.values()].join("; ") + (waits.size ? `. Waiting on them: ${[...waits.keys()].join(", ")}` : "");
-      stop(lastCtx, paused.size > 1 ? `${paused.size} milestones need the human: ${why}` : why, "warning");
+      // One kind for the stop: the one every paused milestone has, else the first one's (the card names the first milestone that waits).
+      stop(lastCtx, paused.size > 1 ? `${paused.size} milestones need the human: ${why}` : why, "warning", pausedKind.get([...paused.keys()][0]) || "other");
       return { index: -2 };
     }
     return { index: -1 };
@@ -2538,11 +2543,12 @@ export default async function (pi: any) {
       ...(plan!.commands ? ["Commands (call them with the `check` tool instead of writing scripts): gate, " + Object.keys(plan!.commands).join(", ")] : []),
     ].join("\n");
 
-  function stop(ctx: any, why: string, level = "info") {
+  /** The run ends here. `kind` says why, set by the code that raises the stop (#127): nothing reads it back out of the text. */
+  function stop(ctx: any, why: string, level: string, kind: StopKind) {
     running = false;
     for (const p of procs) kill(p);
     saveMain(); rmSync(abs("factory/.run.lock"), { force: true });
-    log("stop", { reason: why, turns, tokensIn, tokensOut });
+    log("stop", { reason: why, kind, turns, tokensIn, tokensOut });
     recordMetrics(ctx || lastCtx, why);
     try { (ctx || lastCtx)?.ui.notify(`factory: ${why}`, level); } catch { /* no terminal */ }
   }
@@ -2858,7 +2864,7 @@ export default async function (pi: any) {
     mainUse(u, ctx); pushAgents();
     if (overCap()) {
       log("cap", { tokensOut, cap: capNow() });
-      stop(ctx, `the run reached its cap of ${capNow()} output tokens, so it needs the human`, "warning");
+      stop(ctx, `the run reached its cap of ${capNow()} output tokens, so it needs the human`, "warning", "token cap");
       ctx.abort(); return;
     }
 
@@ -2874,7 +2880,7 @@ export default async function (pi: any) {
       msTokens = 0; msStart = Date.now();
       if (approachOver >= 2) {
         awaiting = ""; approachOver = 0; approachTries = 0;
-        stop(ctx, `${id}: the approach note took too long (twice over ${lim.tokens / 1000}k tokens or ${lim.minutes} min). ${existsSync(abs(`approach/${id}.md`)) ? "A note is written: read it, then approve it or send it back" : "No note was written: tell pi in Chat what to decide, then Run"}`, "warning");
+        stop(ctx, `${id}: the approach note took too long (twice over ${lim.tokens / 1000}k tokens or ${lim.minutes} min). ${existsSync(abs(`approach/${id}.md`)) ? "A note is written: read it, then approve it or send it back" : "No note was written: tell pi in Chat what to decide, then Run"}`, "warning", "approach too long");
         ctx.abort(); return;
       }
       pi.sendUserMessage(`Stop exploring. Write approach/${id}.md now with what you know, in the required headings and bullets, and stop. Mark what you did not run as "Estimated:". One more overrun stops the run for the human.`, { deliverAs: "steer" });
@@ -2888,7 +2894,7 @@ export default async function (pi: any) {
     log("budget", { milestone: m.id, overrun: overruns, pass: r.pass, ...was, tokensOut });
     if (r.pass) return; // the settle handler will advance when the model stops
     if (overruns >= (b.maxOverruns ?? 2)) {
-      stop(ctx, `${m.id} used its budget ${overruns} times and is still red, so it needs the human`, "warning");
+      stop(ctx, `${m.id} used its budget ${overruns} times and is still red, so it needs the human`, "warning", "budget used up");
       ctx.abort();
       return;
     }
@@ -2907,7 +2913,7 @@ export default async function (pi: any) {
     const lock = checkApprovals();
     if (!lock.ok) {
       log("lock-violation", { problems: lock.problems });
-      stop(ctx, `approved files changed, stopping for the human: ${lock.problems.join("; ")}`, "error");
+      stop(ctx, `approved files changed, stopping for the human: ${lock.problems.join("; ")}`, "error", "locked file changed");
       return;
     }
     const m = plan.milestones[current];
@@ -2918,7 +2924,7 @@ export default async function (pi: any) {
       const noteNow = existsSync(abs(`approach/${id}.md`)) ? readFileSync(abs(`approach/${id}.md`), "utf8") : "";
       const conflict = (noteNow.match(/^\s*CONTRACT-CONFLICT:\s*(.+)$/m) || [])[1];
       if (conflict) { awaiting = ""; approachTries = 0; log("approach-conflict", { milestone: id, conflict: conflict.slice(0, 400) });
-        stop(ctx, `${id}: what you asked for conflicts with the contract, so the plan has to change first: ${conflict.slice(0, 300)}`, "warning"); return; }
+        stop(ctx, `${id}: what you asked for conflicts with the contract, so the plan has to change first: ${conflict.slice(0, 300)}`, "warning", "contract conflict"); return; }
       const faults = noteNow ? approachFaults(noteNow) : [];
       if (faults.length && approachTries < 2) {
         approachTries++; log("approach-format", { milestone: id, try: approachTries, faults });
@@ -2926,10 +2932,10 @@ export default async function (pi: any) {
           content: `approach/${id}.md is not in the required form yet. Fix only this, then stop:\n- ${faults.join("\n- ")}` }], continue: true };
       }
       awaiting = ""; approachTries = 0;
-      if (existsSync(abs(`approach/${id}.md`))) { stop(ctx, `${id}: the approach note is ready. Approve it in the window (or /factory approve-approach ${id}) to continue`); return; }
-      stop(ctx, `${id}: no approach note was written (approach/${id}.md), so it needs the human`, "warning"); return;
+      if (existsSync(abs(`approach/${id}.md`))) { stop(ctx, `${id}: the approach note is ready. Approve it in the window (or /factory approve-approach ${id}) to continue`, "info", "approach approval"); return; }
+      stop(ctx, `${id}: no approach note was written (approach/${id}.md), so it needs the human`, "warning", "other"); return;
     }
-    if (m.approach && !approachApproved(m)) { stop(ctx, `${m.id}: the approved approach note changed, so it needs the human`, "error"); return; }
+    if (m.approach && !approachApproved(m)) { stop(ctx, `${m.id}: the approved approach note changed, so it needs the human`, "error", "locked file changed"); return; }
     const r = await gate(m);
     attempts++;
     if (r.pass) snapshot(root, m.id);
@@ -2940,19 +2946,19 @@ export default async function (pi: any) {
       const next = await advance(current);   // starts at this milestone: its green gate still has to pass the pipeline
       if (!running) return;
       if (next.index === -1) {
-        const why = (await runSignoffs()) || (await finishChange()); if (why) { stop(ctx, why, "warning"); return; }
+        const why = (await runSignoffs()) || (await finishChange()); if (why) { stop(ctx, why, "warning", "other"); return; }
         if (plan.checker) await runChecker();
         if (!running) return;   // stopped while the checker worked: the run is not done
         log("done", { milestones: plan.milestones.length });
         const human = (plan.humanGates || []).map((g) => `- ${g}`).join("\n");
-        stop(ctx, `all ${plan.milestones.length} gates are green. Human gates left:\n${human}`);
+        stop(ctx, `all ${plan.milestones.length} gates are green. Human gates left:\n${human}`, "info", "finished");
         return { entries: [...event.entries, { type: "custom_message", customType: "factory", display: true,
           content: `All gates are green. The harness is done; summarize what you built in 5 lines.` }], continue: true };
       }
       startMilestone(next.index);
       message = `✅ ${m.id} is green.\n\n${enter(plan.milestones[current], next.result!)}`;
     } else if (attempts >= plan.maxAttempts) {
-      stop(ctx, `${m.id} is still red after ${attempts} attempts, so it needs the human`, "warning");
+      stop(ctx, `${m.id} is still red after ${attempts} attempts, so it needs the human`, "warning", "gate still red");
       return;
     } else {
       message = `❌ The ${m.id} gate is still red (attempt ${attempts}/${plan.maxAttempts}). Output:\n\`\`\`\n${tail(r.output)}\n\`\`\`\nDecide first whether your code or your test assumption is wrong, then fix it.`;
@@ -3051,7 +3057,7 @@ export default async function (pi: any) {
         const no = await answerSignoff(ctx, { id: p.id, milestone: p.milestone, decision: p.decision, fields: w.fields, note: w.note, stage: reopen });
         return no ? ctx.ui.notify(`factory: ${no}`, "error") : undefined;
       }
-      if (cmd === "stop") return stop(ctx, "stopped by the human");
+      if (cmd === "stop") return stop(ctx, "stopped by the human", "info", "you stopped it");
       if (cmd === "run") return doRun(ctx);
 
       if (cmd === "status") {
