@@ -206,6 +206,8 @@ describe("buildView", () => {
     const b = pausedFor([{ at: iso(2), event: "stage-blocked", milestone: "M1", stage: "review", title: "Review", text: "MUST-FIX: x" }]);
     assert.deepEqual(b.blocked, { milestone: "M1", stage: "review", title: "Review", text: "MUST-FIX: x" }); assert.equal(b.now.title, "Paused for you · M1: Review did not pass");
     assert.equal(pausedFor([{ at: iso(2), event: "stage-blocked", milestone: "M1" }]).blocked!.text, "");
+    const n = pausedFor([{ at: iso(2), event: "stage-blocked", milestone: "M1", stage: "review", title: "Review", text: "", notRun: "the reviewer ended without a verdict" }]);
+    assert.deepEqual([n.blocked!.notRun, n.now.sub], ["the reviewer ended without a verdict", "It gave no verdict, so there is nothing to accept: click Run to start it again"], "#122: a stage that did not run cannot be accepted");
     const s = pausedFor([{ at: iso(2), event: "stop", reason: "M3 used its budget 2 times and is still red, so it needs the human\nmore" }]);
     assert.deepEqual(s.stopped, { kind: "budget used up", reason: "M3 used its budget 2 times and is still red, so it needs the human", milestone: "M3" });
     assert.equal(s.now.title, "Stopped · M3 used its budget 2 times and is still red, so it needs the human");

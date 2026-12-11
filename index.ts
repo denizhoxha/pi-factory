@@ -804,7 +804,7 @@ export default async function (pi: any) {
         }
         else if (msg.type === "evidence") pushState({ evidence: { key: `${msg.milestone}/${msg.stage}`, text: await evidenceText(msg.milestone, msg.stage) } });
         else if (msg.type === "changes") pushState({ changes: { id: msg.id, text: await changesText(msg.id) } });
-        else if (msg.type === "stage-waive") { if (!running) { log("stage", { milestone: msg.milestone, stage: msg.stage, status: "waived", pass: false, by: "human" }); await doRun(ctx); } }
+        else if (msg.type === "stage-waive") { if (!running && !neverRan(msg.milestone, msg.stage)) { log("stage", { milestone: msg.milestone, stage: msg.stage, status: "waived", pass: false, by: "human" }); await doRun(ctx); } }
         else if (msg.type === "health-proceed") { if (!running) { log("plan-health-waived", { milestone: msg.milestone }); await doRun(ctx); } }
         else if (msg.type === "health-rework") { if (!running) reworkPlan(ctx, msg.milestone); }
         else if (msg.type === "pipeline-set") {
@@ -1817,6 +1817,8 @@ export default async function (pi: any) {
   const sinceApproved = () => { const ev = readEvents(root); return ev.slice(Math.max(0, ev.map((e) => e.event).lastIndexOf("approved"))); };
   const lastEvent = (pred: (e: any) => boolean) => { const ev = sinceApproved(); for (let i = ev.length - 1; i >= 0; i--) if (pred(ev[i])) return ev[i]; return null; };
   const isDelivered = (m: Milestone) => !!lastEvent((e) => e.event === "delivered" && e.milestone === m.id);
+  /** A stage that gave no verdict has no findings a person could accept (#122): it can only be run again. */
+  const neverRan = (milestone: string, stage: string) => !!lastEvent((e) => e.event === "stage-blocked" && e.milestone === milestone && e.stage === stage)?.notRun;
   const healthWaived = (id: string) => lastEvent((e) => (e.event === "plan-health" || e.event === "plan-health-waived") && e.milestone === id)?.event === "plan-health-waived";
   /** How a reviewer sees what this milestone changed. */
   /** `whole`: from where the build of this revision started, not from where the last run did, so the range is the same in every run (#113). */
@@ -2102,7 +2104,7 @@ export default async function (pi: any) {
       // The human is asked only when the build could not settle it: every fix cycle is used up and something is still open.
       const failed = sg.order.filter((id) => done[id] === "fail");
       if (failed.length) {
-        for (const id of failed) { const st = byId.get(id)!; log("stage-blocked", { milestone: m.id, stage: st.id, title: st.title, text: tail(texts[id], 30) }); }
+        for (const id of failed) { const st = byId.get(id)!; log("stage-blocked", { milestone: m.id, stage: st.id, title: st.title, text: tail(texts[id], 30), ...(notRun[id] ? { notRun: notRun[id] } : {}) }); }
         const first = byId.get(failed[0])!;
         const names = (ids: string[]) => ids.map((id) => byId.get(id)!.title).join(" and ");
         const found = failed.filter((id) => !notRun[id]), cut = failed.filter((id) => notRun[id]);

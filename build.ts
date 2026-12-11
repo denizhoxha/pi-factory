@@ -186,7 +186,7 @@ export function buildView(root: string, plan: any, live: Live) {
   const blocked = (() => {
     const e = lastOf((x) => x.event === "stage-blocked"); if (!e || live.running) return null;
     const later = events.slice(events.lastIndexOf(e) + 1).some((x) => (x.event === "stage" || x.event === "delivered") && x.milestone === e.milestone);
-    return later ? null : { milestone: e.milestone, stage: e.stage, title: e.title, text: e.text || "" };
+    return later ? null : { milestone: e.milestone, stage: e.stage, title: e.title, text: e.text || "", ...(e.notRun ? { notRun: String(e.notRun) } : {}) };
   })();
 
   // A sign-off the run waits for (#113), until it is answered. The run is not broken: a person is asked to decide.
@@ -219,7 +219,7 @@ export function buildView(root: string, plan: any, live: Live) {
   } else if (escalate) now = { state: "pause", title: "Paused for you · this is bigger than a light task", sub: "Switch to the full plan, or try once more as it is" };
   else if (health) now = { state: "pause", title: `Paused for you · ${health.milestone}: the plan may be wrong`, sub: "No worker starts until you decide" };
   else if (signoff) now = { state: "pause", title: `Your sign-off is needed · ${signoff.milestone ? `${signoff.milestone}: ` : ""}${signoff.title}`, sub: signoff.milestone ? "Approve to deliver the milestone, or reject to send it back with your reason" : "Approve to finish the run, or reject with your reason" };
-  else if (blocked) now = { state: "pause", title: `Paused for you · ${blocked.milestone}: ${blocked.title} did not pass`, sub: blocked.stage === "beforeCommit" ? "Your flow's hook can only be passed: do what its message names, then Run" : "Send it back, or accept the findings and continue" };
+  else if (blocked) now = { state: "pause", title: `Paused for you · ${blocked.milestone}: ${blocked.title} did not pass`, sub: blocked.stage === "beforeCommit" ? "Your flow's hook can only be passed: do what its message names, then Run" : blocked.notRun ? "It gave no verdict, so there is nothing to accept: click Run to start it again" : "Send it back, or accept the findings and continue" };
   else if (allDone) now = { state: "done", title: "Every milestone is delivered", sub: "Next: try the product yourself. Nothing is merged yet" };
   else if (lastStop && lastRun && Date.parse(lastStop.at) >= Date.parse(lastRun.at)) now = { state: "pause", title: `Stopped · ${String(lastStop.reason || "").split("\n")[0].slice(0, 140)}`, sub: "Run continues from the first milestone that is not delivered" };
   else now = { state: "idle", title: "The plan is locked. Nothing is running", sub: "Run starts the build. Delivered milestones are skipped" };

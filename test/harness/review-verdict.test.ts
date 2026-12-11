@@ -7,7 +7,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { makeProject, plan } from "./setup.ts";
 import { read } from "../helpers.ts";
-import { events, loadHarness, useFakeWorker } from "./fake-pi.ts";
+import { events, loadHarness, openWindow, useFakeWorker } from "./fake-pi.ts";
 
 const review = { id: "review", title: "Review", kind: "agent", prompt: "review.md", blocking: true };
 const workersOk = [
@@ -108,4 +108,23 @@ test("#122: a checker that was stopped or gave no verdict did not check, and a s
   await f.factory("run", c);
   assert.deepEqual([events(dir, "checker").at(-1).problems, events(dir, "checker").at(-1).ran, existsSync(join(dir, "factory/evidence/M1/checker.txt"))], [1, undefined, true]);
   assert.equal(read(dir, "factory/evidence/M1/checker.txt"), "OK\nPROBLEM: R2 — sub is never tested, a.js:1\n");
+});
+
+test("R7 #122: a review that gave no verdict cannot be accepted from the window; findings can", async () => {
+  const dir = makeProject(plan({ pipeline: [review] }));
+  useFakeWorker([...workersOk, { match: "^You are the reviewer", times: 1, text: "" }, { match: "^You are the reviewer", text: "MUST-FIX: a.js:1 — wrong" }, { match: "", text: "DONE" }], dir);
+  const f = await loadHarness(); const c = f.ctx(dir);
+  await f.factory("approve", f.ctx(dir, { hasUI: true }));
+  await f.factory("run", c);
+  const win = await openWindow(f, dir);
+  try {
+    assert.match(win.state().build.blocked.notRun, /^the reviewer ended without a verdict/);
+    await win.msg({ type: "stage-waive", milestone: "M1", stage: "review" });
+    assert.deepEqual([stages(dir).some((x) => x[2] === "waived"), events(dir, "delivered").length], [false, 0], "nothing is waived and nothing delivered");
+    // The reviewer now answers with a finding that no fix settles: that is a verdict, and a person may accept it.
+    await f.factory("run", c);
+    assert.equal(win.state().build.blocked.notRun, undefined);
+    await win.msg({ type: "stage-waive", milestone: "M1", stage: "review" });
+    assert.deepEqual([stages(dir).at(-1)![2], events(dir, "delivered").length], ["waived", 1]);
+  } finally { win.close?.(); }
 });
