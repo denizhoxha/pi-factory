@@ -678,7 +678,7 @@ export default async function (pi: any) {
         if (!plan && ["approve", "run", "scan", "gate", "diff", "approval", "approve-approach", "command"].includes(msg.type)) { pushState({ done: true, approval: { files: [], text: "" } }); return; }
         if (msg.type === "approve") { const no = approveRefusal(); if (no) { ctx.ui.notify(no, "error"); return; } if (!running && !liveState().elsewhere) doApprove(); pushState({ approval: await approvalDiff() }); }
         else if (msg.type === "run") { await doRun(ctx); pushState(); }
-        else if (msg.type === "stop") stop(ctx, "stopped by the human", "info", "you stopped it");
+        else if (msg.type === "stop") stopByHuman(ctx);
         else if (msg.type === "scan") { for (const m of plan!.milestones) { const r = await gate(m); log("gate", { milestone: m.id, pass: r.pass, ms: r.ms, by: "harness-scan", out: tail(r.output, 30) }); } pushState({ done: true }); }
         else if (msg.type === "gate") { const m = plan!.milestones.find((x) => x.id === msg.id)!; const r = await gate(m); log("gate", { milestone: m.id, pass: r.pass, ms: r.ms, by: "harness-scan", out: tail(r.output, 30) }); pushState({ gate: { id: m.id, out: r.output } }); }
         else if (msg.type === "answer") { if (pending && pending.id === msg.id) { const p = pending; pending = null; addChat("user", String(msg.text || "")); p.resolve(String(msg.text || "")); } }
@@ -2574,6 +2574,11 @@ export default async function (pi: any) {
     recordMetrics(ctx || lastCtx, why);
     try { (ctx || lastCtx)?.ui.notify(`factory: ${why}`, level); } catch { /* no terminal */ }
   }
+  /** Stop, from the window or the terminal: the workers end, and pi's own turn is interrupted too, as the cap and the budget do (#127). */
+  function stopByHuman(ctx: any) {
+    stop(ctx, "stopped by the human", "info", "you stopped it");
+    try { ctx.abort?.(); } catch { /* idle: there is no turn to interrupt */ }
+  }
 
   // ---------- events ----------
   /** Remember which pi session works on this project: shown in the window, listed in factory/sessions.jsonl. */
@@ -3080,7 +3085,7 @@ export default async function (pi: any) {
         const no = await answerSignoff(ctx, { id: p.id, milestone: p.milestone, decision: p.decision, fields: w.fields, note: w.note, stage: reopen });
         return no ? ctx.ui.notify(`factory: ${no}`, "error") : undefined;
       }
-      if (cmd === "stop") return stop(ctx, "stopped by the human", "info", "you stopped it");
+      if (cmd === "stop") return stopByHuman(ctx);
       if (cmd === "run") return doRun(ctx);
 
       if (cmd === "status") {
