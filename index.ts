@@ -42,6 +42,7 @@ import { addUserSource, flowOrigin, knownSources, readUserConfig, setUserDefault
 import { SIGNOFFS, type Shown, type SignoffRecord, answerFaults, answerLine, cleanFields, diffStat, isSignoffFile, lastAnswer, osUser, parseAnswer, readSignoffs, recordSignoff, sha256, signoffsAt, splitWords, stands, writeJson } from "./signoff.ts";
 import { addLesson, knowledgeItems, knowledgeVersion, knowledgeView } from "./knowledge.ts";
 import { type Context, type RunRecord, type Where, contextFor, policyChanges, policyFaults, policyOf, renderContext, reviewerPast } from "./context.ts";
+import { runGit } from "./git.ts";
 import { type StageState, blockedBy, limiter, milestoneGraph, nextInLine, readyToStart, stageGraph, stagesReady } from "./graph.ts";
 
 /** `needs`: steps of the same milestone that must finish first. `check`: a command that tells whether this step alone is done. */
@@ -175,7 +176,6 @@ export default async function (rawPi: any) {
   let runNo = 0;        // which run of this project this is (1, 2, …): sessions are grouped by it
   let revNo = 0;        // which approval this run builds under (1, 2, …): from the second on, commits are named with it
   let lastCtx: any = null;
-  let gitOn = false; let branch = ""; let ident: string[] = [];
   const mainRecs = new Map<string, Rec>();   // the main session's share of each milestone, in this run
   const startMilestone = (i: number) => { current = i; attempts = 0; msTurns = 0; msTokens = 0; msStart = Date.now(); mainOn = plan?.milestones[i]?.id || ""; };
   /**
@@ -422,7 +422,7 @@ export default async function (rawPi: any) {
     const checks = (plan.humanGates || []).map((text, i) => { const e = after.find((x) => x.event === "human-check" && x.index === i);
       return { text, ok: e && typeof e.ok === "boolean" ? e.ok : null, note: e?.note || "", at: e?.at || "" }; });
     const ag = after.find((x) => x.event === "tryout-agent");
-    return { spec: tryoutOf(plan, root), ...tryState(), checks, branch: branch || lastEvent((e) => e.event === "git" && e.on)?.branch || "",
+    return { spec: tryoutOf(plan, root), ...tryState(), checks, branch: G.branch || lastEvent((e) => e.event === "git" && e.on)?.branch || "",
       agent: tryAgentState || (ag ? { state: "done", at: ag.at, report: ag.report || "", tokensOut: ag.tokensOut || 0, ms: ag.ms || 0 } : null) };
   }
   async function tryAgent() {
@@ -443,7 +443,7 @@ export default async function (rawPi: any) {
     ...buildState(root, plan || EMPTY_PLAN, { running, scanning, current, approvals: plan ? checkApprovals() : { ok: false, problems: ["no plan yet"] } }),
     hasPlan: !!plan, planning, tcStamp: tcStamp(), tcRuns: planning?.active && (planning.stage === "testcheck" || planning.testcheck?.accepted) ? readEvents(root).filter((e) => e.event === "testcheck" && e.ok !== undefined).slice(-12).map((e) => ({ at: e.at, ok: !!e.ok, rate: e.rate || 0, mutants: e.mutants || 0, failing: e.failing || 0, round: e.round || 0, reference: e.reference || "", refRound: e.refRound || 0, required: e.required || 80, slow: e.slow || null })) : [],
     tcSettings: testcheckSettings(settings().testcheck), revision: readEvents(root).filter((e) => e.event === "approved").length, ideaDraft, gateWatch, triage, light: lightView(),
-    build: plan ? buildView(root, plan, { running, current, working, agents, branch, gateWatch, mainId: session.id, awaiting, cap: capNow(), inFlight: [...inFlight], flow: existsSync(abs(RESOLVED)) ? projectFlow(root, modeNow()) : null }) : null,
+    build: plan ? buildView(root, plan, { running, current, working, agents, branch: G.branch, gateWatch, mainId: session.id, awaiting, cap: capNow(), inFlight: [...inFlight], flow: existsSync(abs(RESOLVED)) ? projectFlow(root, modeNow()) : null }) : null,
     modelError, notice, flowView: windowFlow(), flowRefused, adapt: adaptView(root), adapting, adaptSince, adaptSessions: adaptSessions(), signoffs: signoffView(),
     // The flows this project can plan with, for the picker next to "Start planning" (#111), by planning mode.
     // The flows the person's settings name a source for are listed too, and their default flow is shown first (#110).
@@ -959,7 +959,7 @@ export default async function (rawPi: any) {
   // Files a commit changed, for sessions recorded before the harness wrote that list itself. Filled from git, once per commit.
   const changedByCommit = new Map<string, string[]>();
   async function fillChanged() {
-    if (!gitOn && !existsSync(abs(".git"))) return;
+    if (!G.on && !existsSync(abs(".git"))) return;
     for (const r of readRecs(root)) { if (!r.commit || r.changed || changedByCommit.has(r.commit)) continue;
       const g = await git(["show", "--name-only", "--format=", r.commit]);
       changedByCommit.set(r.commit, g.ok ? g.out.split("\n").filter((n) => n && !n.startsWith("factory/")) : []); }
@@ -1734,7 +1734,7 @@ export default async function (rawPi: any) {
       let thinkChars = 0, lastEvent = Date.now(), guard = "", lastErr = "";   // lastErr: the provider's error, when the last model call failed
       const stopFor = (verdict: string, why: string) => { if (guard || rec.verdict) return; guard = verdict; rec.verdict = verdict; rec.guard = why; note(`stopped: ${why}`); proc.kill("SIGTERM"); setTimeout(() => { try { proc.kill("SIGKILL"); } catch { /* gone */ } }, 5000); };
       const rec: Rec = { id, run: runNo, label, role: meta.role, milestone: meta.milestone || "", stage: meta.stage || "", step: meta.step, rework: meta.rework, model: model || "", started: t0, parent: session.id, allowed,
-        turns: 0, tokensIn: 0, tokensOut: 0, cost: 0, worktree: meta.worktree ? relative(root, meta.worktree) : "", branch: meta.branch || branch, files: meta.files, task: prompt, lines: [], now: "starting…", ...(meta.context ? { context: meta.context } : {}) };
+        turns: 0, tokensIn: 0, tokensOut: 0, cost: 0, worktree: meta.worktree ? relative(root, meta.worktree) : "", branch: meta.branch || G.branch, files: meta.files, task: prompt, lines: [], now: "starting…", ...(meta.context ? { context: meta.context } : {}) };
       agents.push(rec); if (agents.length > 120) agents.splice(0, agents.length - 120);
       const note = (line: string) => { rec.now = line; rec.lines.push(`${new Date().toTimeString().slice(0, 8)}  ${line}`); if (rec.lines.length > 14) rec.lines.shift(); pushAgents(); };
       const onLine = (line: string) => {
@@ -1795,115 +1795,20 @@ export default async function (rawPi: any) {
   }
 
   // ---------- git: one integration branch, one worktree per parallel worker, one commit per delivered milestone ----------
-  const git = async (args: string[], cwd = root) => { const r = await pi.exec("git", args, { cwd, timeout: 60_000 }); return { ok: r.code === 0, out: `${r.stdout || ""}${r.stderr || ""}`.trim() }; };
-  const IGNORE = [".worktrees", "node_modules", "scratch", "factory/.snapshots", "factory/.sessions", "factory/.accepted", "factory/.approved", "factory/.archive", "factory/.run.lock", "factory/progress.jsonl", "factory/agents.jsonl", "factory/sessions.jsonl", "factory/planning.json"];
-  async function commitAll(msg: string, always = false, dir = root): Promise<string> {
-    if (!gitOn) return "";
-    if (lockBroken()) return (await git(["rev-parse", "--short", "HEAD"], dir)).out;   // nothing is committed over a changed approved file (#127)
-    await git(["add", "-A"], dir);
-    if (always || !(await git(["diff", "--cached", "--quiet"], dir)).ok) await git([...ident, "commit", "-q", "--allow-empty", "-m", msg], dir);
-    return (await git(["rev-parse", "--short", "HEAD"], dir)).out;
-  }
-  const factoryBranch = () => `factory/${(plan!.name || folderName()).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "build"}`;
+  const G = runGit({ exec: (c, a, o) => pi.exec(c, a, o), root: () => root, plan: () => plan, log: (e, d) => log(e, d), folderName: () => folderName(), lockBroken: () => lockBroken(), off: !!WORKER_FILES || READ_ONLY });
+  const { git, commitAll, factoryBranch, gitSetup, linkShared, makeWorktree, dropOffList, dropWorktree, mergeWorktree, serial } = G;
   /** A change ends with factory/CHANGE.md (fit for a pull request), after the whole existing suite, when the plan names one, is green. Returns why to stop, or "". */
   async function finishChange(): Promise<string> {
     if (plan!.mode !== "change") return "";
     if (plan!.baseline?.full && !(await baseline(plan!.baseline.full)).pass) return `every gate is green, but the whole existing suite (\`${plan!.baseline.full}\`) is red, so it needs the human`;
-    const g = sinceApproved().find((e) => e.event === "git" && e.on); const start = gitOn ? g?.commit || "" : "";
+    const g = sinceApproved().find((e) => e.event === "git" && e.on); const start = G.on ? g?.commit || "" : "";
     const lines = async (args: string[]) => (start ? (await git(args)).out.split("\n").filter(Boolean) : []);
     const files = await lines(["diff", "--name-only", start, "HEAD", "--", ".", ":(exclude)factory"]);
     const commits = await lines(["log", "--format=%h %s", `${start}..HEAD`]);
-    writeFileSync(abs(CHANGE), changeSummary({ contract: readFileSync(abs(plan!.contract), "utf8"), tests: readTests(root), files, commits, base: g?.base || "", branch }));
+    writeFileSync(abs(CHANGE), changeSummary({ contract: readFileSync(abs(plan!.contract), "utf8"), tests: readTests(root), files, commits, base: g?.base || "", branch: G.branch }));
     log("change-summary", { files: files.length, commits: commits.length }); await commitAll("factory: CHANGE.md");
     return "";
   }
-  /** The run works on its own branch (factory/<project>), so the human's branch stays as it was until they merge. */
-  async function gitSetup(): Promise<void> {
-    gitOn = false; branch = "";
-    if (plan!.git === false || WORKER_FILES || READ_ONLY) return;
-    try {
-      const top = await git(["rev-parse", "--show-toplevel"]);
-      if (top.ok && realpathSync(top.out) !== realpathSync(root)) { log("git", { on: false, why: "the project is a subfolder of another git repository" }); return; }
-      if (!top.ok) { const r = await git(["init", "-q"]); if (!r.ok) { log("git", { on: false, why: r.out.slice(0, 200) }); return; } }
-      ident = (await git(["config", "user.email"])).out ? [] : ["-c", "user.name=pi-factory", "-c", "user.email=pi-factory@localhost"];
-      const have = existsSync(abs(".gitignore")) ? readFileSync(abs(".gitignore"), "utf8").split("\n") : []; const missing = IGNORE.filter((l) => !have.includes(l));
-      if (missing.length) appendFileSync(abs(".gitignore"), `${have.length && have[have.length - 1] !== "" ? "\n" : ""}${missing.join("\n")}\n`);
-      const want = factoryBranch(); const base = (await git(["branch", "--show-current"])).out;
-      if (!(await git(["rev-parse", "--verify", "-q", "HEAD"])).ok) await git(["symbolic-ref", "HEAD", `refs/heads/${want}`]);
-      else if ((await git(["branch", "--show-current"])).out !== want) {
-        const exists = (await git(["rev-parse", "--verify", "-q", `refs/heads/${want}`])).ok;
-        const r = await git(exists ? ["checkout", "-q", want] : ["checkout", "-q", "-b", want]);
-        if (!r.ok) { log("git", { on: false, why: r.out.slice(0, 200) }); return; }
-      }
-      await git(["worktree", "prune"]);
-      gitOn = true; branch = want; const start = await commitAll("factory: start of run"); log("git", { on: true, branch, base: base === want ? readEvents(root).reverse().find((e) => e.event === "git" && e.base)?.base || "" : base, commit: start });
-    } catch (e: any) { gitOn = false; log("git", { on: false, why: String(e?.message || e).slice(0, 200) }); }
-  }
-  /**
-   * What git ignores but the suite needs (#40): node_modules, and whatever plan.worktreeLinks names (".cache", ".venv"), is linked
-   * from the project folder into a worktree. Git's exclude file names each link without a trailing slash: a pattern like
-   * ".cache/" matches only a folder, so `git add -A` in the worktree would otherwise commit the link itself.
-   */
-  function linkShared(dir: string) {
-    const links = worktreeLinks(plan).filter((l) => existsSync(abs(l)));
-    for (const l of links) {
-      try { mkdirSync(dirname(join(dir, l)), { recursive: true }); if (!existsSync(join(dir, l))) symlinkSync(abs(l), join(dir, l)); } catch { /* left out: the gate says what is missing */ }
-    }
-    if (!links.length) return;
-    try {
-      const ex = join(realpathSync(abs(".git")), "info", "exclude"); mkdirSync(dirname(ex), { recursive: true });
-      const have = existsSync(ex) ? readFileSync(ex, "utf8") : ""; const add = links.map((l) => `/${l}`).filter((l) => !have.split("\n").includes(l));
-      if (add.length) writeFileSync(ex, `${have}${have && !have.endsWith("\n") ? "\n" : ""}# pi-factory: links into worktrees\n${add.join("\n")}\n`);
-    } catch { /* not a plain .git folder */ }
-  }
-  type Worktree = { dir: string; branch: string };
-  /** A worker's worktree, branched from the HEAD of `from`: the project folder, or the worktree of the milestone it works for. */
-  async function makeWorktree(name: string, from = root): Promise<Worktree | null> {
-    if (!gitOn) return null;
-    const dir = join(root, ".worktrees", name); const br = `factory/wt-${name}`;
-    await git(["worktree", "remove", "--force", dir]); await git(["branch", "-D", br]);   // left over from a stopped run
-    const r = await git(["worktree", "add", "-q", "-b", br, dir, "HEAD"], from);
-    if (!r.ok) { log("git-fault", { what: "worktree", name, out: r.out.slice(0, 300) }); return null; }
-    linkShared(dir);
-    return { dir, branch: br };
-  }
-  /**
-   * R6 (bug #52): a file a worker wrote outside its step's list never reaches the run's branch, however it was written
-   * (a shell command too). It is put back as HEAD has it; scratch/ stays the worker's. Returns the paths dropped.
-   */
-  async function dropOffList(wt: Worktree, allowed: string[], staged?: string[]): Promise<string[]> {
-    if (!allowed.length) return [];
-    if (!staged) { await git(["add", "-A"], wt.dir); staged = (await git(["diff", "--cached", "--name-only"], wt.dir)).out.split("\n").filter(Boolean); }
-    const off = staged.filter((n) => !allowed.includes(n) && !n.startsWith("scratch/"));
-    if (!off.length) return off;
-    await git(["reset", "-q", "--", ...off], wt.dir);
-    for (const n of off) { if ((await git(["cat-file", "-e", `HEAD:${n}`], wt.dir)).ok) await git(["checkout", "-q", "HEAD", "--", n], wt.dir); else rmSync(join(wt.dir, n), { force: true }); }
-    log("off-plan-reverted", { branch: wt.branch, paths: off });
-    return off;
-  }
-  /** Throw a worker's worktree away with what is in it: nothing of it reaches the run's branch. */
-  const dropWorktree = (wt: Worktree) => serial(async () => { await git(["worktree", "remove", "--force", wt.dir]); await git(["branch", "-D", wt.branch]); });
-  let mergeChain: Promise<unknown> = Promise.resolve();
-  /** Commit what the worker wrote in its worktree and merge it into the run's branch. Merges run one at a time. */
-  function mergeWorktree(wt: Worktree, msg: string, allowed: string[], into = root): Promise<{ ok: boolean; commit: string; offPlan: string[]; changed: string[] }> {
-    const job = async () => {
-      await git(["add", "-A"], wt.dir);
-      const all = (await git(["diff", "--cached", "--name-only"], wt.dir)).out.split("\n").filter(Boolean);
-      const off = await dropOffList(wt, allowed, all);
-      const names = all.filter((n) => !off.includes(n));
-      let commit = "", ok = true;
-      if (names.length) {
-        await git([...ident, "commit", "-q", "-m", msg], wt.dir); commit = (await git(["rev-parse", "--short", "HEAD"], wt.dir)).out;
-        const mr = await git([...ident, "merge", "--no-ff", "--no-edit", "-q", wt.branch], into);
-        if (!mr.ok) { ok = false; await git(["merge", "--abort"], into); log("git-fault", { what: "merge", branch: wt.branch, out: mr.out.slice(0, 300) }); }
-      }
-      await git(["worktree", "remove", "--force", wt.dir]); if (ok) await git(["branch", "-D", wt.branch]);
-      return { ok, commit, offPlan: all.filter((n) => !allowed.includes(n)), changed: all };
-    };
-    return serial(job);
-  }
-  /** Git work that changes branches runs one job at a time, whichever worktree it is in. */
-  function serial<T>(job: () => Promise<T>): Promise<T> { const p = mergeChain.then(job, job); mergeChain = p.catch(() => {}); return p; }
 
   // ---------- pipeline: what a milestone passes between its green gate and its commit ----------
   const evDir = (m: Milestone) => `factory/evidence/${m.id}`;
@@ -1911,7 +1816,7 @@ export default async function (rawPi: any) {
   const RUN_SIGNOFFS = "factory/evidence/run/signoffs.json";
   /** In front of a commit's name from the second approval on (#94): the M1 of a later task is told apart from the M1 before it in the history. */
   const rv = () => (revNo > 1 ? `r${revNo} ` : "");
-  const home = (): Place => ({ dir: root, branch, base: "" });
+  const home = (): Place => ({ dir: root, branch: G.branch, base: "" });
   /** Milestones being built in their own worktree right now (graph runs): the window reads their evidence there. */
   const placeOf = new Map<string, Place>();
   const sinceApproved = () => { const ev = readEvents(root); return ev.slice(Math.max(0, ev.map((e) => e.event).lastIndexOf("approved"))); };
@@ -1925,7 +1830,7 @@ export default async function (rawPi: any) {
   function changeRange(m: Milestone, pl: Place = home(), whole = false): string {
     if (pl.base) return `git diff ${pl.base} -- . ':!factory'`;
     const ids = plan!.milestones.map((x) => x.id); const before = ids.slice(0, ids.indexOf(m.id)).reverse();
-    if (gitOn) {
+    if (G.on) {
       const base = before.map((id) => lastEvent((e) => e.event === "delivered" && e.milestone === id)?.commit).find(Boolean) || (whole ? sinceApproved().find((e) => e.event === "git" && e.on) : lastEvent((e) => e.event === "git" && e.on))?.commit;
       if (base) return `git diff ${base} -- . ':!factory'`;
     }
@@ -2066,7 +1971,7 @@ export default async function (rawPi: any) {
     for (const n of existsSync(dir) ? readdirSync(dir).filter((x) => x.endsWith(".txt")).sort() : []) {
       const text = readFileSync(join(dir, n), "utf8"); files[`${evDir(m)}/${n}`] = sha256(text); stages.push({ id: n.replace(/\.txt$/, ""), text: text.slice(0, 20_000) });
     }
-    const commit = gitOn ? (await git(["rev-parse", "--short", "HEAD"], pl.dir)).out : "";
+    const commit = G.on ? (await git(["rev-parse", "--short", "HEAD"], pl.dir)).out : "";
     return { evidence: { files: diffStat(diff).slice(0, 300), diff: diff.slice(0, 60_000), gate: g ? { pass: !!g.pass, out: g.out || "" } : null, stages },
       shown: { ...(commit ? { commit } : {}), diff: sha256(diff), files } };
   }
@@ -2108,8 +2013,8 @@ export default async function (rawPi: any) {
     for (const d of defs) {
       const last = lastAnswer(readSignoffs(root), d.id, "", since);
       if (stands(last, { files: {} })) continue;
-      const commit = gitOn ? (await git(["rev-parse", "--short", "HEAD"])).out : "";
-      const start = gitOn ? sinceApproved().find((e) => e.event === "git" && e.on)?.commit || "" : "";
+      const commit = G.on ? (await git(["rev-parse", "--short", "HEAD"])).out : "";
+      const start = G.on ? sinceApproved().find((e) => e.event === "git" && e.on)?.commit || "" : "";
       const stat = start ? (await git(["diff", "--numstat", start, "HEAD", "--", ".", ":(exclude)factory"])).out.split("\n").filter(Boolean).map((l) => { const [add, del, file] = l.split("\t"); return { file, add: Number(add) || 0, del: Number(del) || 0 }; }) : [];
       return ask(dueOf(d, "", { files: stat.slice(0, 300), milestones: plan!.milestones.map((m) => ({ id: m.id, goal: m.goal, commit: delivered.findLast((e) => e.milestone === m.id)?.commit || "" })) },
         { ...(commit ? { commit } : {}), files: {} }, lastAnswer(readSignoffs(root), d.id, "", approvedSince())));
@@ -2203,7 +2108,7 @@ export default async function (rawPi: any) {
       while (true) {
         let { ready } = stagesReady(sg, done, new Set());
         if (!ready.length) break;
-        if (!gitOn) ready = ready.slice(0, 1);   // without git there is one folder: fixers must not write it at the same time
+        if (!G.on) ready = ready.slice(0, 1);   // without git there is one folder: fixers must not write it at the same time
         await commitAll(`${rv()}${m.id}: before ${ready.map((id) => byId.get(id)!.title).join(", ")}`, false, pl.dir);
         const results = await Promise.all(ready.map((id) => runStage(m, byId.get(id)!, pl)));
         if (!running) return false;
@@ -2246,7 +2151,7 @@ export default async function (rawPi: any) {
     if (pl.base) { log("built", { milestone: m.id, commit, branch: pl.branch }); return true; }
     if (commit && !m.steps?.length) { const mr = [...mainRecs.values()].filter((r) => r.milestone === m.id).pop();   // built by the main session: its commit is the delivery commit
       if (mr) { mr.commit = commit; mr.changed = (await git(["show", "--name-only", "--format=", commit])).out.split("\n").filter((n) => n && !n.startsWith("factory/")); saveMain(); } }
-    log("delivered", { milestone: m.id, commit, branch }); recordMetrics(lastCtx);
+    log("delivered", { milestone: m.id, commit, branch: G.branch }); recordMetrics(lastCtx);
     return true;
   }
   /** The build pipeline: the plan's stages and the ones its flow adds (#47), which the plan cannot drop. */
@@ -2263,7 +2168,7 @@ export default async function (rawPi: any) {
   }
   async function changesText(recId: string): Promise<string> {
     const r = agents.find((a) => a.id === recId) || readRecs(root).find((a) => a.id === recId); if (!r) return "";
-    if (r.commit && gitOn) return (await git(["show", "--format=", r.commit])).out.split("\n").slice(0, 2500).join("\n");
+    if (r.commit && G.on) return (await git(["show", "--format=", r.commit])).out.split("\n").slice(0, 2500).join("\n");
     if (r.commit) return (await git(["show", "--format=", r.commit])).out.split("\n").slice(0, 2500).join("\n");
     if (r.role === "main") return (await diffFor(r.milestone)).text;
     return "";
@@ -2418,7 +2323,7 @@ export default async function (rawPi: any) {
   function mainUse(u: any, ctx?: any) {
     const mid = plan?.milestones[current]?.id; if (!mid) return;
     const k = `main-${runNo}-${mid}`; let r = mainRecs.get(k);
-    if (!r) { r = { id: k, run: runNo, label: "main session", role: "main", milestone: mid, stage: "build", model: mainModel(ctx), started: msStart || Date.now(), turns: 0, tokensIn: 0, tokensOut: 0, cost: 0, branch, worktree: "", lines: [], now: "", cwd: ".", piSession: session.id, logFile: session.file, ...(mainContext.get(mid) ? { context: mainContext.get(mid) } : {}) }; mainRecs.set(k, r); agents.push(r); }
+    if (!r) { r = { id: k, run: runNo, label: "main session", role: "main", milestone: mid, stage: "build", model: mainModel(ctx), started: msStart || Date.now(), turns: 0, tokensIn: 0, tokensOut: 0, cost: 0, branch: G.branch, worktree: "", lines: [], now: "", cwd: ".", piSession: session.id, logFile: session.file, ...(mainContext.get(mid) ? { context: mainContext.get(mid) } : {}) }; mainRecs.set(k, r); agents.push(r); }
     r.turns++; r.tokensIn += u?.input || 0; r.tokensOut += u?.output || 0; r.cost += u?.cost?.total || 0; r.ended = Date.now(); r.now = awaiting ? "wrote the approach note" : "built in the main session";
   }
   /** While planning there is no milestone yet, but the conversation still costs: one record per pi session, stage "planning". */
@@ -2614,7 +2519,7 @@ export default async function (rawPi: any) {
 
   // ---------- graph runs (issue #2): milestones whose needs are delivered are built at the same time, each in its own worktree ----------
   /** A plan with `needs` on a milestone, with git on: otherwise the milestones run one at a time, in listed order (always a valid order). */
-  const graphRun = () => !!plan && gitOn && !WORKER_FILES && !READ_ONLY && milestoneGraph(plan).graph;
+  const graphRun = () => !!plan && G.on && !WORKER_FILES && !READ_ONLY && milestoneGraph(plan).graph;
   const inFlight = new Set<string>();             // milestones being built in their worktree now
   const built = new Map<string, Place>();         // built and committed in their worktree, waiting for their turn to merge
   const handedBack = new Map<string, Place>();    // still red after the workers: their work merges, then the main session takes over
@@ -2636,7 +2541,7 @@ export default async function (rawPi: any) {
   /** Merge a milestone's branch into the integration branch, in the order runGraph() decides. false: it conflicted and waits for the human. */
   async function mergeMilestone(m: Milestone, pl: Place, msg: string): Promise<{ ok: boolean; commit: string }> {
     return serial(async () => {
-      const mr = await git([...ident, "merge", "--no-ff", "-q", "-m", msg.slice(0, 120), pl.branch]);
+      const mr = await git([...G.ident, "merge", "--no-ff", "-q", "-m", msg.slice(0, 120), pl.branch]);
       if (!mr.ok) { await git(["merge", "--abort"]); log("git-fault", { what: "merge", milestone: m.id, branch: pl.branch, out: mr.out.slice(0, 300) }); await git(["worktree", "remove", "--force", pl.dir]); placeOf.delete(m.id); return { ok: false, commit: "" }; }
       await git(["worktree", "remove", "--force", pl.dir]); await git(["branch", "-D", pl.branch]); placeOf.delete(m.id);
       return { ok: true, commit: (await git(["rev-parse", "--short", "HEAD"])).out };
@@ -2652,7 +2557,7 @@ export default async function (rawPi: any) {
     }
     if (!red.length) return true;
     log("regression", { milestone: after, red });
-    stop(lastCtx, `${after}: after it was merged, the gate of ${red.join(", ")} is red on ${branch}, so it needs the human`, "warning", "other");
+    stop(lastCtx, `${after}: after it was merged, the gate of ${red.join(", ")} is red on ${G.branch}, so it needs the human`, "warning", "other");
     return false;
   }
   /** One milestone, built by workers in its own worktree: gate, workers and rework if red, then its pipeline and its commit. */
@@ -2699,9 +2604,9 @@ export default async function (rawPi: any) {
         const pl = built.get(id)!; built.delete(id);
         const mr = await mergeMilestone(m, pl, `${rv()}${m.id}: ${m.goal}`);
         if (!running) break;
-        if (!mr.ok) { paused.set(id, `${m.id}: its branch ${pl.branch} conflicts with ${branch} although the plan keeps their files apart, so it needs the human`); continue; }
+        if (!mr.ok) { paused.set(id, `${m.id}: its branch ${pl.branch} conflicts with ${G.branch} although the plan keeps their files apart, so it needs the human`); continue; }
         merged.add(id); snapshot(root, id);
-        log("delivered", { milestone: id, commit: mr.commit, branch }); recordMetrics(lastCtx);
+        log("delivered", { milestone: id, commit: mr.commit, branch: G.branch }); recordMetrics(lastCtx);
         if (!(await regressionFree(id, merged))) break;
         continue;
       }
@@ -2713,7 +2618,7 @@ export default async function (rawPi: any) {
       if (back) {
         handedBack.delete(id);
         const mr = await mergeMilestone(m, back, `${rv()}${m.id}: workers' work (gate still red)`);
-        if (!mr.ok) { paused.set(id, `${m.id}: its branch ${back.branch} conflicts with ${branch}, so it needs the human`); continue; }
+        if (!mr.ok) { paused.set(id, `${m.id}: its branch ${back.branch} conflicts with ${G.branch}, so it needs the human`); continue; }
       }
       const r = await gate(m); log("gate", { milestone: id, pass: r.pass, ms: r.ms, by: "harness-scan", out: tail(r.output, 30) });
       if (!r.pass) { current = ms.indexOf(m); return { index: current, result: r }; }

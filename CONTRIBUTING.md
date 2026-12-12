@@ -34,6 +34,14 @@ Node 22.18 or newer runs the `.ts` files directly; Node's built-in test runner a
 | `web/index.html` | The whole window: one page, filled with the state `ui.ts` builds. |
 | `scripts/` | The documentation build (`build-docs.mjs`) and its link check (`check-docs.mjs`), the picture scripts, their capture step (`capture.mjs`) and their sample projects (below), coverage, mutation, and `self-host/`. |
 
+## Where the code is
+
+`index.ts` is the pi extension: it holds the run's state and wires pi's events, the `/factory` command and the window to the modules. The modules beside it each do one job and take what they need as arguments, so they are tested as plain functions in `test/unit/`. `index.ts` is being split along its seams (#149); these parts have moved out so far:
+
+| Module | What it does |
+|---|---|
+| `git.ts` | The run's git: its own branch, a worktree per worker, merging a worker's work (and dropping files outside its step's list), one git job at a time. `runGit(deps)` keeps whether git is on, the branch and the commit identity. Tested against a real git in a temp folder. |
+
 ## The fake pi
 
 `test/harness/fake-pi.ts` builds the object pi hands an extension: `on`, `registerTool`, `registerCommand`, `exec` (which really runs the command, so gates and git are real), `sendUserMessage` and `sendMessage` (recorded in `sent` and `messages`). `ctx(dir)` gives the context a hook or command receives; `ui.notify` is recorded in `notes`.
