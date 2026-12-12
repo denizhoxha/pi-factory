@@ -19,6 +19,14 @@ test("the limits come from the settings; false turns the check off, bad values k
   assert.deepEqual(progressLimits({ turns: -1, tokens: "x" }), PROGRESS_DEFAULTS);
   assert.deepEqual(progressLimits("yes"), PROGRESS_DEFAULTS);
   assert.equal(progressLimits(false), null);
+  // a stage of a split is not watched unless the person sets a limit for stages: a reasoning model probes long before it writes
+  assert.equal(progressLimits(undefined, true), null);
+  assert.equal(progressLimits({ turns: 5, tokens: 1000 }, true), null);
+  assert.equal(progressLimits({ stages: "yes" }, true), null);
+  assert.deepEqual(progressLimits({ stages: { turns: 60, tokens: 200000 } }, true), { turns: 60, tokens: 200000 });
+  assert.deepEqual(progressLimits({ stages: { turns: 0 } }, true), PROGRESS_DEFAULTS);
+  assert.equal(progressLimits(false, true), null);
+  assert.deepEqual(progressLimits({ turns: 5, tokens: 1000, stages: { turns: 60, tokens: 200000 } }), { turns: 5, tokens: 1000 }, "a step keeps its own limit");
 });
 
 test("progress is a change on disk in one of the step's files: written, changed, removed, or a file in its folder", () => {

@@ -116,7 +116,7 @@ export type Pending = { id: string; question: string; options: { label: string; 
 export type Notice = { text: string; level: string; at: string; n: number };
 /** How a session ended. Only "self" is an answer: the model ended its work by itself and pi exited with code 0. */
 export type End = "self" | "stopped" | "timeout" | "guard" | "budget" | "exit" | "model-error";
-export type Meta = { role: string; milestone?: string; stage?: string; step?: string; rework?: number; files?: string[]; worktree?: string; branch?: string; tokenCap?: number; skills?: string[]; /** The entry of the settings' models to use instead of the role's (#199: "escalation"). */ modelRole?: string; /** What the context layer had for this session (#141). */ context?: Context };
+export type Meta = { role: string; milestone?: string; stage?: string; step?: string; rework?: number; files?: string[]; worktree?: string; branch?: string; tokenCap?: number; skills?: string[]; /** The entry of the settings' models to use instead of the role's (#199: "escalation"). */ modelRole?: string; /** The step this worker's step is a stage of (a split, #199): a stage has its own early limit, off unless set. */ stageOf?: string; /** What the context layer had for this session (#141). */ context?: Context };
 
 const PLAN = "factory/plan.json";
 const APPROVALS = "factory/approvals.json";
@@ -1486,7 +1486,7 @@ export default async function (rawPi: any) {
       // A turn that thinks long is stopped only when it repeats itself or passes the hard limit (thinking.ts, #181).
       const think = thinkWatch(thinkLimits(settings().thinking));
       // A step's worker that has written none of its files when it reaches the limit is stopped: the step is too big for it (#199).
-      const limits = meta.role === "worker" && meta.step && meta.files?.length ? progressLimits(settings().progress) : null;
+      const limits = meta.role === "worker" && meta.step && meta.files?.length ? progressLimits(settings().progress, !!meta.stageOf) : null;
       const marks = limits ? fileMarks(cwd, meta.files!) : {}; let wrote = !limits || !watched(meta.rework || 0, marks);
       let lastEvent = Date.now(), guard = "", lastErr = "";   // lastErr: the provider's error, when the last model call failed
       const stopFor = (verdict: string, why: string) => { if (guard || rec.verdict) return; guard = verdict; rec.verdict = verdict; rec.guard = why; note(`stopped: ${why}`); proc.kill("SIGTERM"); setTimeout(() => { try { proc.kill("SIGKILL"); } catch { /* gone */ } }, 5000); };

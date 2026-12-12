@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { deriveWaves, stagePrompt } from "../planning/planning.ts";
 import { type Rec, checkerVerdict, gatePassCount, healthSignals, saveRec } from "../view/build.ts";
 import { type Context, NOTE_MAX, type Where, renderContext } from "../context/context.ts";
-import { type Split, TOO_BIG, cleanStages, parseStages, splitFile, stageFaults } from "../plan/sizing.ts";
+import { type Split, TOO_BIG, TOO_MUCH, cleanStages, parseStages, splitFile, stageFaults } from "../plan/sizing.ts";
 import { type StopKind } from "../store/db.ts";
 import { type Ready as SearchReady, searchLine } from "../sessions/codesearch.ts";
 import { type Worktree } from "./git.ts";
@@ -92,8 +92,9 @@ export function makeWorkers(h: WorkersHost) {
     // What the worker finds out it writes down as it goes (#199): the harness copies the file when the session ends, however it
     // ends, and the next attempt and the stages after it start with it instead of finding the same facts again.
     const notesFile = `scratch/notes/${`${m.id}-${st.id}`.replace(/[^\w.-]/g, "-")}.md`;
-    // A stage that was too big even after the split is tried once on the stronger model the person named, if any (#199).
-    const stronger = st.of && lastVerdict(`${m.id}/${st.id}`) === TOO_BIG && escalation() ? "escalation" : undefined;
+    // A stage that was too much for one session even after the split (stopped early, over its budget, or a thinking loop) is
+    // tried on the stronger model the person named, if any (#199).
+    const stronger = st.of && TOO_MUCH.includes(lastVerdict(`${m.id}/${st.id}`)) && escalation() ? "escalation" : undefined;
     if (stronger) log("escalated", { milestone: m.id, step: st.id, model: escalation() });
     const guard = lastGuard(`${m.id}/${st.id}`);
     const prompt = stagePrompt("worker.md", { id: `${m.id}/${st.id}`, goal: st.goal, contract: h.plan!.contract, files: st.files.join(", "),
@@ -103,7 +104,7 @@ export function makeWorkers(h: WorkersHost) {
         + (rework ? `This is a rework. Your step did not pass.${hasPast(context) ? "" : ` Evidence:\n\`\`\`\n${rework}\n\`\`\`\nDecide first whether your code is wrong, then fix only your files.`}\n` : "") + earlier }, h.root).replace(/\n\n+/g, "\n") + approach;
     const wt = await makeWorktree(`${m.id}-${st.id}${round ? `-r${round}` : ""}`.toLowerCase().replace(/[^a-z0-9-]/g, "-"), pl.dir);
     const r = await runPi(prompt, { PI_FACTORY_WORKER_FILES: JSON.stringify(st.files) }, `${m.id}/${st.id}`, h.plan!.budget?.minutes ?? 20, wt?.dir || pl.dir,
-      { role: "worker", milestone: m.id, stage: "build", step: st.id, rework: round, context, files: st.files, worktree: wt?.dir, branch: wt?.branch, ...(stronger ? { modelRole: stronger } : {}), tokenCap: h.plan!.light ? h.plan!.budget?.tokens : undefined });
+      { role: "worker", milestone: m.id, stage: "build", step: st.id, rework: round, context, files: st.files, worktree: wt?.dir, branch: wt?.branch, ...(stronger ? { modelRole: stronger } : {}), ...(st.of ? { stageOf: st.of } : {}), tokenCap: h.plan!.light ? h.plan!.budget?.tokens : undefined });
     // A worker that Stop (or pi closing) ended did not finish its step (#127): what it wrote so far is dropped with its worktree
     // and never merged. The steps that finished before the stop are merged already and stay; the next Run builds this step
     // again on them. A worker ended by an early green gate is another case: the run goes on, and its work is merged as before.

@@ -71,9 +71,30 @@ test("a split that the checks refuse is sent back once, and without a valid spli
   assert.match(f.notes.at(-1)!.text, /no split waits for approval for M1/);
 });
 
-test("a stage that is too big again is not split again: it is tried on the stronger model the person named", async () => {
+test("a stage of a split is not stopped by the step's early limit: it may probe long before it writes (#173)", async () => {
   const dir = makeProject(plan(ONE));
   mkdirSync(join(dir, "factory"), { recursive: true }); writeFileSync(join(dir, "factory/settings.json"), JSON.stringify({ models: { escalation: "big/model" }, progress: { turns: 99, tokens: 1000 } }));
+  const w = useFakeWorker([
+    { match: "^Step M1/ab:", text: "thinking", tokens: 2000 },
+    { match: "too big for one worker session of this model", text: SPLIT },
+    // the stage's first session spends twice the step's limit and writes nothing, as the cube's stages did while they probed
+    { match: "^Step M1/ab.first:", times: 1, text: "thinking", tokens: 2000 },
+    { match: "^Step M1/ab.first:", write: { "a.js": "A\n" }, text: "DONE" },
+    { match: "^Step M1/ab.second:", write: { "b.js": "B\n" }, text: "DONE" },
+  ], dir);
+  const f = await loadHarness();
+  await approveAndRun(f, dir);
+  await f.factory("approve-split", f.ctx(dir));
+  const first = events(dir, "worker").filter((e) => e.step === "ab.first").map((e) => e.verdict);
+  assert.ok(!first.includes("step too big"), `the stage is not judged by the step's limit: ${first.join(", ")}`);
+  assert.equal(first.at(-1), "done");
+  assert.equal(events(dir, "escalated").length, 0, "a session that ended without a report is no reason for the stronger model");
+  assert.deepEqual(w.log().filter((x) => x.step === "M1/ab.first").map((x) => x.model), ["fake/main-model", "fake/main-model"]);
+});
+
+test("a stage that is too big again is not split again: it is tried on the stronger model the person named", async () => {
+  const dir = makeProject(plan(ONE));
+  mkdirSync(join(dir, "factory"), { recursive: true }); writeFileSync(join(dir, "factory/settings.json"), JSON.stringify({ models: { escalation: "big/model" }, progress: { turns: 99, tokens: 1000, stages: { turns: 99, tokens: 1000 } } }));
   const w = useFakeWorker([
     { match: "^Step M1/ab:", text: "thinking", tokens: 2000 },
     { match: "too big for one worker session of this model", text: SPLIT },
