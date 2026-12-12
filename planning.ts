@@ -183,6 +183,9 @@ export function testcheckNote(mode: string, quick: { findings?: string[]; state?
   return { text: `factory: the test check did not pass (${full.rate ?? 0}% of ${full.mutants ?? 0} mutants caught; ${need}% needed)${why.length ? `:\n- ${why.join("\n- ")}` : ""}${left}\nStrengthen the tests,${accept} or /factory next skip.`, level: "warning" };
 }
 
+/** The events since planning was last started over (#179): the rounds of an earlier attempt are not this attempt's. */
+export const sinceRestart = <T extends { event?: string }>(events: T[]): T[] => events.slice(events.map((e) => e.event).lastIndexOf("planning-restart") + 1);
+
 // ---------- the test check's settings and the person's acceptance of a rate (#121) ----------
 export const TESTCHECK_DEFAULTS = { required: 80, acceptFloor: 30, slowBugs: 6 };
 export type TestcheckSettings = { required: number; acceptFloor: number; slowBugs: number; faults: string[] };

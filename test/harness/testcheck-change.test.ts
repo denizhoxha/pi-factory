@@ -116,3 +116,25 @@ test("#180: a reference that wrote nothing judges no test, keeps the skip open, 
   await f.factory("next skip", c);
   assert.equal(JSON.parse(readFileSync(join(dir, "factory/planning.json"), "utf8")).stage, "plan", "the skip is not refused: no test was seen failing");
 });
+
+// #179: Start over while the test check runs. The round of the earlier attempt ends after planning was replaced: it is not
+// written into the new planning, and the new attempt's rounds start again at 1 in the Test check tab.
+test("#179: a test check that ends after Start over leaves the new planning alone, and its rounds are not the new attempt's", async () => {
+  const { GATE_M1 } = await import("./setup.ts"); const { CONTRACT } = await import("../helpers.ts");
+  const dir = project({ "factory/CONTRACT.md": CONTRACT, "factory/acceptance/m1.test.mjs": "// [R1] [R2] [R3]\n" + GATE_M1,
+    "factory/planning.json": JSON.stringify({ active: true, idea: "a calculator", mode: "new", stage: "testcheck", problems: [] }) });
+  useFakeWorker([{ match: "reference implementation", sleepMs: 1500, write: { "a.js": "A\n" }, text: "DONE" }], join(dir, "..", "scratch-179"));
+  const f = await loadHarness(); const c = f.ctx(dir, { hasUI: true }); c.newSession = async () => ({ cancelled: false });
+  const tc = () => JSON.parse(readFileSync(join(dir, "factory/planning.json"), "utf8")).testcheck;
+  await f.factory("testcheck", c);   // round 1 of the first attempt
+  assert.ok(tc().mutants !== undefined);
+  const running = f.factory("testcheck new", c);   // round 2, still building when the person starts over
+  await new Promise((r) => setTimeout(r, 400));
+  await f.factory("restart", c);
+  await running;
+  assert.equal(tc(), undefined, "the new planning has no test check yet");
+  assert.equal(JSON.parse(readFileSync(join(dir, "factory/planning.json"), "utf8")).stage, "interview");
+  const { sinceRestart } = await import("../../planning.ts");
+  assert.deepEqual(sinceRestart(events(dir)).filter((e) => e.event === "testcheck" && e.ok !== undefined), [], "the Test check tab lists no round of the earlier attempt");
+  assert.deepEqual(events(dir, "testcheck").filter((e) => e.ok !== undefined || e.phase === "dropped").map((e) => e.phase || "done"), ["done", "dropped"], "the late round is logged as dropped");
+});
