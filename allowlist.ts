@@ -100,6 +100,7 @@ export function capabilityFaults(plan: any, root: string): string[] {
   const p: string[] = []; const caps = plan?.capabilities;
   const rules: ToolRule[] = plan?.rules || [];
   for (const r of rules) if (r.tool !== undefined && (typeof r.tool !== "string" || !r.tool)) p.push(`rule "${r.id}": "tool" must be a tool name or a glob such as mcp__tracker__*`);
+  if (plan?.codeSearch !== undefined && typeof plan.codeSearch !== "boolean") p.push('"codeSearch" must be true or false (false turns off code search for workers and fixers)');
   if (caps === undefined) return p;
   if (!caps || typeof caps !== "object" || Array.isArray(caps)) return [...p, '"capabilities" must be an object: { "default": {…}, "<role or stage>": {…} }'];
   const stages = (Array.isArray(plan.pipeline) ? plan.pipeline : [{ id: "review" }]).map((s: any) => s.id);
