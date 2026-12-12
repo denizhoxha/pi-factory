@@ -45,8 +45,6 @@ export function runGit(d: GitDeps) {
       if (top.ok && realpathSync(top.out) !== realpathSync(root())) { log("git", { on: false, why: "the project is a subfolder of another git repository" }); return; }
       if (!top.ok) { const r = await git(["init", "-q"]); if (!r.ok) { log("git", { on: false, why: r.out.slice(0, 200) }); return; } }
       ident = (await git(["config", "user.email"])).out ? [] : ["-c", "user.name=pi-factory", "-c", "user.email=pi-factory@localhost"];
-      const have = existsSync(abs(".gitignore")) ? readFileSync(abs(".gitignore"), "utf8").split("\n") : []; const missing = IGNORE.filter((l) => !have.includes(l));
-      if (missing.length) appendFileSync(abs(".gitignore"), `${have.length && have[have.length - 1] !== "" ? "\n" : ""}${missing.join("\n")}\n`);
       const want = factoryBranch(); const base = (await git(["branch", "--show-current"])).out;
       if (!(await git(["rev-parse", "--verify", "-q", "HEAD"])).ok) await git(["symbolic-ref", "HEAD", `refs/heads/${want}`]);
       else if ((await git(["branch", "--show-current"])).out !== want) {
@@ -54,6 +52,9 @@ export function runGit(d: GitDeps) {
         const r = await git(exists ? ["checkout", "-q", want] : ["checkout", "-q", "-b", want]);
         if (!r.ok) { log("git", { on: false, why: r.out.slice(0, 200) }); return; }
       }
+      // Only on the factory's branch: written before the checkout, it would be a change on the person's branch that stops it (#169).
+      const have = existsSync(abs(".gitignore")) ? readFileSync(abs(".gitignore"), "utf8").split("\n") : []; const missing = IGNORE.filter((l) => !have.includes(l));
+      if (missing.length) appendFileSync(abs(".gitignore"), `${have.length && have[have.length - 1] !== "" ? "\n" : ""}${missing.join("\n")}\n`);
       await git(["worktree", "prune"]);
       gitOn = true; branch = want; const start = await commitAll("factory: start of run"); log("git", { on: true, branch, base: base === want ? readEvents(root()).reverse().find((e) => e.event === "git" && e.base)?.base || "" : base, commit: start });
     } catch (e: any) { gitOn = false; log("git", { on: false, why: String(e?.message || e).slice(0, 200) }); }

@@ -49,9 +49,10 @@ test("gitSetup: a second run on the factory branch keeps the base the first run 
   // The branch exists and another is checked out: the factory's is checked out again.
   await ex("git", ["checkout", "-q", "main"], { cwd: dir });
   write(dir, { "factory/progress.jsonl": "" });
-  await ex("git", ["checkout", "-q", "factory/demo-app", "--", ".gitignore"], { cwd: dir }); await ex("git", ["commit", "-q", "-m", "ignore"], { cwd: dir });
   const three = setup(dir); await three.g.gitSetup();
-  assert.equal(sh(dir, "branch", "--show-current"), "factory/demo-app"); assert.equal(three.events.at(-1).base, "main");
+  assert.equal(sh(dir, "branch", "--show-current"), "factory/demo-app"); assert.equal(three.events.at(-1).base, "main"); assert.equal(three.g.on, true);
+  // #169: the person's branch is left as it was, its .gitignore too.
+  assert.equal(sh(dir, "show", "main:.gitignore"), "node_modules"); assert.equal(sh(dir, "status", "--porcelain"), "");
   // Back on the factory's branch with no record of a base: none is named.
   const four = setup(dir); await four.g.gitSetup(); assert.equal(four.events.at(-1).base, "");
 });
