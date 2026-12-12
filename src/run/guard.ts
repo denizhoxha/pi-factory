@@ -116,6 +116,10 @@ export function toolCallVerdict(event: { toolName: string; input?: any }, d: Gua
   // The person's settings say where every project's packs come from (#110): only a person changes them, with /factory flow.
   if ((WRITE_TOOLS.has(event.toolName) && early.path && resolve(root, String(early.path)) === userConfigFile()) || (event.toolName === "bash" && typeof early.command === "string" && (early.command.includes(".pi-factory/config.json") || early.command.includes(userConfigFile())) && (BASH_WRITES.test(early.command) || />/.test(early.command.replace(/2>&1|2>\/dev\/null/g, "")))))
     return { block: true, reason: `${userConfigFile()} holds the human's settings for every project. You cannot change it; the human does, with /factory flow add or /factory flow default.` };
+  // The lessons that travel with a model (#200) are a person's answers, for every project: only the harness writes them.
+  const homeLessons = join(userHome(), "lessons");
+  if ((WRITE_TOOLS.has(event.toolName) && early.path && within(homeLessons, resolve(root, String(early.path)))) || (event.toolName === "bash" && typeof early.command === "string" && (early.command.includes(".pi-factory/lessons") || early.command.includes(homeLessons)) && (BASH_WRITES.test(early.command) || />/.test(early.command.replace(/2>&1|2>\/dev\/null/g, "")))))
+    return { block: true, reason: `${homeLessons} holds the lessons a human accepted, for every project that works with a model. You cannot change it; the harness writes it when the human accepts or drops a lesson.` };
   if (READ_ONLY && WRITE_TOOLS.has(event.toolName)) return { block: true, reason: "You read and report; you write nothing." };
   // An adapt session reads only from the hosts the person named, and saves nothing it fetched (#50).
   if (FETCH_HOSTS && event.toolName === "bash" && typeof early.command === "string") {

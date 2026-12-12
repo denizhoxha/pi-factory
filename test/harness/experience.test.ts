@@ -2,12 +2,14 @@
 // matches are told from their start, and its effect is counted. No model writes, words or routes a lesson.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import "./setup.ts";
 import { approveAndRun, makeProject, plan } from "./setup.ts";
 import { events, loadHarness, openWindow, useFakeWorker } from "./fake-pi.ts";
 import { type Lesson, writeLesson } from "../../src/context/experience.ts";
+import { loadPage } from "../page.ts";
 
 const SCAN = { event: "regulated", rule: "disk-scan", command: "find / -name x" };
 const recs = (dir: string) => [...new Map(readFileSync(join(dir, "factory/agents.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).map((r) => [r.id, r])).values()];
@@ -121,4 +123,87 @@ test("steps that were too big become a sizing lesson, and the planner is given w
   assert.match(said, /What one worker session managed in this project so far \(counted by the harness from the session records\)/);
   assert.match(said, /- M1\/a \(1 file, fake\/main-model\): too big for one session \(stopped after 50k output tokens and 1 turns with no file written\)/);
   assert.doesNotMatch(said, /Write a first version/, "a lesson for workers is not the planner's");
+});
+
+// ---------- #200, the rest ----------
+const DONE = [{ match: "^Step M1/a:", write: { "a.js": "A\n" }, text: "DONE" }, { match: "^Step M1/b:", write: { "b.js": "B\n" }, text: "DONE" }];
+const homeFile = (model: string, id: string) => join(process.env.PI_FACTORY_HOME!, "lessons", model, `${id}.json`);
+
+test("a lesson about the harness's own rules travels with the model: accepted in one project, the next project's sessions start with it; dropped there, it stops travelling", async () => {
+  process.env.PI_FACTORY_HOME = mkdtempSync(join(tmpdir(), "pf-home-"));   // a home of its own: the tests above accepted lessons too
+  const one = makeProject(plan()); const f = await loadHarness(); const c = f.ctx(one);
+  await f.emit("session_start", {}, c);
+  writeLesson(one, inForce({ state: "proposed", history: [{ state: "proposed", at: AT, by: "harness" }], learnedOn: { piFactory: "0.2.0", model: "fake/main-model", revision: 1 } }));
+  await f.factory("lesson tools-disk-scan accept", c);
+  assert.equal(events(one, "lesson-accepted").at(-1).home, "shared");
+  const copy = JSON.parse(readFileSync(homeFile("fake-main-model", "tools-disk-scan"), "utf8"));
+  assert.deepEqual([copy.scope, copy.when.model, copy.state], ["model", "fake/main-model", "accepted"]);
+  assert.equal(onDisk(one, "tools-disk-scan").scope, "project", "the project's own record stays as it is");
+
+  // Another project, the same model: the lesson comes in before the approval, which names it, and the workers start with it.
+  const two = makeProject(plan()); useFakeWorker(DONE, two);
+  const g = await loadHarness();
+  await approveAndRun(g, two);
+  const got = events(two, "lesson-adopted");
+  assert.deepEqual(got.map((e) => [e.id, e.model]), [["tools-disk-scan", "fake/main-model"]], "once: the run does not adopt it again");
+  assert.equal(events(two, "approved").at(-1).lessons, got[0].version);
+  assert.ok(recs(two).filter((r) => r.role === "worker").every((r) => r.context.lessons.includes("tools-disk-scan") && /- Search inside the project folder only\./.test(r.task)));
+  assert.deepEqual([onDisk(two, "tools-disk-scan").scope, onDisk(two, "tools-disk-scan").effect.givenTo], ["model", 2]);
+  const win = await openWindow(g, two);
+  try {
+    assert.deepEqual(win.state().lessons.accepted.map((x: any) => [x.id, x.scope]), [["tools-disk-scan", "model"]]);
+    const p = loadPage(win.state()); p.view("lessonsCard()");
+    assert.match(p.text(), /1 in force .*Search inside the project folder only\. Workers were refused a command 2 times in 2 sessions came with the model worker, reviewer · model fake\/main-model 2 sessions 0 Drop/);
+    // A person drops it here: it ends in the home folder too, so no further project starts with it.
+    await win.msg({ type: "lesson", id: "tools-disk-scan", to: "drop" });
+  } finally { win.close(); }
+  assert.equal(events(two, "lesson-dropped").at(-1).home, "dropped");
+  assert.equal(JSON.parse(readFileSync(homeFile("fake-main-model", "tools-disk-scan"), "utf8")).state, "dropped");
+  const three = makeProject(plan()); useFakeWorker(DONE, three);
+  const h = await loadHarness(); await approveAndRun(h, three);
+  assert.equal(events(three, "lesson-adopted").length, 0); assert.equal(existsSync(join(three, "factory/lessons")), false);
+});
+
+test("at a stop the harness retires a lesson whose rule the plan no longer has, with the reason, and the window says so", async () => {
+  const dir = makeProject(plan());
+  writeLesson(dir, inForce({ id: "tools-gone-rule", for: ["worker"], evidence: { ...inForce().evidence, rule: "gone-rule" } }));
+  useFakeWorker(DONE, dir);
+  const f = await loadHarness();
+  await approveAndRun(f, dir);
+  assert.deepEqual(events(dir, "lesson-retired").map((e) => [e.id, e.why, e.version]), [["tools-gone-rule", 'the plan has no rule "gone-rule" any more', ""]]);
+  assert.deepEqual(onDisk(dir, "tools-gone-rule").history.at(-1)!.by, "harness");
+  const win = await openWindow(f, dir);
+  try {
+    assert.deepEqual(win.state().lessons.retired, [{ id: "tools-gone-rule", title: inForce().title, why: 'the plan has no rule "gone-rule" any more' }]);
+    assert.deepEqual(win.state().lessons.accepted, []);
+    const p = loadPage(win.state()); p.view("lessonsCard()");
+    assert.match(p.text(), /Lessons from this project's runs Retired by the harness: Workers were refused a command 2 times in 2 sessions\. Why: the plan has no rule "gone-rule" any more\. It is given to no session any more\.$/);
+  } finally { win.close(); }
+});
+
+test("the main session: its refusals name it, one planning stage or the run as one session, and it is told its accepted lessons with the stage", async () => {
+  const dir = makeProject(plan({ rules: [{ id: "no-network", match: "\\bnpm\\s+install\\b", reason: "[no-network] The project is built offline. Use what is installed." }] }));
+  writeLesson(dir, inForce({ id: "tools-no-network", text: "The project is built offline. Use what is installed.", for: ["main"], evidence: { ...inForce().evidence, rule: "no-network" } }));
+  const f = await loadHarness(); const c = f.ctx(dir);
+  await f.emit("session_start", {}, c);
+  const no = (await f.emit("tool_call", { toolName: "bash", input: { command: "npm install left-pad" } }, c))[0];
+  assert.equal(no.block, true);
+  const r = events(dir, "regulated").at(-1);
+  assert.equal(r.role, "main"); assert.match(r.session, /^main-[0-9a-z]+-run$/);
+  // Planning opens: the stage's prompt carries the lesson, and what was given is logged for the count.
+  await f.factory("new --product a second thing", c);
+  const given = events(dir, "lessons-given").at(-1);
+  assert.deepEqual(given.lessons, ["tools-no-network"]); assert.match(given.session, /^main-[0-9a-z]+-\w+$/); assert.notEqual(given.session, r.session, "a planning stage is a session of its own");
+  assert.match(f.sent.at(-1)!.text, /\n\nWhat this session ran into before in this project \(lessons a person accepted\)\. Follow them:\n- The project is built offline\. Use what is installed\.$/);
+});
+
+test("no model session writes the lessons in the home folder: by a tool's path or by a shell command", async () => {
+  const dir = makeProject(plan()); const f = await loadHarness(); const c = f.ctx(dir);
+  await f.emit("session_start", {}, c);
+  const call = async (toolName: string, input: any) => (await f.emit("tool_call", { toolName, input }, c))[0];
+  const file = homeFile("qwen", "tools-disk-scan");
+  assert.match((await call("write", { path: file })).reason, /holds the lessons a human accepted, for every project that works with a model\. You cannot change it/);
+  assert.match((await call("bash", { command: `echo '{}' > ${file}` })).reason, /holds the lessons a human accepted/);
+  assert.match((await call("bash", { command: "cp x.json ~/.pi-factory/lessons/qwen/x.json" })).reason, /holds the lessons a human accepted/);
+  assert.equal(await call("bash", { command: `cat ${file}` }), undefined, "reading is not refused");
 });

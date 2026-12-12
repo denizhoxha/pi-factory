@@ -22,27 +22,27 @@
   "sessions": 3,
   "events": [
    {
-    "at": "2026-12-12T19:06:10.866Z",
+    "at": "2026-12-12T21:48:36.979Z",
     "event": "regulated",
-    "session": "4e676a58",
+    "session": "0cf519b7",
     "summary": "python3 -c \"print(len('one  two'.split()))\""
    },
    {
-    "at": "2026-12-12T19:06:10.867Z",
+    "at": "2026-12-12T21:48:36.979Z",
     "event": "regulated",
-    "session": "4e676a58",
+    "session": "0cf519b7",
     "summary": "python3 -c \"print('one  two'.split(' '))\""
    },
    {
-    "at": "2026-12-12T19:06:10.873Z",
+    "at": "2026-12-12T21:48:36.980Z",
     "event": "regulated",
-    "session": "edc5cbd9",
+    "session": "5fb78d60",
     "summary": "python3 -c \"print(len('a\\nb'.splitlines()))\""
    },
    {
-    "at": "2026-12-12T19:06:13.106Z",
+    "at": "2026-12-12T21:48:39.190Z",
     "event": "regulated",
-    "session": "ec97fd28",
+    "session": "b29bf9d9",
     "summary": "python3 -c \"print(max(set(w), key=w.count))\""
    }
   ]
@@ -55,13 +55,13 @@
  "history": [
   {
    "state": "proposed",
-   "at": "2026-12-12T19:06:15.000Z",
+   "at": "2026-12-12T21:48:41.060Z",
    "by": "harness"
   }
  ],
  "effect": {
   "givenTo": 0,
   "recurredIn": 0,
-  "lastSeen": "2026-12-12T19:06:13.106Z"
+  "lastSeen": "2026-12-12T21:48:39.190Z"
  }
 }

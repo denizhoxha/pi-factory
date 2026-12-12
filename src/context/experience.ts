@@ -96,17 +96,19 @@ export function move(l: Lesson, to: State, by: "harness" | "person", at: string,
 }
 
 // ---------- the records on disk ----------
-/** Every lesson of the project that passes the schema, by id, and the files that do not, with their faults. */
-export function readLessons(root: string): { lessons: Lesson[]; refused: { file: string; faults: string[] }[] } {
-  const dir = join(root, LESSON_DIR); const lessons: Lesson[] = []; const refused: { file: string; faults: string[] }[] = [];
+/** The lesson files of one folder: the ones that pass the schema, by id, and the ones that do not, with their faults. */
+function readDir(dir: string, label: string): { lessons: Lesson[]; refused: { file: string; faults: string[] }[] } {
+  const lessons: Lesson[] = []; const refused: { file: string; faults: string[] }[] = [];
   if (!existsSync(dir)) return { lessons, refused };
   for (const f of readdirSync(dir).filter((n) => n.endsWith(".json")).sort()) {
-    let l: unknown; try { l = JSON.parse(readFileSync(join(dir, f), "utf8")); } catch { refused.push({ file: `${LESSON_DIR}/${f}`, faults: ["it is not valid JSON"] }); continue; }
+    let l: unknown; try { l = JSON.parse(readFileSync(join(dir, f), "utf8")); } catch { refused.push({ file: `${label}/${f}`, faults: ["it is not valid JSON"] }); continue; }
     const faults = lessonFaults(l); if (!faults.length && (l as Lesson).id !== f.replace(/\.json$/, "")) faults.push(`its "id" is not the file's name`);
-    if (faults.length) refused.push({ file: `${LESSON_DIR}/${f}`, faults }); else lessons.push(l as Lesson);
+    if (faults.length) refused.push({ file: `${label}/${f}`, faults }); else lessons.push(l as Lesson);
   }
   return { lessons, refused };
 }
+/** Every lesson of the project that passes the schema, by id, and the files that do not, with their faults. */
+export const readLessons = (root: string) => readDir(join(root, LESSON_DIR), LESSON_DIR);
 export function writeLesson(root: string, l: Lesson): void {
   mkdirSync(join(root, LESSON_DIR), { recursive: true }); writeFileSync(join(root, LESSON_DIR, `${l.id}.json`), JSON.stringify(l, null, 1) + "\n");
 }
@@ -130,13 +132,25 @@ const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(
 const short = (reason: string) => reason.replace(/\s*Do not try another way of running the same thing\..*$/s, "").replace(/^\[[\w-]+\]\s*/, "").trim().slice(0, 500);
 export type Facts = { plan: { rules?: { id?: string; match?: string; reason?: string }[]; [k: string]: any } | null; root: string; piFactory: string; revision: number; now: string; models: Record<string, string> };
 
-/** The problem an event of the log shows, if it is one a lesson can be drawn from: the rule that refused, and what was refused. */
-export function problemOf(e: any): { rule: string; head: string; summary: string } | null {
-  if (e?.event === "regulated" && typeof e.rule === "string" && e.rule !== "fetch-hosts") return { rule: e.rule, head: e.rule === "not-allowed" ? String(e.head || "") : "", summary: String(e.command || "").slice(0, 160) };
-  if (e?.event === "off-list") return { rule: "off-list", head: "", summary: String(e.path || "").slice(0, 160) };
-  if (e?.event === "worker" && e.verdict === TOO_BIG) return { rule: TOO_BIG, head: "", summary: `${e.milestone}/${e.step}: ${e.tokensOut} output tokens, ${e.turns} turns, no file of the step written` };
+/** Verdicts and stops that are a way of working, not a refusal: what a session is told, who is told, and how the title reads. All fixed, by code. */
+const PROCESS: Record<string, { say: string; for: string[]; what: string }> = {
+  deviation: { say: "Build exactly what your step says. If it cannot be built as written, end with BLOCKED and the reason; do not build something else in its place.", for: ["worker"], what: "built something other than their step" },
+  blocked: { say: "Workers ended with BLOCKED on steps that needed something their step did not give them. Give every step the files and the interfaces it depends on, and order the steps so that what a step needs exists before it.", for: ["planner"], what: "said BLOCKED" },
+};
+export const FIX_RULE = "fix-not-merged";
+export type Problem = { rule: string; head: string; summary: string; kind: Kind };
+/** The problem an event of the log shows, if it is one a lesson can be drawn from: the rule that refused (or the verdict, or the stage a fix left red), and what it was about. */
+export function problemOf(e: any): Problem | null {
+  if (e?.event === "regulated" && typeof e.rule === "string" && e.rule !== "fetch-hosts") return { rule: e.rule, head: e.rule === "not-allowed" ? String(e.head || "") : "", summary: String(e.command || "").slice(0, 160), kind: "tools" };
+  if (e?.event === "off-list") return { rule: "off-list", head: "", summary: String(e.path || "").slice(0, 160), kind: "tools" };
+  if (e?.event === "worker" && e.verdict === TOO_BIG) return { rule: TOO_BIG, head: "", summary: `${e.milestone}/${e.step}: ${e.tokensOut} output tokens, ${e.turns} turns, no file of the step written`, kind: "sizing" };
+  if (e?.event === "worker" && PROCESS[e.verdict]) return { rule: e.verdict, head: "", summary: `${e.milestone}/${e.step}: ${String(e.summary || "").replace(/\s+/g, " ").slice(0, 120)}`, kind: "process" };
+  // A fix that was thrown away because its stage was still red after it. One that the person's stop ended is not a problem.
+  if (e?.event === "fix" && e.merged === false && typeof e.stage === "string" && e.stage && e.why !== "the run was stopped") return { rule: FIX_RULE, head: e.stage, summary: `${e.milestone}, cycle ${e.cycle}: ${String(e.why || "").replace(/\s+/g, " ").slice(0, 120)}`, kind: "code" };
   return null;
 }
+/** The role of the session an event came from: its own word, else what the event is about. */
+const roleOf = (e: any): string => e.role || (e.event === "worker" ? "worker" : e.event === "fix" ? "fixer" : "");
 const sameProblem = (l: Lesson, e: any) => { const p = problemOf(e); return !!p && p.rule === l.evidence.rule && p.head === l.evidence.head; };
 
 /**
@@ -145,24 +159,28 @@ const sameProblem = (l: Lesson, e: any) => { const p = problemOf(e); return !!p 
  * the harness's own reason for the refusal, so a problem the harness has no fixed reason for gets no lesson.
  */
 export function drafts(events: any[], f: Facts): Lesson[] {
-  const groups = new Map<string, { rule: string; head: string; events: any[] }>();
+  const groups = new Map<string, Problem & { events: any[] }>();
   for (const e of events) {
-    const p = problemOf(e); if (!p || !e.session || !LESSON_ROLES.includes(e.role || (e.event === "worker" ? "worker" : ""))) continue;
+    const p = problemOf(e); if (!p || !e.session || !LESSON_ROLES.includes(roleOf(e))) continue;
     const k = `${p.rule}\0${p.head}`; if (!groups.has(k)) groups.set(k, { ...p, events: [] }); groups.get(k)!.events.push(e);
   }
   const out: Lesson[] = [];
   for (const g of groups.values()) {
     const sessions = [...new Set(g.events.map((e) => String(e.session)))]; if (sessions.length < MIN_SESSIONS) continue;
-    const roles = LESSON_ROLES.filter((r) => g.events.some((e) => (e.role || "worker") === r));
-    const sizing = g.rule === TOO_BIG; const last = g.events[g.events.length - 1];
+    const from = LESSON_ROLES.filter((r) => g.events.some((e) => roleOf(e) === r));
+    const sizing = g.kind === "sizing"; const last = g.events[g.events.length - 1]; const proc = g.kind === "process" ? PROCESS[g.rule] : undefined;
+    const roles = proc ? proc.for : from;   // who is told: the sessions it happened in, or for a way of working the role that can change it
     const planRule = (f.plan?.rules || []).find((r) => r.id === g.rule);
     const say = sizing ? "Write a first version of your step's file within your first turns, then test and refine it. Sessions that explored first had written nothing when they were stopped."
+      : proc ? proc.say
+      : g.kind === "code" ? `A fix for the stage "${g.head}" is thrown away when the stage is still red after it. Before you end, run that stage's own check with the \`check\` tool and read its output; end only when it passes, or say what keeps it red.`
       : g.rule === "not-allowed" ? short(notAllowed(String(last.command || g.head), f.plan, f.root)?.reason || "") : short(planRule?.reason || BUILT_IN[g.rule] || "");
     if (!say) continue;
-    const what = sizing ? "ran out of their limit before they wrote a file of their step" : g.rule === "off-list" ? "tried to write a file outside their step" : `were refused ${g.head ? `\`${g.head}\`` : `a command by the rule "${g.rule}"`}`;
-    const who = roles.map((r) => ROLE_NAME[r]).join(" and ");
+    const what = sizing ? "ran out of their limit before they wrote a file of their step" : proc ? proc.what : g.kind === "code" ? `left the stage "${g.head}" red after a fix`
+      : g.rule === "off-list" ? "tried to write a file outside their step" : `were refused ${g.head ? `\`${g.head}\`` : `a command by the rule "${g.rule}"`}`;
+    const who = from.map((r) => ROLE_NAME[r]).join(" and ");
     const models = sessions.map((s) => f.models[s]).filter(Boolean); const model = [...new Set(models)].sort((a, b) => models.filter((x) => x === b).length - models.filter((x) => x === a).length)[0] || "";
-    out.push({ schema: 1, id: slug(`${sizing ? "sizing" : "tools"}-${g.rule}${g.head ? `-${g.head}` : ""}`), state: "proposed", scope: "project", kind: sizing ? "sizing" : "tools",
+    out.push({ schema: 1, id: slug(`${g.kind}-${g.rule}${g.head ? `-${g.head}` : ""}`), state: "proposed", scope: "project", kind: g.kind,
       title: `${who} ${what} ${g.events.length} times in ${sessions.length} sessions`, text: say, for: roles, when: { bundle: null, stepKind: null, files: null, model: null },
       evidence: { rule: g.rule, head: g.head, count: g.events.length, sessions: sessions.length,
         events: g.events.slice(-5).map((e) => ({ at: String(e.at), event: String(e.event), session: String(e.session).slice(0, 8), summary: problemOf(e)!.summary })) },
@@ -211,7 +229,8 @@ export function lessonsFor(lessons: Lesson[], w: Who, cap = LESSONS_CAP): { give
 export function effects(lessons: Lesson[], recs: { id: string; context?: { lessons?: string[] } }[], events: any[]): Record<string, { givenTo: number; recurredIn: number; lastSeen: string | null; weak: boolean }> {
   const out: Record<string, { givenTo: number; recurredIn: number; lastSeen: string | null; weak: boolean }> = {};
   for (const l of lessons.filter((x) => x.state === "accepted")) {
-    const given = new Set(recs.filter((r) => r.context?.lessons?.includes(l.id)).map((r) => r.id));
+    // The main session has no record: the harness logs what it gave it ("lessons-given").
+    const given = new Set([...recs.filter((r) => r.context?.lessons?.includes(l.id)).map((r) => r.id), ...events.filter((e) => e.event === "lessons-given" && e.session && Array.isArray(e.lessons) && e.lessons.includes(l.id)).map((e) => String(e.session))]);
     const seen = events.filter((e) => sameProblem(l, e));
     const again = new Set(seen.filter((e) => given.has(String(e.session))).map((e) => String(e.session)));
     out[l.id] = { givenTo: given.size, recurredIn: again.size, lastSeen: seen.length ? String(seen[seen.length - 1].at) : l.effect.lastSeen, weak: given.size >= JUDGE_AFTER && again.size / given.size >= WEAK_SHARE };
@@ -226,6 +245,75 @@ export function recordEffects(root: string, recs: { id: string; context?: { less
     writeLesson(root, { ...l, effect: { givenTo: e.givenTo, recurredIn: e.recurredIn, lastSeen: e.lastSeen } }); changed.push(l.id);
   }
   return changed;
+}
+
+// ---------- lessons that travel with the model ----------
+/**
+ * A lesson about the harness's own rules (a built-in refusal, or "step too big") is about the model, not about this
+ * project: when a person accepts it, a copy goes to the factory's home folder, in `lessons/<model>/`, and every other
+ * project that works with that model starts with it. What a project's plan, command list or code taught stays there.
+ */
+export const travels = (l: Lesson): boolean => (l.kind === "tools" || l.kind === "sizing") && (l.evidence.rule === TOO_BIG || l.evidence.rule in BUILT_IN) && !!modelOf(l);
+const modelOf = (l: Lesson): string => l.when.model || l.learnedOn.model;
+export const HOME_LESSONS = "lessons";
+const homeDir = (home: string, model: string) => join(home, HOME_LESSONS, slug(model) || "model");
+/** The lessons the home folder holds for a model that pass the schema. */
+export const homeLessons = (home: string, model: string): Lesson[] => (model ? readDir(homeDir(home, model), HOME_LESSONS).lessons.filter((l) => l.scope === "model" && l.when.model === model) : []);
+const writeHome = (home: string, l: Lesson) => { const d = homeDir(home, l.when.model!); mkdirSync(d, { recursive: true }); writeFileSync(join(d, `${l.id}.json`), JSON.stringify(l, null, 1) + "\n"); };
+/** An accepted lesson that travels is copied to the home folder, for its model. Returns whether it was. */
+export function share(home: string, l: Lesson): boolean {
+  if (l.state !== "accepted" || !travels(l)) return false;
+  const copy: Lesson = { ...l, scope: "model", when: { ...l.when, model: modelOf(l) }, effect: { givenTo: 0, recurredIn: 0, lastSeen: l.effect.lastSeen } };
+  if (lessonFaults(copy).length) return false;
+  writeHome(home, copy); return true;
+}
+/** A lesson a person dropped, or the harness retired because it did not help, stops travelling: the home copy gets the same end. */
+export function unshare(home: string, l: Lesson, to: "dropped" | "retired", at: string, note: string): boolean {
+  const mine = homeLessons(home, modelOf(l)).find((x) => x.id === l.id && x.state === "accepted"); if (!mine) return false;
+  // An accepted lesson may always be dropped by a person or retired by the harness, so the move gives a lesson.
+  writeHome(home, move(mine, to, to === "retired" ? "harness" : "person", at, { note }).lesson!); return true;
+}
+/**
+ * The home folder's lessons for the models this project works with come into the project, once: a file in factory/lessons/
+ * like any other, so the approval names it, it is counted here, and a person can drop it here. A project that has a
+ * lesson of that id already, in any state, keeps its own. Returns the ones written.
+ */
+export function adopt(root: string, home: string, models: string[]): Lesson[] {
+  const have = new Set([...readLessons(root).lessons.map((l) => l.id), ...readLessons(root).refused.map((r) => r.file.replace(/^.*\/|\.json$/g, ""))]);
+  const out: Lesson[] = [];
+  for (const m of [...new Set(models.filter(Boolean))]) for (const l of homeLessons(home, m)) {
+    if (l.state !== "accepted" || have.has(l.id)) continue;
+    const mine: Lesson = { ...l, effect: { givenTo: 0, recurredIn: 0, lastSeen: null } };
+    writeLesson(root, mine); have.add(l.id); out.push(mine);
+  }
+  return out;
+}
+
+// ---------- the harness retires ----------
+/** From how many sessions that were given a lesson the harness itself retires one that does not help. Between JUDGE_AFTER and this it is only marked. */
+export const RETIRE_AFTER = 10;
+/**
+ * Why an accepted lesson is retired, or "": what it warns of can no longer happen (the plan has no such rule any more, or
+ * the command is on the list now), or it was given to RETIRE_AFTER sessions or more and the problem came back in half of them.
+ * A lesson whose problem stopped stays: that is the lesson working.
+ */
+export function retireWhy(l: Lesson, fx: { givenTo: number; recurredIn: number } | undefined, f: Pick<Facts, "plan" | "root">): { why: string; weak: boolean } | null {
+  if (l.state !== "accepted") return null;
+  const r = l.evidence.rule;
+  if (l.kind === "tools" && r === "not-allowed") { if (l.evidence.head && !notAllowed(l.evidence.head, f.plan, f.root)) return { why: `\`${l.evidence.head}\` is on the command list now, so nothing refuses it`, weak: false }; }
+  else if (l.kind === "tools" && !(r in BUILT_IN) && !(f.plan?.rules || []).some((x) => x.id === r)) return { why: `the plan has no rule "${r}" any more`, weak: false };
+  if (fx && fx.givenTo >= RETIRE_AFTER && fx.recurredIn / fx.givenTo >= WEAK_SHARE) return { why: `it was given to ${fx.givenTo} sessions and the problem came back in ${fx.recurredIn} of them`, weak: true };
+  return null;
+}
+/** Retire what retireWhy names. The harness writes the reason into the lesson's history. Returns the retired ones with the reason. */
+export function retire(root: string, home: string, recs: { id: string; context?: { lessons?: string[] } }[], events: any[], f: Pick<Facts, "plan" | "root" | "now">): { id: string; why: string }[] {
+  const { lessons } = readLessons(root); const fx = effects(lessons, recs, events); const out: { id: string; why: string }[] = [];
+  for (const l of lessons) {
+    const w = retireWhy(l, fx[l.id], f); if (!w) continue;
+    writeLesson(root, move(l, "retired", "harness", f.now, { note: w.why }).lesson!); out.push({ id: l.id, why: w.why });
+    if (w.weak) unshare(home, l, "retired", f.now, w.why);
+  }
+  return out;
 }
 
 // ---------- the planner: what this model managed before ----------
@@ -257,5 +345,6 @@ export function lessonsView(root: string, recs: { id: string; context?: { lesson
   const card = (l: Lesson) => ({ id: l.id, kind: l.kind, title: l.title, text: l.text, for: l.for, when: l.when, evidence: l.evidence });
   const waiting = lessons.filter((l) => l.state === "proposed").sort((a, b) => b.evidence.sessions - a.evidence.sessions || a.id.localeCompare(b.id));
   return { proposed: waiting.slice(0, MAX_SHOWN).map(card), more: Math.max(0, waiting.length - MAX_SHOWN),
-    accepted: lessons.filter((l) => l.state === "accepted").map((l) => ({ ...card(l), effect: fx[l.id] })), version: lessonsVersion(lessons), refused };
+    accepted: lessons.filter((l) => l.state === "accepted").map((l) => ({ ...card(l), effect: fx[l.id], scope: l.scope })),
+    retired: lessons.filter((l) => l.state === "retired").map((l) => ({ id: l.id, title: l.title, why: l.history[l.history.length - 1].note || "" })), version: lessonsVersion(lessons), refused };
 }
