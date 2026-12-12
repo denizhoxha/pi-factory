@@ -178,3 +178,22 @@ test("#125 a notice in a folder that is not a factory project yet does not make 
     assert.equal(existsSync(join(dir, "factory")), false);
   } finally { win.close(); }
 });
+
+test("a click after the session was replaced is answered with the new context, and a failing click is said, not a crash (#178)", async () => {
+  const dir = project({ "notes.md": "# Notes\n" });
+  const f = await loadHarness(); const win = await openWindow(f, dir);
+  try {
+    // pi's old context throws on every use once the session is replaced ("Start over from scratch").
+    const stale = () => { throw new Error("This extension ctx is stale after session replacement or reload"); };
+    for (const k of ["ui", "cwd", "hasUI", "sessionManager"]) Object.defineProperty(win.ctx, k, { get: stale });
+    await win.msg({ type: "session-open", id: "not-an-id" });
+    assert.deepEqual(events(dir, "window-error").map((e) => [e.type, e.why]), [["session-open", "This extension ctx is stale after session replacement or reload"]]);
+    assert.match(win.state().notice.text, /the window's "session-open" could not be done: This extension ctx is stale/);
+
+    // The new session's context reaches the harness with its first event; the next click uses it.
+    await f.emit("session_start", { reason: "new" }, f.ctx(dir, { hasUI: true }));
+    await win.msg({ type: "session-open", id: "not-an-id" });
+    assert.equal(f.notes.at(-1)!.text, "factory: this session has no saved file");
+    assert.equal(events(dir, "window-error").length, 1);
+  } finally { win.close(); }
+});

@@ -342,9 +342,9 @@
 
 <h2 id="notice">18. A notice from the harness</h2>
 <p><b>What you see.</b> A bar under the tabs, on every tab, with a text that starts with <code>factory:</code> and a <b>Close</b> button. It is red for a refusal and amber for a warning.</p>
-<p><b>Why.</b> The harness answered something you clicked or typed with a refusal or a warning: a run that cannot start, a stage whose hook refused, limits that were not saved, a test check that did not pass. The same text is in pi's terminal, in Chat and in the Log tab.</p>
+<p><b>Why.</b> The harness answered something you clicked or typed with a refusal or a warning: a run that cannot start, a stage whose hook refused, limits that were not saved, a test check that did not pass. A click the harness could not carry out at all is said here too, as <code>factory: the window's "…" could not be done: …</code>; pi keeps running, and clicking again usually works. The same text is in pi's terminal, in Chat and in the Log tab.</p>
 <p><b>What to do.</b> Read it: it names the file, the hook or the command and the reason. Follow the section of this page that fits the reason, then click <b>Close</b>. The bar stays until you close it or a newer notice takes its place.</p>
-<p><b>In the log.</b> <code>notice</code> with the level and the text.</p>
+<p><b>In the log.</b> <code>notice</code> with the level and the text; for a click that could not be done also <code>window-error</code> with the message type and the reason.</p>
 
 <h2 id="wrongtest">19. An approved test turns out to be wrong</h2>
 <p><b>What you see.</b> The build is running, and a question card appears in Chat: pi says that an acceptance test is wrong, for example that it expects one word where the contract's rule gives two, that the product passes every other test, and that the file is <b>locked</b>. The Log tab has <code>blocked</code> lines for that file.</p>

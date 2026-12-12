@@ -170,8 +170,11 @@ export default async function (rawPi: any) {
    */
   const tapped = new WeakMap<object, any>();
   const like = (o: any, own: (k: string | symbol) => unknown): any => new Proxy({}, { get: (_t, k) => { const mine = own(k); if (mine !== undefined) return mine; const v = o[k]; return typeof v === "function" ? v.bind(o) : v; } });
+  /** The newest context pi handed the harness (#178): one kept from before a session was replaced throws on every use. */
+  let latestCtx: any = null;
   const tap = (ctx: any) => {
     if (!ctx || typeof ctx !== "object") return ctx;
+    latestCtx = ctx;
     if (!tapped.has(ctx)) tapped.set(ctx, like(ctx, (k) => { const ui = k === "ui" && ctx.ui; if (!ui || typeof ui.notify !== "function") return undefined;
       if (!tapped.has(ui)) tapped.set(ui, like(ui, (n) => (n === "notify" ? (text: string, level?: string) => { ui.notify(text, level); noticed(String(text), level || "info"); } : undefined)));
       return tapped.get(ui); }));
@@ -764,7 +767,12 @@ export default async function (rawPi: any) {
       get pending() { return pending; }, set pending(v) { pending = v; }, get notice() { return notice; }, set notice(v) { notice = v; }, get triage() { return triage; }, set triage(v) { triage = v; }, get modelError() { return modelError; }, set modelError(v) { modelError = v; }, get metricsWatch() { return metricsWatch; }, set metricsWatch(v) { metricsWatch = v; },
       pi, agents, rejected, PLAN, APPROVALS, SETTINGS, ACCEPTED, SELF,
       pushState, abs, log, promptsPayload, doRun, say, savePlanning, tellPi, tail, startPlanning, sessionMetrics, runTestcheck, reworkPlan, recordMetrics, loadPlanOnly, gate, approvalDiff, adaptWork, adaptRefusal, adaptCommand, stopByHuman, startLight, settings, setLimits, runTriage, runCommand, reopenPlanning, refreshProblems, publishFromWindow, pinCheck, nextStage, liveState, lastEvent, humanPlanChange, healthProceed, hashFile, evidenceText, doApprove, diffFor, changesText, autoFix, approveRefusal, approveApproach, approveAdapt, answerSignoff, addTokens, addChat, adaptVersion, acceptTestcheck, acceptFindings, tryAgent, rejectApproach, autopilot };
-    win.on("message", (msg: any) => handleWindowMessage(msg, ctx, bridge));
+    // A click is answered with the newest context, not the one the window was opened with (#178), and a failure is said in
+    // the window instead of ending pi.
+    win.on("message", (msg: any) => handleWindowMessage(msg, tap(latestCtx) || ctx, bridge).catch((e: any) => {
+      const why = String(e?.message || e).slice(0, 300); log("window-error", { type: String(msg?.type || ""), why }); const text = `factory: the window's "${msg?.type}" could not be done: ${why}`;
+      try { latestCtx.ui.notify(text, "error"); } catch { /* pi's context is gone too: the window still says it */ } noticed(text, "error");
+    }));
     ctx.ui.notify("factory: window opened", "info");
   }
   pi.on("session_shutdown", async () => { (globalThis as any).__piFactoryLoaded = false; savePlanRec(); tryStop("pi was closed");
