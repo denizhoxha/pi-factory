@@ -2,7 +2,7 @@
  * Code search for the factory's sessions (issue #168): Semble as an MCP server that pi starts and stops.
  *
  * At the start of a Run the harness looks for Semble, fetches its two models once into the project and pins them, and checks
- * that the server starts. Workers and fixers then get a stdio MCP server named "semble". pi starts it with the session and
+ * that the server starts. Workers and fixers then get a stdio MCP server named "factory_semble". pi starts it with the session and
  * stops it when the session ends; nothing the user runs for other tools (a Claude session, their own pi config) is used.
  *
  * Sessions are offline: the server gets the models as local folders and HF_HUB_OFFLINE=1, so it never downloads. The index
@@ -16,8 +16,14 @@ import { join } from "node:path";
 
 /** The Semble version the factory runs through uvx. An installed `semble` is used at the version the user installed. */
 export const SEMBLE_VERSION = "0.9.0";
-/** The server's name: its tools are mcp__semble__search and mcp__semble__find_related. */
-export const SERVER = "semble";
+/**
+ * The server's name: its tools are mcp__factory_semble__search and mcp__factory_semble__find_related. It is not "semble", because
+ * pi lets a server of the same name in the user's ~/.pi/agent/mcp.json replace one an extension registers (#174): a user's own
+ * Semble would then run in every worker, unpinned and online.
+ */
+export const SERVER = "factory_semble";
+/** A server by this name in factory/mcp.json is the project's own Semble: it replaces the built-in one. */
+export const OWN = "semble";
 /** Where the models, the index and the lock live: harness-owned (treeguard.ts) and git-ignored. */
 export const DIR = "factory/.semble";
 export const LOCK = `${DIR}/lock.json`;
@@ -82,9 +88,10 @@ function onDisk(hf: string): Lock["models"] | null {
 
 export function readLock(root: string): Lock | null { try { return JSON.parse(readFileSync(join(root, LOCK), "utf8")); } catch { return null; } }
 
-/** Whether a user-level pi config defines its own "semble" server, which pi would let override the factory's (a known gap). */
-export function userServerClash(home = homedir()): boolean {
-  try { return !!JSON.parse(readFileSync(join(home, ".pi", "agent", "mcp.json"), "utf8"))?.mcpServers?.[SERVER]; } catch { return false; }
+/** Which of the two names the user-level pi config defines: SERVER would replace the factory's server, OWN only starts beside it. */
+export function userServers(home = homedir()): { clash: boolean; own: boolean } {
+  let s: any = null; try { s = JSON.parse(readFileSync(join(home, ".pi", "agent", "mcp.json"), "utf8"))?.mcpServers; } catch { /* none */ }
+  return { clash: !!s?.[SERVER], own: !!s?.[OWN] };
 }
 
 /** The stdio server a session gets: the models as local folders, the index in the project, nothing fetched. */
@@ -105,7 +112,8 @@ export function serverFor(root: string, launch: Launch, lock: Lock): Record<stri
  */
 export async function prepare(root: string, run: Runner, opts: { plan: any; projectServers: Record<string, any> | null; env: Record<string, string | undefined>; home?: string }): Promise<Outcome> {
   if (opts.plan?.codeSearch === false) return { ok: false, why: 'the plan turns code search off ("codeSearch": false)', quiet: true };
-  if (opts.projectServers?.[SERVER]) return { ok: false, why: `factory/mcp.json defines its own "${SERVER}" server: the plan's capabilities decide who gets it`, quiet: true };
+  const mine = [OWN, SERVER].find((n) => opts.projectServers?.[n]);
+  if (mine) return { ok: false, why: `factory/mcp.json defines its own "${mine}" server: the plan's capabilities decide who gets it`, quiet: true };
   const launch = await findSemble(run, opts.env);
   if (!launch) return { ok: false, why: `Semble is not installed: neither semble nor uvx is on the PATH (uv tool install 'semble[mcp]==${SEMBLE_VERSION}')` };
   const hf = join(root, DIR, "hf"); mkdirSync(join(root, DIR, "index"), { recursive: true });
@@ -134,7 +142,9 @@ export async function prepare(root: string, run: Runner, opts: { plan: any; proj
   const server = serverFor(root, launch, pinned);
   const probe = await run(server.command, server.args, { env: { ...opts.env, ...server.env } as Record<string, string>, timeoutMs: 60_000 });
   if (probe.code !== 0) return { ok: false, why: `the Semble MCP server did not start: ${tail(probe.out) || `exit ${probe.code}`}` };
-  const warning = userServerClash(opts.home) ? `~/.pi/agent/mcp.json defines a "${SERVER}" server; pi lets it replace the factory's in every session` : undefined;
+  const user = userServers(opts.home);
+  const warning = user.clash ? `~/.pi/agent/mcp.json defines a "${SERVER}" server; pi lets it replace the factory's in every session`
+    : user.own ? `~/.pi/agent/mcp.json defines a "${OWN}" server; it also starts in the factory's sessions, which may not call it (they get "${SERVER}")` : undefined;
   return { ok: true, ready: { server, launch, lock: pinned, fetched, ...(warning ? { warning } : {}) } };
 }
 
