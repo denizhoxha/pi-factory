@@ -57,6 +57,11 @@
       "lines": 100,
       "branches": 83,
       "functions": 100
+    },
+    "workers.ts": {
+      "lines": 97,
+      "branches": 87,
+      "functions": 96
     }
   }
 }
