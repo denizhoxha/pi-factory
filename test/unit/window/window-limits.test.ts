@@ -5,19 +5,19 @@ import assert from "node:assert/strict";
 import { loadPage } from "../../page.ts";
 
 const state = (over: Record<string, unknown> = {}) => ({ hasPlan: true, running: false, planning: null, question: null, adapt: null, adaptSessions: [], approvals: { ok: true, problems: [] },
-  budget: { tokens: 80000, minutes: 20, turns: 40 }, spent: { cap: 300000 }, build: null, ...over });
+  budget: { tokens: 80000, minutes: 20, turns: 40 }, spent: { cap: 300000, runMinutes: 120 }, build: null, ...over });
 const text = (h: string) => h.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 
 test("#123 the Limits form shows the plan's four numbers, and Save sends what was typed to the harness", () => {
   const p = loadPage(state()); const h = p.show("limitsHtml()", "0");
-  assert.deepEqual(["lTok", "lCap", "lMin", "lTurns"].map((id) => p.find(`#${id}`)[0].value), ["80000", "300000", "20", "40"]);
+  assert.deepEqual(["lTok", "lCap", "lRun", "lMin", "lTurns"].map((id) => p.find(`#${id}`)[0].value), ["80000", "300000", "120", "20", "40"]);
   assert.match(text(h), /^Limits What a build may spend before it stops and asks you\. Part of the plan\. You set them here; the model cannot\./);
   assert.match(text(h), /Save limits Saving writes the numbers into the plan\. A plan you approved then needs your approval again, as a new revision\.$/);
 
   // The person raises two limits and clears a third field: an empty field is sent empty, and the harness leaves it as it is.
   p.type("#lTok", "450000"); p.type("#lCap", "1000000"); p.type("#lTurns", " ");
   p.run("saveLimits()");
-  assert.deepEqual(p.sent, [{ type: "limits-set", cap: 1000000, tokens: 450000, minutes: 20, turns: "" }]);
+  assert.deepEqual(p.sent, [{ type: "limits-set", cap: 1000000, tokens: 450000, minutes: 20, turns: "", runMinutes: 120 }]);
 });
 
 test("#123 the Limits form says when the saved plan waits for an approval, and is locked during a run", () => {

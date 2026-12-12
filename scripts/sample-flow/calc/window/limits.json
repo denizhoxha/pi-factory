@@ -3,7 +3,7 @@
   "state": {
    "tryout": null,
    "name": "Calculator",
-   "root": "~/code/calc",
+   "you": "~/code/calc",
    "approvals": {
     "ok": true,
     "problems": []
@@ -30,7 +30,7 @@
      "gates",
      "failing"
     ],
-    "allowed": "reading and searching (ls, cat, head, tail, grep, rg, find, sed, awk, diff, wc, sort, jq); files inside the project (mkdir, touch, cp, mv, rm); git status, diff, log, show; npm test, npm run; this project's own commands (node)",
+    "allowed": "reading and searching (ls, cat, head, tail, grep, rg, find, sed, awk, diff, wc, sort, jq); files inside the project (mkdir, touch, cp, mv, rm); git status, diff, log, show; npm test, npm run; this project's own commands (case, node)",
     "refused": []
    },
    "milestones": [
@@ -66,103 +66,119 @@
    "snapshots": [],
    "events": [
     {
-     "at": "2026-12-11T11:50:56.538Z",
+     "at": "2026-12-12T21:19:24.617Z",
      "event": "planning",
      "text": ""
     },
     {
-     "at": "2026-12-11T11:50:56.541Z",
+     "at": "2026-12-12T21:19:24.624Z",
      "event": "answer",
      "text": ""
     },
     {
-     "at": "2026-12-11T11:50:56.545Z",
+     "at": "2026-12-12T21:19:24.630Z",
      "event": "answer",
      "text": ""
     },
     {
-     "at": "2026-12-11T11:50:56.548Z",
+     "at": "2026-12-12T21:19:24.637Z",
      "event": "planning",
      "text": ""
     },
     {
-     "at": "2026-12-11T11:50:56.552Z",
+     "at": "2026-12-12T21:19:24.646Z",
+     "event": "downloads-checked",
+     "text": "vendor/big.mjs, assets/digits.woff2: fetched as a check, nothing was put into the project"
+    },
+    {
+     "at": "2026-12-12T21:19:24.653Z",
      "event": "planning",
      "text": ""
     },
     {
-     "at": "2026-12-11T11:50:56.693Z",
+     "at": "2026-12-12T21:19:24.736Z",
      "event": "planning",
      "text": ""
     },
     {
-     "at": "2026-12-11T11:50:56.700Z",
+     "at": "2026-12-12T21:19:24.740Z",
      "event": "download",
-     "text": "vendor/big.mjs · 53 bytes · sha256 b4253fdfab62 · 2 ms · for the test check's reference"
+     "text": "vendor/big.mjs · 53 bytes · sha256 b4253fdfab62 · 1 ms · for the test check's reference"
     },
     {
-     "at": "2026-12-11T11:50:56.701Z",
+     "at": "2026-12-12T21:19:24.742Z",
      "event": "download",
      "text": "assets/digits.woff2 · 32 bytes · sha256 0cfb31c09e56 · 0 ms · for the test check's reference"
     },
     {
-     "at": "2026-12-11T11:50:56.702Z",
+     "at": "2026-12-12T21:19:24.744Z",
      "event": "testcheck",
      "text": ""
     },
     {
-     "at": "2026-12-11T11:50:56.755Z",
+     "at": "2026-12-12T21:19:24.777Z",
      "event": "session-forgotten",
      "text": "the test check's reference is thrown away"
     },
     {
-     "at": "2026-12-11T11:50:58.080Z",
+     "at": "2026-12-12T21:19:25.594Z",
      "event": "testcheck",
      "text": ""
     },
     {
-     "at": "2026-12-11T11:50:58.082Z",
+     "at": "2026-12-12T21:19:25.598Z",
+     "event": "notice",
+     "text": "factory: the test check did not pass (25% of 4 mutants caught; 80% needed):\n- a mutant survived: src/calc.mjs:3 n → n+1 — export function clamp(n) { if (n > 100) return 100; return n; }\n- a mutant survived: src/calc.mjs:2 - → + — export function sub(a, b) { return a - b; }\n- a mutant survived: src/calc.mjs:1 + → - — export function add(a, b) { return a + b; }\nNot counted in the rate: slow tests: caught 1 of 6 bugs planted in code the fast tests do not run.\nNot checked by planted bugs: reached only by slow tests or by no test:\n- js/main.mjs: none of its 2 code lines\n- src/calc.mjs: 3 of 6 code lines\nStrengthen the tests, or /factory next skip."
+    },
+    {
+     "at": "2026-12-12T21:19:25.601Z",
      "event": "testcheck",
      "text": ""
     },
     {
-     "at": "2026-12-11T11:50:59.415Z",
+     "at": "2026-12-12T21:19:26.475Z",
      "event": "testcheck",
      "text": ""
     },
     {
-     "at": "2026-12-11T11:50:59.421Z",
+     "at": "2026-12-12T21:19:26.480Z",
+     "event": "notice",
+     "text": "factory: the test check did not pass (75% of 4 mutants caught; 80% needed):\n- a mutant survived: src/calc.mjs:3 n → n+1 — export function clamp(n) { if (n > 100) return 100; return n; }\nSame reference as round 1: the same bugs were planted, so the rate compares with that round.\nNot counted in the rate: slow tests: caught 1 of 6 bugs planted in code the fast tests do not run.\nNot checked by planted bugs: reached only by slow tests or by no test:\n- js/main.mjs: none of its 2 code lines\n- src/calc.mjs: 3 of 6 code lines\nStrengthen the tests, accept 75% with /factory testcheck accept [note], or /factory next skip."
+    },
+    {
+     "at": "2026-12-12T21:19:26.486Z",
      "event": "testcheck-accepted",
      "by": "human",
      "text": ""
     },
     {
-     "at": "2026-12-11T11:50:59.427Z",
+     "at": "2026-12-12T21:19:26.491Z",
      "event": "planning",
      "text": ""
     },
     {
-     "at": "2026-12-11T11:50:59.429Z",
+     "at": "2026-12-12T21:19:26.493Z",
      "event": "downloads-declared",
      "text": ""
     },
     {
-     "at": "2026-12-11T11:50:59.430Z",
+     "at": "2026-12-12T21:19:26.495Z",
      "event": "starter-installed",
      "text": ""
     },
     {
-     "at": "2026-12-11T11:50:59.439Z",
+     "at": "2026-12-12T21:19:26.510Z",
      "event": "planning",
      "text": ""
     },
     {
-     "at": "2026-12-11T11:50:59.453Z",
+     "at": "2026-12-12T21:19:26.530Z",
      "event": "approved",
+     "by": "human",
      "text": ""
     }
    ],
-   "at": "2026-12-11T11:50:59.467Z",
+   "at": "2026-12-12T21:19:26.559Z",
    "hasPlan": true,
    "planning": {
     "active": false,
@@ -177,7 +193,7 @@
      "factory/CONTRACT.md": "3de999fbe9638a4a8d336dcdceb4266d78cd88aa1de1d091872cff1d27de48e7",
      "factory/acceptance/m1-calc.test.mjs": "a7ec007d723f587667beab7c751303055d7553064cabca9c8d5fe9be05268ad9",
      "factory/acceptance/m2-window.test.mjs": "779958b7160a1bc2654cd31f2bcd354ec61eb0e74e0696b80d83452665bc772a",
-     "factory/plan.json": "08b945f543cf1d0045134560802cd53f0996c569d1cdb813879f7d08ff5db4dd",
+     "factory/plan.json": "ca7f162de097179cc1a0eb0e3d7694abf00a6ebfa2f4045d2b576f44900cce6f",
      "tools/lint.mjs": "8bd84068849db1cf74863fdff2bc74704c33efb8fafe33347274fc758a63b302"
     },
     "testcheck": {
@@ -224,7 +240,7 @@
      },
      "rate": 75,
      "ok": false,
-     "at": 1796989859415,
+     "at": 1797110366475,
      "accepted": {
       "rate": 75,
       "mutants": 4,
@@ -247,13 +263,13 @@
       "round": 2,
       "note": "The edge at 100 is checked by hand in the try-out.",
       "user": "you",
-      "at": "2026-12-11T11:50:59.420Z"
+      "at": "2026-12-12T21:19:26.485Z"
      }
     }
    },
    "tcStamp": {
-    "at": 1796989859415,
-    "changed": 1796989858082.03,
+    "at": 1797110366475,
+    "changed": 1797110365593.132,
     "file": "factory/acceptance/m1-calc.test.mjs"
    },
    "tcRuns": [],
@@ -405,14 +421,14 @@
     "light": false,
     "sessions": [
      {
-      "id": "09732e31-e426-42ad-97a0-53fb4804df61",
+      "id": "27578fd6-c7c4-4e3d-8507-42490e6fea2f",
       "run": 0,
       "label": "reference",
       "role": "reference",
       "milestone": "",
       "stage": "",
       "model": "example/planner-large",
-      "started": 1796989856704,
+      "started": 1797110364746,
       "parent": "main-session",
       "allowed": {
        "skills": [],
@@ -427,14 +443,14 @@
       "worktree": "",
       "branch": "",
       "lines": [
-       "12:50:56  write src/calc.mjs",
-       "12:50:56  write js/main.mjs",
-       "12:50:56  says: DONE"
+       "21:19:24  write src/calc.mjs",
+       "21:19:24  write js/main.mjs",
+       "21:19:24  says: DONE"
       ],
       "now": "finished",
-      "cwd": "../pf-home-lDQzYC/refs/94f3dc609d2f6e64/ref",
-      "ended": 1796989856754,
-      "logFile": "factory/.sessions/2026-01-01_09732e31-e426-42ad-97a0-53fb4804df61.jsonl",
+      "cwd": "../pf-home-nOhHQ1/refs/a5c35ffc83b20523/ref",
+      "ended": 1797110364777,
+      "logFile": "factory/.sessions/2026-01-01_27578fd6-c7c4-4e3d-8507-42490e6fea2f.jsonl",
       "summary": "DONE"
      }
     ],
@@ -444,7 +460,7 @@
      "cap": 300000,
      "planCap": 300000,
      "capUsed": 2410,
-     "ms": 50,
+     "ms": 31,
      "sessions": 1,
      "earlier": null
     },
@@ -456,6 +472,12 @@
     "mainId": "main-session"
    },
    "modelError": null,
+   "notice": {
+    "text": "factory: the test check did not pass (75% of 4 mutants caught; 80% needed):\n- a mutant survived: src/calc.mjs:3 n → n+1 — export function clamp(n) { if (n > 100) return 100; return n; }\nSame reference as round 1: the same bugs were planted, so the rate compares with that round.\nNot counted in the rate: slow tests: caught 1 of 6 bugs planted in code the fast tests do not run.\nNot checked by planted bugs: reached only by slow tests or by no test:\n- js/main.mjs: none of its 2 code lines\n- src/calc.mjs: 3 of 6 code lines\nStrengthen the tests, accept 75% with /factory testcheck accept [note], or /factory next skip.",
+    "level": "warning",
+    "at": "2026-12-12T21:19:26.480Z",
+    "n": 2
+   },
    "flowView": {
     "chain": [
      "standard@1.0.0"
@@ -712,14 +734,14 @@
    ],
    "agents": [
     {
-     "id": "09732e31-e426-42ad-97a0-53fb4804df61",
+     "id": "27578fd6-c7c4-4e3d-8507-42490e6fea2f",
      "run": 0,
      "label": "reference",
      "role": "reference",
      "milestone": "",
      "stage": "",
      "model": "example/planner-large",
-     "started": 1796989856704,
+     "started": 1797110364746,
      "parent": "main-session",
      "allowed": {
       "skills": [],
@@ -734,15 +756,16 @@
      "worktree": "",
      "branch": "",
      "lines": [
-      "12:50:56  write src/calc.mjs",
-      "12:50:56  write js/main.mjs",
-      "12:50:56  says: DONE"
+      "21:19:24  write src/calc.mjs",
+      "21:19:24  write js/main.mjs",
+      "21:19:24  says: DONE"
      ],
      "now": "finished",
-     "cwd": "../pf-home-lDQzYC/refs/94f3dc609d2f6e64/ref",
-     "ended": 1796989856754,
-     "logFile": "factory/.sessions/2026-01-01_09732e31-e426-42ad-97a0-53fb4804df61.jsonl",
+     "cwd": "../pf-home-nOhHQ1/refs/a5c35ffc83b20523/ref",
+     "ended": 1797110364777,
+     "logFile": "factory/.sessions/2026-01-01_27578fd6-c7c4-4e3d-8507-42490e6fea2f.jsonl",
      "summary": "DONE",
+     "report": "DONE",
      "seconds": 0
     }
    ],
@@ -769,7 +792,7 @@
    },
    "sessions": [
     {
-     "at": "2026-12-11T11:50:56.538Z",
+     "at": "2026-12-12T21:19:24.617Z",
      "id": "main-session",
      "file": "~/code/calc/.main-session.jsonl",
      "reason": "planning",
@@ -780,7 +803,7 @@
    "question": null,
    "flow": {
     "lines": [
-     "RUN  cap: 300000 output tokens · per milestone: 15 min / 40 turns / 30000 tokens · 2 attempts · up to 1 workers at once",
+     "RUN  cap: 300000 output tokens · a run stops after 120 min · per milestone: 15 min / 40 turns / 30000 tokens · 2 attempts · up to 1 workers at once",
      "     every gate is run first: a green milestone is skipped with no model call",
      "     milestones run as a graph: those in one wave are built at the same time, each in its own worktree; they merge in listed order",
      "     milestone wave 1: M1",
@@ -808,6 +831,7 @@
     "data": {
      "run": {
       "cap": 300000,
+      "runMinutes": 120,
       "budget": {
        "minutes": 15,
        "tokens": 30000,
@@ -972,35 +996,49 @@
     {
      "role": "question",
      "text": "What happens when a result is over 100?",
-     "at": "2026-12-11T11:50:56.539Z"
+     "at": "2026-12-12T21:19:24.621Z"
     },
     {
      "role": "user",
      "text": "Show 100",
-     "at": "2026-12-11T11:50:56.541Z"
+     "at": "2026-12-12T21:19:24.623Z"
     },
     {
      "role": "assistant",
      "text": "Noted: a result over 100 is shown as **100**.",
-     "at": "2026-12-11T11:50:56.543Z"
+     "at": "2026-12-12T21:19:24.626Z"
     },
     {
      "role": "question",
      "text": "Which numbers can be typed?",
-     "at": "2026-12-11T11:50:56.543Z"
+     "at": "2026-12-12T21:19:24.627Z"
     },
     {
      "role": "user",
      "text": "Whole numbers only",
-     "at": "2026-12-11T11:50:56.544Z"
+     "at": "2026-12-12T21:19:24.630Z"
+    },
+    {
+     "role": "tool",
+     "text": "factory: the test check did not pass (25% of 4 mutants caught; 80% needed):\n- a mutant survived: src/calc.mjs:3 n → n+1 — export function clamp(n) { if (n > 100) return 100; return n; }\n- a mutant survived: src/calc.mjs:2 - → + — export function sub(a, b) { return a - b; }\n- a mutant survived: src/calc.mjs:1 + → - — export function add(a, b) { return a + b; }\nNot counted in the rate: slow tests: caught 1 of 6 bugs planted in code the fast tests do not run.\nNot checked by planted bugs: reached only by slow tests or by no test:\n- js/main.mjs: none of its 2 code lines\n- src/calc.mjs: 3 of 6 code lines\nStrengthen the tests, or /factory next skip.",
+     "at": "2026-12-12T21:19:25.598Z"
+    },
+    {
+     "role": "tool",
+     "text": "factory: the test check did not pass (75% of 4 mutants caught; 80% needed):\n- a mutant survived: src/calc.mjs:3 n → n+1 — export function clamp(n) { if (n > 100) return 100; return n; }\nSame reference as round 1: the same bugs were planted, so the rate compares with that round.\nNot counted in the rate: slow tests: caught 1 of 6 bugs planted in code the fast tests do not run.\nNot checked by planted bugs: reached only by slow tests or by no test:\n- js/main.mjs: none of its 2 code lines\n- src/calc.mjs: 3 of 6 code lines\nStrengthen the tests, accept 75% with /factory testcheck accept [note], or /factory next skip.",
+     "at": "2026-12-12T21:19:26.480Z"
     }
    ],
    "working": false,
    "awaiting": "",
+   "autopilot": null,
    "approaches": [],
+   "splits": [],
    "spent": {
     "runTokens": 0,
     "cap": 300000,
+    "runMinutes": 120,
+    "runSince": 0,
     "msTokens": 0,
     "msCap": 30000
    },
@@ -1021,6 +1059,26 @@
      "takesArgs": true
     }
    ],
+   "lessons": {
+    "proposed": [],
+    "more": 0,
+    "accepted": [],
+    "version": "",
+    "refused": []
+   },
+   "knowledge": {
+    "items": [],
+    "roles": [
+     "worker",
+     "fixer",
+     "main",
+     "reviewer"
+    ],
+    "version": "",
+    "changed": false,
+    "proposals": []
+   },
+   "contextPolicy": [],
    "docs": {
     "stages": [
      {

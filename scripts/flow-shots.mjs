@@ -144,6 +144,8 @@ sent('46-plan-may-be-wrong', 'stops', 'health', build('M1', 'g:build'));
 sent('47-budget-used', 'stops', 'budget', build('M1', 'g:build'));
 // 48. The run at its token cap.
 sent('48-cap-reached', 'stops', 'cap', build('M2', 'g:build'));
+// 58. The run at its time cap (#216): where the time went, and the ways on.
+sent('58-time-cap', 'stops', 'time', build('M2', 'g:build'));
 // 49. Two starts refused because of a download: the Log tab has a line for each, with the reason.
 sent('49-download-failed', 'stops', 'download', "tab = 'log';");
 // 50, 51. An approved file changed during a run: the card on Build, then the Approval tab with the changed lines.

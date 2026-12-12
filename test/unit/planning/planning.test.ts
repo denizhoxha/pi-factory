@@ -377,7 +377,7 @@ describe("flowPreview", () => {
       ] };
     const f = flowPreview(plan);
     assert.deepEqual(f.lines, [
-      "RUN  cap: 5000 output tokens · per milestone: 10 min / 20 turns / 3000 tokens · 3 attempts · up to 2 workers at once",
+      "RUN  cap: 5000 output tokens · a run stops after 120 min · per milestone: 10 min / 20 turns / 3000 tokens · 3 attempts · up to 2 workers at once",
       "     every gate is run first: a green milestone is skipped with no model call",
       "     after a green gate every milestone passes these, then it is committed:",
       "       1. Review: agent, 3 looks at most; blocking: up to 3 fix cycles, then it stops for you",
@@ -397,7 +397,7 @@ describe("flowPreview", () => {
       "", "END  read-only checker tries to refute the result against the contract",
       "     human gate: it looks right"]);
     assert.deepEqual(f.faults, []);
-    assert.deepEqual(f.data.run, { cap: 5000, budget: plan.budget, maxAttempts: 3, parallel: 2, checker: true, humanGates: ["it looks right"], tryout: "", reworkRounds: 2 });
+    assert.deepEqual(f.data.run, { cap: 5000, runMinutes: 120, budget: plan.budget, maxAttempts: 3, parallel: 2, checker: true, humanGates: ["it looks right"], tryout: "", reworkRounds: 2 });
     assert.deepEqual(f.data.pipeline, [{ id: "review", title: "Review", kind: "agent", blocking: true, only: null, rounds: 3, fixCycles: 3 }]);
     assert.deepEqual(f.data.milestones[0].waves.map((w: any[]) => w.map((s) => s.id)), [["a", "c"], ["b"]]);
     assert.deepEqual(f.data.milestones[0].waves[1][0], { id: "b", goal: "do b", files: ["x.js", "y.js"], needs: ["a"], check: "node b" });
@@ -406,11 +406,12 @@ describe("flowPreview", () => {
   });
   test("a bare plan, a derived order and faults", () => {
     const f = flowPreview({ maxAttempts: 1, parallel: 0, milestones: [{ id: "M1", goal: "g", gate: "x", steps: [step("a", ["f.js"]), step("b", ["f.js"], ["zz"])] }] });
-    assert.equal(f.lines[0], "RUN  cap: none · per milestone: no budget · 1 attempts · up to 1 workers at once");
+    assert.equal(f.lines[0], "RUN  cap: none · a run stops after 120 min · per milestone: no budget · 1 attempts · up to 1 workers at once");
+    assert.match(flowPreview({ maxAttempts: 1, cap: { runMinutes: 0 }, milestones: [{ id: "M1", goal: "g", gate: "x" }] }).lines[0], /^RUN  cap: none · no time cap · /, "#216: a plan may turn the time cap off, and the overview says so");
     assert.ok(f.lines.includes("    order derived by code: b runs after a: both write f.js"));
     assert.ok(f.lines.includes("END  no checker"));
     assert.deepEqual(f.faults, ['M1/b: needs "zz", which is not another step of M1']);
-    assert.deepEqual(f.data.run, { cap: 0, budget: {}, maxAttempts: 1, parallel: 1, checker: false, humanGates: [], tryout: "", reworkRounds: 2 });
+    assert.deepEqual(f.data.run, { cap: 0, runMinutes: 120, budget: {}, maxAttempts: 1, parallel: 1, checker: false, humanGates: [], tryout: "", reworkRounds: 2 });
     const custom = flowPreview({ tryout: {}, pipeline: [{ id: "e2e", title: "E", kind: "command", only: ["M1"], fixCycles: 1 }, { id: "sec", title: "S", kind: "agent", blocking: false, rounds: 0 }],
       milestones: [{ id: "M1", goal: "g", gate: "x", steps: [{ id: "c", goal: "g", needs: ["d"] }, { id: "d", goal: "g", needs: ["c"] }] }, { id: "M2", goal: "g", gate: "y" }] });
     assert.equal(custom.data.run.tryout, "none");
@@ -418,7 +419,7 @@ describe("flowPreview", () => {
     assert.deepEqual(custom.data.milestones.map((m: any) => m.stages), [["e2e", "sec"], ["sec"]]);
     assert.deepEqual(custom.data.milestones[0].stuck, [{ id: "c", goal: "g", files: [], needs: ["d"], check: "" }, { id: "d", goal: "g", files: [], needs: ["c"], check: "" }], "steps in a circle are still drawn");
     const empty = flowPreview({});
-    assert.equal(empty.lines[0], "RUN  cap: none · per milestone: no budget · undefined attempts · up to 3 workers at once");
+    assert.equal(empty.lines[0], "RUN  cap: none · a run stops after 120 min · per milestone: no budget · undefined attempts · up to 3 workers at once");
     assert.deepEqual(empty.data.milestones, []);
     const noFiles = flowPreview({ milestones: [{ id: "M", goal: "g", gate: "x", steps: [{ id: "s", goal: "g", files: ["a"] }] }] });
     assert.deepEqual(noFiles.data.milestones[0].waves[0][0].files, ["a"]);

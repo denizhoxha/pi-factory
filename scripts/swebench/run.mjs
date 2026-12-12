@@ -134,9 +134,11 @@ function runPi(o, tdir, src) {
     const p = spawn(cmd, [...pre, "--mode", "rpc", ...(o.model ? ["--model", o.model] : [])], { cwd: src, env, stdio: ["pipe", "pipe", "pipe"] });
     const transcript = join(tdir, "rpc.jsonl"); const errLog = join(tdir, "pi-stderr.log"); writeFileSync(transcript, ""); writeFileSync(errLog, "");
     const main = { in: 0, out: 0 }; let finished = false; let decided = false;
+    // Signs of life (#216): a line from pi, or a new line in the factory's log. Silence for --stall-minutes ends the task.
+    let lastSign = Date.now(); let lastEvent = "pi started"; let logSize = 0;
     const send = (obj) => { try { p.stdin.write(JSON.stringify(obj) + "\n"); } catch { /* pi is gone */ } };
     const record = L.lineSplitter((r) => {
-      writeFileSync(transcript, JSON.stringify(r) + "\n", { flag: "a" });
+      writeFileSync(transcript, JSON.stringify(r) + "\n", { flag: "a" }); lastSign = Date.now(); lastEvent = `pi: ${r.type || "a line"}`;
       if (r.type === "extension_ui_request") { const a = L.uiAnswer(r); if (a) send(a); }
       if (r.type === "message_end" && r.message?.role === "assistant" && r.message.usage) { main.in += Number(r.message.usage.input) || 0; main.out += Number(r.message.usage.output) || 0; }
       if (r.type === "response" && r.id === "start") {
@@ -146,7 +148,13 @@ function runPi(o, tdir, src) {
     });
     p.stdout.setEncoding("utf8"); p.stdout.on("data", record);
     p.stderr.on("data", (d) => writeFileSync(errLog, d, { flag: "a" }));
-    const poll = setInterval(() => { const end = L.endOf(L.readJsonlText(existsSync(join(src, "factory/progress.jsonl")) ? readFileSync(join(src, "factory/progress.jsonl"), "utf8") : "")); if (end) finish(end.ended, end.why); }, 3000);
+    const poll = setInterval(() => {
+      const text = existsSync(join(src, "factory/progress.jsonl")) ? readFileSync(join(src, "factory/progress.jsonl"), "utf8") : "";
+      const events = L.readJsonlText(text);
+      if (text.length !== logSize) { logSize = text.length; lastSign = Date.now(); lastEvent = `factory: ${events.at(-1)?.event || "a line"}`; }
+      const end = L.endOf(events); if (end) return finish(end.ended, end.why);
+      const stall = L.stallWhy(lastSign, Date.now(), o.stallMinutes, lastEvent); if (stall) finish("stalled", stall);
+    }, Number(process.env.PI_FACTORY_SWEBENCH_POLL_MS) || 3000);
     const limit = setTimeout(() => finish("time-limit", `still working after ${o.hours} h`), o.hours * 3600_000);
     p.on("exit", (code) => finish("pi-exited", `pi ended (exit ${code}) before autopilot did`));
     function finish(ended, why) {
@@ -194,7 +202,9 @@ function grade(o, run, rows, repo, py) {
   writeFileSync(preds, rows.map((r) => L.predLine(r.instance_id, model, existsSync(join(run, "tasks", r.instance_id, "patch.diff")) ? readFileSync(join(run, "tasks", r.instance_id, "patch.diff"), "utf8") : "")).join(""));
   const args = ["eval", join(run, "dataset.jsonl"), "-p", preds, "--run-id", o.runId, "-j", String(o.workers), "--report-dir", run, ...rows.flatMap((r) => ["-i", r.instance_id]), ...(o.buildImages ? ["--task-repo", repo] : [])];
   say(`Grading ${rows.length} task(s) with ${L.SWEBENCH} …`);
-  if (sh(py.swebench, args, { cwd: run, stdio: "inherit" }).status !== 0) { say("The grader failed; its logs are in logs/ of the run folder. Run again with --grade-only."); return null; }
+  const limit = L.gradeLimitMs(rows.length); const g = sh(py.swebench, args, { cwd: run, stdio: "inherit", timeout: limit });
+  if (g.error?.code === "ETIMEDOUT") { say(`The grader did not finish within ${Math.round(limit / 60_000)} min and was stopped. Its logs are in logs/ of the run folder. Run again with --grade-only.`); return null; }
+  if (g.status !== 0) { say("The grader failed; its logs are in logs/ of the run folder. Run again with --grade-only."); return null; }
   const f = readdirSync(run).find((n) => n.endsWith(`.${o.runId}.json`) && n.startsWith(model));
   return f ? readJson(join(run, f)) : null;
 }
@@ -208,18 +218,20 @@ async function main() {
   let ids = await instanceIds(o, run); if (o.limit) ids = ids.slice(0, o.limit);
   const py = o.noDocker && !o.grade ? null : venv(o);
   const repo = o.dataset ? "" : taskRepo(o, ids, meta);
-  Object.assign(meta, { model: o.model, decider: o.decider, hours: o.hours, gold: o.gold, ids: ids.length, factory: sh("git", ["rev-parse", "--short", "HEAD"], { cwd: new URL("../..", import.meta.url).pathname }).stdout.trim() });
+  Object.assign(meta, { model: o.model, decider: o.decider, hours: o.hours, stallMinutes: o.stallMinutes, runHours: o.runHours, gold: o.gold, ids: ids.length, factory: sh("git", ["rev-parse", "--short", "HEAD"], { cwd: new URL("../..", import.meta.url).pathname }).stdout.trim() });
   writeFileSync(join(run, "run.json"), JSON.stringify(meta, null, 2) + "\n");
   const rows = dataset(o, run, ids, repo, py);
+  const t0 = Date.now(); let cut = "";
   if (!o.gradeOnly) {
     for (const [i, row] of rows.entries()) {
+      if (L.runOver(t0, Date.now(), o.runHours)) { cut = `the run reached its time limit of ${o.runHours} h (--hours) after ${i} of ${rows.length} tasks`; say(`Stopping: ${cut}. A rerun with the same --run-id goes on with the rest.`); break; }
       if (existsSync(join(run, "tasks", row.instance_id, "result.json"))) { say(`[${i + 1}/${rows.length}] ${row.instance_id}: done before, skipped`); continue; }
       say(`[${i + 1}/${rows.length}] ${row.instance_id} …`);
       const r = await runTask(o, row, run, repo, py);
       say(`  ${r.ended}${r.why ? ` (${r.why})` : ""}, ${Math.round(r.seconds / 60)} min, ${r.files.length} file(s) in the patch`);
     }
   }
-  const results = rows.map((r) => readJson(join(run, "tasks", r.instance_id, "result.json")) || { instance_id: r.instance_id, ended: "not-run", why: "", seconds: 0, files: [] });
+  const results = rows.map((r) => readJson(join(run, "tasks", r.instance_id, "result.json")) || { instance_id: r.instance_id, ended: "not-run", why: cut, seconds: 0, files: [] });
   const report = o.grade ? grade(o, run, rows, repo, py) : null;
   const text = L.summary(o, results, report); writeFileSync(join(run, "summary.md"), text);
   say(`\n${text}\nWritten to ${join(run, "summary.md")}`);

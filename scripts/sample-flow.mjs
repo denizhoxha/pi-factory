@@ -364,6 +364,7 @@ if (want('calc')) {
 //             the planner's split into two stages passes the harness's checks and waits for approval
 //   budget    M1 used its token budget twice and is still red
 //   cap       M1 is delivered, and M2's worker takes the run over its token cap
+//   time      M1 is delivered, and M2's worker is still working when the run reaches its time cap (#216; 6 seconds here)
 //   download  two refused starts: an address that answers 503, then a file whose hash is not the pinned one
 //   locked    a person changes an approved test while the main session builds M2
 //   autopilot the cap run again, on autopilot: it starts the run, adds tokens at the cap, and the run is delivered
@@ -505,6 +506,11 @@ if (want('stops')) {
     await shot('locked-approval', [], [{ approval: win.pushed().findLast((m) => m.approval).approval }]);
   } });
   // Autopilot (#190): the same cap, with nobody at the keyboard. Autopilot is turned on in the window after the approval; it starts
+  // The run at its time cap (#216): the harness's clock stops it while M2's worker is still working. The cap is 6 seconds here.
+  process.env.PI_FACTORY_BEAT_MS = '50';
+  await stopRun('time', { plan: planOf({ cap: { runTokens: 300000, runMinutes: 0.1 } }), rules: [...GOOD.slice(0, 2), { match: '^Step M2/top:', text: '', sleepMs: 60_000, onTerm: 0 }, NO_FINDINGS],
+    play: async ({ win, shot }) => { await win.msg({ type: 'run' }); await shot('time', [['M2', 'build'], ['M2', 'gate'], ['M2', 'review'], ['M2', 'commit']]); } });
+  delete process.env.PI_FACTORY_BEAT_MS;
   // the run, adds tokens when M2's worker takes the run over its cap, and the run ends delivered. Every decision is a line in Chat.
   await stopRun('autopilot', { plan: planOf({ cap: { runTokens: 6000 } }), rules: [...GOOD.slice(0, 2), worker('M2/top', 'src/top.mjs', TOP, 'DONE: wrote src/top.mjs', { tokens: 2300 }), NO_FINDINGS],
     play: async ({ dir, win, shot }) => {

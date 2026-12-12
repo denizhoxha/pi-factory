@@ -31,7 +31,7 @@
 
 <h2 id="run">Running it</h2>
 <pre><code>node scripts/swebench/run.mjs --model litellm/qwen-35b --run-id qwen-1</code></pre>
-<p>That is the whole run: 50 tasks, one after the other, then grading. It takes long: each task is a full factory change (discovery, interview, contract, tests, test check, plan, build, reviews) with the time limit of <code>--hours-per-task</code> (2 hours by default). Start small to see it work:</p>
+<p>That is the whole run: 50 tasks, one after the other, then grading. It takes long: each task is a full factory change (discovery, interview, contract, tests, test check, plan, build, reviews) with the time limit of <code>--hours-per-task</code> (1 hour by default). Nothing in it waits for hours on something that went silent: a task whose pi and whose factory log wrote nothing for <code>--stall-minutes</code> (15) is ended as <code>stalled</code>, with the last event that was seen, and the whole run stops starting tasks after <code>--hours</code> (12). What is done by then is graded, the tasks that did not start are listed as <code>not-run</code> with that reason, and the same command goes on with them. Start small to see it work:</p>
 <pre><code>node scripts/swebench/run.mjs --model litellm/qwen-35b --run-id try --limit 2</code></pre>
 <p>Everything goes to <code>~/.pi-factory/swebench/&lt;run-id&gt;/</code>. Stop it with Ctrl-C whenever you like: a task that has a <code>result.json</code> is skipped when you start the same command again, so the run continues where it was. <code>--grade-only</code> grades what is there without running anything.</p>
 
@@ -66,7 +66,9 @@ Model: litellm/qwen-35b. Tasks: 50.
   <tr><td><code>--decider &lt;provider/id&gt;</code></td><td>The model that answers the factory's questions. Default: the workers' model, so the score is about one model in the factory.</td></tr>
   <tr><td><code>--limit &lt;n&gt;</code></td><td>Only the first n tasks.</td></tr>
   <tr><td><code>--instances &lt;a,b&gt;</code></td><td>Only these instance ids; any task of the task repo, and no Hugging Face needed.</td></tr>
-  <tr><td><code>--hours-per-task &lt;h&gt;</code></td><td>The time limit per task. Default 2.</td></tr>
+  <tr><td><code>--hours-per-task &lt;h&gt;</code></td><td>The time limit per task. Default 1.</td></tr>
+  <tr><td><code>--stall-minutes &lt;m&gt;</code></td><td>A task whose pi and factory log wrote nothing for this long is ended as <code>stalled</code>. Default 15.</td></tr>
+  <tr><td><code>--hours &lt;h&gt;</code></td><td>The time limit of the whole run: no further task starts after it. Default 12. The grader has its own limit: 15 minutes per task and half an hour on top.</td></tr>
   <tr><td><code>--run-id &lt;name&gt;</code></td><td>The run folder's name. Default: the date and time. The same id continues a run.</td></tr>
   <tr><td><code>--grade-only</code></td><td>Grade and summarize what is there.</td></tr>
   <tr><td><code>--no-grade</code></td><td>Run the tasks, do not grade.</td></tr>

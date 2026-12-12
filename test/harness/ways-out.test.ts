@@ -22,7 +22,7 @@ const OK = [{ match: "^Step M1/a:", write: { "a.js": "A\n" }, text: "DONE" }, { 
 const review = { id: "review", title: "Review", kind: "agent", prompt: "review.md", blocking: true, fixCycles: 1, rounds: 1 };
 
 test("the help names the commands for the ways out", () => {
-  for (const x of ["accept <milestone> <stage>", "proceed [milestone]", "rework [milestone]", "limits [cap=<n>] [tokens=<n>] [minutes=<n>] [turns=<n>]", "limits add <tokens>", "reopen [stage]"]) assert.ok(FACTORY_HELP.includes(x), x);
+  for (const x of ["accept <milestone> <stage>", "proceed [milestone]", "rework [milestone]", "limits [cap=<n>] [runMinutes=<n>] [tokens=<n>] [minutes=<n>] [turns=<n>]", "limits add <tokens>", "reopen [stage]"]) assert.ok(FACTORY_HELP.includes(x), x);
 });
 
 test("after \"the plan may be wrong\", /factory run refuses and names the two choices; /factory proceed goes on", async () => {
@@ -128,8 +128,8 @@ test("/factory limits shows and sets the limits; /factory limits add grants toke
   await approveAndRun(f, dir);
   assert.equal(events(dir, "stop").at(-1).kind, "token cap");
   await f.factory("limits", c);
-  assert.equal(lastNote(f), "factory: limits: cap 60 output tokens for this revision; per milestone 100000 output tokens, 10 minutes, 50 turns. "
-    + "Change them with /factory limits [cap=<n>] [tokens=<n>] [minutes=<n>] [turns=<n>], or /factory limits add <tokens>");
+  assert.equal(lastNote(f), "factory: limits: cap 60 output tokens for this revision; a run stops after 120 minutes; per milestone 100000 output tokens, 10 minutes, 50 turns. "
+    + "Change them with /factory limits [cap=<n>] [runMinutes=<n>] [tokens=<n>] [minutes=<n>] [turns=<n>], or /factory limits add <tokens>");
   await f.factory("limits add", c);
   assert.equal(lastNote(f), "factory: say how many output tokens to add, as a number above 0: /factory limits add 100000");
   await f.factory("limits add 100000", c);
@@ -158,7 +158,7 @@ test("/factory limits add needs a cap, and no limit changes during a run", async
   const f = await loadHarness(); const c = f.ctx(dir);
   await f.factory("approve", f.ctx(dir, { hasUI: true }));
   await f.factory("limits", c);
-  assert.match(lastNote(f), /^factory: limits: cap none; per milestone 100000 output tokens/);
+  assert.match(lastNote(f), /^factory: limits: cap none; a run stops after 120 minutes; per milestone 100000 output tokens/);
   await f.factory("limits add 5000", c);
   assert.equal(lastNote(f), "factory: the plan has no token cap, so there is nothing to add to");
   const going = f.factory("run", c);

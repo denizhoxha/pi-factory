@@ -23,7 +23,9 @@ official harness and prints a summary. Results: ~/.pi-factory/swebench/<run-id>/
   --decider <provider/id>  the model that answers the factory's questions (default: the workers' model)
   --limit <n>              only the first n tasks
   --instances <a,b>        only these instance ids (no Hugging Face needed)
-  --hours-per-task <h>     time limit per task (default 2)
+  --hours-per-task <h>     time limit per task (default 1)
+  --stall-minutes <m>      a task whose pi and factory log wrote nothing for this long is ended as stalled (default 15)
+  --hours <h>              time limit for the whole run; tasks that did not start are reported, the rest is graded (default 12)
   --run-id <name>          the run's folder name (default: the date and time)
   --grade-only             grade and summarize what is there, run nothing
   --gold                   use the reference patches instead of the factory (checks Docker and grading)
@@ -36,7 +38,7 @@ official harness and prints a summary. Results: ~/.pi-factory/swebench/<run-id>/
 
 /** The options, with defaults. Throws with a message for a wrong one; `help` is set for -h. */
 export function parseArgs(argv, now = new Date()) {
-  const o = { model: "", decider: "", limit: 0, instances: [], hours: 2, runId: now.toISOString().slice(0, 16).replace(/[-:]/g, "").replace("T", "-"),
+  const o = { model: "", decider: "", limit: 0, instances: [], hours: 1, stallMinutes: 15, runHours: 12, runId: now.toISOString().slice(0, 16).replace(/[-:]/g, "").replace("T", "-"),
     gradeOnly: false, gold: false, grade: true, buildImages: false, workers: 2, pi: "pi", home: join(homedir(), ".pi-factory", "swebench"), dataset: "", noDocker: false, help: false };
   const val = (i, name) => { const v = argv[i + 1]; if (v === undefined || v.startsWith("--")) throw new Error(`${name} needs a value`); return v; };
   const num = (v, name) => { const n = Number(v); if (!Number.isFinite(n) || n <= 0) throw new Error(`${name} must be a number above 0, not ${v}`); return n; };
@@ -48,6 +50,8 @@ export function parseArgs(argv, now = new Date()) {
     else if (a === "--limit") o.limit = Math.floor(num(val(i++, a), a));
     else if (a === "--instances") o.instances = val(i++, a).split(",").map((s) => s.trim()).filter(Boolean);
     else if (a === "--hours-per-task") o.hours = num(val(i++, a), a);
+    else if (a === "--stall-minutes") o.stallMinutes = num(val(i++, a), a);
+    else if (a === "--hours") o.runHours = num(val(i++, a), a);
     else if (a === "--run-id") { o.runId = val(i++, a); if (!/^[\w.-]+$/.test(o.runId)) throw new Error("--run-id may hold only letters, digits, dot, dash and underscore"); }
     else if (a === "--grade-only") o.gradeOnly = true;
     else if (a === "--gold") o.gold = true;
@@ -64,6 +68,17 @@ export function parseArgs(argv, now = new Date()) {
   return o;
 }
 export const helpText = () => HELP;
+
+// ---------- time limits (#216): nothing here waits for hours on something that went silent ----------
+/** Why a task is ended as stalled, or "": neither pi nor the factory log wrote anything for the limit. */
+export function stallWhy(lastSign, now, minutes, lastEvent = "") {
+  if (!(minutes > 0) || now - lastSign < minutes * 60_000) return "";
+  return `nothing came from pi or the factory log for ${Math.round((now - lastSign) / 60_000)} min (--stall-minutes ${minutes})${lastEvent ? `; the last event was ${lastEvent}` : ""}`;
+}
+/** Whether the whole run is at its limit, so no further task starts. */
+export const runOver = (started, now, hours) => hours > 0 && now - started >= hours * 3_600_000;
+/** How long the grader may take, in ms: 15 minutes per task and half an hour on top. */
+export const gradeLimitMs = (tasks) => (tasks * 15 + 30) * 60_000;
 
 /** A test file: the grader applies its own tests over them, so a change to one would only get in its way. */
 export function isTestFile(path) {

@@ -14,7 +14,9 @@ const FAKE = join(REPO, "test/fixtures/fake-pi-rpc.mjs");
 
 test("options: defaults, values, numbers and refusals", () => {
   const o = L.parseArgs([], new Date("2026-12-12T18:05:00Z"));
-  assert.deepEqual([o.runId, o.hours, o.workers, o.grade, o.pi, o.instances], ["20261212-1805", 2, 2, true, "pi", []]);
+  assert.deepEqual([o.runId, o.hours, o.stallMinutes, o.runHours, o.workers, o.grade, o.pi, o.instances], ["20261212-1805", 1, 15, 12, 2, true, "pi", []]);
+  assert.deepEqual([L.parseArgs(["--stall-minutes", "5", "--hours", "3"]).stallMinutes, L.parseArgs(["--stall-minutes", "5", "--hours", "3"]).runHours], [5, 3]);
+  assert.throws(() => L.parseArgs(["--hours", "0"]), /--hours must be a number above 0/);
   const p = L.parseArgs(["--model", "litellm/qwen", "--decider", "x/y", "--limit", "3", "--instances", "a, b", "--hours-per-task", "0.5", "--run-id", "r1", "--grade-only", "--gold", "--no-grade", "--build-images", "--workers", "4", "--pi", "node fake.mjs", "--home", "/h", "--dataset", "d.jsonl", "--no-docker", "-h"]);
   assert.deepEqual([p.model, p.decider, p.limit, p.instances, p.hours, p.runId, p.gradeOnly, p.gold, p.grade, p.buildImages, p.workers, p.pi, p.home, p.dataset, p.noDocker, p.help],
     ["litellm/qwen", "x/y", 3, ["a", "b"], 0.5, "r1", true, true, false, true, 4, "node fake.mjs", "/h", "d.jsonl", true, true]);
@@ -24,6 +26,16 @@ test("options: defaults, values, numbers and refusals", () => {
   assert.throws(() => L.parseArgs(["--run-id", "a/b"]), /--run-id may hold only/);
   assert.throws(() => L.parseArgs(["--fast"]), /unknown option --fast/);
   assert.match(L.helpText(), /--hours-per-task/);
+});
+
+test("time limits: a stalled task, the run's limit, the grader's limit", () => {
+  const t = 1_000_000_000;
+  assert.equal(L.stallWhy(t, t + 14 * 60_000, 15), "");
+  assert.equal(L.stallWhy(t, t + 16 * 60_000, 15, "pi: message_update"), "nothing came from pi or the factory log for 16 min (--stall-minutes 15); the last event was pi: message_update");
+  assert.equal(L.stallWhy(t, t + 16 * 60_000, 15), "nothing came from pi or the factory log for 16 min (--stall-minutes 15)");
+  assert.equal(L.stallWhy(t, t + 9e9, 0), "");
+  assert.deepEqual([L.runOver(t, t + 3_600_000, 1), L.runOver(t, t + 3_599_999, 1), L.runOver(t, t + 9e9, 0)], [true, false, false]);
+  assert.equal(L.gradeLimitMs(50), (50 * 15 + 30) * 60_000);
 });
 
 test("the prediction keeps the project's code and leaves out factory files, caches and tests", () => {
@@ -132,6 +144,21 @@ test("a whole run without Docker: the task folder, pi on autopilot, the predicti
   assert.deepEqual([h.ended, h.files, h.patchBytes], ["time-limit", [], 0]);
   assert.match(readFileSync(join(root, "home/t2/tasks/demo__calc-1/rpc.jsonl"), "utf8"), /"id":"stop"/);
   assert.match(readFileSync(join(root, "home/t2/tasks/demo__calc-1/repo/factory/progress.jsonl"), "utf8"), /"event":"stop"/, "the run was stopped the way a person stops it");
+
+  // #216: a task whose pi and factory log went silent is ended long before its time limit, and says what was seen last.
+  const silent = runScript([...common, "--run-id", "t4", "--stall-minutes", "0.01"], { FAKE_PI_HANG: "1", PI_FACTORY_SWEBENCH_POLL_MS: "100" });
+  assert.equal(silent.status, 0, silent.stderr);
+  const st = JSON.parse(readFileSync(join(root, "home/t4/tasks/demo__calc-1/result.json"), "utf8"));
+  assert.equal(st.ended, "stalled");
+  assert.match(st.why, /^nothing came from pi or the factory log for 0 min \(--stall-minutes 0\.01\); the last event was (pi|factory): /);
+  assert.match(silent.stdout, /1 stalled/);
+
+  // #216: at the run's own time limit no further task starts; what is missing is reported with the reason.
+  const two = common.map((x) => (x === "demo__calc-1" ? "demo__calc-1,other" : x));
+  const over = runScript([...two, "--run-id", "t5", "--hours", "0.0000001"], { FAKE_PI_PATCH: join(root, "fix.patch") });
+  assert.equal(over.status, 0, over.stderr);
+  assert.match(over.stdout, /Stopping: the run reached its time limit of 1e-7 h \(--hours\) after 1 of 2 tasks\. A rerun with the same --run-id goes on with the rest\./);
+  assert.match(over.stdout, /1 done, 1 not-run/);
 
   const gold = runScript([...common, "--run-id", "t3", "--gold"]);
   assert.equal(gold.status, 0, gold.stderr);

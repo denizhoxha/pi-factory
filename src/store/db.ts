@@ -118,7 +118,7 @@ export function snapshotDb(root: string, reason: string, a: any, extra: { revisi
 // ---------- value: what the factory delivered, what it cost, and what it caught ----------
 const NOT_CLEAN = (v: string) => !!v && !/^(done|ok)$/.test(v) && !/note/.test(v) && !/^0 /.test(v) && !/must-fix/.test(v);
 /** Why a run stopped, as a kind. The harness sets it where the stop is raised (#127); the window's cards and the metrics read it. */
-export const STOP_KINDS = ["contract conflict", "approach approval", "approach too long", "plan health", "review findings left", "light task escalated", "budget used up", "token cap", "gate still red",
+export const STOP_KINDS = ["contract conflict", "approach approval", "approach too long", "plan health", "review findings left", "light task escalated", "budget used up", "token cap", "time cap", "gate still red",
   "locked file changed", "you stopped it", "pi was closed", "finished", "other"] as const;
 export type StopKind = (typeof STOP_KINDS)[number];
 /**
@@ -128,13 +128,13 @@ export type StopKind = (typeof STOP_KINDS)[number];
 export const stopKind = (reason: string): StopKind =>
   /approved files changed|approach note changed/.test(reason) ? "locked file changed"
   : /conflicts with the contract/.test(reason) ? "contract conflict" : /approach note is ready/.test(reason) ? "approach approval" : /approach note took too long/.test(reason) ? "approach too long" : /plan may be wrong/.test(reason) ? "plan health"
-  : /open findings|did not pass/.test(reason) ? "review findings left" : /bigger than a light task/.test(reason) ? "light task escalated" : /budget/.test(reason) ? "budget used up" : /\bcap\b/.test(reason) ? "token cap"
+  : /open findings|did not pass/.test(reason) ? "review findings left" : /bigger than a light task/.test(reason) ? "light task escalated" : /budget/.test(reason) ? "budget used up" : /its time cap/.test(reason) ? "time cap" : /\bcap\b/.test(reason) ? "token cap"
   : /still red after/.test(reason) ? "gate still red" : /stopped by the human/.test(reason) ? "you stopped it"
   : /pi was closed|ended without stopping/.test(reason) ? "pi was closed" : /gates are green|every milestone/i.test(reason) ? "finished" : "other";
 /** The kind of a logged stop: the one it carries, else (an older log) the one its text shows. */
 export const stopKindOf = (e: { kind?: unknown; reason?: unknown }): StopKind =>
   (STOP_KINDS as readonly unknown[]).includes(e.kind) ? (e.kind as StopKind) : stopKind(String(e.reason || ""));
-const NEEDS_YOU = new Set(["contract conflict", "approach approval", "approach too long", "plan health", "review findings left", "light task escalated", "budget used up", "token cap", "gate still red", "locked file changed", "other"]);
+const NEEDS_YOU = new Set(["contract conflict", "approach approval", "approach too long", "plan health", "review findings left", "light task escalated", "budget used up", "token cap", "time cap", "gate still red", "locked file changed", "other"]);
 
 /** The numbers that say whether the factory is worth it, for one project. Counted from the stored events and sessions. */
 export function value(root: string): any {
