@@ -36,7 +36,7 @@ Node 22.18 or newer runs the `.ts` files directly; Node's built-in test runner a
 
 ## Where the code is
 
-`index.ts` is the pi extension: it holds the run's state and wires pi's events, the `/factory` command and the window to the modules. The modules beside it each do one job and take what they need as arguments, so they are tested as plain functions in `test/unit/`. `index.ts` is being split along its seams (#149); these parts have moved out so far:
+`index.ts` is the pi extension: it holds the run's state and wires pi's events, the `/factory` command and the window to the modules. The modules beside it each do one job and take what they need as arguments, so they are tested as plain functions in `test/unit/`. `index.ts` was split along its seams in #149. The parts that moved out take the run's state through a host object: getters for what they read (setters for what they change), and the operations they call, typed as `index.ts` declares them. These are:
 
 | Module | What it does |
 |---|---|
@@ -48,6 +48,7 @@ Node 22.18 or newer runs the `.ts` files directly; Node's built-in test runner a
 | `workers.ts` | The workers of a run: a red milestone with steps goes to parallel workers wave by wave, each in its own worktree, with rework from the gate's evidence; then the main session. Also the final checker, and `advance()`, which finds the next milestone to build. `makeWorkers(host)`. |
 | `graph-run.ts` | Graph runs (#2): milestones whose needs are delivered are built at the same time, each in its own worktree, and merged in plan order, with every delivered gate checked again after each merge. `makeGraphRun(host)`. |
 | `command.ts` | The `/factory` command: `factoryCommand(args, ctx, host)` reads what the person typed and calls the harness. The help text is `commands.ts`; `test/unit/help.test.ts` checks that it names every subcommand. |
+| `testcheck-run.ts` | The test check while planning (#120): the reference built outside the project, the tests run against it and against planted bugs, the quick look that is the price of skipping it, and accepting a rate. The pure parts (mutants, reach) are `planning.ts`. `makeTestcheckRun(host)`. |
 
 ## The fake pi
 

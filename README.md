@@ -80,7 +80,7 @@ npm run typecheck && npm run lint
 
 No model is called: pi and its workers are replaced by a fake pi and a fake worker. CI runs all of this on every push and pull request, on macOS (supported) and Linux (reported only), with Node 22 and the newest Node.
 
-The coverage policy is enforced by code (`test/coverage.json`): the modules that hold the rules (regulator, planning, flows, packs, bundles, the graph, the allow-list and more) stay at 100% of lines, branches and functions; `index.ts` and `db.ts` have a floor that may only go up; every coverage exclusion says why; and the mutation score of the pure modules is at least 80% and may only go up (`test/mutation.json`).
+The coverage policy is enforced by code (`test/coverage.json`): the modules that hold the rules (regulator, planning, flows, packs, bundles, the graph, the allow-list and more) stay at 100% of lines, branches and functions; `index.ts`, `db.ts` and the parts of the run split out of `index.ts` have a floor that may only go up; every coverage exclusion says why; and the mutation score of the pure modules is at least 80% and may only go up (`test/mutation.json`).
 
 [CONTRIBUTING.md](CONTRIBUTING.md) explains the fake pi, the fake worker, and how to add a test or a coverage exclusion.
 

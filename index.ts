@@ -48,6 +48,7 @@ import { makeSignoffRun } from "./signoff-run.ts";
 import { makeWorkers } from "./workers.ts";
 import { makeGraphRun } from "./graph-run.ts";
 import { factoryCommand, type CommandHost } from "./command.ts";
+import { makeTestcheckRun } from "./testcheck-run.ts";
 import { type WindowHost, handleWindowMessage } from "./window.ts";
 import { BASH_WRITES, type Session, WRITE_TOOLS, toolCallVerdict, tryCurlFor, within } from "./guard.ts";
 import { type StageState, blockedBy, limiter, milestoneGraph, nextInLine, readyToStart, stageGraph, stagesReady } from "./graph.ts";
@@ -1327,186 +1328,13 @@ export default async function (rawPi: any) {
       if (all) { writeFileSync(abs(PLAN), JSON.stringify({ ...pj, downloads: all }, null, 2) + "\n"); log("downloads-declared", { from: "factory/draft/downloads.json", downloads: all.length }); } } catch { /* no plan that can be read: the plan check says so */ }
     loadPlanOnly(); log("starter-installed", { files: ["tools/lint.mjs", PLAN] });
   }
-  /** The price of skipping the full test check: one read-only look for tests that no correct product could pass. Cached until the tests or the contract change. */
-  async function runQuick(ctx: any) {
-    if (!planning?.active) return null;
-    if (planning.quick?.state === "running") return null;
-    const files = [...testFiles(root), "factory/CONTRACT.md"].filter((f) => existsSync(abs(f)));
-    const hash = createHash("sha256").update(files.map((f) => hashFile(f)).join()).digest("hex");
-    if (planning.quick?.state === "done" && planning.quick.hash === hash) return planning.quick;
-    planning.quick = { state: "running" }; checking++; savePlanning(); log("quickcheck", { phase: "start" });
-    modelArg = ctx.model?.provider && ctx.model?.id ? `${ctx.model.provider}/${ctx.model.id}` : "";
-    const r = await runPi(stagePrompt("testsanity.md", { tests: testList(root) }, root), { PI_FACTORY_READONLY: "1" }, "quick test check", 8, root, { role: "testsanity", stage: "triage" }).finally(() => { checking--; });
-    const lines = String(r.text || "").split("\n").map((l) => l.replace(/^[\s>*`-]+/, "").replace(/[*`]+/g, "").trim());
-    const findings = lines.filter((l) => /^CANNOT-PASS:/i.test(l)).map((l) => l.replace(/^CANNOT-PASS:\s*/i, "").slice(0, 400));
-    const clear = findings.length > 0 || lines.some((l) => /^NONE\.?$/i.test(l));
-    if (!planning) return null;
-    planning.quick = clear ? { state: "done", hash, findings, tokensOut: r.tokensOut, seconds: Math.round(r.ms / 1000) }
-      : { state: "failed", findings: [r.end === "model-error" ? `The quick check did not run: ${r.why}. Repeat it when the model answers.` : "The quick check gave no clear answer. Skip again to repeat it, or run the full check."], tokensOut: r.tokensOut, seconds: Math.round(r.ms / 1000) };
-    log("quickcheck", { ok: clear && !findings.length, findings: findings.length, tokensOut: r.tokensOut, seconds: planning.quick.seconds }); savePlanning();
-    return planning.quick;
-  }
-  // ---------- the reference of the test check, kept between rounds (#120) ----------
-  type RefMeta = { contract: string; round: number; at: number; verdict: string; reach: "coverage" | "all"; mutants: Mutant[]; slowMutants: Mutant[]; skipped: string[] };
-  /** Where this project's reference is kept: in the person's settings folder, under a hash of the project's path. Never in the project. */
-  const refHome = () => join(userHome(), "refs", createHash("sha256").update(root).digest("hex").slice(0, 16));
-  const refMeta = (): RefMeta | null => { try { return JSON.parse(readFileSync(join(refHome(), "meta.json"), "utf8")); } catch { return null; } };
-  const dropReference = () => rmSync(refHome(), { recursive: true, force: true });
-  const SLOW_TEST_MS = 180_000, SLOW_PASS_MS = 600_000;
-  /**
-   * Which lines of the reference the fast tests run (#120): each fast test file runs once more with Node's own coverage
-   * (NODE_V8_COVERAGE, which child processes inherit). A small preload writes the coverage every 250 ms, so a server a
-   * test starts and then kills is counted too. Code that runs in a browser, or in a child started without the
-   * environment, is not seen: it counts as not reached.
-   */
-  async function fastReach(tmp: string, files: string[], src: string[]): Promise<Record<string, number[]>> {
-    const dir = mkdtempSync(join(tmpdir(), "pi-factory-cov-")); const out = join(dir, "out"); const pre = join(dir, "flush.cjs");
-    writeFileSync(pre, 'const v8 = require("node:v8");\nsetInterval(() => { try { v8.takeCoverage(); } catch { /* coverage is off */ } }, 250).unref();\n');
-    try {
-      for (const f of files) await shell(`NODE_V8_COVERAGE='${out}' NODE_OPTIONS="$NODE_OPTIONS --require \\"${pre}\\"" node '${f}'`, tmp, 120_000);
-      const real = realpathSync(tmp); const prefix = pathToFileURL(real).href + "/"; const reports: V8Report[] = [];
-      for (const n of existsSync(out) ? readdirSync(out) : []) {
-        // Only the reference's own scripts are kept: a report also names Node's modules and the test files.
-        try { const rep: V8Report = JSON.parse(readFileSync(join(out, n), "utf8")); reports.push({ result: (rep.result || []).filter((x) => String(x.url).startsWith(prefix)) }); } catch { /* a report cut off by a kill */ }
-      }
-      return reachedLines(real, src, reports);
-    } finally { rmSync(dir, { recursive: true, force: true }); }
-  }
-  /**
-   * Test the tests without trusting anyone: a fresh worker builds a reference outside the project, then mechanical mutants
-   * must make the tests fail. The bugs that count are planted in lines the fast tests run; the slow tests get a few of
-   * their own, in the other lines, and those do not change the result (#120). The reference of a round is kept for the
-   * next rounds while the contract is the same: then only the tests run again, on the same bugs, so the rates compare.
-   */
-  async function runTestcheck(ctx: any, opts: { fresh?: boolean; slow?: boolean } = {}) {
-    if (!planning?.active) return ctx.ui.notify("factory: no planning in progress: the test check is a stage of planning (start with /factory new <idea>)", "warning");
-    if (working) return ctx.ui.notify("factory: the test check needs an idle planning session: wait until pi has finished its turn", "warning");
-    if (planning.mode === "change") { if (planning.quick?.state === "running") return ctx.ui.notify("factory: the quick test check is already running", "info");
-      const q = await runQuick(ctx); await refreshProblems(); const n = testcheckNote("change", q); return ctx.ui.notify(n.text, n.level); }
-    const files = testFiles(root).filter((f) => !isSlow(root, f)); const slowFiles = testFiles(root).filter((f) => isSlow(root, f));
-    const cfg = testcheckSettings(settings().testcheck);
-    if (cfg.faults.length) ctx.ui.notify(`factory: factory/settings.json:\n- ${cfg.faults.join("\n- ")}`, "warning");
-    const contract = existsSync(abs("factory/CONTRACT.md")) ? hashFile("factory/CONTRACT.md") : "";
-    const round = readEvents(root).filter((e) => e.event === "testcheck" && e.ok !== undefined).length + 1;
-    // A kept reference is used again while the contract is the same. One that pi left in the middle of a planted bug is not.
-    const tmp = join(refHome(), "ref"); const planting = join(refHome(), "planting");
-    let kept = opts.fresh ? null : refMeta();
-    if (kept && (kept.contract !== contract || !existsSync(tmp) || existsSync(planting))) kept = null;
-    if (kept) { rmSync(join(tmp, "factory/acceptance"), { recursive: true, force: true }); if (existsSync(abs("factory/acceptance"))) cpSync(abs("factory/acceptance"), join(tmp, "factory/acceptance"), { recursive: true }); }
-    else {
-      dropReference(); mkdirSync(tmp, { recursive: true });
-      cpSync(abs("factory"), join(tmp, "factory"), { recursive: true });
-      for (const f of ["plan.json", "approvals.json", "planning.json", "progress.jsonl"]) rmSync(join(tmp, "factory", f), { force: true });
-    }
-    // The reference needs the files the plan's downloads name, as the build will have them. A kept reference has them already; one declared since is added.
-    const noFile = await placeDownloads(tmp);
-    if (noFile) { if (!kept) dropReference(); return ctx.ui.notify(`factory: the test check cannot start. ${noFile}`, "error"); }
-    const given = declaredDownloads(plan, root).map((d) => d.to);
-    const before = files.map((f) => createHash("sha256").update(readFileSync(join(tmp, f))).digest("hex")).join();
-    const tcStart = Date.now(); const tcLimit = plan?.budget?.minutes ?? 20; checking++;
-    const res: any = { tokensOut: 0, minutes: 0, verdict: kept?.verdict || "", failing: [], survivors: [], mutants: 0, killed: 0, round, required: cfg.required, acceptFloor: cfg.acceptFloor, reference: { kept: !!kept, round: kept ? kept.round : round } };
-    if (!kept) {
-      planning.testcheck = { state: "building a reference", startedAt: tcStart, limitMin: tcLimit }; savePlanning(); log("testcheck", { phase: "reference" });
-      modelArg = ctx.model?.provider && ctx.model?.id ? `${ctx.model.provider}/${ctx.model.id}` : "";
-      const r = await runPi(stagePrompt("reference.md", { downloads: given.length ? `- These third-party files are already in the folder: ${given.join(", ")}. Use them as they are: do not fetch, rewrite or replace them.` : "" }, root), { PI_FACTORY_REFERENCE: "1" }, "reference", tcLimit, tmp);
-      forgetSession(r.rec);
-      // No reference, no check (#119): the tests are not run on an empty folder and blamed for failing there.
-      if (r.end === "model-error") {
-        dropReference(); checking--; if (planning) { planning.testcheck = undefined; savePlanning(); } log("testcheck", { phase: "model-error", why: r.why });
-        return ctx.ui.notify(`factory: the test check did not run: ${r.why}. No test was judged. Run it again when the model answers`, "warning");
-      }
-      Object.assign(res, { tokensOut: r.tokensOut, minutes: Math.round(r.ms / 6000) / 10, verdict: tail(r.text.trim(), 14).slice(0, 2000) });
-      if (before !== files.map((f) => createHash("sha256").update(readFileSync(join(tmp, f))).digest("hex")).join()) res.failing.push("The reference worker changed the tests");
-    } else log("testcheck", { phase: "same-reference", round: kept.round });
-    planning.testcheck = { state: "running the tests on the reference", startedAt: tcStart, done: 0, total: files.length, kept: !!kept }; savePlanning();
-    for (const f of files) { const t = await shell(`node '${f}'`, tmp, 120_000); planning.testcheck.done++; pushState(); if (t.code !== 0) res.failing.push(`${f}: ${(t.out.split("\n").filter((l) => /^\s*(FAIL|not ok|✗)/.test(l)).slice(0, 3).join(" | ") || tail(t.out.trim(), 2)).slice(0, 400)}`); }
-    let meta: RefMeta | null = kept;
-    if (!res.failing.length) {
-      // Listing is the harness's own code: say so first, and let the window draw it before the work starts (#112).
-      planning.testcheck = { state: "listing the bugs to plant", startedAt: tcStart, kept: !!kept }; savePlanning(); pushState(); await new Promise((r) => setImmediate(r));
-      const src = sourceFiles(tmp).filter((f) => !given.includes(f));   // a download is other people's code: no bug is planted in it
-      const reached = await fastReach(tmp, files, src);
-      if (!meta) {
-        // No file seen running (the tests start the product without the environment, or only read it): every line is a candidate, as before #120.
-        const reach = Object.keys(reached).length ? "coverage" as const : "all" as const; const skipped: string[] = [];
-        meta = { contract, round, at: Date.now(), verdict: res.verdict, reach, skipped,
-          mutants: listMutants(tmp, src, 24, 1, skipped, reach === "coverage" ? { lines: reached } : undefined),
-          slowMutants: reach === "coverage" ? listMutants(tmp, src, 24, 1, [], { lines: reached, outside: true }) : [] };
-      }
-      res.reach = meta.reach; if (meta.reach === "coverage") res.unreached = unreachedCode(tmp, src, reached);
-      if (meta.skipped.length) { res.skipped = meta.skipped; log("testcheck", { phase: "mutants", skipped: meta.skipped }); }
-      const mus = meta.mutants;
-      /** One planted bug: true when a test fails with it, false when none does, null when the changed file no longer parses. */
-      const plant = async (mu: Mutant, tests: string[], limit: number): Promise<boolean | null> => {
-        const path = join(tmp, mu.file); const original = readFileSync(path, "utf8"); const lines = original.split("\n"); lines[mu.line - 1] = mu.after;
-        writeFileSync(planting, mu.file); writeFileSync(path, lines.join("\n")); let caught: boolean | null = null;
-        if ((await shell(`node --check '${mu.file}'`, tmp, 20_000)).code === 0) {
-          caught = false;
-          for (const f of tests) { if ((await shell(`node '${f}'`, tmp, limit)).code !== 0) { caught = true; break; } }
-        }
-        writeFileSync(path, original); rmSync(planting, { force: true });
-        return caught;
-      };
-      const where = (mu: Mutant) => `${mu.file}:${mu.line} ${mu.name} — ${mu.before.slice(0, 90)}`;
-      planning.testcheck = { state: "running mutants", startedAt: tcStart, done: 0, total: mus.length, killed: 0, kept: !!kept }; savePlanning();
-      for (const mu of mus) {
-        const caught = await plant(mu, files, 60_000);
-        if (caught !== null) { res.mutants++; if (caught) res.killed++; else res.survivors.push(where(mu)); }
-        planning.testcheck.done++; planning.testcheck.killed = res.killed; pushState();
-      }
-      // The slow pass (#120): a few bugs in the lines no fast test runs, and the slow tests to catch them. It has its own
-      // time limits and is told apart in the result; the required rate is measured on the fast round alone.
-      const slowMus = meta.slowMutants.slice(0, cfg.slowBugs);
-      if (slowFiles.length && slowMus.length && opts.slow !== false) {
-        const slow: SlowPass = { tests: slowFiles.length, mutants: 0, killed: 0, survivors: [] }; const t0 = Date.now();
-        planning.testcheck = { state: "running the slow tests", startedAt: tcStart, done: 0, total: slowMus.length, killed: 0, kept: !!kept }; savePlanning();
-        const bad: string[] = []; for (const f of slowFiles) if ((await shell(`node '${f}'`, tmp, SLOW_TEST_MS)).code !== 0) bad.push(f);
-        if (bad.length) slow.note = `not run, because ${bad.join(", ")} did not pass on the reference`;
-        else for (const mu of slowMus) {
-          if (Date.now() - t0 > SLOW_PASS_MS) { slow.note = `stopped after ${slow.mutants} of ${slowMus.length} bugs, at the limit of ${SLOW_PASS_MS / 60_000} minutes`; break; }
-          const caught = await plant(mu, [...files, ...slowFiles], SLOW_TEST_MS);
-          if (caught !== null) { slow.mutants++; if (caught) slow.killed++; else slow.survivors.push(where(mu)); }
-          planning.testcheck.done++; planning.testcheck.killed = slow.killed; pushState();
-        }
-        res.slow = slow;
-      }
-    }
-    // The reference stays for the next round when it passed every test in the round that built it; the builder never sees it.
-    if (!kept && (res.failing.length || !meta)) dropReference(); else if (!kept) writeFileSync(join(refHome(), "meta.json"), JSON.stringify(meta));
-    res.rate = res.mutants ? Math.round((100 * res.killed) / res.mutants) : 0;
-    // Nothing could be planted (#126): say why, from what the reference is made of. The same check again would say the same.
-    if (!res.failing.length && !res.mutants) res.noPlant = noPlantWhy({ own: sourceFiles(tmp).filter((f) => !given.includes(f)).length, html: htmlFiles(tmp), fetched: given });
-    res.ok = !res.failing.length && res.mutants > 0 && res.rate >= cfg.required; res.at = Date.now();
-    checking--; planning.testcheck = res;
-    log("testcheck", { ok: res.ok, rate: res.rate, mutants: res.mutants, failing: res.failing.length, tokensOut: res.tokensOut, round, required: cfg.required, reference: kept ? "same" : "new", refRound: res.reference.round,
-      ...(res.slow ? { slow: { mutants: res.slow.mutants, killed: res.slow.killed, note: res.slow.note } } : {}), ...(res.unreached ? { unreached: res.unreached.length } : {}), ...(res.noPlant ? { noPlant: res.noPlant } : {}) });
-    await refreshProblems();
-    const note = testcheckNote(planning?.mode || "new", null, res); ctx.ui.notify(note.text, note.level);
-  }
-  /**
-   * A person accepts the rate the last round reached and goes on (#121). Like an approval or a sign-off it needs a person
-   * at the keyboard: no tool reaches this, and `pi -p` and the sessions the factory starts are refused. It is recorded
-   * in the log and in planning.json, and the approval carries it. Returns why not, or "".
-   */
-  async function acceptTestcheck(ctx: any, note: string, terminal = false): Promise<string> {
-    const say = (no: string) => { ctx.ui.notify(`factory: the test check result is not accepted: ${no}`, "warning"); return no; };
-    if (!ctx.hasUI || SPAWNED || WORKER_FILES || READ_ONLY) return say("a person accepts it at the keyboard (interactive pi, or the window). It cannot be done with pi -p, or by a session the factory started");
-    if (!planning?.active || planning.stage !== "testcheck" || planning.mode === "change") return say("there is no test check with planted bugs to accept at this stage");
-    if (working) return say("wait until pi has finished its turn");
-    const tc = planning.testcheck; const cfg = testcheckSettings(settings().testcheck);
-    const st = tcStamp(); const no = acceptRefusal(tc, cfg.acceptFloor) || (st && st.at && st.changed > st.at + 2000 ? `${st.file} changed after the last round, so its rate is out of date. Run /factory testcheck again` : "");
-    if (no) return say(no);
-    const slow: SlowPass | undefined = tc.slow;
-    if (terminal && !(await ctx.ui.confirm(`Accept ${tc.rate}% and go on?`, [`The tests caught ${tc.killed} of ${tc.mutants} planted bugs (${tc.rate}%; ${cfg.required}% needed).`, "No test noticed these:", ...tc.survivors.map((x: string) => `- ${x}`),
-      ...(slow?.survivors.length ? ["In code only the slow tests reach:", ...slow.survivors.map((x) => `- ${x}`)] : []), note ? `note: ${note}` : ""].filter(Boolean).join("\n")))) return say("you did not confirm");
-    const acc: TestcheckAccepted = { rate: tc.rate, mutants: tc.mutants, killed: tc.killed, survivors: tc.survivors, ...(slow ? { slow } : {}), round: tc.round || 0, note: note.trim().slice(0, 4000), user: osUser(), at: new Date().toISOString() };
-    planning.testcheck = { ...tc, accepted: acc }; savePlanning();
-    log("testcheck-accepted", { rate: acc.rate, mutants: acc.mutants, survivors: acc.survivors, ...(slow ? { slowSurvivors: slow.survivors } : {}), round: acc.round, note: acc.note || undefined, user: acc.user, by: "human" });
-    ctx.ui.notify(`factory: ${acceptedLine(acc)}. The approval will show it.`, "info");
-    await nextStage(ctx);
-    return "";
-  }
-
+  // In testcheck-run.ts (#149).
+  const testcheckRun = makeTestcheckRun({
+    get checking() { return checking; }, set checking(v) { checking = v; }, get modelArg() { return modelArg; }, set modelArg(v) { modelArg = v; }, get plan() { return plan; },
+    get planning() { return planning; }, get root() { return root; }, get working() { return working; }, READ_ONLY, SPAWNED, WORKER_FILES, abs, forgetSession, hashFile, log,
+    nextStage, placeDownloads, pushState, refreshProblems, runPi, savePlanning, settings: (...a: any[]) => (settings as any)(...a), shell, tail, tcStamp
+  });
+  const { runQuick, dropReference, runTestcheck, acceptTestcheck } = testcheckRun;
   // ---------- parallel workers ----------
   const procs = new Set<any>();
   // A session the harness ended itself (Stop, pi closing, an early green gate) did not end by itself (#122): pi exits with

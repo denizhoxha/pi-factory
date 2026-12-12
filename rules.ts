@@ -18,7 +18,7 @@ export const RULES: readonly Rule[] = [
     enforcedBy: ["planning.ts: checkStage", "planning.ts: requirementIds"] },
   { id: "R3", title: "Tests fail first and are tested",
     text: "Tests exist and fail before the build, and are themselves tested (full test check, or the quick check with the skip recorded); a person may accept a lower rate after seeing the result, and that is recorded.",
-    enforcedBy: ["planning.ts: checkStage", "index.ts: runTestcheck", "index.ts: runQuick", "index.ts: nextStage", "index.ts: acceptTestcheck"] },
+    enforcedBy: ["planning.ts: checkStage", "testcheck-run.ts: runTestcheck", "testcheck-run.ts: runQuick", "index.ts: nextStage", "testcheck-run.ts: acceptTestcheck"] },
   { id: "R4", title: "A gate is an exit code",
     text: "A gate is a command's exit code, never a model's verdict.",
     enforcedBy: ["index.ts: gate"] },

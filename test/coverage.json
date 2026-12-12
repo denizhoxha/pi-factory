@@ -72,6 +72,11 @@
       "lines": 100,
       "branches": 93,
       "functions": 94
+    },
+    "testcheck-run.ts": {
+      "lines": 100,
+      "branches": 80,
+      "functions": 90
     }
   }
 }
