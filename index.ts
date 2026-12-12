@@ -1806,7 +1806,7 @@ export default async function (rawPi: any) {
     return { recs: [...new Map([...readRecs(root), ...agents].map((r) => [r.id, r])).values()], events: readEvents(root), since: approvedSince(), knowledge, version: knowledgeVersion(knowledge) }; };
   /**
    * The project commands a worker or fixer can run through the `check` tool (#141 step 6), one line each with what it does.
-   * Code search itself comes as the semble MCP server (codesearch.ts, #168); a plan command for it still works.
+   * Code search itself comes as the factory_semble MCP server (codesearch.ts, #168); a plan command for it still works.
    */
   const commandsLine = (): string => { const c = Object.entries(plan?.commands || {}) as [string, any][];
     return c.length ? `\nProject commands (run them with the \`check\` tool instead of writing scripts): ${c.map(([n, x]) => `${n}${x?.description ? ` (${String(x.description).slice(0, 120)})` : ""}`).join("; ")}.` : ""; };

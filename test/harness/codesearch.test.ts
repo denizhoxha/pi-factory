@@ -1,5 +1,5 @@
 // Code search (#168): at the start of a Run the harness finds Semble (here a fake), pins its models in factory/.semble, and
-// gives workers and fixers the "semble" MCP server, which pi starts and stops with their sessions. Reviewers do not get it.
+// gives workers and fixers the "factory_semble" MCP server, which pi starts and stops with their sessions. Reviewers do not get it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
@@ -18,7 +18,7 @@ const rules = [
   { match: "^You fix findings", write: { "a.js": "A\n" }, text: "DONE" },
 ];
 
-test("workers and fixers get the semble server that pi starts, with pinned local models; reviewers do not", async () => {
+test("workers and fixers get the factory_semble server that pi starts, with pinned local models; reviewers do not", async () => {
   const dir = makeProject(plan({ pipeline: [review] }));
   const calls = join(mkdtempSync(join(tmpdir(), "pf-semble-")), "calls.jsonl");
   process.env.PI_FACTORY_SEMBLE = join(REPO, "test/fixtures/fake-semble.mjs"); process.env.FAKE_SEMBLE_LOG = calls;
@@ -38,17 +38,17 @@ test("workers and fixers get the semble server that pi starts, with pinned local
     const log = w.log();
     const of = (re: RegExp) => log.filter((x) => re.test(x.first));
     for (const x of [...of(/^Step M1/), ...of(/^You fix findings/)]) {
-      assert.ok(x.allowed.mcp.includes("semble"), x.first);
-      assert.equal(x.allowed.servers.semble.env.HF_HUB_OFFLINE, "1");
-      assert.equal(x.allowed.servers.semble.env.SEMBLE_CACHE_LOCATION, join(dir, "factory/.semble/index"));
+      assert.ok(x.allowed.mcp.includes("factory_semble"), x.first);
+      assert.equal(x.allowed.servers.factory_semble.env.HF_HUB_OFFLINE, "1");
+      assert.equal(x.allowed.servers.factory_semble.env.SEMBLE_CACHE_LOCATION, join(dir, "factory/.semble/index"));
       assert.ok(x.load.includes("-e builtin:mcp"), "pi's MCP support is loaded for the session");
     }
     assert.ok(of(/^You fix findings/).length >= 1, "a fixer ran");
     for (const x of of(/^You are the reviewer/)) { assert.deepEqual(x.allowed.mcp, []); assert.equal(x.allowed.servers, undefined); }
     const recs = readFileSync(join(dir, "factory/agents.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
     const worker = recs.find((r) => r.role === "worker")!;
-    assert.match(worker.task, /Code search: the semble MCP tools mcp__semble__search/);
-    assert.deepEqual(worker.allowed.mcp, ["semble"], "the window shows it on the session");
+    assert.match(worker.task, /Code search: the factory_semble MCP tools mcp__factory_semble__search/);
+    assert.deepEqual(worker.allowed.mcp, ["factory_semble"], "the window shows it on the session");
     assert.doesNotMatch(recs.find((r) => r.role === "reviewer")!.task, /Code search/);
 
     // The next run does not fetch again: the pinned models are checked by their hashes.

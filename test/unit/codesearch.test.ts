@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DIR, LOCK, MODELS, SEMBLE_VERSION, SERVER, type Runner, findSemble, getsSearch, hashDir, prepare, readLock, searchLine, serverFor, snapshotOf, userServerClash } from "../../codesearch.ts";
+import { DIR, LOCK, MODELS, SEMBLE_VERSION, SERVER, type Runner, findSemble, getsSearch, hashDir, prepare, readLock, searchLine, serverFor, snapshotOf, userServers } from "../../codesearch.ts";
 
 const temp = (p = "pf-cs-") => mkdtempSync(join(tmpdir(), p));
 
@@ -60,13 +60,15 @@ describe("the Hugging Face cache", () => {
     assert.equal(snapshotOf(hf, "org/none"), null);
     rmSync(s.dir, { recursive: true }); assert.equal(snapshotOf(hf, "org/m"), null, "a ref without its snapshot is no model");
   });
-  test("a user-level pi server named semble is noticed; a missing or broken file is not one", () => {
-    const home = temp(); assert.equal(userServerClash(home), false);
+  test("user-level pi servers named semble or factory_semble are noticed; a missing or broken file has none", () => {
+    const home = temp(); const none = { clash: false, own: false }; assert.deepEqual(userServers(home), none);
     mkdirSync(join(home, ".pi", "agent"), { recursive: true }); writeFileSync(join(home, ".pi", "agent", "mcp.json"), "{");
-    assert.equal(userServerClash(home), false);
+    assert.deepEqual(userServers(home), none);
     writeFileSync(join(home, ".pi", "agent", "mcp.json"), JSON.stringify({ mcpServers: { semble: { command: "uvx" } } }));
-    assert.equal(userServerClash(home), true);
-    assert.equal(typeof userServerClash(), "boolean");
+    assert.deepEqual(userServers(home), { clash: false, own: true });
+    writeFileSync(join(home, ".pi", "agent", "mcp.json"), JSON.stringify({ mcpServers: { factory_semble: { command: "x" } } }));
+    assert.deepEqual(userServers(home), { clash: true, own: false });
+    assert.equal(typeof userServers().clash, "boolean");
   });
 });
 
@@ -122,6 +124,7 @@ describe("making code search ready for a run", () => {
     const root = temp();
     assert.deepEqual(await base(root, runner(), { plan: { codeSearch: false } }), { ok: false, why: 'the plan turns code search off ("codeSearch": false)', quiet: true });
     const own = await base(root, runner(), { projectServers: { semble: { command: "x" } } }); assert.ok(!own.ok && own.quiet); assert.match(own.why, /factory\/mcp.json defines its own "semble" server/);
+    const named = await base(root, runner(), { projectServers: { factory_semble: { command: "x" } } }); assert.ok(!named.ok && named.quiet); assert.match(named.why, /its own "factory_semble" server/);
     const none = await base(root, runner({ semble: 127, uvx: 127 })); assert.ok(!none.ok && !none.quiet); assert.match(none.why, /Semble is not installed: neither semble nor uvx is on the PATH \(uv tool install 'semble\[mcp\]==0\.9\.0'\)/);
     const offline = await base(temp(), runner({ search: 1 })); assert.ok(!offline.ok); assert.match(offline.why, /could not fetch Semble's models \(the first run needs the network\): Traceback \| RuntimeError: Could not download model/);
     const empty = await base(temp(), runner({ noModels: true })); assert.ok(!empty.ok); assert.match(empty.why, /Semble ran, but its models are not in factory\/\.semble\/hf/);
@@ -129,11 +132,15 @@ describe("making code search ready for a run", () => {
     assert.ok(!noMcp.ok); assert.equal(noMcp.why, "the Semble MCP server did not start: MCP dependencies are not installed. Run: pip install 'semble[mcp]'");
     const killed = await base(temp(), runner({ serve: null, serveOut: "" })); assert.ok(!killed.ok); assert.equal(killed.why, "the Semble MCP server did not start: exit null");
   });
-  test("a user-level semble server in pi is warned about", async () => {
+  test("a user's own semble server no longer replaces the factory's (#174): it is named; one by the factory's name is warned about", async () => {
     const home = temp(); mkdirSync(join(home, ".pi", "agent"), { recursive: true });
     writeFileSync(join(home, ".pi", "agent", "mcp.json"), JSON.stringify({ mcpServers: { semble: { command: "uvx" } } }));
-    const out = await base(temp(), runner(), { home }); assert.ok(out.ok);
-    assert.equal(out.ready.warning, '~/.pi/agent/mcp.json defines a "semble" server; pi lets it replace the factory\'s in every session');
+    const own = await base(temp(), runner(), { home }); assert.ok(own.ok);
+    assert.equal(own.ready.warning, '~/.pi/agent/mcp.json defines a "semble" server; it also starts in the factory\'s sessions, which may not call it (they get "factory_semble")');
+    writeFileSync(join(home, ".pi", "agent", "mcp.json"), JSON.stringify({ mcpServers: { factory_semble: { command: "x" } } }));
+    const clash = await base(temp(), runner(), { home }); assert.ok(clash.ok);
+    assert.equal(clash.ready.warning, '~/.pi/agent/mcp.json defines a "factory_semble" server; pi lets it replace the factory\'s in every session');
+    assert.equal((await base(temp(), runner(), { home: temp() })).ok && (await base(temp(), runner(), { home: temp() }) as any).ready.warning, undefined);
   });
 });
 
@@ -142,9 +149,9 @@ describe("who gets it, and what they are told", () => {
     const out = await base(temp(), runner()); assert.ok(out.ok); const ready = out.ready;
     assert.equal(getsSearch(ready, "worker"), true); assert.equal(getsSearch(ready, "fixer"), true);
     assert.equal(getsSearch(ready, "reviewer"), false); assert.equal(getsSearch(null, "worker"), false);
-    assert.match(searchLine(ready, "worker"), /^\nCode search: the semble MCP tools mcp__semble__search .* mcp__semble__find_related .* Pass repo: "\."\./);
+    assert.match(searchLine(ready, "worker"), /^\nCode search: the factory_semble MCP tools mcp__factory_semble__search .* mcp__factory_semble__find_related .* Pass repo: "\."\./);
     assert.equal(searchLine(ready, "checker"), ""); assert.equal(searchLine(null, "fixer"), "");
-    assert.equal(SERVER, "semble");
+    assert.equal(SERVER, "factory_semble");
     assert.deepEqual(Object.keys(serverFor("/p", ready.launch, ready.lock).env).sort(), ["HF_HOME", "HF_HUB_OFFLINE", "SEMBLE_CACHE_LOCATION", "SEMBLE_GRAMMARS_CACHE_DIR", "SEMBLE_MODEL_NAME", "SEMBLE_SPARSE_MODEL_NAME"]);
   });
   test("a broken lock reads as none", () => {
