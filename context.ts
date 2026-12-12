@@ -74,7 +74,11 @@ const at = (e: any) => Date.parse(e.at || "") || 0;
 /** The line a worker ended with that says what it could not do, or else its last line. */
 export function saidLine(report = ""): string {
   const lines = report.split("\n").map((l) => l.trim()).filter(Boolean);
-  return (lines.find((l) => /^(DEVIATION|BLOCKED):/.test(l)) || lines.at(-1) || "").slice(0, 300);
+  const flagged = lines.find((l) => /^(DEVIATION|BLOCKED):/.test(l)); if (flagged) return flagged.slice(0, 300);
+  // A bare DONE says nothing a later session can use: the lines before it are what the worker found (#161).
+  const end = lines.length - 1;
+  if (end > 0 && /^DONE[.!]?$/i.test(lines[end].replace(/[*`]/g, ""))) return `${lines.slice(Math.max(0, end - 3), end).join(" / ").slice(0, 280)} · DONE`;
+  return (lines.at(-1) || "").slice(0, 300);
 }
 /** "1 earlier attempt", "2 earlier fixes". */
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

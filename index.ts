@@ -694,7 +694,7 @@ export default async function (rawPi: any) {
     await gitSetup();
     const next = await advance(0).finally(() => { scanning = false; });
     if (!running) return;
-    if (next.index === -1) { const why = (await runSignoffs()) || (await finishChange()); if (why) return stop(ctx, why, "warning", "other"); if (plan!.checker) await runChecker(); if (!running) return; log("done", { milestones: plan!.milestones.length }); return stop(ctx, `all ${plan!.milestones.length} gates are green`, "info", "finished"); }
+    if (next.index === -1) { const why = (await runSignoffs()) || (await finishChange()); if (why) return stop(ctx, why, "warning", "other"); if (plan!.checker) await runChecker(); if (!running) return; log("done", { milestones: plan!.milestones.length }); return stop(ctx, allGreen(), "info", "finished"); }
     startMilestone(next.index);
     pi.sendUserMessage(enter(plan!.milestones[current], next.result!));
   }
@@ -1693,6 +1693,7 @@ export default async function (rawPi: any) {
     pushState();
   }
   const procOf = new Map<any, string>();   // which milestone each process works on, so an early green stops only that milestone's workers
+  const procLabel = new Map<any, string>();   // and which session it is, so the log names what an early green stopped (#163)
   // One shared limit on worker processes (workers, fixers, reviewers) across every milestone in flight: plan.parallel.
   let slots = limiter(3);
   // Live view of the agents the harness started: who is running, on what, and their last few actions.
@@ -1727,7 +1728,7 @@ export default async function (rawPi: any) {
       const loadedFile = abs(`factory/.sessions/${id}.loaded.json`);
       const given = JSON.stringify({ mcp: allowed.mcp, paths: allowedPaths(allowed, root), mcpFile: abs(MCP_FILE) });
       const proc = spawn(process.argv[1] ? process.execPath : "pi", args, { cwd, env: { ...process.env, PI_FACTORY_LOG: abs(PROGRESS), PI_FACTORY_LOADED: loadedFile, PI_FACTORY_ALLOWED: given, PI_FACTORY_PROJECT: root, ...env }, stdio: ["ignore", "pipe", "pipe"] });
-      procs.add(proc); procOf.set(proc, meta.milestone || "");
+      procs.add(proc); procOf.set(proc, meta.milestone || ""); procLabel.set(proc, label);
       let buf = "", text = "", err = "";
       // Guards against a worker that is alive but not working. Each one stops the worker and names the cause.
       let thinkChars = 0, lastEvent = Date.now(), guard = "", lastErr = "";   // lastErr: the provider's error, when the last model call failed
@@ -1786,10 +1787,10 @@ export default async function (rawPi: any) {
       let timedOut = false;
       const watch = setInterval(() => { const quiet = Date.now() - lastEvent; if (quiet > STALL_MS) stopFor("hung", `nothing came from it for ${Math.round(quiet / 60000)} min; the last thing it did: ${rec.now.slice(0, 120)}`); }, 10_000);
       const timer = setTimeout(() => { timedOut = true; if (!rec.verdict) rec.verdict = "timed out"; note(`stopped: reached its time limit of ${timeoutMin} min`); proc.kill("SIGTERM"); }, timeoutMin * 60_000);
-      proc.on("close", (code: number) => { clearTimeout(timer); clearInterval(watch); procs.delete(proc); procOf.delete(proc); if (buf) onLine(buf); const c = timedOut ? 124 : guard ? 125 : code ?? 1;
+      proc.on("close", (code: number) => { clearTimeout(timer); clearInterval(watch); procs.delete(proc); procOf.delete(proc); procLabel.delete(proc); if (buf) onLine(buf); const c = timedOut ? 124 : guard ? 125 : code ?? 1;
         const end: End = lastErr ? "model-error" : timedOut ? "timeout" : guard ? "guard" : killed.has(proc) ? "stopped" : rec.verdict === "over budget" ? "budget" : c !== 0 ? "exit" : "self";
         finish(c, timedOut ? `stopped at its time limit of ${timeoutMin} min` : guard ? `stopped: ${rec.guard}` : end === "model-error" ? `the model did not answer: ${lastErr}` : end === "stopped" ? "stopped before it finished" : c === 0 ? "finished" : `ended with code ${c}`, end); });
-      proc.on("error", (e: any) => { clearTimeout(timer); clearInterval(watch); procs.delete(proc); procOf.delete(proc); err += String(e?.message || e); finish(1, "could not start", "exit"); });
+      proc.on("error", (e: any) => { clearTimeout(timer); clearInterval(watch); procs.delete(proc); procOf.delete(proc); procLabel.delete(proc); err += String(e?.message || e); finish(1, "could not start", "exit"); });
     });
   }
 
@@ -1940,7 +1941,8 @@ export default async function (rawPi: any) {
     // Knowledge, and what this stage found before (past): a reviewer gets no history of how the code was built (#141, #152).
     const fresh = told("reviewer", { milestone: m.id, stage: st.id }), context = past ? reviewerPast(fresh, past.title, past.source, past.text) : fresh; const decided = renderContext(context);
     const prompt = stagePrompt(st.prompt || "review.md", { id: m.id, goal: m.goal, contract: plan!.contract, gate: m.gate, range: changeRange(m, pl) }, root) + (decided ? `\n\n${decided}` : "") + (past ? `\n\n${past.ask}` : "")
-      + `\n\nEnd your answer with the line \`${NO_FINDINGS}\` when you have no MUST-FIX line and no NOTE line. An answer without findings and without that line counts as no review.`;
+      // One rule, said once both ways: a model that had a NOTE wondered whether it still owed the verdict line (#165).
+      + `\n\nIf your answer has a MUST-FIX or NOTE line, those lines are your verdict: write no VERDICT line. Only when it has neither, end with the line \`${NO_FINDINGS}\`. An answer with neither and without that line counts as no review.`;
     const r = await slots.run(() => runPi(prompt, { PI_FACTORY_READONLY: "1" }, `${m.id}/${st.id}`, 15, pl.dir, { role: "reviewer", milestone: m.id, stage: st.id, step: label, skills: st.skills, context }));
     tokensOut += r.tokensOut; sessionBudget(m.id);
     const v = reviewVerdict(r.text); const must = v.must.length, notes = v.notes.length;
@@ -2486,7 +2488,8 @@ export default async function (rawPi: any) {
     tokensOut += r.tokensOut; sessionBudget(m.id); verdicts.set(`${m.id}/${st.id}`, verdict);
     r.rec.retryNote = r.rec.guard && verdict === r.rec.verdict ? r.rec.guard : verdict === "timed out" || verdict === "no report" ? `it ${verdict === "timed out" ? "ran out of time" : "ended"} without changing its files` : undefined;
     r.rec.verdict = verdict; r.rec.commit = merged.commit; r.rec.offPlan = merged.offPlan; r.rec.changed = merged.ok ? merged.changed : []; saveRec(root, r.rec);
-    log("worker", { milestone: m.id, step: st.id, verdict, rework: !!rework, code: r.code, turns: r.turns, tokensOut: r.tokensOut, ms: r.ms, session: r.rec.id, summary: tail(r.text, 3).slice(0, 300) });
+    // A worker stopped because the gate turned green counts as done; the event says so (#163).
+    log("worker", { milestone: m.id, step: st.id, verdict, ...(stoppedGreen ? { stoppedByGreenGate: true } : {}), rework: !!rework, code: r.code, turns: r.turns, tokensOut: r.tokensOut, ms: r.ms, session: r.rec.id, summary: tail(r.text, 3).slice(0, 300) });
   }
   const overCap = () => !!capNow() && tokensOut >= capNow();
   async function runWave(m: Milestone, steps: Step[], evidence?: Map<string, string>, round = 0, pl: Place = home()): Promise<void> {
@@ -2506,7 +2509,7 @@ export default async function (rawPi: any) {
         if (lockBroken()) return;
         const g = await gate(m, pl.dir); gateWatch = { id: m.id, pass: g.pass, at: Date.now() }; gateWatches.set(m.id, gateWatch); greens = g.pass ? greens + 1 : 0; pushState();
         const mine = [...procs].filter((p) => procOf.get(p) === m.id);
-        if (greens >= 2 && mine.length) { early = true; log("early-green", { milestone: m.id, agentsStopped: mine.length }); for (const p of mine) kill(p); }
+        if (greens >= 2 && mine.length) { early = true; log("early-green", { milestone: m.id, agentsStopped: mine.length, sessions: mine.map((p) => procLabel.get(p)) }); for (const p of mine) kill(p); }
       } finally { checking = false; } }, 45_000);
     try { for (const wave of w.waves) { if (!running || overCap() || early) return; await runWave(m, wave, undefined, 0, pl); } }
     finally { clearInterval(watch); }
@@ -2757,6 +2760,11 @@ export default async function (rawPi: any) {
     ].join("\n");
 
   /** The run ends here. `kind` says why, set by the code that raises the stop (#127): nothing reads it back out of the text. */
+  /** The end of a run: every gate green, and the plan's human gates, if it has any (#162: never an empty list). */
+  function allGreen(): string {
+    const human = (plan!.humanGates || []).map((g) => `- ${g}`).join("\n");
+    return `all ${plan!.milestones.length} gates are green${human ? `. Human gates left:\n${human}` : ""}`;
+  }
   function stop(ctx: any, why: string, level: string, kind: StopKind) {
     running = false;
     for (const p of procs) kill(p);
@@ -3040,8 +3048,8 @@ export default async function (rawPi: any) {
     parameters: Type ? Type.Object({
         question: Type.String({ description: "One question, one or two sentences" }),
         options: Type.Array(Type.Object({ label: Type.String({ description: "Short answer, 1 to 6 words" }), description: Type.Optional(Type.String({ description: "What choosing it means, one line" })) })),
-        recommended: Type.Optional(Type.String({ description: "The label you recommend" })) })
-      : { type: "object", properties: { question: { type: "string" }, options: { type: "array", items: { type: "object", properties: { label: { type: "string" }, description: { type: "string" } }, required: ["label"] } }, recommended: { type: "string" } }, required: ["question", "options"] },
+        recommended: Type.String({ description: "The label you recommend. Always name one: the person sees it marked (#166)" }) })
+      : { type: "object", properties: { question: { type: "string" }, options: { type: "array", items: { type: "object", properties: { label: { type: "string" }, description: { type: "string" } }, required: ["label"] } }, recommended: { type: "string" } }, required: ["question", "options", "recommended"] },
     async execute(id: string, params: any, signal: any, _onUpdate: any, ctx: any) {
       const options = (params.options || []).slice(0, 6);
       let answer: string;
@@ -3173,8 +3181,7 @@ export default async function (rawPi: any) {
         if (plan.checker) await runChecker();
         if (!running) return;   // stopped while the checker worked: the run is not done
         log("done", { milestones: plan.milestones.length });
-        const human = (plan.humanGates || []).map((g) => `- ${g}`).join("\n");
-        stop(ctx, `all ${plan.milestones.length} gates are green. Human gates left:\n${human}`, "info", "finished");
+        stop(ctx, allGreen(), "info", "finished");
         return { entries: [...event.entries, { type: "custom_message", customType: "factory", display: true,
           content: `All gates are green. The harness is done; summarize what you built in 5 lines.` }], continue: true };
       }

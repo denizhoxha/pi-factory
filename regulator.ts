@@ -85,8 +85,8 @@ export function shellParts(cmd: string, depth = 0): string[] | null {
 }
 
 const KEYWORD = /^(?:if|then|else|elif|do|while|until|!|\{|time)\s+/;
-/** Parts that run nothing themselves: loop and branch words, plain assignments, a bare redirect. */
-const NOISE = /^(?:fi|done|esac|then|else|do|\{|\}|for\s+\w+(?:\s+in\b[\s\S]*)?|for\s*\(\([\s\S]*|(?:[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=(?:"[^"]*"|'[^']*'|\S*)\s*)+|(?:export|local|declare|readonly)\s[\s\S]*|[<>][\s\S]*)$/;
+/** Parts that run nothing themselves: loop and branch words (`done 2>/dev/null` too, #160), plain assignments, a bare redirect. */
+const NOISE = /^(?:(?:fi|done|esac)(?:\s*\d*[<>&][\s\S]*)?|then|else|do|\{|\}|for\s+\w+(?:\s+in\b[\s\S]*)?|for\s*\(\([\s\S]*|(?:[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=(?:"[^"]*"|'[^']*'|\S*)\s*)+|(?:export|local|declare|readonly)\s[\s\S]*|[<>][\s\S]*)$/;
 /** What any agent may run without the plan saying so: reading, searching, and file handling. */
 const BASIC = new Set(("cd pwd ls cat head tail wc grep egrep fgrep rg find sort uniq cut tr sed awk diff cmp comm tee echo printf test [ [[ true false : " +
   "mkdir touch cp mv rm rmdir date sleep which type basename dirname realpath stat file xxd od hexdump shasum md5 jq column nl seq expr bc " +
@@ -139,8 +139,8 @@ export function notAllowed(cmd: string, plan: any, root: string, also?: (part: s
     if (head === "git" && !GIT_READ.test(p)) return { head: "git", reason: `Agents only read from git (status, diff, log, show); the harness makes the commits. ${tail}` };
     if (head === "npm" && !NPM_RUN.test(p)) return { head: "npm", reason: `Of npm, agents may run only test and run. ${tail}` };
     if (BASIC.has(head) || own.includes(head)) continue;
-    // `check` is the harness's tool, not a shell command: say how to call it (#155).
-    if (head === "check") return { head, reason: "`check` is a tool, not a shell command. Call the check tool with the project command's name as `name` and its arguments as `args`; name \"list\" lists the commands." };
+    // `check` is the harness's tool, not a shell command: say how to call it (#155; `check:lint` too, #164).
+    if (/^check(?::|$)/.test(head)) return { head, reason: "`check` is a tool, not a shell command. Call the check tool with the project command's name as `name` and its arguments as `args`; name \"list\" lists the commands." };
     return { head, reason: `\`${head}\` is not a command an agent may run in this project. You may run: ${allowedSummary(plan)}. ${tail}` };
   }
   return null;

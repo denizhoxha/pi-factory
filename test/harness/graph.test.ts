@@ -40,7 +40,7 @@ test("two independent milestones are built at the same time, each in its own wor
   assert.deepEqual((await git(dir, "log", "--first-parent", "--format=%s", "factory/demo-app")).split("\n").slice(0, 2), ["M2: write c.js", "M1: write a.js"]);
   assert.equal(await git(dir, "branch", "--list", "factory/ms-*"), "", "milestone branches are gone after their merge");
   assert.equal(existsSync(join(dir, ".worktrees/ms-m1")), false);
-  assert.match(f.notes.at(-1)!.text, /all 2 gates are green/);
+  assert.equal(f.notes.at(-1)!.text, "factory: all 2 gates are green", "#162: no empty list of human gates");
   assert.ok(events(dir, "gate").some((e) => e.by === "harness-regression" && e.milestone === "M1"), "after M2's merge, M1's gate ran again on the branch");
 });
 

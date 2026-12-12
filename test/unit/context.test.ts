@@ -14,6 +14,11 @@ test("saidLine: a DEVIATION or BLOCKED line wins, else the last line, capped", (
   assert.equal(saidLine("one\n\n  two  \n"), "two");
   assert.equal(saidLine(), "");
   assert.equal(saidLine("x".repeat(400)).length, 300);
+  // #161: a bare DONE carries the lines before it, which say what the worker found.
+  assert.equal(saidLine("wrote test/cli.test.mjs\nConfirmed: on Node 25 `node --test <dir>` is broken\nDONE"), "wrote test/cli.test.mjs / Confirmed: on Node 25 `node --test <dir>` is broken · DONE");
+  assert.equal(saidLine("a\nb\nc\nd\n**DONE.**"), "b / c / d · DONE");
+  assert.equal(saidLine("DONE"), "DONE");
+  assert.equal(saidLine("y".repeat(400) + "\nDONE").length, 287);
 });
 
 test("worker: a red attempt with blame is told; interrupted, model error, clean and older attempts are left out with reasons", () => {
