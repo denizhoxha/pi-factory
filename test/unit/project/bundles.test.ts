@@ -13,6 +13,7 @@ import { REPO, project, write } from "../../helpers.ts";
 const exec = async (cmd: string, cwd: string) => { const r = spawnSync("bash", ["-c", cmd], { cwd, encoding: "utf8" }); return { code: r.status ?? 1, out: `${r.stdout}${r.stderr}` }; };
 const TOOLS = join(REPO, ".cache/bundle-tools/ts-three-tier/node_modules");
 const PY_TOOLS = join(REPO, ".cache/bundle-tools/py-service/venv");
+const GO_TOOLS = join(REPO, ".cache/bundle-tools/tools");
 
 /** A project with the starter linter, and node_modules linked to the tools the ts-three-tier bundle was tested with. */
 function tsProject(files: Record<string, string> = {}) {
@@ -39,7 +40,7 @@ test("glob patterns: ** crosses folders, * does not", () => {
 
 test("the shipped bundles are well-formed and listed", () => {
   const cat = catalog();
-  assert.deepEqual(cat.map((b) => [b.id, b.source, b.faults]), [["js-plain", "built-in", []], ["py-service", "built-in", []], ["ts-three-tier", "built-in", []]]);
+  assert.deepEqual(cat.map((b) => [b.id, b.source, b.faults]), [["go-service", "built-in", []], ["js-plain", "built-in", []], ["py-service", "built-in", []], ["ts-three-tier", "built-in", []]]);
   assert.deepEqual(bundleDirs({}), [{ dir: BUILTIN, source: "built-in" }]);
   assert.deepEqual(starterKeys().commands.lint.description, "Lint every source file");
 });
@@ -82,7 +83,7 @@ test("catalog: external folders, built-in ids win, broken manifests are skipped"
     "broken/bundle.json": "{", "loose.txt": "", "noid/bundle.json": JSON.stringify({ version: "x" }) });
   const dirs = bundleDirs({ PI_FACTORY_BUNDLES: [ext, "/no/such/folder"].join(delimiter) });
   const cat = catalog(dirs);
-  assert.deepEqual(cat.map((b) => `${b.id}:${b.source}`), ["js-plain:built-in", "py-service:built-in", "ts-three-tier:built-in", "mine:external", "noid:external"]);
+  assert.deepEqual(cat.map((b) => `${b.id}:${b.source}`), ["go-service:built-in", "js-plain:built-in", "py-service:built-in", "ts-three-tier:built-in", "mine:external", "noid:external"]);
   assert.equal(cat.find((b) => b.id === "noid")!.title, "noid");
   const root = project({ "go.mod": "", "package.json": "{}" });
   assert.deepEqual(detected(root, cat), ["mine"]);
@@ -99,7 +100,7 @@ test("catalog: external folders, built-in ids win, broken manifests are skipped"
 test("install: copies the chosen bundle once, records where it came from, removes what the plan dropped", () => {
   const root = project({ [`${INSTALLED}/old/bundle.json`]: "{}" });
   const plan = { bundles: ["ts-three-tier@1.1.0", "nope@1.0.0", "js-plain@9.9.9", "bad"] };
-  assert.deepEqual(installBundles(root, plan), ['bundle "nope" does not exist. Bundles: js-plain, py-service, ts-three-tier', "bundle js-plain is available in version 1.0.0, not 9.9.9"]);
+  assert.deepEqual(installBundles(root, plan), ['bundle "nope" does not exist. Bundles: go-service, js-plain, py-service, ts-three-tier', "bundle js-plain is available in version 1.0.0, not 9.9.9"]);
   assert.ok(existsSync(join(root, INSTALLED, "ts-three-tier/arch.mjs")));
   assert.ok(!existsSync(join(root, INSTALLED, "old")));
   assert.deepEqual(JSON.parse(readFileSync(join(root, INSTALLED, "ts-three-tier/.origin.json"), "utf8")), { source: "built-in", from: "pi-factory/bundles/ts-three-tier" });
@@ -210,9 +211,12 @@ test("self-test: a rule that misses its bad example, or flags its good one, is a
     ['x example "r": no rule with that id', 'x example "l": no lint entry of the bundle covers a.js'], "a bundle with no rules and no lint");
 });
 
-for (const [id, version] of [["js-plain", "1.0.0"], ["ts-three-tier", "1.1.0"], ["py-service", "1.0.0"]]) {
-  test(`shipped bundle ${id}: every rule is reported on its bad example and quiet on its good one`, async () => {
+for (const [id, version] of [["js-plain", "1.0.0"], ["ts-three-tier", "1.1.0"], ["py-service", "1.0.0"], ["go-service", "1.0.0"]]) {
+  test(`shipped bundle ${id}: every rule is reported on its bad example and quiet on its good one`, { timeout: 300_000 }, async () => {
     const root = tsProject();
+    // Go tools and fetched files (#136): the ones `node scripts/bundle-tools.mjs` built, linked as a project's .tools.
+    assert.ok(existsSync(GO_TOOLS), "run `node scripts/bundle-tools.mjs` first: it builds the Go tools of go-service (needs go 1.24 or newer)");
+    rmSync(join(root, TOOLS_DIR), { recursive: true }); symlinkSync(GO_TOOLS, join(root, TOOLS_DIR), "dir");
     assert.deepEqual(installBundles(root, { bundles: [`${id}@${version}`] }), []);
     assert.deepEqual(bundleFaults(root, { bundles: [`${id}@${version}`] }), []);
     const [b] = installedBundles(root, { bundles: [`${id}@${version}`] });

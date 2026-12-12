@@ -798,6 +798,11 @@ export default async function (rawPi: any) {
     if (sc) {
       log("scaffold", { ok: !sc.why, bundles: sc.record.bundles, files: sc.record.files.length, kept: sc.record.kept.length, checks: sc.record.checks, summary: sc.why ? sc.why.split("\n")[0] : `${sc.record.files.length} starting files of ${sc.record.bundles.join(", ")}, ${sc.record.checks.length} checks green` });
       if (sc.why) { scanning = false; return stop(ctx, sc.why, "error", "other"); }
+      // A starting file inside what the plan approves (the smoke spec in factory/acceptance/) comes unchanged from the pinned,
+      // approved bundle, so the harness adds it to the approval itself; otherwise the lock would call it "added after approval".
+      const ap = JSON.parse(readFileSync(abs(APPROVALS), "utf8")); const have = approvedHashes(ap.docs || []);
+      const added = sc.record.files.filter((f2) => f2 in have && !(f2 in ap.files));
+      if (added.length) { for (const f2 of added) ap.files[f2] = have[f2]; writeFileSync(abs(APPROVALS), JSON.stringify(ap, null, 1) + "\n"); approvalsAtStart = readFileSync(abs(APPROVALS), "utf8"); log("scaffold-approved", { files: added, summary: `${added.length} starting file${added.length === 1 ? "" : "s"} from the approved bundle joined the approval: ${added.join(", ")}` }); }
       await commitAll(`factory: scaffold of ${sc.record.bundles.join(", ")}`);
     }
     const next = await advance(0).finally(() => { scanning = false; });

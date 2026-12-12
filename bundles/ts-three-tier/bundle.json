@@ -20,7 +20,7 @@
   "scaffold": {
     "dir": "scaffold",
     "vars": { "name": "a short lower-case name of the product, like orders" },
-    "prove": ["node_modules/.bin/tsc --noEmit -p . 2>&1 | head -30", "node --experimental-strip-types --no-warnings --test test/scaffold.test.ts 2>&1 | tail -20"],
+    "prove": ["node_modules/.bin/tsc --noEmit -p .", "node --experimental-strip-types --no-warnings --test test/scaffold.test.ts"],
     "probe": { "file": "probe.ts", "target": "export const probe = 1;\n", "source": "import { probe } from \"{rel}.ts\";\nexport const seen: number = probe;\n" }
   },
   "requires": { "devDependencies": { "typescript": "6.0.3", "eslint": "10.16.0", "typescript-eslint": "8.75.0", "dependency-cruiser": "18.9.1" } },

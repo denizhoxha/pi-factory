@@ -161,6 +161,9 @@ sent('54-context-policy', 'stops', 'locked-approval', `tab = 'approval'; ${into(
 sent('55-autopilot', 'stops', 'autopilot', "tab = 'chat';");
 // 56. A step too big for one worker session (#199): the stop with the split the harness checked, and Approve the split and build.
 sent('56-step-too-big', 'stops', 'split', build('M1', 'g:build'));
+// 61. A Go service with the go-service bundle (#136): the scaffold was written and proven, then the worker let the domain
+// import an adapter. The tests pass, the layer check of the bundle turns the gate red and names the allowed directions.
+sent('61-go-layers', 'go', 'layers', build('M1', 'g:gate'));
 // 57. Lessons from the run (#200): the same refusals in several sessions, proposed by the harness with their evidence; Accept or Not now.
 sent('57-lessons', 'stops', 'lessons', `${build('M2', 'g:build')} setTimeout(() => { const e = document.getElementById('lessons'); if (e) { e.querySelector('details').open = true; e.scrollIntoView({ block: 'start' }); } }, 0);`);
 console.log('pages written to', out);

@@ -1,0 +1,90 @@
+{
+  "at": "2026-12-12T23:34:18.664Z",
+  "bundles": [
+    "go-service@1.0.0"
+  ],
+  "files": [
+    "cmd/server/main.go",
+    "factory/acceptance/e2e/m0_smoke_test.go",
+    "go.mod",
+    "internal/adapters/httpapi/server.go",
+    "internal/adapters/httpapi/server_test.go",
+    "internal/app/health.go",
+    "internal/domain/health.go",
+    "internal/domain/README.md",
+    "internal/app/README.md",
+    "internal/adapters/README.md",
+    "cmd/README.md"
+  ],
+  "kept": [],
+  "checks": [
+    {
+      "name": "lint cmd/server/main.go",
+      "ok": true
+    },
+    {
+      "name": "lint cmd/server/main.go",
+      "ok": true
+    },
+    {
+      "name": "lint factory/acceptance/e2e/m0_smoke_test.go",
+      "ok": true
+    },
+    {
+      "name": "lint factory/acceptance/e2e/m0_smoke_test.go",
+      "ok": true
+    },
+    {
+      "name": "lint internal/adapters/httpapi/server.go",
+      "ok": true
+    },
+    {
+      "name": "lint internal/adapters/httpapi/server.go",
+      "ok": true
+    },
+    {
+      "name": "lint internal/adapters/httpapi/server_test.go",
+      "ok": true
+    },
+    {
+      "name": "lint internal/adapters/httpapi/server_test.go",
+      "ok": true
+    },
+    {
+      "name": "lint internal/app/health.go",
+      "ok": true
+    },
+    {
+      "name": "lint internal/app/health.go",
+      "ok": true
+    },
+    {
+      "name": "lint internal/domain/health.go",
+      "ok": true
+    },
+    {
+      "name": "lint internal/domain/health.go",
+      "ok": true
+    },
+    {
+      "name": "architecture (go-service)",
+      "ok": true
+    },
+    {
+      "name": "go build ./cmd/... ./internal/...",
+      "ok": true
+    },
+    {
+      "name": "go vet ./cmd/... ./internal/...",
+      "ok": true
+    },
+    {
+      "name": "go test -count=1 ./internal/...",
+      "ok": true
+    },
+    {
+      "name": "end to end: the product starts",
+      "ok": true
+    }
+  ]
+}

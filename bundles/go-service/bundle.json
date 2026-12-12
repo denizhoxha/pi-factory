@@ -1,0 +1,202 @@
+{
+  "id": "go-service",
+  "version": "1.0.0",
+  "title": "Go service in hexagonal layers",
+  "description": "An HTTP or command-line service in Go, everything private under internal/: app (internal/app) uses domain (internal/domain), adapters (internal/adapters) use app and domain, cmd wires them, never the other way. gofmt and golangci-lint after every edit, the layer check from the compiler's own import list at every gate, end-to-end specs against the started service.",
+  "detect": [
+    "go.mod",
+    "internal"
+  ],
+  "layers": {
+    "domain": "internal/domain/**",
+    "app": "internal/app/**",
+    "adapters": "internal/adapters/**",
+    "cmd": "cmd/**"
+  },
+  "allow": [
+    [
+      "app",
+      "domain"
+    ],
+    [
+      "adapters",
+      "app"
+    ],
+    [
+      "adapters",
+      "domain"
+    ],
+    [
+      "cmd",
+      "adapters"
+    ],
+    [
+      "cmd",
+      "app"
+    ],
+    [
+      "cmd",
+      "domain"
+    ]
+  ],
+  "lint": [
+    {
+      "files": "**.go",
+      "run": "node tools/lint.mjs {file}"
+    },
+    {
+      "files": "**.go",
+      "run": "node tools/bundle/go-service/lint.mjs {file}"
+    }
+  ],
+  "lintRules": "lint-rules.mjs",
+  "architecture": {
+    "run": "node tools/bundle/go-service/arch.mjs",
+    "after": "milestone"
+  },
+  "rules": [
+    {
+      "id": "no-go-get",
+      "match": "(^|[\\s;&|])go\\s+(get|install|mod\\s+(download|tidy|vendor))\\b",
+      "decision": "deny",
+      "reason": "No new Go modules and no downloads. The harness fetches what the approved go.mod names before the run; a module the product needs is a change to the plan."
+    }
+  ],
+  "commands": {
+    "architecture": {
+      "run": "node tools/bundle/go-service/arch.mjs",
+      "description": "Check that every import goes in an allowed direction between the layers"
+    },
+    "build": {
+      "run": "go build ./... 2>&1 | head -30",
+      "description": "Compile every package (first 30 lines)"
+    },
+    "vet": {
+      "run": "go vet ./... 2>&1 | head -30",
+      "description": "go vet over every package (first 30 lines)"
+    },
+    "test": {
+      "run": "go test -count=1 {args} 2>&1 | tail -30",
+      "description": "Run the project's own Go tests (last 30 lines), e.g. args \"./internal/app/...\""
+    }
+  },
+  "stages": {
+    "review.md": "prompts/review.md"
+  },
+  "tryout": {
+    "kind": "api",
+    "start": "go run ./cmd/server -addr 127.0.0.1:$PORT",
+    "url": "/health",
+    "examples": [
+      {
+        "title": "Health",
+        "path": "/health",
+        "expect": "\"ok\":true"
+      }
+    ]
+  },
+  "e2e": {
+    "run": "go test -count=1 -tags e2e {spec}",
+    "serve": true
+  },
+  "tests": "Tests are Go. List them in factory/tests.json with \"run\": \"go test -count=1 ./$(dirname {file})\": one package per milestone under factory/acceptance/ (factory/acceptance/m1/orders_test.go), inside the module, so it may import internal/. End-to-end specs are single files in factory/acceptance/e2e/ named m1_<what>_test.go, with the first line //go:build e2e, package e2e, the standard library only; they call the started service at os.Getenv(\"E2E_URL\").",
+  "offline": {
+    "fetch": "go mod download",
+    "env": {
+      "GOFLAGS": "-mod=mod",
+      "GOPROXY": "off"
+    },
+    "manifests": [
+      "go.mod",
+      "go.sum"
+    ]
+  },
+  "requires": {
+    "toolchain": {
+      "go": "1.24"
+    },
+    "go": {
+      "github.com/golangci/golangci-lint/v2/cmd/golangci-lint": "2.6.0"
+    }
+  },
+  "tested": {
+    "go": "1.24",
+    "golangci-lint": "2.6.0"
+  },
+  "scaffold": {
+    "dir": "scaffold",
+    "vars": {
+      "name": "a short lower-case name of the service, like orders",
+      "module": "the Go module path, like example.com/orders"
+    },
+    "prove": [
+      "go build ./cmd/... ./internal/...",
+      "go vet ./cmd/... ./internal/...",
+      "go test -count=1 ./internal/..."
+    ]
+  },
+  "examples": [
+    {
+      "check": "architecture",
+      "rule": "domain-to-adapters",
+      "bad": "examples/domain-imports-adapters",
+      "good": "examples/good",
+      "expect": "the domain layer may not use the adapters layer. Allowed directions: app → domain, adapters → app, adapters → domain, cmd → adapters, cmd → app, cmd → domain."
+    },
+    {
+      "check": "architecture",
+      "rule": "app-to-adapters",
+      "bad": "examples/app-imports-adapters",
+      "good": "examples/good",
+      "expect": "the app layer may not use the adapters layer"
+    },
+    {
+      "check": "lint",
+      "rule": "gofmt",
+      "file": "internal/app/sum.go",
+      "bad": "package app\n\nfunc Sum(a, b int) int {\nreturn a+b\n}\n",
+      "good": "package app\n\n// Sum adds.\nfunc Sum(a, b int) int {\n\treturn a + b\n}\n"
+    },
+    {
+      "check": "lint",
+      "rule": "errcheck",
+      "file": "internal/adapters/files/clean.go",
+      "bad": "package files\n\nimport \"os\"\n\n// Clean removes the file.\nfunc Clean(name string) {\n\tos.Remove(name)\n}\n",
+      "good": "package files\n\nimport \"os\"\n\n// Clean removes the file.\nfunc Clean(name string) error {\n\treturn os.Remove(name)\n}\n"
+    },
+    {
+      "check": "lint",
+      "rule": "govet",
+      "file": "internal/app/label.go",
+      "bad": "package app\n\nimport \"fmt\"\n\n// Label names a count.\nfunc Label(name string) string {\n\treturn fmt.Sprintf(\"%d items\", name)\n}\n",
+      "good": "package app\n\nimport \"fmt\"\n\n// Label names a count.\nfunc Label(n int) string {\n\treturn fmt.Sprintf(\"%d items\", n)\n}\n"
+    },
+    {
+      "check": "lint",
+      "rule": "domain-no-io",
+      "file": "internal/domain/order.go",
+      "bad": "package domain\n\nimport \"os\"\n\n// Home is where orders are kept.\nfunc Home() string {\n\treturn os.Getenv(\"HOME\")\n}\n",
+      "good": "package domain\n\n// Order is one order.\ntype Order struct{ ID int }\n"
+    },
+    {
+      "check": "lint",
+      "rule": "no-panic",
+      "file": "internal/app/must.go",
+      "bad": "package app\n\n// Must stops the program.\nfunc Must(ok bool) {\n\tif !ok {\n\t\tpanic(\"not ok\")\n\t}\n}\n",
+      "good": "package app\n\nimport \"errors\"\n\n// Must says what is wrong.\nfunc Must(ok bool) error {\n\tif !ok {\n\t\treturn errors.New(\"not ok\")\n\t}\n\treturn nil\n}\n"
+    },
+    {
+      "check": "lint",
+      "rule": "no-fmt-print",
+      "file": "internal/app/say.go",
+      "bad": "package app\n\nimport \"fmt\"\n\n// Say prints.\nfunc Say(s string) {\n\tfmt.Println(s)\n}\n",
+      "good": "package app\n\nimport \"log/slog\"\n\n// Say logs.\nfunc Say(s string) {\n\tslog.Info(s)\n}\n"
+    },
+    {
+      "check": "command",
+      "rule": "no-go-get",
+      "bad": "go get github.com/gorilla/mux",
+      "good": "go build ./..."
+    }
+  ]
+}

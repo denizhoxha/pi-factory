@@ -1,0 +1,16 @@
+# Config of golangci-lint for the go-service bundle. Part of the pinned bundle: change the linters in a bundle of your own, not here.
+version: "2"
+run:
+  relative-path-mode: wd
+linters:
+  default: none
+  enable:
+    - govet
+    - staticcheck
+    - errcheck
+    - ineffassign
+    - unused
+    - gosec
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

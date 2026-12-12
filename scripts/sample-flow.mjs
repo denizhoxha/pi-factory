@@ -16,6 +16,9 @@
 //              Its window/ folder holds what the harness sent the window at six moments
 //   stops/     the moments a run stops for the person (docs/when-it-stops.html): eight runs of one small project, each
 //              ending where the window asks. Its window/ folder holds what the harness sent the window then
+//   go/        a Go service with the go-service bundle (#136) in an empty folder: the scaffold is written and proven, then
+//              the worker lets the domain import an adapter and the layer check turns M1 red. Needs go and the bundle's
+//              tools (npm run bundle-tools). Its window/ folder holds what the harness sent the window then
 // Usage: node --experimental-strip-types scripts/sample-flow.mjs [name…]   (then scripts/flow-shots.mjs)
 //   With names, only those samples are made again: node scripts/sample-flow.mjs signoff pinned
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -525,5 +528,40 @@ if (want('stops')) {
       for (let i = 0; i < 1200 && !seen((e) => /^autopilot-(done|gave-up|off)$/.test(e.event)); i++) await new Promise((r) => setTimeout(r, 50));
     } });
   writeWindows();
+}
+
+// A shipped bundle for another language in an empty folder: the scaffold, then a worker that breaks the layer table.
+// The tools are the real ones the bundle pins; only the worker is scripted.
+const bundleRun = async (name, { as, ref, scaffold, gate, files, write: written, step }) => {
+  const { symlinkSync, existsSync } = await import('node:fs');
+  const { BASE, BUILTIN, installBundles, bundleFaults } = await import(`${F}/src/project/bundles.ts`);
+  const tools = join(F, '.cache/bundle-tools/tools'); if (!existsSync(tools)) throw new Error('run `npm run bundle-tools` first: the sample runs the bundle\'s real tools');
+  rmSync(join(OUT, name), { recursive: true, force: true });
+  const plan = { name: as.split('/').pop(), contract: 'factory/CONTRACT.md', approved: ['factory/CONTRACT.md', 'factory/plan.json', 'factory/acceptance/**', 'tools/**'], locked: ['factory/**', 'tools/**'],
+    maxAttempts: 1, parallel: 2, budget: { minutes: 10, tokens: 100000, turns: 50, maxOverruns: 2 }, cap: { runTokens: 100000 }, ...starter(), pipeline: [], bundles: [ref], scaffold,
+    milestones: [{ id: 'M1', goal: step.goal, gate, steps: [{ id: step.id, goal: step.goal, files: Object.keys(written) }] }] };
+  const dir = project({ 'factory/plan.json': JSON.stringify(plan, null, 2) + '\n', 'factory/CONTRACT.md': CONTRACT, ...files });
+  mkdirSync(join(dir, 'tools'), { recursive: true }); cpSync(join(BUILTIN, BASE, 'lint.mjs'), join(dir, 'tools/lint.mjs')); symlinkSync(tools, join(dir, '.tools'), 'dir');
+  const faults = [...installBundles(dir, plan), ...bundleFaults(dir, plan)]; if (faults.length) throw new Error(faults.join('; '));
+  writeFileSync(join(dir, RESOLVED), JSON.stringify(startFlow(dir, 'new').flow, null, 1) + '\n');
+  useFakeWorker([{ match: `^Step M1/${step.id}:`, write: written, text: `DONE: wrote ${Object.keys(written).join(', ')}`, tokens: 1500, sleepMs: 300 }], dir);
+  const f = await loadHarness(); const win = await openWindow(f, dir); win.ctx.model = { provider: 'example', id: 'planner-large' };
+  await win.msg({ type: 'approve' }); await win.msg({ type: 'run' });
+  const msgs = [{ state: win.state() }];
+  for (const stage of ['build', 'gate']) { await win.msg({ type: 'evidence', milestone: 'M1', stage }); msgs.push({ evidence: win.pushed().at(-1).evidence }); }
+  keepWindow(name, 'layers', msgs, dir, as);
+  console.log(`${name}:`, f.notes.at(-1)?.text.split('\n')[0]);
+  win.close();
+  keep(dir, name, ['factory/plan.json', 'factory/progress.jsonl', 'factory/agents.jsonl', 'factory/evidence', 'factory/scaffold.json', 'go.mod', 'internal', 'cmd', 'src', 'pom.xml']);
+  scrubFiles(join(OUT, name), dir, as);
+  writeWindows();
+};
+if (want('go')) {
+  const MOD = 'example.com/orders';
+  await bundleRun('go', { as: '~/code/orders', ref: 'go-service@1.0.0', scaffold: { name: 'orders', module: MOD }, gate: 'go test -count=1 ./factory/acceptance/m1/',
+    step: { id: 'today', goal: 'The domain knows today\'s date' },
+    files: { 'factory/acceptance/m1/today_test.go': `package m1_test\n\nimport (\n\t"testing"\n\n\t"${MOD}/internal/domain"\n)\n\nfunc TestToday(t *testing.T) {\n\tif domain.Today().IsZero() {\n\t\tt.Fatal("FAIL internal/domain/today.go: no date")\n\t}\n}\n` },
+    write: { 'internal/adapters/clock/clock.go': '// Package clock tells the time.\npackage clock\n\nimport "time"\n\n// Now is the time now.\nfunc Now() time.Time { return time.Now() }\n',
+      'internal/domain/today.go': `package domain\n\nimport (\n\t"time"\n\n\t"${MOD}/internal/adapters/clock"\n)\n\n// Today is the date now: the domain reaching into an adapter.\nfunc Today() time.Time { return clock.Now() }\n` } });
 }
 process.exit(0);
