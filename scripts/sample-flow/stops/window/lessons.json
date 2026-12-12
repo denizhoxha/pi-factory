@@ -68,7 +68,7 @@
      "gate": "node factory/acceptance/m1-count.test.mjs",
      "status": "green",
      "attempts": 0,
-     "minutes": 0.021316666666666664,
+     "minutes": 0.021,
      "tokensOut": 2910,
      "turns": 0,
      "blocked": 5,
@@ -83,7 +83,7 @@
      "gate": "node factory/acceptance/m2-top.test.mjs",
      "status": "green",
      "attempts": 0,
-     "minutes": 0.010633333333333333,
+     "minutes": 0.0105,
      "tokensOut": 1805,
      "turns": 0,
      "blocked": 1,
@@ -100,28 +100,28 @@
    ],
    "events": [
     {
-     "at": "2026-12-12T19:06:10.559Z",
+     "at": "2026-12-12T21:48:36.731Z",
      "event": "approved",
      "by": "human",
      "text": ""
     },
     {
-     "at": "2026-12-12T19:06:10.590Z",
+     "at": "2026-12-12T21:48:36.757Z",
      "event": "code-search",
      "text": "no code search: Semble is not installed: neither semble nor uvx is on the PATH (uv tool install 'semble[mcp]==0.9.0')"
     },
     {
-     "at": "2026-12-12T19:06:10.591Z",
+     "at": "2026-12-12T21:48:36.758Z",
      "event": "run",
      "text": ""
     },
     {
-     "at": "2026-12-12T19:06:10.745Z",
+     "at": "2026-12-12T21:48:36.884Z",
      "event": "git",
      "text": ""
     },
     {
-     "at": "2026-12-12T19:06:10.787Z",
+     "at": "2026-12-12T21:48:36.916Z",
      "event": "gate",
      "milestone": "M1",
      "pass": false,
@@ -129,38 +129,38 @@
      "text": ""
     },
     {
-     "at": "2026-12-12T19:06:10.806Z",
+     "at": "2026-12-12T21:48:36.932Z",
      "event": "fanout",
      "milestone": "M1",
      "text": ""
     },
     {
-     "at": "2026-12-12T19:06:10.866Z",
+     "at": "2026-12-12T21:48:36.979Z",
      "event": "regulated",
      "text": "not-allowed: python3 -c \"print(len('one  two'.split()))\""
     },
     {
-     "at": "2026-12-12T19:06:10.867Z",
+     "at": "2026-12-12T21:48:36.979Z",
      "event": "regulated",
      "text": "not-allowed: python3 -c \"print('one  two'.split(' '))\""
     },
     {
-     "at": "2026-12-12T19:06:10.867Z",
+     "at": "2026-12-12T21:48:36.979Z",
      "event": "regulated",
      "text": "disk-scan: find / -name \"*.test.mjs\""
     },
     {
-     "at": "2026-12-12T19:06:10.873Z",
+     "at": "2026-12-12T21:48:36.980Z",
      "event": "regulated",
      "text": "not-allowed: python3 -c \"print(len('a\\nb'.splitlines()))\""
     },
     {
-     "at": "2026-12-12T19:06:10.873Z",
+     "at": "2026-12-12T21:48:36.980Z",
      "event": "regulated",
      "text": "disk-scan: find / -name \"*.test.mjs\""
     },
     {
-     "at": "2026-12-12T19:06:11.715Z",
+     "at": "2026-12-12T21:48:37.789Z",
      "event": "worker",
      "milestone": "M1",
      "step": "words",
@@ -168,7 +168,7 @@
      "text": "DONE: wrote src/words.mjs"
     },
     {
-     "at": "2026-12-12T19:06:11.937Z",
+     "at": "2026-12-12T21:48:38.080Z",
      "event": "worker",
      "milestone": "M1",
      "step": "lines",
@@ -176,7 +176,7 @@
      "text": "DONE: wrote src/lines.mjs"
     },
     {
-     "at": "2026-12-12T19:06:11.974Z",
+     "at": "2026-12-12T21:48:38.114Z",
      "event": "gate",
      "milestone": "M1",
      "pass": true,
@@ -184,7 +184,7 @@
      "text": ""
     },
     {
-     "at": "2026-12-12T19:06:12.875Z",
+     "at": "2026-12-12T21:48:38.989Z",
      "event": "stage",
      "milestone": "M1",
      "pass": true,
@@ -192,13 +192,13 @@
      "text": ""
     },
     {
-     "at": "2026-12-12T19:06:12.994Z",
+     "at": "2026-12-12T21:48:39.101Z",
      "event": "delivered",
      "milestone": "M1",
      "text": ""
     },
     {
-     "at": "2026-12-12T19:06:13.032Z",
+     "at": "2026-12-12T21:48:39.137Z",
      "event": "gate",
      "milestone": "M2",
      "pass": false,
@@ -206,18 +206,18 @@
      "text": ""
     },
     {
-     "at": "2026-12-12T19:06:13.049Z",
+     "at": "2026-12-12T21:48:39.151Z",
      "event": "fanout",
      "milestone": "M2",
      "text": ""
     },
     {
-     "at": "2026-12-12T19:06:13.106Z",
+     "at": "2026-12-12T21:48:39.190Z",
      "event": "regulated",
      "text": "not-allowed: python3 -c \"print(max(set(w), key=w.count))\""
     },
     {
-     "at": "2026-12-12T19:06:13.946Z",
+     "at": "2026-12-12T21:48:40.037Z",
      "event": "worker",
      "milestone": "M2",
      "step": "top",
@@ -225,7 +225,7 @@
      "text": "DONE: wrote src/top.mjs"
     },
     {
-     "at": "2026-12-12T19:06:13.979Z",
+     "at": "2026-12-12T21:48:40.068Z",
      "event": "gate",
      "milestone": "M2",
      "pass": true,
@@ -233,7 +233,7 @@
      "text": ""
     },
     {
-     "at": "2026-12-12T19:06:14.872Z",
+     "at": "2026-12-12T21:48:40.944Z",
      "event": "stage",
      "milestone": "M2",
      "pass": true,
@@ -241,33 +241,33 @@
      "text": ""
     },
     {
-     "at": "2026-12-12T19:06:14.993Z",
+     "at": "2026-12-12T21:48:41.052Z",
      "event": "delivered",
      "milestone": "M2",
      "text": ""
     },
     {
-     "at": "2026-12-12T19:06:14.997Z",
+     "at": "2026-12-12T21:48:41.056Z",
      "event": "done",
      "text": ""
     },
     {
-     "at": "2026-12-12T19:06:14.999Z",
+     "at": "2026-12-12T21:48:41.057Z",
      "event": "stop",
      "text": "all 2 gates are green. Human gates left:\n- the counts of a real text look right"
     },
     {
-     "at": "2026-12-12T19:06:15.002Z",
+     "at": "2026-12-12T21:48:41.060Z",
      "event": "lesson-proposed",
      "text": ""
     },
     {
-     "at": "2026-12-12T19:06:15.004Z",
+     "at": "2026-12-12T21:48:41.062Z",
      "event": "lesson-proposed",
      "text": ""
     }
    ],
-   "at": "2026-12-12T19:06:15.012Z",
+   "at": "2026-12-12T21:48:41.065Z",
    "hasPlan": true,
    "planning": null,
    "tcStamp": null,
@@ -322,7 +322,7 @@
        "gate": {
         "status": "pass",
         "note": "",
-        "at": "2026-12-12T19:06:11.974Z"
+        "at": "2026-12-12T21:48:38.114Z"
        },
        "build": {
         "status": "pass",
@@ -334,18 +334,18 @@
        },
        "commit": {
         "status": "pass",
-        "note": "72245af"
+        "note": "337f094"
        }
       },
       "inFlight": false,
       "waitsToMerge": false,
       "needs": [],
       "delivered": true,
-      "commit": "72245af",
+      "commit": "337f094",
       "tokensOut": 3910,
       "tokensIn": 420,
       "cost": 0.04,
-      "ms": 2160,
+      "ms": 2120,
       "budget": 30000,
       "gateOut": "PASS src/words.mjs: R1 two words\nPASS src/words.mjs: R1 two spaces count once\nPASS src/words.mjs: R1 an empty text has no word\nPASS src/lines.mjs: R2 two lines\nPASS src/lines.mjs: R2 an empty text has no line",
       "earlier": null
@@ -363,7 +363,7 @@
        "gate": {
         "status": "pass",
         "note": "",
-        "at": "2026-12-12T19:06:13.979Z"
+        "at": "2026-12-12T21:48:40.068Z"
        },
        "build": {
         "status": "pass",
@@ -375,18 +375,18 @@
        },
        "commit": {
         "status": "pass",
-        "note": "3470c62"
+        "note": "63eece4"
        }
       },
       "inFlight": false,
       "waitsToMerge": false,
       "needs": [],
       "delivered": true,
-      "commit": "3470c62",
+      "commit": "63eece4",
       "tokensOut": 2805,
       "tokensIn": 310,
       "cost": 0.03,
-      "ms": 1515,
+      "ms": 1488,
       "budget": 30000,
       "gateOut": "PASS src/top.mjs: R3 the most frequent word\nPASS src/top.mjs: R3 upper and lower case are one word\nPASS src/top.mjs: R3 an empty text has no word",
       "earlier": null
@@ -411,7 +411,7 @@
     "light": false,
     "sessions": [
      {
-      "id": "4e676a58-75b2-4904-9cb7-8baacb9e0697",
+      "id": "0cf519b7-a078-43f8-a0af-b27bdce69b33",
       "run": 1,
       "label": "M1/words",
       "role": "worker",
@@ -420,7 +420,7 @@
       "step": "words",
       "rework": 0,
       "model": "example/coder-small",
-      "started": 1797102370837,
+      "started": 1797112116955,
       "parent": "main-session",
       "allowed": {
        "skills": [],
@@ -438,16 +438,16 @@
        "src/words.mjs"
       ],
       "lines": [
-       "19:06:10  write src/words.mjs",
-       "19:06:10  says: DONE: wrote src/words.mjs"
+       "21:48:36  write src/words.mjs",
+       "21:48:36  says: DONE: wrote src/words.mjs"
       ],
       "now": "finished",
       "cwd": ".worktrees/m1-words",
-      "ended": 1797102371474,
-      "logFile": "factory/.sessions/2026-01-01_4e676a58-75b2-4904-9cb7-8baacb9e0697.jsonl",
+      "ended": 1797112117585,
+      "logFile": "factory/.sessions/2026-01-01_0cf519b7-a078-43f8-a0af-b27bdce69b33.jsonl",
       "summary": "DONE: wrote src/words.mjs",
       "verdict": "done",
-      "commit": "5f7769e",
+      "commit": "948957a",
       "offPlan": [],
       "changed": [
        "src/words.mjs"
@@ -456,7 +456,7 @@
       "knewSent": true
      },
      {
-      "id": "edc5cbd9-9c8b-4110-9747-657ded7895af",
+      "id": "5fb78d60-378a-44ad-b0a3-f6c76098ce64",
       "run": 1,
       "label": "M1/lines",
       "role": "worker",
@@ -465,7 +465,7 @@
       "step": "lines",
       "rework": 0,
       "model": "example/coder-small",
-      "started": 1797102370840,
+      "started": 1797112116958,
       "parent": "main-session",
       "allowed": {
        "skills": [],
@@ -483,16 +483,16 @@
        "src/lines.mjs"
       ],
       "lines": [
-       "19:06:10  write src/lines.mjs",
-       "19:06:10  says: DONE: wrote src/lines.mjs"
+       "21:48:36  write src/lines.mjs",
+       "21:48:36  says: DONE: wrote src/lines.mjs"
       ],
       "now": "finished",
       "cwd": ".worktrees/m1-lines",
-      "ended": 1797102371482,
-      "logFile": "factory/.sessions/2026-01-01_edc5cbd9-9c8b-4110-9747-657ded7895af.jsonl",
+      "ended": 1797112117588,
+      "logFile": "factory/.sessions/2026-01-01_5fb78d60-378a-44ad-b0a3-f6c76098ce64.jsonl",
       "summary": "DONE: wrote src/lines.mjs",
       "verdict": "done",
-      "commit": "424c352",
+      "commit": "3a87328",
       "offPlan": [],
       "changed": [
        "src/lines.mjs"
@@ -501,7 +501,7 @@
       "knewSent": true
      },
      {
-      "id": "f43da9b8-7730-440f-ae73-ca8d9259570f",
+      "id": "5d076e2d-c004-4a87-b212-d05269c28172",
       "run": 1,
       "label": "M1/review",
       "role": "reviewer",
@@ -509,7 +509,7 @@
       "stage": "review",
       "step": "round 1",
       "model": "example/reviewer-large",
-      "started": 1797102371993,
+      "started": 1797112118128,
       "parent": "main-session",
       "allowed": {
        "skills": [],
@@ -524,19 +524,19 @@
       "worktree": "",
       "branch": "factory/wordcount",
       "lines": [
-       "19:06:12  says: VERDICT: no findings"
+       "21:48:38  says: VERDICT: no findings"
       ],
       "now": "finished",
       "cwd": ".",
-      "ended": 1797102372433,
-      "logFile": "factory/.sessions/2026-01-01_f43da9b8-7730-440f-ae73-ca8d9259570f.jsonl",
+      "ended": 1797112118557,
+      "logFile": "factory/.sessions/2026-01-01_5d076e2d-c004-4a87-b212-d05269c28172.jsonl",
       "summary": "VERDICT: no findings",
       "verdict": "ok",
       "knew": "",
       "knewSent": true
      },
      {
-      "id": "31fbab5c-e19e-4720-adcf-20c806a5fa19",
+      "id": "e8f64176-ca4b-45f8-ba0a-171295591199",
       "run": 1,
       "label": "M1/review",
       "role": "reviewer",
@@ -544,7 +544,7 @@
       "stage": "review",
       "step": "round 2",
       "model": "example/reviewer-large",
-      "started": 1797102372434,
+      "started": 1797112118558,
       "parent": "main-session",
       "allowed": {
        "skills": [],
@@ -559,19 +559,19 @@
       "worktree": "",
       "branch": "factory/wordcount",
       "lines": [
-       "19:06:12  says: VERDICT: no findings"
+       "21:48:38  says: VERDICT: no findings"
       ],
       "now": "finished",
       "cwd": ".",
-      "ended": 1797102372875,
-      "logFile": "factory/.sessions/2026-01-01_31fbab5c-e19e-4720-adcf-20c806a5fa19.jsonl",
+      "ended": 1797112118989,
+      "logFile": "factory/.sessions/2026-01-01_e8f64176-ca4b-45f8-ba0a-171295591199.jsonl",
       "summary": "VERDICT: no findings",
       "verdict": "ok",
       "knew": "Findings of earlier rounds of this review: (nothing)",
       "knewSent": true
      },
      {
-      "id": "ec97fd28-c13e-4267-8653-404ee7b17b93",
+      "id": "b29bf9d9-2314-4fff-850f-f2452982779d",
       "run": 1,
       "label": "M2/top",
       "role": "worker",
@@ -580,7 +580,7 @@
       "step": "top",
       "rework": 0,
       "model": "example/coder-small",
-      "started": 1797102373074,
+      "started": 1797112119168,
       "parent": "main-session",
       "allowed": {
        "skills": [],
@@ -598,16 +598,16 @@
        "src/top.mjs"
       ],
       "lines": [
-       "19:06:13  write src/top.mjs",
-       "19:06:13  says: DONE: wrote src/top.mjs"
+       "21:48:39  write src/top.mjs",
+       "21:48:39  says: DONE: wrote src/top.mjs"
       ],
       "now": "finished",
       "cwd": ".worktrees/m2-top",
-      "ended": 1797102373712,
-      "logFile": "factory/.sessions/2026-01-01_ec97fd28-c13e-4267-8653-404ee7b17b93.jsonl",
+      "ended": 1797112119797,
+      "logFile": "factory/.sessions/2026-01-01_b29bf9d9-2314-4fff-850f-f2452982779d.jsonl",
       "summary": "DONE: wrote src/top.mjs",
       "verdict": "done",
-      "commit": "b29563c",
+      "commit": "5c2fc9d",
       "offPlan": [],
       "changed": [
        "src/top.mjs"
@@ -616,7 +616,7 @@
       "knewSent": true
      },
      {
-      "id": "620bc83a-9248-4e1f-b30f-bcb794c6a7f7",
+      "id": "ce6850f3-546f-4534-97f0-ae8e2f84c9b3",
       "run": 1,
       "label": "M2/review",
       "role": "reviewer",
@@ -624,7 +624,7 @@
       "stage": "review",
       "step": "round 1",
       "model": "example/reviewer-large",
-      "started": 1797102373994,
+      "started": 1797112120084,
       "parent": "main-session",
       "allowed": {
        "skills": [],
@@ -639,19 +639,19 @@
       "worktree": "",
       "branch": "factory/wordcount",
       "lines": [
-       "19:06:14  says: VERDICT: no findings"
+       "21:48:40  says: VERDICT: no findings"
       ],
       "now": "finished",
       "cwd": ".",
-      "ended": 1797102374429,
-      "logFile": "factory/.sessions/2026-01-01_620bc83a-9248-4e1f-b30f-bcb794c6a7f7.jsonl",
+      "ended": 1797112120515,
+      "logFile": "factory/.sessions/2026-01-01_ce6850f3-546f-4534-97f0-ae8e2f84c9b3.jsonl",
       "summary": "VERDICT: no findings",
       "verdict": "ok",
       "knew": "",
       "knewSent": true
      },
      {
-      "id": "e2be9e44-cd87-4a2d-8357-793b0e1ac27c",
+      "id": "5ee31d98-9105-42be-9fed-8eb4a38c8130",
       "run": 1,
       "label": "M2/review",
       "role": "reviewer",
@@ -659,7 +659,7 @@
       "stage": "review",
       "step": "round 2",
       "model": "example/reviewer-large",
-      "started": 1797102374430,
+      "started": 1797112120516,
       "parent": "main-session",
       "allowed": {
        "skills": [],
@@ -674,12 +674,12 @@
       "worktree": "",
       "branch": "factory/wordcount",
       "lines": [
-       "19:06:14  says: VERDICT: no findings"
+       "21:48:40  says: VERDICT: no findings"
       ],
       "now": "finished",
       "cwd": ".",
-      "ended": 1797102374872,
-      "logFile": "factory/.sessions/2026-01-01_e2be9e44-cd87-4a2d-8357-793b0e1ac27c.jsonl",
+      "ended": 1797112120944,
+      "logFile": "factory/.sessions/2026-01-01_5ee31d98-9105-42be-9fed-8eb4a38c8130.jsonl",
       "summary": "VERDICT: no findings",
       "verdict": "ok",
       "knew": "Findings of earlier rounds of this review: (nothing)",
@@ -692,7 +692,7 @@
      "cap": 300000,
      "planCap": 300000,
      "capUsed": 6715,
-     "ms": 3675,
+     "ms": 3608,
      "sessions": 7,
      "earlier": null
     },
@@ -702,11 +702,11 @@
      "commits": [
       {
        "id": "M1",
-       "hash": "72245af"
+       "hash": "337f094"
       },
       {
        "id": "M2",
-       "hash": "3470c62"
+       "hash": "63eece4"
       }
      ]
     },
@@ -964,7 +964,7 @@
    ],
    "agents": [
     {
-     "id": "4e676a58-75b2-4904-9cb7-8baacb9e0697",
+     "id": "0cf519b7-a078-43f8-a0af-b27bdce69b33",
      "run": 1,
      "label": "M1/words",
      "role": "worker",
@@ -973,7 +973,7 @@
      "step": "words",
      "rework": 0,
      "model": "example/coder-small",
-     "started": 1797102370837,
+     "started": 1797112116955,
      "parent": "main-session",
      "allowed": {
       "skills": [],
@@ -991,8 +991,8 @@
       "src/words.mjs"
      ],
      "lines": [
-      "19:06:10  write src/words.mjs",
-      "19:06:10  says: DONE: wrote src/words.mjs"
+      "21:48:36  write src/words.mjs",
+      "21:48:36  says: DONE: wrote src/words.mjs"
      ],
      "now": "finished",
      "context": {
@@ -1006,12 +1006,12 @@
       "knowledge": ""
      },
      "cwd": ".worktrees/m1-words",
-     "ended": 1797102371474,
-     "logFile": "factory/.sessions/2026-01-01_4e676a58-75b2-4904-9cb7-8baacb9e0697.jsonl",
+     "ended": 1797112117585,
+     "logFile": "factory/.sessions/2026-01-01_0cf519b7-a078-43f8-a0af-b27bdce69b33.jsonl",
      "summary": "DONE: wrote src/words.mjs",
      "report": "DONE: wrote src/words.mjs",
      "verdict": "done",
-     "commit": "5f7769e",
+     "commit": "948957a",
      "offPlan": [],
      "changed": [
       "src/words.mjs"
@@ -1019,7 +1019,7 @@
      "seconds": 1
     },
     {
-     "id": "edc5cbd9-9c8b-4110-9747-657ded7895af",
+     "id": "5fb78d60-378a-44ad-b0a3-f6c76098ce64",
      "run": 1,
      "label": "M1/lines",
      "role": "worker",
@@ -1028,7 +1028,7 @@
      "step": "lines",
      "rework": 0,
      "model": "example/coder-small",
-     "started": 1797102370840,
+     "started": 1797112116958,
      "parent": "main-session",
      "allowed": {
       "skills": [],
@@ -1046,8 +1046,8 @@
       "src/lines.mjs"
      ],
      "lines": [
-      "19:06:10  write src/lines.mjs",
-      "19:06:10  says: DONE: wrote src/lines.mjs"
+      "21:48:36  write src/lines.mjs",
+      "21:48:36  says: DONE: wrote src/lines.mjs"
      ],
      "now": "finished",
      "context": {
@@ -1061,12 +1061,12 @@
       "knowledge": ""
      },
      "cwd": ".worktrees/m1-lines",
-     "ended": 1797102371482,
-     "logFile": "factory/.sessions/2026-01-01_edc5cbd9-9c8b-4110-9747-657ded7895af.jsonl",
+     "ended": 1797112117588,
+     "logFile": "factory/.sessions/2026-01-01_5fb78d60-378a-44ad-b0a3-f6c76098ce64.jsonl",
      "summary": "DONE: wrote src/lines.mjs",
      "report": "DONE: wrote src/lines.mjs",
      "verdict": "done",
-     "commit": "424c352",
+     "commit": "3a87328",
      "offPlan": [],
      "changed": [
       "src/lines.mjs"
@@ -1074,7 +1074,7 @@
      "seconds": 1
     },
     {
-     "id": "f43da9b8-7730-440f-ae73-ca8d9259570f",
+     "id": "5d076e2d-c004-4a87-b212-d05269c28172",
      "run": 1,
      "label": "M1/review",
      "role": "reviewer",
@@ -1082,7 +1082,7 @@
      "stage": "review",
      "step": "round 1",
      "model": "example/reviewer-large",
-     "started": 1797102371993,
+     "started": 1797112118128,
      "parent": "main-session",
      "allowed": {
       "skills": [],
@@ -1097,7 +1097,7 @@
      "worktree": "",
      "branch": "factory/wordcount",
      "lines": [
-      "19:06:12  says: VERDICT: no findings"
+      "21:48:38  says: VERDICT: no findings"
      ],
      "now": "finished",
      "context": {
@@ -1116,15 +1116,15 @@
       "knowledge": ""
      },
      "cwd": ".",
-     "ended": 1797102372433,
-     "logFile": "factory/.sessions/2026-01-01_f43da9b8-7730-440f-ae73-ca8d9259570f.jsonl",
+     "ended": 1797112118557,
+     "logFile": "factory/.sessions/2026-01-01_5d076e2d-c004-4a87-b212-d05269c28172.jsonl",
      "summary": "VERDICT: no findings",
      "report": "VERDICT: no findings",
      "verdict": "ok",
      "seconds": 0
     },
     {
-     "id": "31fbab5c-e19e-4720-adcf-20c806a5fa19",
+     "id": "e8f64176-ca4b-45f8-ba0a-171295591199",
      "run": 1,
      "label": "M1/review",
      "role": "reviewer",
@@ -1132,7 +1132,7 @@
      "stage": "review",
      "step": "round 2",
      "model": "example/reviewer-large",
-     "started": 1797102372434,
+     "started": 1797112118558,
      "parent": "main-session",
      "allowed": {
       "skills": [],
@@ -1147,7 +1147,7 @@
      "worktree": "",
      "branch": "factory/wordcount",
      "lines": [
-      "19:06:12  says: VERDICT: no findings"
+      "21:48:38  says: VERDICT: no findings"
      ],
      "now": "finished",
      "context": {
@@ -1173,15 +1173,15 @@
       "knowledge": ""
      },
      "cwd": ".",
-     "ended": 1797102372875,
-     "logFile": "factory/.sessions/2026-01-01_31fbab5c-e19e-4720-adcf-20c806a5fa19.jsonl",
+     "ended": 1797112118989,
+     "logFile": "factory/.sessions/2026-01-01_e8f64176-ca4b-45f8-ba0a-171295591199.jsonl",
      "summary": "VERDICT: no findings",
      "report": "VERDICT: no findings",
      "verdict": "ok",
      "seconds": 0
     },
     {
-     "id": "ec97fd28-c13e-4267-8653-404ee7b17b93",
+     "id": "b29bf9d9-2314-4fff-850f-f2452982779d",
      "run": 1,
      "label": "M2/top",
      "role": "worker",
@@ -1190,7 +1190,7 @@
      "step": "top",
      "rework": 0,
      "model": "example/coder-small",
-     "started": 1797102373074,
+     "started": 1797112119168,
      "parent": "main-session",
      "allowed": {
       "skills": [],
@@ -1208,8 +1208,8 @@
       "src/top.mjs"
      ],
      "lines": [
-      "19:06:13  write src/top.mjs",
-      "19:06:13  says: DONE: wrote src/top.mjs"
+      "21:48:39  write src/top.mjs",
+      "21:48:39  says: DONE: wrote src/top.mjs"
      ],
      "now": "finished",
      "context": {
@@ -1223,12 +1223,12 @@
       "knowledge": ""
      },
      "cwd": ".worktrees/m2-top",
-     "ended": 1797102373712,
-     "logFile": "factory/.sessions/2026-01-01_ec97fd28-c13e-4267-8653-404ee7b17b93.jsonl",
+     "ended": 1797112119797,
+     "logFile": "factory/.sessions/2026-01-01_b29bf9d9-2314-4fff-850f-f2452982779d.jsonl",
      "summary": "DONE: wrote src/top.mjs",
      "report": "DONE: wrote src/top.mjs",
      "verdict": "done",
-     "commit": "b29563c",
+     "commit": "5c2fc9d",
      "offPlan": [],
      "changed": [
       "src/top.mjs"
@@ -1236,7 +1236,7 @@
      "seconds": 1
     },
     {
-     "id": "620bc83a-9248-4e1f-b30f-bcb794c6a7f7",
+     "id": "ce6850f3-546f-4534-97f0-ae8e2f84c9b3",
      "run": 1,
      "label": "M2/review",
      "role": "reviewer",
@@ -1244,7 +1244,7 @@
      "stage": "review",
      "step": "round 1",
      "model": "example/reviewer-large",
-     "started": 1797102373994,
+     "started": 1797112120084,
      "parent": "main-session",
      "allowed": {
       "skills": [],
@@ -1259,7 +1259,7 @@
      "worktree": "",
      "branch": "factory/wordcount",
      "lines": [
-      "19:06:14  says: VERDICT: no findings"
+      "21:48:40  says: VERDICT: no findings"
      ],
      "now": "finished",
      "context": {
@@ -1278,15 +1278,15 @@
       "knowledge": ""
      },
      "cwd": ".",
-     "ended": 1797102374429,
-     "logFile": "factory/.sessions/2026-01-01_620bc83a-9248-4e1f-b30f-bcb794c6a7f7.jsonl",
+     "ended": 1797112120515,
+     "logFile": "factory/.sessions/2026-01-01_ce6850f3-546f-4534-97f0-ae8e2f84c9b3.jsonl",
      "summary": "VERDICT: no findings",
      "report": "VERDICT: no findings",
      "verdict": "ok",
      "seconds": 0
     },
     {
-     "id": "e2be9e44-cd87-4a2d-8357-793b0e1ac27c",
+     "id": "5ee31d98-9105-42be-9fed-8eb4a38c8130",
      "run": 1,
      "label": "M2/review",
      "role": "reviewer",
@@ -1294,7 +1294,7 @@
      "stage": "review",
      "step": "round 2",
      "model": "example/reviewer-large",
-     "started": 1797102374430,
+     "started": 1797112120516,
      "parent": "main-session",
      "allowed": {
       "skills": [],
@@ -1309,7 +1309,7 @@
      "worktree": "",
      "branch": "factory/wordcount",
      "lines": [
-      "19:06:14  says: VERDICT: no findings"
+      "21:48:40  says: VERDICT: no findings"
      ],
      "now": "finished",
      "context": {
@@ -1335,8 +1335,8 @@
       "knowledge": ""
      },
      "cwd": ".",
-     "ended": 1797102374872,
-     "logFile": "factory/.sessions/2026-01-01_e2be9e44-cd87-4a2d-8357-793b0e1ac27c.jsonl",
+     "ended": 1797112120944,
+     "logFile": "factory/.sessions/2026-01-01_5ee31d98-9105-42be-9fed-8eb4a38c8130.jsonl",
      "summary": "VERDICT: no findings",
      "report": "VERDICT: no findings",
      "verdict": "ok",
@@ -1369,7 +1369,7 @@
    },
    "sessions": [
     {
-     "at": "2026-12-12T19:06:10.548Z",
+     "at": "2026-12-12T21:48:36.722Z",
      "id": "main-session",
      "file": "~/code/wordcount/.main-session.jsonl",
      "reason": "window",
@@ -1380,7 +1380,7 @@
    "question": null,
    "flow": {
     "lines": [
-     "RUN  cap: 300000 output tokens · per milestone: 15 min / 40 turns / 30000 tokens · 2 attempts · up to 2 workers at once",
+     "RUN  cap: 300000 output tokens · a run stops after 120 min · per milestone: 15 min / 40 turns / 30000 tokens · 2 attempts · up to 2 workers at once",
      "     every gate is run first: a green milestone is skipped with no model call",
      "     after a green gate every milestone passes these, then it is committed:",
      "       1. Review: agent, 3 looks at most; blocking: up to 2 fix cycles, then it stops for you",
@@ -1405,6 +1405,7 @@
     "data": {
      "run": {
       "cap": 300000,
+      "runMinutes": 120,
       "budget": {
        "minutes": 15,
        "tokens": 30000,
@@ -1550,6 +1551,8 @@
    "spent": {
     "runTokens": 6715,
     "cap": 300000,
+    "runMinutes": 120,
+    "runSince": 0,
     "msTokens": 0,
     "msCap": 30000
    },
@@ -1593,27 +1596,27 @@
        "sessions": 3,
        "events": [
         {
-         "at": "2026-12-12T19:06:10.866Z",
+         "at": "2026-12-12T21:48:36.979Z",
          "event": "regulated",
-         "session": "4e676a58",
+         "session": "0cf519b7",
          "summary": "python3 -c \"print(len('one  two'.split()))\""
         },
         {
-         "at": "2026-12-12T19:06:10.867Z",
+         "at": "2026-12-12T21:48:36.979Z",
          "event": "regulated",
-         "session": "4e676a58",
+         "session": "0cf519b7",
          "summary": "python3 -c \"print('one  two'.split(' '))\""
         },
         {
-         "at": "2026-12-12T19:06:10.873Z",
+         "at": "2026-12-12T21:48:36.980Z",
          "event": "regulated",
-         "session": "edc5cbd9",
+         "session": "5fb78d60",
          "summary": "python3 -c \"print(len('a\\nb'.splitlines()))\""
         },
         {
-         "at": "2026-12-12T19:06:13.106Z",
+         "at": "2026-12-12T21:48:39.190Z",
          "event": "regulated",
-         "session": "ec97fd28",
+         "session": "b29bf9d9",
          "summary": "python3 -c \"print(max(set(w), key=w.count))\""
         }
        ]
@@ -1640,15 +1643,15 @@
        "sessions": 2,
        "events": [
         {
-         "at": "2026-12-12T19:06:10.867Z",
+         "at": "2026-12-12T21:48:36.979Z",
          "event": "regulated",
-         "session": "4e676a58",
+         "session": "0cf519b7",
          "summary": "find / -name \"*.test.mjs\""
         },
         {
-         "at": "2026-12-12T19:06:10.873Z",
+         "at": "2026-12-12T21:48:36.980Z",
          "event": "regulated",
-         "session": "edc5cbd9",
+         "session": "5fb78d60",
          "summary": "find / -name \"*.test.mjs\""
         }
        ]
@@ -1657,6 +1660,7 @@
     ],
     "more": 0,
     "accepted": [],
+    "retired": [],
     "version": "",
     "refused": []
    },
@@ -1909,7 +1913,7 @@
  {
   "evidence": {
    "key": "M2/gate",
-   "text": "$ node factory/acceptance/m2-top.test.mjs\nPASS src/top.mjs: R3 the most frequent word\nPASS src/top.mjs: R3 upper and lower case are one word\nPASS src/top.mjs: R3 an empty text has no word\n\npassed · last checked 19:06:13 UTC"
+   "text": "$ node factory/acceptance/m2-top.test.mjs\nPASS src/top.mjs: R3 the most frequent word\nPASS src/top.mjs: R3 upper and lower case are one word\nPASS src/top.mjs: R3 an empty text has no word\n\npassed · last checked 21:48:40 UTC"
   }
  },
  {
@@ -1921,7 +1925,7 @@
  {
   "evidence": {
    "key": "M2/commit",
-   "text": "3470c62  M2: Name the most frequent word\n2026-12-12 19:06\n\n factory/evidence/M2/review.txt | 5 +++++\n 1 file changed, 5 insertions(+)"
+   "text": "63eece4  M2: Name the most frequent word\n2026-12-12 21:48\n\n factory/evidence/M2/review.txt | 5 +++++\n 1 file changed, 5 insertions(+)"
   }
  }
 ]

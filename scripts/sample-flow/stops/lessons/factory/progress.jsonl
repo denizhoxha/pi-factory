@@ -1,27 +1,27 @@
-{"at":"2026-12-12T19:06:10.559Z","event":"approved","by":"human","files":6,"documents":6,"pinned":{},"bundles":[],"knowledge":"","revision":1}
-{"at":"2026-12-12T19:06:10.590Z","event":"code-search","on":false,"why":"Semble is not installed: neither semble nor uvx is on the PATH (uv tool install 'semble[mcp]==0.9.0')","summary":"no code search: Semble is not installed: neither semble nor uvx is on the PATH (uv tool install 'semble[mcp]==0.9.0')"}
-{"at":"2026-12-12T19:06:10.591Z","event":"run"}
-{"at":"2026-12-12T19:06:10.745Z","event":"git","on":true,"branch":"factory/wordcount","base":"master","commit":"3084e9b"}
-{"at":"2026-12-12T19:06:10.787Z","event":"gate","milestone":"M1","pass":false,"ms":40,"by":"harness-scan","out":"FAIL src/words.mjs loads: Cannot find module './src/words.mjs' imported from ./factory/acceptance/m1-count.test.mjs\nFAIL src/lines.mjs loads: Cannot find module './src/lines.mjs' imported from ./factory/acceptance/m1-count.test.mjs"}
-{"at":"2026-12-12T19:06:10.806Z","event":"fanout","milestone":"M1","steps":2,"waves":[["words","lines"]],"derived":[]}
-{"at":"2026-12-12T19:06:10.866Z","event":"regulated","session":"4e676a58-75b2-4904-9cb7-8baacb9e0697","role":"worker","rule":"not-allowed","head":"python3","command":"python3 -c \"print(len('one  two'.split()))\""}
-{"at":"2026-12-12T19:06:10.867Z","event":"regulated","session":"4e676a58-75b2-4904-9cb7-8baacb9e0697","role":"worker","rule":"not-allowed","head":"python3","command":"python3 -c \"print('one  two'.split(' '))\""}
-{"at":"2026-12-12T19:06:10.867Z","event":"regulated","session":"4e676a58-75b2-4904-9cb7-8baacb9e0697","role":"worker","rule":"disk-scan","command":"find / -name \"*.test.mjs\""}
-{"at":"2026-12-12T19:06:10.873Z","event":"regulated","session":"edc5cbd9-9c8b-4110-9747-657ded7895af","role":"worker","rule":"not-allowed","head":"python3","command":"python3 -c \"print(len('a\\nb'.splitlines()))\""}
-{"at":"2026-12-12T19:06:10.873Z","event":"regulated","session":"edc5cbd9-9c8b-4110-9747-657ded7895af","role":"worker","rule":"disk-scan","command":"find / -name \"*.test.mjs\""}
-{"at":"2026-12-12T19:06:11.715Z","event":"worker","milestone":"M1","step":"words","verdict":"done","rework":false,"code":0,"turns":2,"tokensOut":1505,"ms":637,"session":"4e676a58-75b2-4904-9cb7-8baacb9e0697","summary":"DONE: wrote src/words.mjs"}
-{"at":"2026-12-12T19:06:11.937Z","event":"worker","milestone":"M1","step":"lines","verdict":"done","rework":false,"code":0,"turns":2,"tokensOut":1405,"ms":642,"session":"edc5cbd9-9c8b-4110-9747-657ded7895af","summary":"DONE: wrote src/lines.mjs"}
-{"at":"2026-12-12T19:06:11.974Z","event":"gate","milestone":"M1","pass":true,"ms":34,"by":"harness-scan","out":"PASS src/words.mjs: R1 two words\nPASS src/words.mjs: R1 two spaces count once\nPASS src/words.mjs: R1 an empty text has no word\nPASS src/lines.mjs: R2 two lines\nPASS src/lines.mjs: R2 an empty text has no line"}
-{"at":"2026-12-12T19:06:12.875Z","event":"stage","milestone":"M1","stage":"review","title":"Review","pass":true,"mustFix":0,"found":0,"notes":0,"attempt":1,"blocking":true}
-{"at":"2026-12-12T19:06:12.994Z","event":"delivered","milestone":"M1","commit":"72245af","branch":"factory/wordcount"}
-{"at":"2026-12-12T19:06:13.032Z","event":"gate","milestone":"M2","pass":false,"ms":34,"by":"harness-scan","out":"FAIL src/top.mjs loads: Cannot find module './src/top.mjs' imported from ./factory/acceptance/m2-top.test.mjs"}
-{"at":"2026-12-12T19:06:13.049Z","event":"fanout","milestone":"M2","steps":1,"waves":[["top"]],"derived":[]}
-{"at":"2026-12-12T19:06:13.106Z","event":"regulated","session":"ec97fd28-c13e-4267-8653-404ee7b17b93","role":"worker","rule":"not-allowed","head":"python3","command":"python3 -c \"print(max(set(w), key=w.count))\""}
-{"at":"2026-12-12T19:06:13.946Z","event":"worker","milestone":"M2","step":"top","verdict":"done","rework":false,"code":0,"turns":2,"tokensOut":1805,"ms":638,"session":"ec97fd28-c13e-4267-8653-404ee7b17b93","summary":"DONE: wrote src/top.mjs"}
-{"at":"2026-12-12T19:06:13.979Z","event":"gate","milestone":"M2","pass":true,"ms":30,"by":"harness-scan","out":"PASS src/top.mjs: R3 the most frequent word\nPASS src/top.mjs: R3 upper and lower case are one word\nPASS src/top.mjs: R3 an empty text has no word"}
-{"at":"2026-12-12T19:06:14.872Z","event":"stage","milestone":"M2","stage":"review","title":"Review","pass":true,"mustFix":0,"found":0,"notes":0,"attempt":1,"blocking":true}
-{"at":"2026-12-12T19:06:14.993Z","event":"delivered","milestone":"M2","commit":"3470c62","branch":"factory/wordcount"}
-{"at":"2026-12-12T19:06:14.997Z","event":"done","milestones":2}
-{"at":"2026-12-12T19:06:14.999Z","event":"stop","reason":"all 2 gates are green. Human gates left:\n- the counts of a real text look right","kind":"finished","turns":0,"tokensIn":0,"tokensOut":6715}
-{"at":"2026-12-12T19:06:15.002Z","event":"lesson-proposed","id":"tools-not-allowed-python3","kind":"tools","title":"Workers were refused `python3` 4 times in 3 sessions","sessions":3,"count":4}
-{"at":"2026-12-12T19:06:15.004Z","event":"lesson-proposed","id":"tools-disk-scan","kind":"tools","title":"Workers were refused a command by the rule \"disk-scan\" 2 times in 2 sessions","sessions":2,"count":2}
+{"at":"2026-12-12T21:48:36.731Z","event":"approved","by":"human","files":6,"documents":6,"pinned":{},"bundles":[],"knowledge":"","revision":1}
+{"at":"2026-12-12T21:48:36.757Z","event":"code-search","on":false,"why":"Semble is not installed: neither semble nor uvx is on the PATH (uv tool install 'semble[mcp]==0.9.0')","summary":"no code search: Semble is not installed: neither semble nor uvx is on the PATH (uv tool install 'semble[mcp]==0.9.0')"}
+{"at":"2026-12-12T21:48:36.758Z","event":"run"}
+{"at":"2026-12-12T21:48:36.884Z","event":"git","on":true,"branch":"factory/wordcount","base":"master","commit":"9fa7e54"}
+{"at":"2026-12-12T21:48:36.916Z","event":"gate","milestone":"M1","pass":false,"ms":28,"by":"harness-scan","out":"FAIL src/words.mjs loads: Cannot find module './src/words.mjs' imported from ./factory/acceptance/m1-count.test.mjs\nFAIL src/lines.mjs loads: Cannot find module './src/lines.mjs' imported from ./factory/acceptance/m1-count.test.mjs"}
+{"at":"2026-12-12T21:48:36.932Z","event":"fanout","milestone":"M1","steps":2,"waves":[["words","lines"]],"derived":[]}
+{"at":"2026-12-12T21:48:36.979Z","event":"regulated","session":"0cf519b7-a078-43f8-a0af-b27bdce69b33","role":"worker","rule":"not-allowed","head":"python3","command":"python3 -c \"print(len('one  two'.split()))\""}
+{"at":"2026-12-12T21:48:36.979Z","event":"regulated","session":"0cf519b7-a078-43f8-a0af-b27bdce69b33","role":"worker","rule":"not-allowed","head":"python3","command":"python3 -c \"print('one  two'.split(' '))\""}
+{"at":"2026-12-12T21:48:36.979Z","event":"regulated","session":"0cf519b7-a078-43f8-a0af-b27bdce69b33","role":"worker","rule":"disk-scan","command":"find / -name \"*.test.mjs\""}
+{"at":"2026-12-12T21:48:36.980Z","event":"regulated","session":"5fb78d60-378a-44ad-b0a3-f6c76098ce64","role":"worker","rule":"not-allowed","head":"python3","command":"python3 -c \"print(len('a\\nb'.splitlines()))\""}
+{"at":"2026-12-12T21:48:36.980Z","event":"regulated","session":"5fb78d60-378a-44ad-b0a3-f6c76098ce64","role":"worker","rule":"disk-scan","command":"find / -name \"*.test.mjs\""}
+{"at":"2026-12-12T21:48:37.789Z","event":"worker","milestone":"M1","step":"words","verdict":"done","rework":false,"code":0,"turns":2,"tokensOut":1505,"ms":630,"session":"0cf519b7-a078-43f8-a0af-b27bdce69b33","summary":"DONE: wrote src/words.mjs"}
+{"at":"2026-12-12T21:48:38.080Z","event":"worker","milestone":"M1","step":"lines","verdict":"done","rework":false,"code":0,"turns":2,"tokensOut":1405,"ms":630,"session":"5fb78d60-378a-44ad-b0a3-f6c76098ce64","summary":"DONE: wrote src/lines.mjs"}
+{"at":"2026-12-12T21:48:38.114Z","event":"gate","milestone":"M1","pass":true,"ms":30,"by":"harness-scan","out":"PASS src/words.mjs: R1 two words\nPASS src/words.mjs: R1 two spaces count once\nPASS src/words.mjs: R1 an empty text has no word\nPASS src/lines.mjs: R2 two lines\nPASS src/lines.mjs: R2 an empty text has no line"}
+{"at":"2026-12-12T21:48:38.989Z","event":"stage","milestone":"M1","stage":"review","title":"Review","pass":true,"mustFix":0,"found":0,"notes":0,"attempt":1,"blocking":true}
+{"at":"2026-12-12T21:48:39.101Z","event":"delivered","milestone":"M1","commit":"337f094","branch":"factory/wordcount"}
+{"at":"2026-12-12T21:48:39.137Z","event":"gate","milestone":"M2","pass":false,"ms":33,"by":"harness-scan","out":"FAIL src/top.mjs loads: Cannot find module './src/top.mjs' imported from ./factory/acceptance/m2-top.test.mjs"}
+{"at":"2026-12-12T21:48:39.151Z","event":"fanout","milestone":"M2","steps":1,"waves":[["top"]],"derived":[]}
+{"at":"2026-12-12T21:48:39.190Z","event":"regulated","session":"b29bf9d9-2314-4fff-850f-f2452982779d","role":"worker","rule":"not-allowed","head":"python3","command":"python3 -c \"print(max(set(w), key=w.count))\""}
+{"at":"2026-12-12T21:48:40.037Z","event":"worker","milestone":"M2","step":"top","verdict":"done","rework":false,"code":0,"turns":2,"tokensOut":1805,"ms":630,"session":"b29bf9d9-2314-4fff-850f-f2452982779d","summary":"DONE: wrote src/top.mjs"}
+{"at":"2026-12-12T21:48:40.068Z","event":"gate","milestone":"M2","pass":true,"ms":29,"by":"harness-scan","out":"PASS src/top.mjs: R3 the most frequent word\nPASS src/top.mjs: R3 upper and lower case are one word\nPASS src/top.mjs: R3 an empty text has no word"}
+{"at":"2026-12-12T21:48:40.944Z","event":"stage","milestone":"M2","stage":"review","title":"Review","pass":true,"mustFix":0,"found":0,"notes":0,"attempt":1,"blocking":true}
+{"at":"2026-12-12T21:48:41.052Z","event":"delivered","milestone":"M2","commit":"63eece4","branch":"factory/wordcount"}
+{"at":"2026-12-12T21:48:41.056Z","event":"done","milestones":2}
+{"at":"2026-12-12T21:48:41.057Z","event":"stop","reason":"all 2 gates are green. Human gates left:\n- the counts of a real text look right","kind":"finished","turns":0,"tokensIn":0,"tokensOut":6715}
+{"at":"2026-12-12T21:48:41.060Z","event":"lesson-proposed","id":"tools-not-allowed-python3","kind":"tools","title":"Workers were refused `python3` 4 times in 3 sessions","sessions":3,"count":4}
+{"at":"2026-12-12T21:48:41.062Z","event":"lesson-proposed","id":"tools-disk-scan","kind":"tools","title":"Workers were refused a command by the rule \"disk-scan\" 2 times in 2 sessions","sessions":2,"count":2}

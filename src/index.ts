@@ -42,7 +42,7 @@ import { adaptedPacks, publish, publishPlan, publishPreview, publishedText } fro
 import { addUserSource, flowOrigin, knownSources, readUserConfig, setUserDefault, sourcesText, userConfigFile, userHome, userOffers } from "./flow/userconfig.ts";
 import { SIGNOFFS, type Shown, type SignoffRecord, answerFaults, answerLine, cleanFields, diffStat, isSignoffFile, lastAnswer, osUser, parseAnswer, readSignoffs, recordSignoff, sha256, signoffsAt, splitWords, stands, writeJson } from "./flow/signoff.ts";
 import { addLesson, knowledgeItems, knowledgeVersion, knowledgeView } from "./context/knowledge.ts";
-import { lessonsVersion, lessonsView, move, propose, readLessons, recordEffects, sizingTable, writeLesson, lessonsFor, type Lesson } from "./context/experience.ts";
+import { adopt, lessonsVersion, lessonsView, move, propose, readLessons, recordEffects, retire, share, sizingTable, unshare, writeLesson, lessonsFor, type Lesson } from "./context/experience.ts";
 import { type Context, type RunRecord, type Where, contextFor, policyChanges, policyFaults, policyOf, renderContext, reviewerPast } from "./context/context.ts";
 import { IGNORE, runGit } from "./run/git.ts";
 import { makeStages } from "./run/stages.ts";
@@ -145,6 +145,7 @@ const TRY_ORIGIN = process.env.PI_FACTORY_TRY_ORIGIN || "";
 const tryCurl = tryCurlFor(TRY_ORIGIN);
 const SPAWNED = !!process.env.PI_FACTORY_LOG;                 // this process is an agent the harness started, not the human's own pi
 /** A spawned agent's own events name its session and role (#200), so the log can tell in how many sessions a refusal showed. */
+const STARTED = Date.now().toString(36);
 const WHO: { session?: string; role?: string } = SPAWNED && process.env.PI_FACTORY_SESSION ? { session: process.env.PI_FACTORY_SESSION, role: process.env.PI_FACTORY_ROLE || "" } : {};
 // What the harness gave this session on purpose (allowlist.ts): MCP servers by name, files by absolute path, and where the servers are defined.
 // `servers`: MCP servers the harness itself defines for this session, such as code search (codesearch.ts).
@@ -370,9 +371,12 @@ export default async function (rawPi: any) {
     return res;
   }
 
+  const mainSession = () => `main-${STARTED}-${planning?.active ? planning.stage : "run"}`;
   const log = (event: string, data: Record<string, unknown> = {}) => {
     mkdirSync(abs("factory"), { recursive: true });
-    appendFileSync(process.env.PI_FACTORY_LOG || abs(PROGRESS), JSON.stringify({ at: new Date().toISOString(), event, ...WHO, ...data }) + "\n");
+    // A refusal in the main session names it too (#200): one planning stage, or the run, of one start of pi counts as one session.
+    const who = !SPAWNED && (event === "regulated" || event === "off-list") ? { session: mainSession(), role: "main" } : WHO;
+    appendFileSync(process.env.PI_FACTORY_LOG || abs(PROGRESS), JSON.stringify({ at: new Date().toISOString(), event, ...who, ...data }) + "\n");
     pushState(); metricsChanged();
     if ((HOOK_EVENTS as readonly string[]).includes(event) && !SPAWNED) void observe(event, data);
   };
@@ -705,6 +709,7 @@ export default async function (rawPi: any) {
   function doApprove(by = "human"): number {
     // What is approved is what is on disk now, and it is what runs (#123): the plan is read again before it is hashed.
     loadPlanOnly();
+    adoptLessons();   // the approval names the lessons in force, so the ones that travel with the model come in before it
     const docs = flowDocs(); const files = approvedHashes(docs); archiveEvidence();
     writeFileSync(abs(APPROVALS), JSON.stringify({ by, at: new Date().toISOString(), files, ...(docs.length ? { docs } : {}), ...tcAccepted(), approaches: readApprovals().approaches || {}, ...(readApprovals().splits ? { splits: readApprovals().splits } : {}) }, null, 1) + "\n");
     if (planning?.active) { planning.active = false; planning.stage = "approve"; savePlanning(); }
@@ -743,6 +748,7 @@ export default async function (rawPi: any) {
     if (!running && !scanning) loadPlanOnly();
     const lock = checkApprovals();
     if (!lock.ok) return ctx.ui.notify(`factory: cannot run. approvals: ${lock.problems.join("; ")}`, "error");
+    adoptLessons();
     if (running || scanning) return ctx.ui.notify("factory: a run is already active (use /factory stop first)", "warning");
     // "The plan may be wrong" is the person's to decide (#127). The window disables Run there; a typed run is told the two choices.
     const doubt = healthOpen();
@@ -1057,7 +1063,7 @@ export default async function (rawPi: any) {
       planning.ran = { stage: st.id, state: "done", why }; log("flow-stage", { stage: st.id, kind: "agent", ok: !why, why: why || undefined });
       return refreshProblems();
     }
-    const known = st.id === "plan" ? plannerExperience() : "";   // #200: the planner sizes steps by what this model managed before
+    const known = [st.id === "plan" ? plannerExperience() : "", st.kind === "ask" && st.prompt ? mainLessons() : ""].filter(Boolean).join("\n\n");   // #200: the planner sizes steps by what this model managed before; the main session gets its own lessons
     if (st.kind === "ask" && st.prompt) say(flowBrief(stagePrompt(st.prompt, vars, root), projectFlow(root, planning.mode || "new"), st.id) + skillText(st) + (known ? `\n\n${known}` : ""), ctx);
     const hint = stageHint(st, planning.mode || "new"); if (hint) ctx.ui.notify(hint, "info");
   }
@@ -1462,6 +1468,8 @@ export default async function (rawPi: any) {
   const gateWatches = new Map<string, { id: string; pass: boolean; at: number }>();   // the last watched gate of each milestone in flight
   const fanned = new Set<string>();
   let modelArg = "";
+  /** The model of the main session as the last /factory command saw it: known before a run or planning set modelArg. */
+  let seenModel = "";
   /** The model the human's pi session runs on, as `provider/model` (#105): what pi says now, else what the last command saw. */
   const mainModel = (ctx: any): string => (ctx?.model?.provider && ctx?.model?.id ? `${ctx.model.provider}/${ctx.model.id}` : modelArg);
   // Per-project choice of model for each kind of agent (factory/settings.json). Only the human sets it, in the window.
@@ -1911,11 +1919,27 @@ export default async function (rawPi: any) {
   function learn() {
     try {
       if (SPAWNED || !plan) return;
-      const events = readEvents(root), recs = allRecs();
+      const events = readEvents(root), recs = allRecs(); const now = new Date().toISOString();
+      adoptLessons();
       const fresh = propose(root, events, { plan, root, piFactory: FACTORY_VERSION, revision: events.filter((e) => e.event === "approved").length, now: new Date().toISOString(), models: Object.fromEntries(recs.map((r) => [r.id, r.model || ""])) });
       for (const l of fresh) log("lesson-proposed", { id: l.id, kind: l.kind, title: l.title, sessions: l.evidence.sessions, count: l.evidence.count });
       recordEffects(root, recs, events);
+      for (const r of retire(root, userHome(), recs, events, { plan, root, now })) log("lesson-retired", { id: r.id, why: r.why, version: lessonsVersion(readLessons(root).lessons) });
     } catch (e: any) { log("lesson-failed", { why: String(e?.message || e).slice(0, 300) }); }
+  }
+  /** The models this project's sessions run on: the one pi was started with, and the ones the settings give a role. */
+  const modelsInUse = (): string[] => [...new Set([modelArg, seenModel, ...Object.values((settings().models || {}) as Record<string, string>)].filter((m) => typeof m === "string" && m))];
+  /** Lessons about the harness's own rules that a person accepted in another project, for a model in use here, come in once (#200). Never fails its caller. */
+  function adoptLessons() {
+    try { if (SPAWNED) return; for (const l of adopt(root, userHome(), modelsInUse())) log("lesson-adopted", { id: l.id, model: l.when.model, title: l.title, version: lessonsVersion(readLessons(root).lessons) }); }
+    catch (e: any) { log("lesson-failed", { why: String(e?.message || e).slice(0, 300) }); }
+  }
+  /** The accepted lessons for the main session, as a paragraph for its next prompt; what was given is logged, so that their effect can be counted. "" when there is none. */
+  function mainLessons(): string {
+    const mine = lessonsFor(readLessons(root).lessons, { role: "main", bundles: Array.isArray(plan?.bundles) ? plan!.bundles : [], model: modelArg }).given;
+    if (!mine.length) return "";
+    log("lessons-given", { session: mainSession(), role: "main", lessons: mine.map((l) => l.id) });
+    return `What this session ran into before in this project (lessons a person accepted). Follow them:\n${mine.map((l) => `- ${l.text}`).join("\n")}`;
   }
   /** A person's answer to a lesson: accept it (with other wording, if they give it), not now, or drop it. Returns why it is refused, or "". */
   function lessonAnswer(id: string, to: string, text?: string): string {
@@ -1926,7 +1950,9 @@ export default async function (rawPi: any) {
     const r = move(l, state, "person", new Date().toISOString(), text !== undefined && text.trim() ? { text } : {});
     if (!r.lesson) return r.fault!;
     writeLesson(root, r.lesson);
-    log(`lesson-${state}`, { id, ...(r.lesson.text !== l.text ? { reworded: true } : {}), version: lessonsVersion(readLessons(root).lessons) });
+    // A lesson about the harness's own rules travels with the model (#200): accepted, it is copied to the home folder; dropped, it stops travelling.
+    const travel = state === "accepted" ? share(userHome(), r.lesson) : state === "dropped" && l.state === "accepted" ? unshare(userHome(), l, "dropped", new Date().toISOString(), "dropped in a project") : false;
+    log(`lesson-${state}`, { id, ...(r.lesson.text !== l.text ? { reworded: true } : {}), ...(travel ? { home: state === "accepted" ? "shared" : "dropped" } : {}), version: lessonsVersion(readLessons(root).lessons) });
     return "";
   }
   /** What the planner is told when it sizes steps: what one worker session managed in this project so far, by code from the session records, and the lessons a person accepted for planning. */
@@ -2410,6 +2436,6 @@ export default async function (rawPi: any) {
   });
   pi.registerCommand("factory", {
     description: FACTORY_HELP,
-      handler: (args: string, ctx: any) => factoryCommand(args, ctx, commandHost()),
+      handler: (args: string, ctx: any) => { if (ctx?.model?.provider && ctx.model.id) seenModel = `${ctx.model.provider}/${ctx.model.id}`; return factoryCommand(args, ctx, commandHost()); },
   });
 }

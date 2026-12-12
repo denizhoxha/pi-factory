@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { JUDGE_AFTER, LESSON_DIR, LESSONS_CAP, MAX_SHOWN, type Facts, type Lesson, drafts, effects, lessonFaults, lessonsFor, lessonsVersion, lessonsView, matches, move, problemOf, propose, readLessons, recordEffects,
-  sizingTable, writeLesson } from "../../../src/context/experience.ts";
+  sizingTable, writeLesson, FIX_RULE, RETIRE_AFTER, adopt, homeLessons, retire, retireWhy, share, travels, unshare } from "../../../src/context/experience.ts";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "pf-lessons-"));
 const AT = "2026-12-12T10:00:00.000Z";
@@ -105,14 +105,14 @@ test("lessons are files: the valid ones are read, the others are named with thei
 });
 
 test("the problem an event shows is read by code from its fields", () => {
-  assert.deepEqual(problemOf(ev("s1")), { rule: "disk-scan", head: "", summary: "find / -name x" });
-  assert.deepEqual(problemOf({ event: "regulated", rule: "not-allowed", head: "python3", command: "python3 x.py" }), { rule: "not-allowed", head: "python3", summary: "python3 x.py" });
-  assert.deepEqual(problemOf({ event: "regulated", rule: "not-allowed" }), { rule: "not-allowed", head: "", summary: "" });
+  assert.deepEqual(problemOf(ev("s1")), { rule: "disk-scan", head: "", summary: "find / -name x", kind: "tools" });
+  assert.deepEqual(problemOf({ event: "regulated", rule: "not-allowed", head: "python3", command: "python3 x.py" }), { rule: "not-allowed", head: "python3", summary: "python3 x.py", kind: "tools" });
+  assert.deepEqual(problemOf({ event: "regulated", rule: "not-allowed" }), { rule: "not-allowed", head: "", summary: "", kind: "tools" });
   assert.equal(problemOf({ event: "regulated", rule: "fetch-hosts" }), null, "what a session may fetch is the stage's, not a habit");
   assert.equal(problemOf({ event: "regulated", tool: "x" }), null);
-  assert.deepEqual(problemOf({ event: "off-list", path: "b.js" }), { rule: "off-list", head: "", summary: "b.js" });
-  assert.deepEqual(problemOf({ event: "off-list" }), { rule: "off-list", head: "", summary: "" });
-  assert.deepEqual(problemOf({ event: "worker", verdict: "step too big", milestone: "M1", step: "ab", tokensOut: 50000, turns: 3 }), { rule: "step too big", head: "", summary: "M1/ab: 50000 output tokens, 3 turns, no file of the step written" });
+  assert.deepEqual(problemOf({ event: "off-list", path: "b.js" }), { rule: "off-list", head: "", summary: "b.js", kind: "tools" });
+  assert.deepEqual(problemOf({ event: "off-list" }), { rule: "off-list", head: "", summary: "", kind: "tools" });
+  assert.deepEqual(problemOf({ event: "worker", verdict: "step too big", milestone: "M1", step: "ab", tokensOut: 50000, turns: 3 }), { rule: "step too big", head: "", summary: "M1/ab: 50000 output tokens, 3 turns, no file of the step written", kind: "sizing" });
   assert.equal(problemOf({ event: "worker", verdict: "done" }), null); assert.equal(problemOf(null), null);
 });
 
@@ -225,4 +225,106 @@ test("the window gets the proposals that wait (a few at a time), the lessons in 
   assert.deepEqual(v.accepted.map((l) => [l.id, l.effect.givenTo]), [["on", 1]]);
   assert.equal(v.version, lessonsVersion([accepted({ id: "on" })])); assert.equal(v.refused[0].file, "factory/lessons/bad.json");
   assert.equal(lessonsView(tmp(), [], []).more, 0);
+});
+
+// ---------- #200, the rest: ways of working, fixes thrown away, lessons that travel with the model, retiring, the main session ----------
+const worker = (session: string, verdict: string, over: Record<string, unknown> = {}) => ({ at: AT, event: "worker", verdict, milestone: "M1", step: "a", summary: "I built\n  a CLI instead", session, ...over });
+const fix = (session: string, over: Record<string, unknown> = {}) => ({ at: AT, event: "fix", milestone: "M1", stage: "lint", cycle: 1, merged: false, session, why: "lint is\nstill red", ...over });
+
+test("a deviation, a BLOCKED and a fix that was thrown away are problems too, read from the event's fields", () => {
+  assert.deepEqual(problemOf(worker("s1", "deviation")), { rule: "deviation", head: "", summary: "M1/a: I built a CLI instead", kind: "process" });
+  assert.deepEqual(problemOf(worker("s1", "blocked", { summary: undefined })), { rule: "blocked", head: "", summary: "M1/a: ", kind: "process" });
+  assert.deepEqual(problemOf(fix("s1")), { rule: FIX_RULE, head: "lint", summary: "M1, cycle 1: lint is still red", kind: "code" });
+  assert.deepEqual(problemOf(fix("s1", { why: undefined })), { rule: FIX_RULE, head: "lint", summary: "M1, cycle 1: ", kind: "code" });
+  assert.equal(problemOf(fix("s1", { merged: true })), null); assert.equal(problemOf(fix("s1", { stage: "" })), null); assert.equal(problemOf(fix("s1", { stage: 3 })), null);
+  assert.equal(problemOf(fix("s1", { why: "the run was stopped" })), null, "a person's stop is not the fixer's problem");
+});
+
+test("ways of working and thrown-away fixes become lessons with fixed wording, for the role that can change them", () => {
+  const [dev] = drafts([worker("s1", "deviation"), worker("s2", "deviation")], FACTS);
+  assert.deepEqual([dev.id, dev.kind, dev.for, dev.scope], ["process-deviation", "process", ["worker"], "project"]); assert.deepEqual(lessonFaults(dev), []);
+  assert.equal(dev.title, "Workers built something other than their step 2 times in 2 sessions"); assert.match(dev.text, /^Build exactly what your step says\. If it cannot be built as written, end with BLOCKED/);
+  // BLOCKED happens in workers; the planner is the one who can change it.
+  const [bl] = drafts([worker("s1", "blocked"), worker("s2", "blocked"), worker("s2", "blocked")], FACTS);
+  assert.deepEqual([bl.id, bl.kind, bl.for], ["process-blocked", "process", ["planner"]]); assert.equal(bl.title, "Workers said BLOCKED 3 times in 2 sessions"); assert.deepEqual(lessonFaults(bl), []);
+  // A fix thrown away: per stage, for fixers; the session's role is read from the event.
+  const [fx, other] = drafts([fix("s1"), fix("s2"), fix("s3"), fix("s1", { stage: "arch" }), fix("s2", { stage: "arch" }), fix("s9", { stage: "types" })], FACTS);
+  assert.deepEqual([fx.id, fx.kind, fx.for, other.id], ["code-fix-not-merged-lint", "code", ["fixer"], "code-fix-not-merged-arch"]); assert.deepEqual(lessonFaults(fx), []);
+  assert.equal(fx.title, 'Fixers left the stage "lint" red after a fix 3 times in 3 sessions'); assert.match(fx.text, /^A fix for the stage "lint" is thrown away when the stage is still red after it\./);
+  assert.deepEqual(drafts([worker("s1", "deviation")], FACTS), []);
+});
+
+test("a lesson about the harness's own rules travels with the model: accepted, it goes to the home folder; what a project taught stays", () => {
+  const home = tmp();
+  assert.equal(travels(accepted()), true); assert.equal(travels(accepted({ kind: "sizing", evidence: { ...lesson().evidence, rule: "step too big" } })), true);
+  assert.equal(travels(accepted({ evidence: { ...lesson().evidence, rule: "no-network" } })), false, "a plan's rule is the project's");
+  assert.equal(travels(accepted({ evidence: { ...lesson().evidence, rule: "not-allowed", head: "python3" } })), false, "so is its command list");
+  assert.equal(travels(accepted({ kind: "process", evidence: { ...lesson().evidence, rule: "deviation" } })), false);
+  assert.equal(travels(accepted({ learnedOn: { piFactory: "0.2.0", model: "", revision: 1 } })), false, "no model known: nobody to travel with");
+  assert.equal(share(home, lesson()), false, "only an accepted lesson"); assert.equal(share(home, accepted({ evidence: { ...lesson().evidence, rule: "no-network" } })), false);
+  assert.equal(share(home, accepted({ learnedOn: { piFactory: "0.2.0", model: "x".repeat(300), revision: 1 } })), false, "a copy the schema refuses is not written");
+  assert.deepEqual(homeLessons(home, "qwen"), []); assert.deepEqual(homeLessons(home, ""), []);
+  assert.equal(share(home, accepted({ effect: { givenTo: 7, recurredIn: 1, lastSeen: AT } })), true);
+  const [h] = homeLessons(home, "qwen");
+  assert.deepEqual([h.id, h.scope, h.when.model, h.effect], ["tools-disk-scan", "model", "qwen", { givenTo: 0, recurredIn: 0, lastSeen: AT }]);
+  assert.ok(existsSync(join(home, "lessons/qwen/tools-disk-scan.json"))); assert.deepEqual(homeLessons(home, "other"), []);
+
+  // Another project that works with qwen starts with it, once; its own lesson of that id, in any state, wins.
+  const a = tmp(), b = tmp(), c = tmp();
+  assert.deepEqual(adopt(a, home, ["", "other"]), []);
+  const got = adopt(a, home, ["qwen", "qwen", "other"]);
+  assert.deepEqual(got.map((l) => [l.id, l.state, l.scope, l.when.model, l.effect.lastSeen]), [["tools-disk-scan", "accepted", "model", "qwen", null]]);
+  assert.deepEqual(readLessons(a).lessons.map((l) => l.id), ["tools-disk-scan"]); assert.deepEqual(adopt(a, home, ["qwen"]), [], "once");
+  assert.equal(matches(readLessons(a).lessons[0], { role: "worker", model: "qwen" }), true); assert.equal(matches(readLessons(a).lessons[0], { role: "worker", model: "other" }), false);
+  writeLesson(b, lesson({ state: "not-now", history: [{ state: "proposed", at: AT, by: "harness" }, { state: "not-now", at: AT, by: "person" }] }));
+  assert.deepEqual(adopt(b, home, ["qwen"]), []);
+  mkdirSync(join(c, LESSON_DIR), { recursive: true }); writeFileSync(join(c, LESSON_DIR, "tools-disk-scan.json"), "{");
+  assert.deepEqual(adopt(c, home, ["qwen"]), [], "a file the schema refuses is the project's to repair");
+
+  // Dropped by a person in any project, it stops travelling; the home copy keeps the record.
+  assert.equal(unshare(home, readLessons(a).lessons[0], "dropped", AT, "dropped in a project"), true);
+  assert.deepEqual(homeLessons(home, "qwen").map((l) => [l.state, l.history.at(-1)]), [["dropped", { state: "dropped", at: AT, by: "person", note: "dropped in a project" }]]);
+  assert.equal(unshare(home, readLessons(a).lessons[0], "dropped", AT, "x"), false, "nothing in force to end");
+  assert.deepEqual(adopt(tmp(), home, ["qwen"]), []);
+});
+
+test("the harness retires a lesson whose rule is gone, whose command is allowed now, or that did not help; one whose problem stopped stays", () => {
+  const f = { plan: FACTS.plan, root: "/p" };
+  assert.equal(retireWhy(lesson(), undefined, f), null, "only a lesson in force");
+  assert.equal(retireWhy(accepted(), { givenTo: 50, recurredIn: 0 }, f), null, "the problem stopped: that is the lesson working");
+  assert.equal(retireWhy(accepted(), { givenTo: RETIRE_AFTER - 1, recurredIn: RETIRE_AFTER - 1 }, f), null, "marked, not yet retired");
+  assert.deepEqual(retireWhy(accepted(), { givenTo: RETIRE_AFTER, recurredIn: 5 }, f), { why: "it was given to 10 sessions and the problem came back in 5 of them", weak: true });
+  const rule = (r: string, head = "") => accepted({ evidence: { ...lesson().evidence, rule: r, head } });
+  assert.equal(retireWhy(rule("no-network"), undefined, f), null);
+  assert.deepEqual(retireWhy(rule("no-network"), undefined, { plan: { rules: [] }, root: "/p" }), { why: 'the plan has no rule "no-network" any more', weak: false });
+  assert.deepEqual(retireWhy(rule("no-network"), undefined, { plan: null, root: "/p" }), { why: 'the plan has no rule "no-network" any more', weak: false });
+  assert.equal(retireWhy(rule("not-allowed", "python3"), undefined, f), null); assert.equal(retireWhy(rule("not-allowed"), undefined, f), null);
+  assert.deepEqual(retireWhy(rule("not-allowed", "ls"), undefined, f), { why: "`ls` is on the command list now, so nothing refuses it", weak: false });
+  assert.equal(retireWhy(accepted({ kind: "process", evidence: { ...lesson().evidence, rule: "deviation" } }), { givenTo: 2, recurredIn: 2 }, f), null);
+
+  const dir = tmp(), home = tmp();
+  writeLesson(dir, accepted()); share(home, accepted());
+  writeLesson(dir, { ...rule("gone-rule"), id: "tools-gone-rule" }); writeLesson(dir, lesson({ id: "waiting" }));
+  const given = Array.from({ length: RETIRE_AFTER }, (_, i) => ({ id: `s${i}`, context: { lessons: ["tools-disk-scan"] } }));
+  const out = retire(dir, home, given, given.slice(0, 6).map((r) => ev(r.id)), { plan: FACTS.plan, root: dir, now: AT });
+  assert.deepEqual(out, [{ id: "tools-disk-scan", why: "it was given to 10 sessions and the problem came back in 6 of them" }, { id: "tools-gone-rule", why: 'the plan has no rule "gone-rule" any more' }]);
+  const now = Object.fromEntries(readLessons(dir).lessons.map((l) => [l.id, l]));
+  assert.deepEqual([now["tools-disk-scan"].state, now["tools-gone-rule"].state, now.waiting.state], ["retired", "retired", "proposed"]);
+  assert.deepEqual(now["tools-disk-scan"].history.at(-1), { state: "retired", at: AT, by: "harness", note: "it was given to 10 sessions and the problem came back in 6 of them" });
+  assert.deepEqual(homeLessons(home, "qwen").map((l) => l.state), ["retired"], "a lesson that did not help stops travelling");
+  assert.deepEqual(retire(dir, home, given, [], { plan: FACTS.plan, root: dir, now: AT }), [], "once");
+  const bare = tmp(); writeLesson(bare, accepted({ state: "retired", history: [...accepted().history, { state: "retired", at: AT, by: "harness" }] }));
+  assert.deepEqual(lessonsView(bare, [], []).retired.map((r) => r.why), [""]);
+  // A model whose name has no letter or digit still gets a folder.
+  const odd = tmp(); assert.equal(share(odd, accepted({ learnedOn: { piFactory: "0.2.0", model: "///", revision: 1 } })), true); assert.ok(existsSync(join(odd, "lessons/model/tools-disk-scan.json")));
+  assert.deepEqual(lessonsView(dir, [], []).retired, [{ id: "tools-disk-scan", title: lesson().title, why: "it was given to 10 sessions and the problem came back in 6 of them" }, { id: "tools-gone-rule", title: lesson().title, why: 'the plan has no rule "gone-rule" any more' }]);
+});
+
+test("what the main session was given is read from the log, so its lessons are counted like any other", () => {
+  const l = accepted({ for: ["main"] });
+  const gave = (session: unknown, lessons: unknown) => ({ at: AT, event: "lessons-given", session, lessons });
+  const fx = effects([l], [], [gave("main-1-plan", ["tools-disk-scan"]), gave("main-1-tests", ["other"]), gave("", ["tools-disk-scan"]), gave("main-2-plan", "tools-disk-scan"), ev("main-1-plan", { role: "main" })]);
+  assert.deepEqual(fx["tools-disk-scan"], { givenTo: 1, recurredIn: 1, lastSeen: AT, weak: false });
+  const [d] = drafts([ev("main-1-plan", { role: "main" }), ev("main-1-tests", { role: "main" })], FACTS);
+  assert.deepEqual([d.for, d.title], [["main"], 'The main session were refused a command by the rule "disk-scan" 2 times in 2 sessions']);
 });
