@@ -1410,9 +1410,9 @@ function renderViewNow() {
   if (tab === 'prompts') {
     const P = cache.prompts; if (!P) { v.innerHTML = '<p class="note">Loading…</p>'; return; }
     const stageNow = S.planning && S.planning.active ? S.planning.stage : '';
-    const stageFile = stageNow === 'testcheck' ? (S.mode === 'change' ? 'testsanity.md' : 'reference.md') : ((S.stages || []).find((x) => x.id === stageNow) || {}).prompt;
+    const stageFile = stageNow === 'testcheck' ? (S.mode === 'change' ? 'reference-change.md' : 'reference.md') : ((S.stages || []).find((x) => x.id === stageNow) || {}).prompt;
     if (!cache.pfile) cache.pfile = stageFile || P.list[0].file;
-    const ROLE = { 'reference.md': 'reference', 'worker.md': 'worker', 'checker.md': 'checker', 'decider.md': 'decider' };
+    const ROLE = { 'reference.md': 'reference', 'reference-change.md': 'reference', 'worker.md': 'worker', 'checker.md': 'checker', 'decider.md': 'decider' };
     const cur = P.list.find((x) => x.file === cache.pfile) || P.list[0]; const draft = cache['pdraft:' + cur.file] ?? cur.text; const changed = draft !== cur.text;
     v.innerHTML = `<p class="note" style="margin:0 0 8px">Everything the factory says to a model: instructions for your main session, and the tasks of the agents it starts. These are not pi skills. Nothing else is sent, apart from gate output and your chat messages.</p>
       <div style="display:grid;grid-template-columns:250px minmax(0,1fr);gap:12px;flex:1;min-height:0">

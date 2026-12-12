@@ -337,9 +337,9 @@ export function makeAutopilot(h: AutopilotHost) {
   }
 
   async function testcheckStep(ctx: any, p: NonNullable<AutopilotHost["planning"]>): Promise<void> {
-    const change = p.mode === "change"; const tc = p.testcheck; const q = p.quick;
-    // A change has only the quick look (#120); a new product has the full check with a reference and planted bugs.
-    const result = change ? (q && q.state !== "running" ? q : null) : (tc && tc.ok !== undefined ? tc : null);
+    const tc = p.testcheck;
+    // A new product and a change have the same check (#134): a reference, the tests on it, and planted bugs.
+    const result = tc && tc.ok !== undefined ? tc : null;
     // Not run yet, or pi changed the tests since: run it (a new reference when autopilot asked for one).
     if (!result || count("tc-need")) {
       const runs = count("testcheck", 1);
@@ -351,13 +351,6 @@ export function makeAutopilot(h: AutopilotHost) {
     }
     const fixes = count("tc-fixed");
     const sendBack = (choice: string, text: string) => { count("tc-fixed", 1); count("tc-need", 1); did("test check", choice); h.say(text, ctx); };
-    if (change) {
-      const f: string[] = result.state === "done" ? result.findings || [] : [];
-      if (result.state !== "done") { count("tc-need", 1); return poke(ctx); }   // no clear answer: the next look runs it again
-      if (!f.length) { did("test check", "accept: the quick check found no test that cannot pass"); await h.nextStage(ctx); return skipped(ctx); }
-      if (fixes < 2) return sendBack("ask pi to fix the tests the quick check found", `The quick test check found tests that no correct product could pass:\n- ${f.join("\n- ")}\nFix those tests (or the contract, where it is wrong), then stop.`);
-      return end("gave-up", `the quick test check still finds tests that cannot pass: ${f.slice(0, 3).join("; ")}`);
-    }
     if (tc.ok) { did("test check", `accept: ${tc.rate}% of planted bugs caught`); await h.nextStage(ctx); return skipped(ctx); }
     // Nothing could be planted (a stack the mutants do not cover, #134): the check proves nothing either way, so it is skipped past.
     if (!tc.failing.length && !tc.mutants) { did("test check", "skip: no bug could be planted", { why: tc.noPlant }); await h.nextStage(ctx, true); return skipped(ctx); }

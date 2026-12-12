@@ -66,6 +66,8 @@ export const PROMPTS = [
     origin: "Own design, from a cube run where a test listed U' as both legal and illegal and the skipped check let it reach the build." },
   { file: "reference.md", kind: "agent", title: "Reference builder", agent: "fresh worker process in a temp folder", when: "Planning stage 4 (Test the tests)",
     origin: "Own design, from this project's lesson that tests must be tested. The mutation step after it is code, not a prompt." },
+  { file: "reference-change.md", kind: "agent", title: "Reference change", agent: "fresh worker process in a copy of the project", when: "Planning stage Test the tests, in a change",
+    origin: "Own design (#134): a change gets the same test of its tests as a new product. Bugs are planted by code in the lines this change wrote." },
   { file: "5-plan.md", kind: "instruction", title: "Plan", agent: "main pi session", when: "Planning stage 5",
     origin: "Written for pi-factory. Steps with file lists, order derived by code: lights-on /plan-execution. Vertical slices that fit one context: Matt Pocock's to-tickets." },
   { file: "approach.md", kind: "instruction", title: "Approach note", agent: "main pi session", when: "Build: before a milestone marked approach",
@@ -127,14 +129,14 @@ export const testList = (root: string) => testFiles(root).map((f) => `- ${f}`).j
 export function stageHint(st: { id: string; title: string; kind: string; prompt?: string; run?: string }, mode = "new"): string {
   if (st.prompt || (st.kind === "command" && st.run)) return "";
   if (st.id === "testcheck") return mode === "change"
-    ? `factory: now in ${st.title}. Run /factory testcheck for a quick read-only look for tests that cannot pass, then /factory next.`
+    ? `factory: now in ${st.title}. Run /factory testcheck (a reference change and bugs planted in the lines it wrote), or /factory next skip for a quick read-only look only.`
     : `factory: now in ${st.title}. Run /factory testcheck (a reference build and mutants), or /factory next skip for a quick read-only look only.`;
   if (st.kind === "human") return `factory: now in ${st.title}. Read the contract, the tests and the plan, then run /factory approve.`;
   return `factory: now in ${st.title}. Run /factory next when it is done.`;
 }
 /** A test check result as the notes read it: the fast round, the slow pass (#120) and an acceptance (#121). */
 export type TestcheckResult = { ok?: boolean; rate?: number; mutants?: number; killed?: number; failing?: string[]; survivors?: string[]; skipped?: string[]; interrupted?: boolean; state?: string;
-  required?: number; acceptFloor?: number; reach?: "coverage" | "all"; unreached?: Unreached[]; slow?: SlowPass; reference?: { kept: boolean; round: number }; accepted?: unknown;
+  required?: number; acceptFloor?: number; reach?: "coverage" | "all" | "changed"; unreached?: Unreached[]; slow?: SlowPass; reference?: { kept: boolean; round: number }; accepted?: unknown;
   /** Set when every test passed on the reference and no bug could be planted (#126): why, in one sentence. */ noPlant?: string };
 export type SlowPass = { tests: number; mutants: number; killed: number; survivors: string[]; note?: string };
 /** The slow pass in one line: "slow tests: caught 4 of 6 …", or why it did not run. */
@@ -156,7 +158,7 @@ export const NO_PLANT_CHOICES = ["ask pi to move the behaviour into a .js file t
   "build a new reference, which another worker may write with such a file", "skip this check, which is recorded and shown with the approval"] as const;
 /** The result of a test check, said to the human (#32): the window shows it, a terminal-only pi would not learn it otherwise. */
 export function testcheckNote(mode: string, quick: { findings?: string[]; state?: string } | null | undefined, full?: TestcheckResult): { text: string; level: "info" | "warning" } {
-  if (mode === "change" || !full) {
+  if (!full) {
     if (!quick || quick.state !== "done") return { text: "factory: the quick test check gave no clear answer. Run /factory testcheck again.", level: "warning" };
     if (quick.findings?.length) return { text: `factory: the quick test check found tests that cannot pass:\n- ${quick.findings.join("\n- ")}\nFix the tests, then run /factory testcheck again.`, level: "warning" };
     return { text: "factory: the quick test check found no test that cannot pass. Continue with /factory next.", level: "info" };
@@ -168,6 +170,7 @@ export function testcheckNote(mode: string, quick: { findings?: string[]; state?
   const left = notRead
     + (full.reference?.kept ? `\nSame reference as round ${full.reference.round}: the same bugs were planted, so the rate compares with that round.` : "")
     + (full.reach === "all" ? "\nNode's coverage saw no product file run by the fast tests, so bugs were planted in every file." : "")
+    + (full.reach === "changed" ? "\nBugs were planted only in the lines the reference change wrote." : "")
     + (full.slow ? `\nNot counted in the rate: ${slowLine(full.slow)}.` : "")
     + (full.unreached?.length ? `\nNot checked by planted bugs: reached only by slow tests or by no test:\n- ${unreachedLines(full.unreached).join("\n- ")}` : "");
   if (full.noPlant && !full.failing?.length) return { level: "warning", text: `factory: the test check could plant no bug, so it says nothing about the tests. Every fast test passes on the reference. ${full.noPlant} `
@@ -435,6 +438,15 @@ const MUTATORS: [string, RegExp, string][] = [
   ["+ → -", / \+ /, " - "], ["- → +", / - /, " + "], ["&& → ||", /&&/, "||"], ["|| → &&", /\|\|/, "&&"],
   ["true → false", /\btrue\b/, "false"], ["false → true", /\bfalse\b/, "true"], ["n → n+1", /\b(\d+)\b(?!\s*[:\]])/, "$INC"],
 ];
+/** Python's (#134): its own spelling of the same small bugs. `n → n+1` leaves out slice bounds and dict keys, as for JS. */
+const PY_MUTATORS: [string, RegExp, string][] = [
+  ["== → !=", /(?<![=!<>])==(?!=)/, "!="], ["!= → ==", /!=/, "=="], ["< → >=", / < /, " >= "], ["> → <=", / > /, " <= "],
+  ["<= → >", / <= /, " > "], [">= → <", / >= /, " < "], ["+ → -", / \+ /, " - "], ["- → +", / - /, " + "],
+  ["and → or", /\band\b/, "or"], ["or → and", /\bor\b/, "and"], ["not → (removed)", /\bnot\s+(?!in\b)/, ""],
+  ["True → False", /\bTrue\b/, "False"], ["False → True", /\bFalse\b/, "True"], ["n → n+1", /\b(\d+)\b(?!\s*[:\]])/, "$INC"],
+];
+/** The languages bugs are planted in, by file name. A file of another language is not read. */
+export const mutationLanguage = (file: string): "js" | "py" | "" => (/\.(m?js|cjs)$/.test(file) ? "js" : /\.py$/.test(file) ? "py" : "");
 export type Mutant = { file: string; line: number; name: string; before: string; after: string };
 /** A line longer than this is not read for mutants (#112): it is minified code or data, and nobody can read a mutant in it. */
 export const MAX_MUTANT_LINE = 2000;
@@ -446,8 +458,43 @@ export const MAX_MUTANT_FILE = 1_000_000;
  * the engine try every way to read the backslashes after it (#112).
  */
 export const maskStrings = (code: string) => code.replace(/(["'`])(?:\\.|(?!\1)[^\\])*\1/g, (m) => " ".repeat(m.length));
+/**
+ * One line of Python read left to right: strings blanked at the same length, and the triple quote still open at its end
+ * ("" when none). `open` is the triple quote a line before it left open. A `#` outside a string ends the scan, so the
+ * comment stays as it is (pyCodeOf cuts it).
+ */
+export function scanPy(line: string, open = ""): { masked: string; open: string } {
+  const out = line.split(""); let i = 0;
+  const blank = (from: number, to: number) => { for (let k = from; k < to; k++) out[k] = " "; };
+  while (i < line.length) {
+    if (open) { const at = line.indexOf(open, i); if (at < 0) { blank(i, line.length); return { masked: out.join(""), open }; } blank(i, at + 3); i = at + 3; open = ""; continue; }
+    const c = line[i];
+    if (c === "#") break;
+    if (c === '"' || c === "'") {
+      if (line.startsWith(c.repeat(3), i)) { open = c.repeat(3); blank(i, i + 3); i += 3; continue; }
+      let k = i + 1; while (k < line.length && line[k] !== c) k += line[k] === "\\" ? 2 : 1;
+      blank(i, Math.min(k + 1, line.length)); i = k + 1; continue;
+    }
+    i++;
+  }
+  return { masked: out.join(""), open };
+}
+/** A line of Python with its strings blanked, at the same length. */
+export const maskPyStrings = (code: string) => scanPy(code).masked;
 /** The code of a line without its `//` comment; "" for a blank line, an import, a re-export or a comment line. */
 const codeOf = (text: string) => { const code = text.replace(/\/\/.*$/, ""); return !code.trim() || /^\s*(import|export\s+\{|\/\*|\*)/.test(code) ? "" : code; };
+/** The same for Python: "" for a blank line, a comment, an import or a decorator. The `#` comment is found outside strings. */
+const pyCodeOf = (text: string) => { const masked = maskPyStrings(text); const at = masked.search(/#/); const code = at < 0 ? text : text.slice(0, at); return !code.trim() || /^\s*(import\s|from\s+\S+\s+import\s|@)/.test(code) ? "" : code; };
+/**
+ * Which lines of a Python file belong to a string of several lines (a docstring): no bug is planted there. That is every
+ * line from the one that opens it to the one that closes it. A triple-quoted string that opens and closes on one line
+ * leaves its line readable: the string itself is masked like any other.
+ */
+export function pyStringLines(body: string): Set<number> {
+  const inside = new Set<number>(); let open = "";
+  body.split("\n").forEach((text, i) => { const was = open; open = scanPy(text, open).open; if (was || open) inside.add(i + 1); });
+  return inside;
+}
 /**
  * `reach` limits the bugs to the lines it names for each file (#120): the lines the fast tests run, or with `outside`
  * every other line. A file it does not name has no line inside.
@@ -457,14 +504,16 @@ export function listMutants(root: string, files: string[], max: number, seed = 1
   for (const file of files) {
     const body = read(root, file); const inside = reach ? new Set(reach.lines[file] || []) : null;
     if (body.length > MAX_MUTANT_FILE) { skipped.push(`${file}: larger than ${MAX_MUTANT_FILE / 1000} kB`); continue; }
+    const py = mutationLanguage(file) === "py"; const docs = py ? pyStringLines(body) : null;
     let long = 0;
     body.split("\n").forEach((text, i) => {
       if (text.length > MAX_MUTANT_LINE) { long++; return; }
       if (inside && inside.has(i + 1) === !!reach!.outside) return;
-      const code = codeOf(text); if (!code) return;
+      if (docs?.has(i + 1)) return;
+      const code = py ? pyCodeOf(text) : codeOf(text); if (!code) return;
       // Mask string literals and comments, so a mutant changes code, never the text of a message.
-      const masked = maskStrings(code).padEnd(text.length, " ");
-      for (const [name, re, to] of MUTATORS) {
+      const masked = (py ? maskPyStrings(code) : maskStrings(code)).padEnd(text.length, " ");
+      for (const [name, re, to] of py ? PY_MUTATORS : MUTATORS) {
         const m = re.exec(masked); if (!m) continue;
         const piece = to === "$INC" ? String(+m[0] + 1) : m[0].replace(re, to);
         const after = text.slice(0, m.index) + piece + text.slice(m.index + m[0].length);
@@ -476,6 +525,22 @@ export function listMutants(root: string, files: string[], max: number, seed = 1
   let a = seed; const rnd = () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   for (let i = all.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [all[i], all[j]] = [all[j], all[i]]; }
   return all.slice(0, max);
+}
+/** A test file by its name, in any of the languages a change may be written in: these are never planted in (#134). */
+export const isTestPath = (f: string) => /(^|\/)(tests?|testing|__tests__)\//.test(f) || /(^|\/)(test_[^/]*\.py|[^/]*_test\.py|conftest\.py)$/.test(f) || /\.(test|spec)\.[cm]?[jt]sx?$/.test(f);
+/**
+ * The lines a change wrote, per file, from `git diff -U0` (#134): the new side of every hunk. Left out: files the engine
+ * cannot plant in, the factory's own folders, test files and the files `skip` names (the tests, downloads).
+ */
+export function changedCodeLines(diff: string, skip: string[] = []): Record<string, number[]> {
+  const out: Record<string, number[]> = {}; let file = "";
+  for (const line of diff.split("\n")) {
+    const f = /^\+\+\+ (?:b\/(.*)|\/dev\/null)$/.exec(line);
+    if (f) { const p = f[1] || ""; file = p && mutationLanguage(p) && !/^(factory|tools|approach)\//.test(p) && !isTestPath(p) && !skip.includes(p) ? p : ""; continue; }
+    const h = /^@@ -\S+ \+(\d+)(?:,(\d+))? @@/.exec(line);
+    if (h && file) { const start = +h[1]; const n = h[2] === undefined ? 1 : +h[2]; for (let i = 0; i < n; i++) (out[file] ||= []).push(start + i); }
+  }
+  return out;
 }
 // ---------- which lines the fast tests run (#120) ----------
 export type V8Function = { ranges: { startOffset: number; endOffset: number; count: number }[] };

@@ -284,13 +284,13 @@ Other languages.
 const ACCEPT = 'import assert from "node:assert/strict";\nconst { shout } = await import("../src/shout.mjs");\n// [R1] [R2] [R3]\nassert.equal(shout("hi"), "HI"); assert.equal(shout(""), ""); assert.equal(shout("a b"), "A B"); console.log("ok shouts");\n';
 const KEEP = 'import assert from "node:assert/strict";\nimport { greet } from "../src/greet.mjs";\n// [K1] greet stays\nassert.equal(greet("Ada"), "Hello, Ada!"); console.log("ok greet stays");\n';
 
-test("a change on autopilot: Discovery, an interview that never asks, a question in plain words, the quick test check sent back once, and a delivered change", { timeout: 200_000 }, async () => {
+test("a change on autopilot: Discovery, an interview that never asks, a question in plain words, the test check of a change under its rate and accepted, and a delivered change", { timeout: 200_000 }, async () => {
   const dir = project(NODE_PROJECT); git(dir, "init", "-q", "-b", "main"); git(dir, "add", "-A"); git(dir, "commit", "-q", "-m", "start");
   useFakeWorker([
     { match: `${DECIDE}[\\s\\S]*pi stopped and wrote this`, text: "ANSWER: no, three requirements are enough" },
     { match: DECIDE, text: "ACCEPT" },
-    { match: "^- test/shout\\.test\\.mjs$", times: 1, text: "CANNOT-PASS: test/shout.test.mjs:4 - expects \"A B\" and \"A  B\" for the same input" },
-    { match: "^- test/shout\\.test\\.mjs$", text: "NONE" },
+    // #134: the reference change has three bugs to plant; the tests catch two (the limit of 1000 is tested by nobody).
+    { match: "^You are making a reference change", write: { "src/shout.mjs": 'const limit = 1000;\nexport function shout(s) {\n  if (s === "") return "";\n  if (s.length > limit) return s;\n  return s.toUpperCase();\n}\n' }, text: "DONE" },
     { match: "^Step M1/shout:", write: { "src/shout.mjs": "export const shout = (s) => s.toUpperCase();\n" }, text: "DONE" },
   ], join(dir, "..", "scratch"));
   const f = await loadHarness(); const c = f.ctx(dir, { hasUI: true });
@@ -306,7 +306,7 @@ test("a change on autopilot: Discovery, an interview that never asks, a question
     [/That is enough questions/, { write: { "factory/draft/DECISIONS.md": CHANGE_DECISIONS } }],
     [/^# Planning stage 3 of 6/, { write: { "factory/CONTRACT.md": CHANGE_CONTRACT }, text: "The contract is written. Should I add a requirement for unicode?" }],
     [/^# Planning stage 4 of 6/, { write: { "test/shout.test.mjs": ACCEPT, "test/keep.test.mjs": KEEP, "factory/tests.json": JSON.stringify({ run: "node {file}", acceptance: ["test/shout.test.mjs"], characterisation: ["test/keep.test.mjs"] }) } }],
-    [/quick test check found tests that no correct product could pass/, { write: { "test/shout.test.mjs": ACCEPT.replace("// [R1]", "// checked again: [R1]") }, text: "Checked the test." }],
+    [/No test noticed these/, { text: "The limit is not in the contract, so I wrote no test for it." }],
     [/^# Planning stage 6 of 6/, () => {
       const pj = JSON.parse(readFileSync(join(dir, "factory/plan.json"), "utf8"));
       Object.assign(pj, { name: "shout", tryout: { kind: "none" }, pipeline: [], checker: false, baseline: { run: "node test/greet.test.mjs && node test/keep.test.mjs", full: "npm test" },
@@ -318,8 +318,9 @@ test("a change on autopilot: Discovery, an interview that never asks, a question
   assert.deepEqual(ended(dir).map((e) => e.event), ["autopilot-done"], JSON.stringify([ended(dir), choices, ap(dir).filter((e) => e.problems)]));
   assert.ok(choices.includes("interview:use the recommendations and write the decisions"), choices.join(", "));
   assert.ok(out.seen.includes("no, three requirements are enough"), "the question in plain words was answered");
-  assert.ok(choices.includes("test check:ask pi to fix the tests the quick check found"));
-  assert.ok(choices.includes("test check:accept: the quick check found no test that cannot pass"));
+  assert.equal(choices.filter((x) => x === "test check:ask pi to close the gaps (67% of 80%)").length, 2, choices.join(", "));
+  assert.ok(choices.includes("test check:accept 67%"), choices.join(", "));
+  assert.equal(events(dir, "testcheck-accepted")[0].by, "autopilot");
   assert.equal(events(dir, "autopilot-on")[0].why, "settings");
   assert.ok(existsSync(join(dir, "factory/CHANGE.md")), "a change ends with CHANGE.md");
   assert.equal((globalThis as any).__fakeWindow, undefined, "no window with PI_FACTORY_NO_WINDOW");

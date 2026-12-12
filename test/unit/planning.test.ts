@@ -521,7 +521,7 @@ describe("validatePlan: each required field on its own (mutation survivors on ma
 test("stageHint: a stage without a prompt names the command that continues it (#30)", () => {
   const tc = { id: "testcheck", title: "Test the tests", kind: "agent", prompt: "" };
   assert.match(stageHint(tc), /now in Test the tests\. Run \/factory testcheck \(a reference build and mutants\), or \/factory next skip/);
-  assert.match(stageHint(tc, "change"), /quick read-only look for tests that cannot pass, then \/factory next\./);
+  assert.match(stageHint(tc, "change"), /a reference change and bugs planted in the lines it wrote\), or \/factory next skip for a quick read-only look only\./);
   assert.match(stageHint({ id: "approve", title: "Approve", kind: "human", prompt: "" }), /now in Approve\. .*\/factory approve\./);
   assert.match(stageHint({ id: "x", title: "Wait", kind: "human-other", prompt: "" }), /now in Wait\. Run \/factory next when it is done\./);
   assert.equal(stageHint({ id: "contract", title: "Contract", kind: "ask", prompt: "2-contract.md" }), "", "a prompt speaks for itself");

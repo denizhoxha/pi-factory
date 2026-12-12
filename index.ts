@@ -922,10 +922,7 @@ export default async function (rawPi: any) {
     const withDownloads = async () => { loadPlanOnly(); const dl = await downloadProblems(again); if (planning && planning.stage === stage) planning.problems = [...planning.problems.filter((x) => !dl.includes(x)), ...dl]; savePlanning(); };   // two checks at once say it once
     // A rework repairs an approved plan: it is checked as a whole and goes straight back to approval, no planning stage is repeated.
     if (planning.rework && planning.stage !== "approve") { planning.problems = [...await checkStage(root, "contract", shell), ...await checkStage(root, "plan", shell)]; return withDownloads(); }
-    const found = planning.light && planning.stage === "light" ? await checkLight(root, shell) : planning.stage === "testcheck" && planning.mode === "change"
-      // A change has no throwaway reference: its tests were run on the real code at the tests stage. What is left is the quick look for tests that cannot pass.
-      ? (planning.quick?.state === "done" && !planning.quick.findings.length ? [] : [planning.quick?.findings?.length ? `The quick check found tests that cannot pass:\n- ${planning.quick.findings.join("\n- ")}` : "The tests have not been checked yet (Test check runs the quick check)"])
-      : planning.stage === "testcheck"
+    const found = planning.light && planning.stage === "light" ? await checkLight(root, shell) : planning.stage === "testcheck"
       ? (planning.testcheck?.ok || planning.testcheck?.accepted ? [] : [planning.testcheck ? "The test check did not pass (see its result)" : "The tests have not been checked yet"])
       : planning.stage === "approve" ? [] : [...ranProblems(), ...await checkStage(root, planning.stage as StageId, shell)];
     // The checks take time. What they found belongs to the stage they looked at, and to no stage opened meanwhile.

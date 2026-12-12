@@ -77,12 +77,12 @@
     },
     "testcheck-run.ts": {
       "lines": 100,
-      "branches": 80,
+      "branches": 82,
       "functions": 90
     },
     "autopilot.ts": {
-      "lines": 92,
-      "branches": 82,
+      "lines": 93,
+      "branches": 83,
       "functions": 95
     }
   }

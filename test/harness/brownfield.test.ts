@@ -80,7 +80,9 @@ const KEEP = 'import assert from "node:assert/strict";\nimport { greet } from ".
 test("a change to an existing Node project: dirty tree refused, Discovery, change contract, tests in the project's folder, baseline, CHANGE.md", async () => {
   const dir = repo(NODE_PROJECT);
   // #31: the quick check answers only when its prompt lists the change's own test files (a change has no factory/acceptance/).
-  useFakeWorker([{ match: "^- test/shout\\.test\\.mjs$", text: "NONE" }], scratch());
+  // #134: the test check of a change has a reference: a worker makes the change in a copy of the project, and bugs are planted in what it wrote.
+  useFakeWorker([{ match: "^You are making a reference change", write: { "src/shout.mjs": 'export const shout = (s) => (s === "" ? "" : s.toUpperCase());\n' }, text: "DONE" },
+    { match: "^- test/shout\\.test\\.mjs$", text: "NONE" }], scratch());
   const f = await loadHarness();
   const c = f.ctx(dir);
   await f.emit("session_start", { reason: "startup" }, c);
@@ -131,11 +133,14 @@ test("a change to an existing Node project: dirty tree refused, Discovery, chang
   write(dir, { "test/keep.test.mjs": KEEP });
   await f.factory("next", c);
   assert.equal(stage(dir), "testcheck");
-  assert.match(lastNote(f), /^factory: now in Test the tests\. Run \/factory testcheck for a quick read-only look for tests that cannot pass, then \/factory next\.$/, "#30: entering a stage without a prompt says what to run");
+  assert.match(lastNote(f), /^factory: now in Test the tests\. Run \/factory testcheck \(a reference change and bugs planted in the lines it wrote\), or \/factory next skip for a quick read-only look only\.$/, "#30: entering a stage without a prompt says what to run");
   await f.factory("next", c);
-  assert.match(lastNote(f), /The tests have not been checked yet \(Test check runs the quick check\)/);
+  assert.match(lastNote(f), /The tests have not been checked yet/);
   await f.factory("testcheck", c);
-  assert.equal(lastNote(f), "factory: the quick test check found no test that cannot pass. Continue with /factory next.", "#32: the result is said");
+  assert.match(lastNote(f), /^factory: the test check passed: the reference passes every test, and the tests caught 100% of 1 mutants\. Continue with \/factory next\.\nBugs were planted only in the lines the reference change wrote\.$/, "#32: the result is said");
+  const tc = JSON.parse(readFileSync(join(dir, "factory/planning.json"), "utf8")).testcheck;
+  assert.equal(tc.reach, "changed"); assert.equal(tc.mutants, 1);
+  assert.equal(existsSync(join(dir, "src/shout.mjs")), false, "the reference change stays out of the project");
   await f.factory("next", c);
   assert.equal(stage(dir), "plan");
 
