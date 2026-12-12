@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { analyze, family, modelOf, signalsText, figuresOnly } from "../../metrics.ts";
+import { analyze, family, modelOf, signalsText, figuresOnly, tokensPerSecond } from "../../metrics.ts";
 
 test("family groups commands so repeats show up", () => {
   const cases: [string, string][] = [
@@ -240,4 +240,43 @@ test("#117 figuresOnly keeps who spoke when and what it cost, and nothing that w
   assert.deepEqual(b.models, a.models);
   assert.deepEqual(b.tools.map((t) => [t.name, t.calls, t.ms]), [["write", 1, 12]]);
   assert.deepEqual(figuresOnly([]), []);
+});
+
+test("#192 the speed is the output of the timed replies over their time, in total and by model", () => {
+  clock = Date.parse("2026-01-01T00:00:00Z");
+  const turn = (who: any, usage: any, durationMs?: number) => { const e: any = assistant([], usage); Object.assign(e.message, who); if (durationMs !== undefined) e.message.durationMs = durationMs; return e; };
+  const big = { provider: "acme", model: "big" }, small = { provider: "acme", model: "small" };
+  const entries = [
+    user("go"),
+    turn(big, { output: 1000, cost: { total: 0.2, totalFromProvider: false } }, 10_000),
+    turn(big, { output: 500, cost: { total: 0.1, totalFromProvider: true } }, 5000),
+    // a reply that does not say how long it took (an older log) counts for the tokens and not for the speed
+    turn(big, { output: 4000 }),
+    turn(big, { output: 9 }, 0),
+    // a reply that was cut off has its time and no output on record: it is left out, or the model would look slow
+    turn(big, {}, 60_000), turn(big, { output: 0 }, 30_000),
+    turn(small, { output: 60 }, 2000),
+  ];
+  const a = analyze(entries as any);
+  assert.deepEqual([a.totals.output, a.totals.timedOutput, a.totals.modelMs], [5569, 1560, 17_000]);
+  assert.equal(tokensPerSecond(a.totals.timedOutput, a.totals.modelMs)!.toFixed(1), "91.8");
+  const m = Object.fromEntries(a.models.map((x) => [x.model, x]));
+  assert.deepEqual([m["acme/big"].timedOutput, m["acme/big"].modelMs], [1500, 15_000]);
+  assert.equal(tokensPerSecond(m["acme/big"].timedOutput, m["acme/big"].modelMs), 100);
+  assert.equal(tokensPerSecond(m["acme/small"].timedOutput, m["acme/small"].modelMs), 30);
+  assert.equal(a.totals.timedOutput, a.models.reduce((n, x) => n + x.timedOutput, 0), "the models' sums add up to the total");
+  assert.equal(a.totals.modelMs, a.models.reduce((n, x) => n + x.modelMs, 0));
+  // what the provider itself reported is kept apart from what pi summed at its own prices
+  assert.equal(a.totals.cost.toFixed(2), "0.30"); assert.equal(a.totals.costFromProvider, 0.1);
+});
+
+test("#192 no timed reply: no speed", () => {
+  clock = Date.parse("2026-01-01T00:00:00Z");
+  const a = analyze([user("go"), assistant([], { output: 100 })] as any);
+  assert.deepEqual([a.totals.timedOutput, a.totals.modelMs], [0, 0]);
+  assert.equal(tokensPerSecond(a.totals.timedOutput, a.totals.modelMs), null);
+  assert.equal(tokensPerSecond(100, -5), null);
+  // a model that only failed has no speed either
+  const b = analyze([] as any, [{ event: "model-error", model: "acme/big" }]);
+  assert.deepEqual([b.models[0].failed, b.models[0].modelMs, b.models[0].timedOutput], [1, 0, 0]);
 });

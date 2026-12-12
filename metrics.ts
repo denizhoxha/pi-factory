@@ -39,12 +39,21 @@ export function figuresOnly(entries: Entry[]): Entry[] {
   });
 }
 
+/** One model's share of the totals. `modelMs` and `timedOutput` are the two sums of its speed (#192). */
+const newModel = (name: string) => ({ model: name, sessions: 0, turns: 0, input: 0, output: 0, cost: 0, wallMs: 0, failed: 0, modelMs: 0, timedOutput: 0 });
+
+/**
+ * Output tokens per second of model time (#192): the output of the replies that say how long they took and whose output was
+ * reported, over that time. The time of a reply includes the wait for its first token. null when no reply was timed.
+ */
+export const tokensPerSecond = (timedOutput: number, modelMs: number): number | null => (modelMs > 0 ? timedOutput / (modelMs / 1000) : null);
+
 export type Signal = { level: "high" | "medium" | "low"; title: string; evidence: string; suggest: string };
 
 export function analyze(entries: Entry[], events: any[] = [], contextPct = 0) {
   const msgs = entries.filter((e) => e.type === "message" && e.message);
   const assistants = msgs.filter((e) => e.message.role === "assistant");
-  const T = { turns: assistants.length, input: 0, output: 0, reasoning: 0, cacheRead: 0, cost: 0, toolMs: 0, humanMs: 0, wallMs: 0,
+  const T = { turns: assistants.length, input: 0, output: 0, reasoning: 0, cacheRead: 0, cost: 0, costFromProvider: 0, modelMs: 0, timedOutput: 0, toolMs: 0, humanMs: 0, wallMs: 0,
     compactions: entries.filter((e) => e.type === "compaction").length, contextPct, toolCalls: 0, toolErrors: 0, resultTokens: 0, carried: 0 };
   const tools = new Map<string, { name: string; calls: number; errors: number; ms: number; resultTokens: number; carried: number }>();
   const fams = new Map<string, { family: string; calls: number; resultTokens: number; carried: number; inline: number; example: string }>();
@@ -59,7 +68,7 @@ export function analyze(entries: Entry[], events: any[] = [], contextPct = 0) {
   // Per model: its turns and tokens, and its time. The time between two entries of a session belongs to the model that is
   // at work in it; what comes before a session's first turn belongs to the model of that turn.
   // `failed`: model calls the provider answered with an error (#119), from the log's `model-error` events.
-  const models = new Map<string, { model: string; sessions: number; turns: number; input: number; output: number; cost: number; wallMs: number; failed: number }>();
+  const models = new Map<string, ReturnType<typeof newModel>>();
   const walk = new Map<any, { model: string; last: number; waiting: number; seen: string[] }>();
 
   // Entries may come from several sessions (main sessions, workers, reviewers): `__s` names the session, `__label` its phase.
@@ -83,11 +92,15 @@ export function analyze(entries: Entry[], events: any[] = [], contextPct = 0) {
     if (m.role === "assistant") {
       turnNo++; const u = m.usage || {};
       T.input += u.input || 0; T.output += u.output || 0; T.reasoning += u.reasoning || 0; T.cacheRead += u.cacheRead || 0; T.cost += u.cost?.total || 0;
+      if (u.cost?.totalFromProvider) T.costFromProvider += u.cost.total || 0;
+      // Speed (#192): a reply counts, in both sums, when it says how long it took and its output was reported. A reply that was
+      // cut off (a stop, the thinking guard) has its time and no output on record: counting it would make the model look slow.
+      const replyMs = m.durationMs > 0 && u.output > 0 ? m.durationMs : 0; if (replyMs) { T.modelMs += replyMs; T.timedOutput += u.output || 0; }
       phase!.turns++; phase!.input += (u.input || 0) + (u.cacheRead || 0); phase!.output += u.output || 0;
-      const name = modelOf(e); const x = models.get(name) || { model: name, sessions: 0, turns: 0, input: 0, output: 0, cost: 0, wallMs: 0, failed: 0 }; models.set(name, x);
+      const name = modelOf(e); const x = models.get(name) || newModel(name); models.set(name, x);
       if (!w.seen.includes(name)) { w.seen.push(name); x.sessions++; }
       if (!phase!.models.includes(name)) phase!.models.push(name);
-      x.turns++; x.input += (u.input || 0) + (u.cacheRead || 0); x.output += u.output || 0; x.cost += u.cost?.total || 0; x.wallMs += gap + w.waiting; w.waiting = 0; w.model = name;
+      x.turns++; x.input += (u.input || 0) + (u.cacheRead || 0); x.output += u.output || 0; x.cost += u.cost?.total || 0; if (replyMs) { x.modelMs += replyMs; x.timedOutput += u.output || 0; } x.wallMs += gap + w.waiting; w.waiting = 0; w.model = name;
       for (const c of m.content || []) if (c.type === "toolCall") {
         let args: any = c.arguments; if (typeof args === "string") { try { args = JSON.parse(args.replace(/'/g, '"')); } catch { args = { raw: args }; } }
         calls.set(c.id, { name: c.name, args: args || {} });
@@ -112,7 +125,7 @@ export function analyze(entries: Entry[], events: any[] = [], contextPct = 0) {
     }
   }
   for (const [a, b] of spanS.values()) T.wallMs += Math.max(0, b - a);
-  for (const e of events) if (e.event === "model-error") { const name = e.model || "unknown"; const x = models.get(name) || { model: name, sessions: 0, turns: 0, input: 0, output: 0, cost: 0, wallMs: 0, failed: 0 }; models.set(name, x); x.failed++; }
+  for (const e of events) if (e.event === "model-error") { const name = e.model || "unknown"; const x = models.get(name) || newModel(name); models.set(name, x); x.failed++; }
   const by = <X>(m: Map<string, X>, key: (x: X) => number) => [...m.values()].sort((a, b) => key(b) - key(a));
   const toolList = by(tools, (x) => x.carried + x.resultTokens); const famList = by(fams, (x) => x.calls * 1000 + x.resultTokens);
   const readList = by(reads, (x) => x.count * 1000 + x.tokens).filter((r) => r.count > 1);

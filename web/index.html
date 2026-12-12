@@ -409,6 +409,10 @@ const contextHtml = (r, sd) => {
   if (files.length) h += `<div class="left"><b>Read by pi itself</b> · context files such as AGENTS.md, always given in full<ul>${files.map((f, i) => `<li><code>${esc(f)}</code>${sizes[i] != null ? ` · ${fmtChars(sizes[i])}` : ''} · ${root && f.startsWith(root) ? 'from the project' : '<span class="warn">from this machine, not part of the approved plan</span>'}</li>`).join('')}</ul></div>`;
   return `<div class="ctx">${h}</div>`;
 };
+// Output tokens per second of model time (#192). A dash when no reply was timed (older logs).
+const fmtSpeed = (out, ms) => (ms > 0 ? `${(out / (ms / 1000)).toFixed(out / (ms / 1000) >= 100 ? 0 : 1)} tok/s` : '–');
+// Where the cost figure comes from: the provider's own figure, or pi's sum at the prices of its models.json.
+const costSource = (T) => (T.costFromProvider >= T.cost * 0.999 ? 'reported by the provider' : T.costFromProvider > 0 ? 'partly reported by the provider, the rest at the prices in pi\'s models.json' : 'at the prices in pi\'s models.json');
 const fmtTok = (t) => (t >= 999950 ? `${(t / 1e6).toFixed(t >= 9995000 ? 1 : 2)}M` : t >= 1000 ? `${(t / 1000).toFixed(1)}k` : String(t));
 
 // A redraw replaces the view's HTML, which would throw away the field you are typing in. Remember it and put it back:
@@ -1337,7 +1341,8 @@ function renderViewNow() {
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-bottom:12px">
         ${tile('Output tokens', k(T.output), `${k(T.reasoning)} of them reasoning`, T.output && T.reasoning / T.output > 0.7 && T.output > 20000)}
         ${tile('Context sent', k(T.input + T.cacheRead), `${T.turns} turns · every turn re-sends its session's conversation`)}
-        ${tile('Cost', T.cost ? '$' + T.cost.toFixed(2) : est !== null ? '≈ $' + est.toFixed(2) : 'local: $0', T.cost ? 'reported by the provider' : est !== null ? 'at the prices below' : 'enter prices below to estimate')}
+        ${tile('Cost', T.cost ? '$' + T.cost.toFixed(2) : est !== null ? '≈ $' + est.toFixed(2) : 'local: $0', T.cost ? costSource(T) : est !== null ? 'at the prices below' : 'enter prices below to estimate')}
+        ${tile('Speed', fmtSpeed(T.timedOutput, T.modelMs), 'output tokens per second of model time, with the wait for the first token')}
         ${tile('Tool calls', T.toolCalls, `${T.toolErrors} failed · ${sec(T.toolMs)} in tools`, T.toolErrors >= 5)}
         ${tile('Tool output kept in context', k(T.carried), `${k(T.resultTokens)} tokens of output, re-sent on later turns`, T.carried > 200000)}
         ${tile('Compactions', T.compactions, T.contextPct ? `context ${Math.round(T.contextPct)}% full` : 'context summarized to fit', T.compactions >= 1 || T.contextPct >= 60)}
@@ -1346,7 +1351,7 @@ function renderViewNow() {
       </div>
       <h2 style="margin-top:2px">By model</h2>
       <p class="note">Who produced the totals above, counted from the same logs. The time between two entries of a session goes to the model at work in it.</p>
-      <table id="mByModel">${MM.length ? `<tr class="note"><td>model</td><td class="t">sessions</td><td class="t">turns</td><td class="t">output</td><td class="t">context sent</td><td class="t">time</td><td class="t">cost</td><td class="t" title="Model calls the provider answered with an error. Such a call is no turn of the model.">failed calls</td></tr>` + MM.map((x) => `<tr><td>${mdl(x.model)}</td><td class="t">${x.sessions}</td><td class="t">${x.turns}</td><td class="t">${k(x.output)}</td><td class="t">${k(x.input)}</td><td class="t">${sec(x.wallMs)}</td><td class="t">${fmtCost(x.cost)}</td><td class="t">${x.failed ? `<span class="warn">${x.failed}</span>` : '0'}</td></tr>`).join('') : '<tr><td class="note">No model turn yet.</td></tr>'}</table>
+      <table id="mByModel">${MM.length ? `<tr class="note"><td>model</td><td class="t">sessions</td><td class="t">turns</td><td class="t">output</td><td class="t">context sent</td><td class="t">time</td><td class="t" title="Output tokens per second of model time, with the wait for the first token. A reply that was cut off, or that does not say how long it took, is left out.">tokens/s</td><td class="t">cost</td><td class="t" title="Model calls the provider answered with an error. Such a call is no turn of the model.">failed calls</td></tr>` + MM.map((x) => `<tr><td>${mdl(x.model)}</td><td class="t">${x.sessions}</td><td class="t">${x.turns}</td><td class="t">${k(x.output)}</td><td class="t">${k(x.input)}</td><td class="t">${sec(x.wallMs)}</td><td class="t">${fmtSpeed(x.timedOutput, x.modelMs)}</td><td class="t">${fmtCost(x.cost)}</td><td class="t">${x.failed ? `<span class="warn">${x.failed}</span>` : '0'}</td></tr>`).join('') : '<tr><td class="note">No model turn yet.</td></tr>'}</table>
       <div class="row" style="margin-top:10px"><span class="note" style="margin:0">Price per million tokens, to estimate what this would cost on a paid model:</span>
         <input class="text" id="pIn" placeholder="input $" value="${esc(price.i)}" style="width:90px"><input class="text" id="pOut" placeholder="output $" value="${esc(price.o)}" style="width:90px"></div>
       ${(() => { const TR = M.trend; if (!TR) return '<h2 style="margin-top:14px">Trend</h2><p class="note">The metrics database is not available in this Node (it needs the built-in SQLite), so only the current numbers are shown.</p>';
