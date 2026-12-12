@@ -32,7 +32,9 @@ test("workers and fixers get the factory_semble server that pi starts, with pinn
     const [cs] = events(dir, "code-search");
     assert.equal(cs.on, true); assert.equal(cs.via, "semble"); assert.equal(cs.fetched, true);
     assert.deepEqual(cs.models, ["minishlab/blink-code-16M-int8@c0ffee", "minishlab/shimmer@c0ffee"]);
-    assert.equal(cs.summary, "Semble 0.9.0 for workers and fixers");
+    // The warning is about the folder pi was told (#205), not about this machine's ~/.pi/agent.
+    assert.equal(cs.warning, `${join(agentDir, "mcp.json")} defines a "semble" server; it also starts in the factory's sessions, with its tools switched off (they get "factory_semble")`);
+    assert.equal(cs.summary, `Semble 0.9.0 for workers and fixers. ${cs.warning}`);
     assert.ok(existsSync(join(dir, "factory/.semble/lock.json")), "the models are pinned in the project");
     assert.match(readFileSync(join(dir, ".gitignore"), "utf8"), /^factory\/\.semble$/m);
     const ran = readFileSync(calls, "utf8").trim().split("\n").map((l) => JSON.parse(l));

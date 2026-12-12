@@ -90,9 +90,11 @@ function onDisk(hf: string): Lock["models"] | null {
 
 export function readLock(root: string): Lock | null { try { return JSON.parse(readFileSync(join(root, LOCK), "utf8")); } catch { return null; } }
 
+/** The user's own pi MCP config: in PI_CODING_AGENT_DIR when pi is told another folder, else in ~/.pi/agent (as allowlist.ts reads it). */
+export const userMcpFile = (home = homedir(), env: Record<string, string | undefined> = process.env) => join(env.PI_CODING_AGENT_DIR || join(home, ".pi", "agent"), "mcp.json");
 /** Which of the two names the user-level pi config defines: SERVER would replace the factory's server, OWN only starts beside it. */
-export function userServers(home = homedir()): { clash: boolean; own: boolean } {
-  let s: any = null; try { s = JSON.parse(readFileSync(join(home, ".pi", "agent", "mcp.json"), "utf8"))?.mcpServers; } catch { /* none */ }
+export function userServers(home = homedir(), env: Record<string, string | undefined> = process.env): { clash: boolean; own: boolean } {
+  let s: any = null; try { s = JSON.parse(readFileSync(userMcpFile(home, env), "utf8"))?.mcpServers; } catch { /* none */ }
   return { clash: !!s?.[SERVER], own: !!s?.[OWN] };
 }
 
@@ -112,7 +114,7 @@ export function serverFor(root: string, launch: Launch, lock: Lock): Record<stri
  * Make code search ready for a run: find Semble, fetch and pin its models (only when they are missing), and check that the
  * server starts. Never throws; an outcome that is not ok says why, `quiet` when nothing is wrong (the plan turned it off).
  */
-export async function prepare(root: string, run: Runner, opts: { plan: any; projectServers: Record<string, any> | null; env: Record<string, string | undefined>; home?: string }): Promise<Outcome> {
+export async function prepare(root: string, run: Runner, opts: { plan: any; projectServers: Record<string, any> | null; env: Record<string, string | undefined>; home?: string; /** The environment pi itself runs in (PI_CODING_AGENT_DIR); default: this process's. */ userEnv?: Record<string, string | undefined> }): Promise<Outcome> {
   if (opts.plan?.codeSearch === false) return { ok: false, why: 'the plan turns code search off ("codeSearch": false)', quiet: true };
   const mine = [OWN, SERVER].find((n) => opts.projectServers?.[n]);
   if (mine) return { ok: false, why: `factory/mcp.json defines its own "${mine}" server: the plan's capabilities decide who gets it`, quiet: true };
@@ -144,9 +146,10 @@ export async function prepare(root: string, run: Runner, opts: { plan: any; proj
   const server = serverFor(root, launch, pinned);
   const probe = await run(server.command, server.args, { env: { ...opts.env, ...server.env } as Record<string, string>, timeoutMs: 60_000 });
   if (probe.code !== 0) return { ok: false, why: `the Semble MCP server did not start: ${tail(probe.out) || `exit ${probe.code}`}` };
-  const user = userServers(opts.home);
-  const warning = user.clash ? `~/.pi/agent/mcp.json defines a "${SERVER}" server; pi lets it replace the factory's in every session`
-    : user.own ? `~/.pi/agent/mcp.json defines a "${OWN}" server; it also starts in the factory's sessions, with its tools switched off (they get "${SERVER}")` : undefined;
+  // The file pi itself reads (#205): with PI_CODING_AGENT_DIR set, ~/.pi/agent/mcp.json is not it.
+  const user = userServers(opts.home, opts.userEnv); const file = userMcpFile(opts.home, opts.userEnv).replace(opts.home || homedir(), "~");
+  const warning = user.clash ? `${file} defines a "${SERVER}" server; pi lets it replace the factory's in every session`
+    : user.own ? `${file} defines a "${OWN}" server; it also starts in the factory's sessions, with its tools switched off (they get "${SERVER}")` : undefined;
   return { ok: true, ready: { server, launch, lock: pinned, fetched, ...(warning ? { warning } : {}) } };
 }
 
