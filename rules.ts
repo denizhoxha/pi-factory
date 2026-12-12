@@ -33,7 +33,7 @@ export const RULES: readonly Rule[] = [
     enforcedBy: ["index.ts: deliver", "stages.ts: runStage"] },
   { id: "R8", title: "A person approves and accepts",
     text: "A person approves before the build, gives the sign-offs the flow asks for, and accepts the result at the end; every pause, skip and waiver is recorded.",
-    enforcedBy: ["index.ts: doRun", "index.ts: checkApprovals", "index.ts: stop", "index.ts: answerSignoff"] },
+    enforcedBy: ["index.ts: doRun", "index.ts: checkApprovals", "index.ts: stop", "signoff-run.ts: answerSignoff"] },
 ];
 
 /** The rule in one line, for a message: "R4 (A gate is an exit code): A gate is a command's exit code, …". */

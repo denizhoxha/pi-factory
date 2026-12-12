@@ -52,6 +52,11 @@
       "lines": 100,
       "branches": 84,
       "functions": 100
+    },
+    "signoff-run.ts": {
+      "lines": 100,
+      "branches": 83,
+      "functions": 100
     }
   }
 }

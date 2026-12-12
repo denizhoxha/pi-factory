@@ -44,6 +44,7 @@ Node 22.18 or newer runs the `.ts` files directly; Node's built-in test runner a
 | `guard.ts` | What a session may do with a tool. pi's `tool_call` hook asks `toolCallVerdict(event, deps)` before every call: locked files, the human's prompts, flows and settings, the test check's reference, the plan's shell rules, a worker's file list and its MCP servers. What the process is (worker, read-only, spawned, …) comes in as a `Session`, read from its environment once by `index.ts`. |
 | `window.ts` | The window bridge: `handleWindowMessage(msg, ctx, host)` handles every message the Factory window sends, by its `type`. `index.ts` passes a `WindowHost`: the state as getters (and setters for what a click changes, such as the open question), and the operations the window calls. Tested with a recording host. |
 | `stages.ts` | The pipeline stages of a milestone, between its green gate and its commit: `look` (one read-only agent), `runFix` (a fixer in its own worktree) and `runStage` (rounds and fix cycles). `makeStages(host)` gets the run's state and operations. |
+| `signoff-run.ts` | The flow's sign-offs during a run (#113): what is asked before a milestone's commit, before the run is done and on the approval screen, and what an answer does. The records themselves are `signoff.ts`. `makeSignoffRun(host)`. |
 
 ## The fake pi
 
