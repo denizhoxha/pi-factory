@@ -48,7 +48,7 @@ test("scanPy: strings blanked at the same length, escapes, an empty string, and 
 });
 
 test("mutationLanguage and isTestPath", () => {
-  assert.deepEqual(["a.js", "a.mjs", "a.cjs", "a.py", "a.ts", "a.go"].map(mutationLanguage), ["js", "js", "js", "py", "", ""]);
+  assert.deepEqual(["a.js", "a.mjs", "a.cjs", "a.py", "a.rb", "a.css"].map(mutationLanguage), ["js", "js", "js", "py", "", ""]);
   for (const t of ["tests/test_x.py", "pkg/tests/a.py", "testing/a.py", "a/test_b.py", "a/b_test.py", "conftest.py", "x/__tests__/a.js", "a.test.mjs", "a.spec.ts"]) assert.ok(isTestPath(t), t);
   for (const t of ["src/a.py", "pkg/testsuite.py", "contest.py", "latest/a.js"]) assert.ok(!isTestPath(t), t);
 });

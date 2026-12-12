@@ -12,8 +12,8 @@ import { downloadFaults, draftFaults } from "../plan/downloads.ts";
 import { pipelineOf } from "../view/build.ts";
 import { milestoneGraph, stageGraph } from "../plan/graph.ts";
 import { type Flow, INSTALLED_FLOWS, RESOLVED, cmd, flowFor, flowPipeline, projectFlow } from "../flow/flow.ts";
-import { bundleFaults, bundlePrompt, catalog, installBundles, installedBundles, selfTest } from "../project/bundles.ts";
-import { type Mode, baselineFaults, changeContractFaults, changePlanFaults, changeTestFiles, checkChangeTests, checkDiscovery, projectMode } from "../project/brownfield.ts";
+import { TOOLS_DIR, VENV, bundleFaults, bundlePrompt, catalog, installBundles, installedBundles, offlineOf, selfTest, toolchainFaults } from "../project/bundles.ts";
+import { type Mode, baselineFaults, changeContractFaults, changePlanFaults, changeTestFiles, checkChangeTests, checkDiscovery, projectMode, readTests, runTest } from "../project/brownfield.ts";
 
 const TESTS_FILE = "factory/tests.json";
 const here = ROOT;   // the package root: the shipped folders are there, not next to this file (#211)
@@ -158,7 +158,7 @@ export function noPlantWhy(n: NoPlant): string {
   const some = (xs: string[]) => xs.slice(0, 4).join(", ") + (xs.length > 4 ? ` and ${xs.length - 4} more` : "");
   if (n.own) return `The fast tests run no line that the check could change in the reference's ${n.own} script file${n.own === 1 ? "" : "s"}.`;
   const where = [n.html.length ? `in HTML (${some(n.html)}), which the check does not change` : "", n.fetched.length ? `in fetched files (${some(n.fetched)}), which are other people's code and are left out` : ""].filter(Boolean);
-  return `The reference has no .js file of its own${where.length ? `: its code is ${where.join(", and ")}` : ", and bugs are planted only in .js, .mjs and .py files"}.`;
+  return `The reference has no .js file of its own${where.length ? `: its code is ${where.join(", and ")}` : ", and bugs are planted only in JavaScript, TypeScript, Python, Go and Java files"}.`;
 }
 /** What a person can do when no bug could be planted. Running the same check again is not one of them: it gives the same result. */
 export const NO_PLANT_CHOICES = ["ask pi to move the behaviour into a .js file that the fast tests run (the contract and the tests say so), so that the check has something to test",
@@ -237,9 +237,32 @@ export type TestcheckAccepted = { rate: number; mutants: number; killed: number;
 /** The acceptance in one line, as the approval shows it. */
 export const acceptedLine = (a: TestcheckAccepted) => `test check: ${a.rate}% of ${a.mutants} planted bugs caught, accepted by ${a.user} on ${a.at.slice(0, 10)}`;
 export const isSlow = (root: string, file: string) => /^(\/\/|#) @slow/.test(read(root, file));
-/** How the harness runs an acceptance test of a new product, and checks that a file of code parses (#134): by its language. */
-export const runFile = (file: string) => (/\.py$/.test(file) ? `python3 '${file}'` : `node '${file}'`);
-export const syntaxCheck = (file: string) => (/\.py$/.test(file) ? `python3 -c 'import ast,sys; ast.parse(open(sys.argv[1], encoding="utf-8").read())' '${file}'` : `node --check '${file}'`);
+/**
+ * How the harness runs an acceptance test (#134). A file that factory/tests.json lists runs with that file's own runner
+ * (`run`, with {file}): that is how a Go, Java or TypeScript product is tested. Any other file runs by its language.
+ */
+export const runFile = (file: string, root?: string) => {
+  const spec = root ? readTests(root) : null;
+  if (spec?.run.includes("{file}") && [...spec.acceptance, ...spec.characterisation].includes(file)) return runTest(spec, file);
+  return /\.py$/.test(file) ? `python3 '${file}'` : `node '${file}'`;
+};
+/**
+ * Whether a file of code still parses, or for a compiled language still compiles (#134): a planted bug that does not is
+ * not a bug a test could catch, so it is not counted. Go builds the module; Java compiles with Maven, offline, when the
+ * project has a pom.xml; TypeScript is checked by the project's own tsc when it has one. Without those the answer is yes.
+ */
+export const syntaxCheck = (file: string) => {
+  const lang = mutationLanguage(file);
+  if (lang === "py") return `python3 -c 'import ast,sys; ast.parse(open(sys.argv[1], encoding="utf-8").read())' '${file}'`;
+  if (lang === "ts") return "if [ -x node_modules/.bin/tsc ] && [ -f tsconfig.json ]; then node_modules/.bin/tsc --noEmit -p .; fi";
+  if (/\.go$/.test(file)) return "go build ./...";
+  if (/\.java$/.test(file)) return "if [ -f pom.xml ]; then mvn -o -q -B compile; fi";
+  return `node --check '${file}'`;
+};
+/** How long that check may take: a parse is quick, a compiler is not. */
+export const syntaxLimit = (file: string) => (["js", "py"].includes(mutationLanguage(file)) ? 20_000 : 180_000);
+/** The same for a test file before anything is built: only where a parse needs no project around it. Another language's test file is judged by failing first. */
+export const testSyntaxCheck = (file: string) => (/\.(m?js|cjs|py)$/.test(file) ? syntaxCheck(file) : "true");
 export const requirementIds = (contract: string) => [...new Set([...(section(contract, "Requirements") || "").matchAll(/^\s*(?:[-*]\s*)?\**(R\d+)\b/gm)].map((m) => m[1]))];
 
 /**
@@ -307,7 +330,7 @@ export const CHECKS: Record<string, Check> = {
     (section(contract(root), "Requirements") || "").split("\n").filter((l) => /^\s*(?:[-*]\s*)?\**R\d+/.test(l))
       .filter((line) => !/[`"“]|→|->|=>|\be\.g\.|: \S|\b(results? in|returns?|becomes?|equals?|equal to|shows?|is \d)/i.test(line)).map((line) => `${line.match(/R\d+/)![0]} has no concrete example (input → output)`) },
   "tests-change": { about: "The change's tests are in the project's own runner, cover every requirement, and fail before the change", run: ({ root, exec }) => checkChangeTests(root, requirementIds(contract(root)), exec) },
-  "tests-exist": { about: "There are acceptance tests", halts: true, run: ({ root }) => (testFiles(root).length ? [] : ["No test files in factory/acceptance/ (name them m1-<topic>.test.mjs, or m1-<topic>.test.py for a Python product)"]) },
+  "tests-exist": { about: "There are acceptance tests", halts: true, run: ({ root }) => (testFiles(root).length ? [] : ["No test files in factory/acceptance/ (name them m1-<topic>.test.mjs, or m1-<topic>.test.py for a Python product; for Go, Java or TypeScript list them in factory/tests.json with the command that runs one)"]) },
   "tests-cover-requirements": { about: "Every requirement has a test that names it ([R1])", run: ({ root }) => {
     const all = testFiles(root).map((f) => read(root, f)).join("\n");
     return requirementIds(contract(root)).filter((id) => !new RegExp(`\\[${id}\\]`).test(all)).map((id) => `${id} has no test (put [${id}] in a test name)`);
@@ -315,16 +338,20 @@ export const CHECKS: Record<string, Check> = {
   "tests-fail-first": { about: "Every test file is valid and fails while nothing is built", run: async ({ root, exec }) => {
     const p: string[] = [];
     for (const f of testFiles(root)) {
-      const syn = await exec(syntaxCheck(f), root, 20_000);
+      const syn = await exec(testSyntaxCheck(f), root, 20_000);
       if (syn.code !== 0) { p.push(`${f}: syntax error: ${syn.out.split("\n").find((l) => /Error/.test(l)) || ""}`); continue; }
       if (isSlow(root, f)) continue;
-      const r = await exec(runFile(f), root, 120_000);
+      const r = await exec(runFile(f, root), root, 120_000);
       if (r.code === 0) p.push(`${f} passes although nothing is implemented, so it tests nothing`);
     }
     return p;
   } },
   // The plan's bundles are copied into tools/bundle/ now, so what the human approves is what the run will use.
-  "plan-bundles": { about: "The plan's bundles exist and are copied into tools/bundle/", run: ({ root }) => installBundles(root, planJson(root), catalog()) },
+  // A toolchain a bundle asks for (Go, a JDK) is checked here, never installed (#134 A): the fault says where to get it.
+  "plan-bundles": { about: "The plan's bundles exist and are copied into tools/bundle/, and the toolchains they need are installed", run: async ({ root, exec }) => {
+    const p = installBundles(root, planJson(root), catalog());
+    return p.length ? p : toolchainFaults(installedBundles(root, planJson(root)), exec, root);
+  } },
   "plan-valid": { about: "plan.json is valid: milestones, gates, steps, files, pipeline, capabilities, downloads", run: ({ root }) => validatePlan(root) },
   // A built-in bundle is tested in pi-factory's CI; a bundle from elsewhere proves its examples here, before approval.
   "bundle-self-test": { about: "Every bundle from outside pi-factory passes its own examples", ifClean: true, run: async ({ root, exec }) => {
@@ -385,9 +412,9 @@ export async function checkLight(root: string, exec: Exec): Promise<string[]> {
 }
 /** A path that may be linked into a worktree: relative, inside the project, and not the factory's own folders. */
 const linkable = (l: unknown): l is string => typeof l === "string" && !!l.trim() && !isAbsolute(l) && !l.split(/[\\/]/).includes("..") && !/^(factory|\.git|\.worktrees)(\/|$)/.test(l.replace(/^\.\//, ""));
-/** What is linked from the project folder into every worktree (#40): node_modules always, and what plan.worktreeLinks adds. */
+/** What is linked from the project folder into every worktree (#40): node_modules and the folders the bundles' tools are installed in (.venv, .tools; #220) always, and what plan.worktreeLinks adds. */
 export const worktreeLinks = (plan: any): string[] =>
-  [...new Set(["node_modules", ...(Array.isArray(plan?.worktreeLinks) ? plan.worktreeLinks.filter(linkable).map((l: string) => l.replace(/^\.\//, "").replace(/\/+$/, "")) : [])])];
+  [...new Set(["node_modules", VENV, TOOLS_DIR, ...(Array.isArray(plan?.worktreeLinks) ? plan.worktreeLinks.filter(linkable).map((l: string) => l.replace(/^\.\//, "").replace(/\/+$/, "")) : [])])];
 export function worktreeLinkFaults(plan: any): string[] {
   if (plan?.worktreeLinks === undefined) return [];
   if (!Array.isArray(plan.worktreeLinks)) return ['"worktreeLinks" must be a list of folders to link into each worktree, e.g. [".cache", ".venv"]'];
@@ -405,6 +432,10 @@ export function validatePlan(root: string): string[] {
   if (!Array.isArray(plan.milestones) || !plan.milestones.length) return [...p, "plan.json has no milestones"];
   for (const a of ["factory/CONTRACT.md", "factory/plan.json", "factory/acceptance/**"]) if (!(plan.approved || []).includes(a)) p.push(`"approved" must include ${a}`);
   if (!(plan.locked || []).includes("factory/**")) p.push('"locked" must include factory/**');
+  // The files that name the product's dependencies (go.mod, pom.xml), where a bundle fetches them (#134 B): approved and locked, so what the harness downloads is what a person approved.
+  for (const f of offlineOf(installedBundles(root, plan)).manifests.filter((x) => existsSync(join(root, x)))) for (const k of ["approved", "locked"]) if (!(plan[k] || []).includes(f)) p.push(`"${k}" must include ${f}: it names the product's dependencies, which the harness fetches when the run starts. A new dependency is a change to the plan`);
+  // A test that factory/tests.json lists outside factory/ (#134) is approved and locked by name, like the tests in factory/acceptance/. A change has its own rule for this (changePlanFaults).
+  if (plan.mode !== "change") for (const f of changeTestFiles(root).filter((x) => !x.startsWith("factory/"))) for (const k of ["approved", "locked"]) if (!(plan[k] || []).includes(f)) p.push(`"${k}" must include ${f}: ${TESTS_FILE} lists it as a test, and a test is not the worker's to change`);
   // Deterministic checks must be in place before the build starts.
   if (!Array.isArray(plan.lint) || !plan.lint.length) p.push('plan.json has no "lint" (the starter linter must stay)');
   for (const l of plan.lint || []) { const f = String(l.run || "").match(/(tools\/[\w.\-/]+)/); if (f && !existsSync(join(root, f[1]))) p.push(`lint command uses ${f[1]}, which does not exist`); }
@@ -437,7 +468,8 @@ export function validatePlan(root: string): string[] {
   for (const m of plan.milestones) {
     if (!m.id || !m.goal || !m.gate) { p.push(`A milestone lacks id, goal or gate: ${JSON.stringify(m).slice(0, 60)}`); continue; }
     if (ids.has(m.id)) p.push(`Milestone id ${m.id} is used twice`); ids.add(m.id);
-    const files = [...new Set([...[...String(m.gate).matchAll(/factory\/acceptance\/[\w.\-]+/g)].map((x) => x[0]), ...listed.filter((f) => String(m.gate).includes(f))])];
+    // A gate names its test files; one that factory/tests.json lists may also be named by its folder (a Go package) or by its class (Java).
+    const files = [...new Set([...[...String(m.gate).matchAll(/factory\/acceptance\/[\w.\-]+/g)].map((x) => x[0]).filter((f) => !listed.some((l) => l.startsWith(`${f}/`))), ...listed.filter((f) => gateNames(String(m.gate), f))])];
     if (!files.length) p.push(`${m.id}: the gate runs no file from factory/acceptance/${listed.length ? ` and none from ${TESTS_FILE}` : ""}`);
     for (const f of files) { if (!existsSync(join(root, f))) p.push(`${m.id}: gate file ${f} does not exist`); used.add(f); }
     for (const s of m.steps || []) {
@@ -452,6 +484,11 @@ export function validatePlan(root: string): string[] {
   return p;
 }
 
+/** Whether a gate command runs a listed test file: it names the file, the folder the file is in, or the file's name without its ending as a word. */
+export const gateNames = (gate: string, file: string): boolean => {
+  const dir = file.includes("/") ? file.slice(0, file.lastIndexOf("/")) : ""; const base = file.slice(file.lastIndexOf("/") + 1).replace(/\.[^.]+$/, "");
+  return gate.includes(file) || (!!dir && new RegExp(`(^|[\\s'"=])(\\./)?${dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(/\\.\\.\\.)?/?($|[\\s'"])`).test(gate)) || new RegExp(`(^|[^\\w.])${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\w.])`).test(gate);
+};
 // ---------- mutation engine: mechanical changes, no model ----------
 const MUTATORS: [string, RegExp, string][] = [
   ["=== → !==", /===/, "!=="], ["!== → ===", /!==/, "==="], ["< → >=", / < /, " >= "], ["> → <=", / > /, " <= "],
@@ -465,8 +502,18 @@ const PY_MUTATORS: [string, RegExp, string][] = [
   ["and → or", /\band\b/, "or"], ["or → and", /\bor\b/, "and"], ["not → (removed)", /\bnot\s+(?!in\b)/, ""],
   ["True → False", /\bTrue\b/, "False"], ["False → True", /\bFalse\b/, "True"], ["n → n+1", /\b(\d+)\b(?!\s*[:\]])/, "$INC"],
 ];
-/** The languages bugs are planted in, by file name. A file of another language is not read. */
-export const mutationLanguage = (file: string): "js" | "py" | "" => (/\.(m?js|cjs)$/.test(file) ? "js" : /\.py$/.test(file) ? "py" : "");
+/** Go and Java (#134): the same small bugs in C's spelling. Both compare with == and !=, and neither has ===. */
+const C_MUTATORS: [string, RegExp, string][] = [
+  ["== → !=", /(?<![=!<>])==(?!=)/, "!="], ["!= → ==", /!=(?!=)/, "=="], ["< → >=", / < /, " >= "], ["> → <=", / > /, " <= "],
+  ["<= → >", / <= /, " > "], [">= → <", / >= /, " < "], ["+ → -", / \+ /, " - "], ["- → +", / - /, " + "], ["&& → ||", /&&/, "||"], ["|| → &&", /\|\|/, "&&"],
+  ["true → false", /\btrue\b/, "false"], ["false → true", /\bfalse\b/, "true"], ["n → n+1", /\b(\d+)\b(?!\s*[:\]])/, "$INC"],
+];
+/**
+ * The languages bugs are planted in, by file name: JavaScript, Python, TypeScript ("ts": JavaScript's bugs, without the
+ * lines that only declare types) and the C family ("c": Go and Java). A file of another language is not read.
+ */
+export const mutationLanguage = (file: string): "js" | "py" | "ts" | "c" | "" =>
+  /\.(m?js|cjs|jsx)$/.test(file) ? "js" : /\.py$/.test(file) ? "py" : /\.d\.[cm]?ts$/.test(file) ? "" : /\.([cm]?ts|tsx)$/.test(file) ? "ts" : /\.(go|java)$/.test(file) ? "c" : "";
 export type Mutant = { file: string; line: number; name: string; before: string; after: string };
 /** A line longer than this is not read for mutants (#112): it is minified code or data, and nobody can read a mutant in it. */
 export const MAX_MUTANT_LINE = 2000;
@@ -503,6 +550,22 @@ export function scanPy(line: string, open = ""): { masked: string; open: string 
 export const maskPyStrings = (code: string) => scanPy(code).masked;
 /** The code of a line without its `//` comment; "" for a blank line, an import, a re-export or a comment line. */
 const codeOf = (text: string) => { const code = text.replace(/\/\/.*$/, ""); return !code.trim() || /^\s*(import|export\s+\{|\/\*|\*)/.test(code) ? "" : code; };
+/** The same for TypeScript, where a line that only declares a type has nothing a test could catch. */
+const tsCodeOf = (text: string) => (/^\s*(export\s+)?(declare\s+)?(type|interface)\s/.test(text) ? "" : codeOf(text));
+/** The same for Go and Java: also "" for the package line and an annotation. */
+const cCodeOf = (text: string) => { const code = codeOf(text); return /^\s*(package\s|@)/.test(code) ? "" : code; };
+/**
+ * Which lines of a Go file belong to a raw string of several lines (between back quotes): no bug is planted there. Every
+ * line from the one that opens it to the one that closes it; a raw string on one line leaves its line readable.
+ */
+export function rawStringLines(body: string): Set<number> {
+  const inside = new Set<number>(); let open = false;
+  body.split("\n").forEach((text, i) => {
+    const ticks = (open ? text : text.replace(/"(?:\\.|[^"\\])*"/g, "").replace(/\/\/.*$/, "")).split("`").length - 1;
+    const was = open; if (ticks % 2) open = !open; if (was || open) inside.add(i + 1);
+  });
+  return inside;
+}
 /** The same for Python: "" for a blank line, a comment, an import or a decorator. The `#` comment is found outside strings. */
 const pyCodeOf = (text: string) => { const masked = maskPyStrings(text); const at = masked.search(/#/); const code = at < 0 ? text : text.slice(0, at); return !code.trim() || /^\s*(import\s|from\s+\S+\s+import\s|@)/.test(code) ? "" : code; };
 /**
@@ -524,16 +587,16 @@ export function listMutants(root: string, files: string[], max: number, seed = 1
   for (const file of files) {
     const body = read(root, file); const inside = reach ? new Set(reach.lines[file] || []) : null;
     if (body.length > MAX_MUTANT_FILE) { skipped.push(`${file}: larger than ${MAX_MUTANT_FILE / 1000} kB`); continue; }
-    const py = mutationLanguage(file) === "py"; const docs = py ? pyStringLines(body) : null;
+    const lang = mutationLanguage(file); const py = lang === "py"; const docs = py ? pyStringLines(body) : file.endsWith(".go") ? rawStringLines(body) : null;
     let long = 0;
     body.split("\n").forEach((text, i) => {
       if (text.length > MAX_MUTANT_LINE) { long++; return; }
       if (inside && inside.has(i + 1) === !!reach!.outside) return;
       if (docs?.has(i + 1)) return;
-      const code = py ? pyCodeOf(text) : codeOf(text); if (!code) return;
+      const code = py ? pyCodeOf(text) : lang === "ts" ? tsCodeOf(text) : lang === "c" ? cCodeOf(text) : codeOf(text); if (!code) return;
       // Mask string literals and comments, so a mutant changes code, never the text of a message.
       const masked = (py ? maskPyStrings(code) : maskStrings(code)).padEnd(text.length, " ");
-      for (const [name, re, to] of py ? PY_MUTATORS : MUTATORS) {
+      for (const [name, re, to] of py ? PY_MUTATORS : lang === "c" ? C_MUTATORS : MUTATORS) {
         const m = re.exec(masked); if (!m) continue;
         const piece = to === "$INC" ? String(+m[0] + 1) : m[0].replace(re, to);
         const after = text.slice(0, m.index) + piece + text.slice(m.index + m[0].length);
@@ -547,7 +610,8 @@ export function listMutants(root: string, files: string[], max: number, seed = 1
   return all.slice(0, max);
 }
 /** A test file by its name, in any of the languages a change may be written in: these are never planted in (#134). */
-export const isTestPath = (f: string) => /(^|\/)(tests?|testing|__tests__)\//.test(f) || /(^|\/)(test_[^/]*\.py|[^/]*_test\.py|conftest\.py)$/.test(f) || /\.(test|spec)\.[cm]?[jt]sx?$/.test(f);
+export const isTestPath = (f: string) => /(^|\/)(tests?|testing|__tests__)\//.test(f) || /(^|\/)(test_[^/]*\.py|[^/]*_test\.py|conftest\.py)$/.test(f) || /\.(test|spec)\.[cm]?[jt]sx?$/.test(f)
+  || /(^|\/)[^/]*_test\.go$/.test(f) || /(^|\/)src\/test\//.test(f) || /(^|\/)[^/]*(Test|Tests|IT)\.java$/.test(f);
 /**
  * The lines a change wrote, per file, from `git diff -U0` (#134): the new side of every hunk. Left out: files the engine
  * cannot plant in, the factory's own folders, test files and the files `skip` names (the tests, downloads).
@@ -623,7 +687,7 @@ export const sourceFiles = (dir: string, sub = ""): string[] =>
   readdirSync(join(dir, sub), { withFileTypes: true }).flatMap((e) => {
     const p = sub ? `${sub}/${e.name}` : e.name;
     if (e.isDirectory()) return NOT_SOURCE.test(e.name) ? [] : sourceFiles(dir, p);
-    return e.isFile() && /\.(m?js|py)$/.test(e.name) && !/\.(test|spec|min)\./.test(e.name) && !isTestPath(p) ? [p] : [];
+    return e.isFile() && !!mutationLanguage(e.name) && !/\.(test|spec|min)\./.test(e.name) && !isTestPath(p) ? [p] : [];
   }).sort();
 /** The product's HTML files, found as sourceFiles finds its scripts: the check plants no bug in them (#126). */
 export const htmlFiles = (dir: string, sub = ""): string[] =>

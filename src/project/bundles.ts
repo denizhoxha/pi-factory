@@ -25,6 +25,8 @@ const VERSION = /^\d+\.\d+\.\d+$/;
 const PIP_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 /** Where the Python tools of a project's bundles live (#28): a virtual environment the harness makes, never a worker. */
 export const VENV = ".venv";
+/** Where tools that are neither npm nor pip packages go (#134): Go tools in .tools/bin, fetched files (jars) in .tools/lib. Like .venv it is not part of the product. */
+export const TOOLS_DIR = ".tools";
 
 export type Example = { check: "lint" | "architecture" | "command"; rule: string; file?: string; bad: string; good: string; expect?: string };
 export type Manifest = {
@@ -35,13 +37,32 @@ export type Manifest = {
   rules?: { id: string; match: string; decision: "deny" | "allow"; reason?: string }[];
   commands?: Record<string, { run: string; description: string }>;
   pipeline?: any[]; stages?: Record<string, string>; tryout?: any;
-  requires?: { devDependencies?: Record<string, string>; pip?: Record<string, string> }; tested?: Record<string, string>;
+  /**
+   * What the bundle needs (#134). devDependencies, pip, go and files are installed by the command `bundle-tools` at exact
+   * versions; `dependencies` are npm packages the product itself runs with; a `toolchain` (go, java, python, node, maven)
+   * is only checked: installing a compiler is the person's machine setup.
+   */
+  requires?: { devDependencies?: Record<string, string>; pip?: Record<string, string>; dependencies?: Record<string, string>; go?: Record<string, string>;
+    files?: Record<string, { url: string; sha256: string }>; toolchain?: Record<string, string> };
+  tested?: Record<string, string>;
+  /** The end-to-end stage the bundle adds after the plan's pipeline (#134 E): how one spec is run ({spec}, {url}), and whether the product is started first. */
+  e2e?: { run: string; serve?: boolean; specs?: string };
+  /** One paragraph for the tests stage: how a product of this kind writes its acceptance and end-to-end tests. */
+  tests?: string;
+  /**
+   * Dependencies without the network (#134 B): `fetch` is run by the harness once at the start of a run, and only when
+   * every file of `manifests` that exists is approved; `env` is what every later command of the run gets, so that a
+   * build cannot download anything.
+   */
+  offline?: { fetch?: string; env?: Record<string, string>; manifests?: string[] };
   examples?: Example[];
 };
 export type Source = "built-in" | "external";
 export type Entry = { id: string; version: string; title: string; description: string; detect: string[]; dir: string; source: Source; faults: string[]; layerDirs: string[];
   /** The tools the bundle installs, "name version" each, for the interview to recommend (#187). */
-  tools?: string[] };
+  tools?: string[];
+  /** How a product of this kind writes its tests, for the tests stage (#134). */
+  tests?: string };
 /** The folder a layer's file pattern lives in: its path up to the first wildcard ("src/ui/**" → "src/ui"). */
 export const layerDir = (glob: string) => { const parts = glob.split("/"); const i = parts.findIndex((x) => /[*?[{]/.test(x)); return (i < 0 ? parts : parts.slice(0, i)).join("/"); };
 export type Installed = { id: string; version: string; dir: string; m: Manifest; source: Source; from: string };
@@ -82,7 +103,17 @@ export function manifestFaults(m: any, dir: string): string[] {
   if (m.tryout !== undefined) p.push(...tryoutFaults(m.tryout).map((x) => `${m.id}: ${x}`));
   for (const [k, v] of Object.entries(m.requires?.devDependencies || {})) if (!VERSION.test(String(v))) p.push(`${at("requires")}: ${k} must name an exact version (x.y.z), the one the bundle was tested with`);
   for (const [k, v] of Object.entries(m.requires?.pip || {})) if (!PIP_NAME.test(k) || !/^\d+(\.\d+)+$/.test(String(v))) p.push(`${at("requires")}: pip package ${k} must name an exact version (such as 2.17 or 9.2.0), the one the bundle was tested with`);
-  if ((m.requires?.devDependencies || m.requires?.pip) && !m.tested) p.push(`${at("tested")} is missing: say which tool versions the bundle was tested with`);
+  for (const [k, v] of Object.entries(m.requires?.dependencies || {})) if (!VERSION.test(String(v))) p.push(`${at("requires")}: ${k} must name an exact version (x.y.z), the one the product starts with`);
+  for (const [k, v] of Object.entries(m.requires?.go || {})) if (!GO_PKG.test(k) || !VERSION.test(String(v))) p.push(`${at("requires")}: go tool ${k} must be a package path with an exact version (x.y.z)`);
+  for (const [k, v] of Object.entries((m.requires?.files || {}) as Record<string, any>)) if (!/^[\w][\w.-]*$/.test(k) || !/^https:\/\/\S+$/.test(String(v?.url)) || !/^[0-9a-f]{64}$/.test(String(v?.sha256))) p.push(`${at("requires")}: file ${k} needs a plain file name, an https "url" and its "sha256" (64 hex digits)`);
+  for (const [k, v] of Object.entries(m.requires?.toolchain || {})) if (!(k in TOOLCHAINS) || !/^\d+(\.\d+)?$/.test(String(v))) p.push(`${at("requires")}: toolchain ${k} must be one of ${Object.keys(TOOLCHAINS).join(", ")} with the lowest version that works (such as 21 or 1.24)`);
+  if (m.e2e !== undefined && (typeof m.e2e?.run !== "string" || !m.e2e.run.includes("{spec}") || (m.e2e.specs !== undefined && typeof m.e2e.specs !== "string"))) p.push(`${at("e2e")} needs "run", the command for one spec with {spec} in it (and may say "serve": true and "specs", a folder)`);
+  if (m.tests !== undefined && typeof m.tests !== "string") p.push(`${at("tests")} must be text: how a product of this kind writes its tests`);
+  const off = m.offline;
+  if (off !== undefined && (!off || typeof off !== "object" || (off.fetch !== undefined && typeof off.fetch !== "string") || (off.env !== undefined && (!off.env || typeof off.env !== "object" || Array.isArray(off.env) || Object.entries(off.env).some(([k, v]) => !/^[A-Z_][A-Z0-9_]*$/.test(k) || typeof v !== "string")))
+    || (off.manifests !== undefined && !(Array.isArray(off.manifests) && off.manifests.every((x: unknown) => typeof x === "string")))))
+    p.push(`${at("offline")} may have "fetch" (a command), "env" (variables in capitals, with text values) and "manifests" (file names)`);
+  if ((m.requires?.devDependencies || m.requires?.pip || m.requires?.go || m.requires?.files || m.requires?.toolchain) && !m.tested) p.push(`${at("tested")} is missing: say which tool versions the bundle was tested with`);
   // The quality bar: every rule the bundle brings is proven on a bad and a good example.
   const ex: Example[] = Array.isArray(m.examples) ? m.examples : [];
   for (const e of ex) {
@@ -97,6 +128,43 @@ export function manifestFaults(m: any, dir: string): string[] {
   return p;
 }
 
+const GO_PKG = /^[\w.-]+(\/[\w.~-]+)+$/;
+/** How a toolchain says its version, and how a person gets it. Only these can be asked for. */
+export const TOOLCHAINS: Record<string, { run: string; version: RegExp; get: string }> = {
+  go: { run: "go version", version: /\bgo(\d+(?:\.\d+)*)/, get: "https://go.dev/dl" },
+  java: { run: "java -version 2>&1", version: /version "(\d+(?:\.\d+)*)/, get: "a JDK, for example from https://adoptium.net" },
+  maven: { run: "mvn -v 2>&1", version: /Apache Maven (\d+(?:\.\d+)*)/, get: "https://maven.apache.org/download.cgi" },
+  python: { run: "python3 --version 2>&1", version: /Python (\d+(?:\.\d+)*)/, get: "https://www.python.org/downloads" },
+  node: { run: "node --version", version: /v(\d+(?:\.\d+)*)/, get: "https://nodejs.org" },
+};
+/** Whether version `have` is at least `want`, compared number by number ("1.24.7" ≥ "1.24", "21.0.2" ≥ "21"). */
+export const atLeast = (have: string, want: string): boolean => {
+  const a = have.split(".").map(Number), b = want.split(".").map(Number);
+  for (let i = 0; i < b.length; i++) { if ((a[i] ?? 0) !== b[i]) return (a[i] ?? 0) > b[i]; }
+  return true;
+};
+/**
+ * The toolchains the plan's bundles ask for that this machine does not have, or has in an older version (#134 A). They
+ * are checked, never installed: the fault says where to get one.
+ */
+export async function toolchainFaults(bundles: Installed[], exec: (cmd: string, cwd: string, timeoutMs: number) => Promise<{ code: number; out: string }>, root: string): Promise<string[]> {
+  const want = new Map<string, { version: string; by: string }>();
+  for (const b of bundles) for (const [k, v] of Object.entries(b.m.requires?.toolchain || {})) { const o = want.get(k); if (!o || atLeast(String(v), o.version)) want.set(k, { version: String(v), by: b.id }); }
+  const p: string[] = [];
+  for (const [k, w] of want) {
+    const t = TOOLCHAINS[k]; if (!t) continue;   // reported by manifestFaults
+    const r = await exec(t.run, root, 30_000); const have = r.code === 0 ? t.version.exec(r.out)?.[1] : undefined;
+    if (!have) p.push(`the bundle ${w.by} needs ${k} ${w.version} or newer, and this machine has none (\`${t.run.replace(/ 2>&1$/, "")}\` does not answer). The harness does not install it: get it from ${t.get}`);
+    else if (!atLeast(have, w.version)) p.push(`the bundle ${w.by} needs ${k} ${w.version} or newer, and this machine has ${have}. The harness does not install it: get it from ${t.get}`);
+  }
+  return p;
+}
+/** What the plan's bundles say about dependencies without the network: the commands that fetch, the variables every later command gets, and the manifest files that must be approved first. */
+export function offlineOf(bundles: Installed[]): { fetch: string[]; env: Record<string, string>; manifests: string[] } {
+  const fetch: string[] = []; const env: Record<string, string> = {}; const manifests: string[] = [];
+  for (const b of bundles) { const o = b.m.offline; if (!o) continue; if (o.fetch) fetch.push(o.fetch); Object.assign(env, o.env || {}); manifests.push(...(o.manifests || [])); }
+  return { fetch, env, manifests: [...new Set(manifests)] };
+}
 /** Folders that hold bundles: the built-in ones, then each folder in PI_FACTORY_BUNDLES (separated like PATH). */
 export function bundleDirs(env: Record<string, string | undefined> = process.env): { dir: string; source: Source }[] {
   return [{ dir: BUILTIN, source: "built-in" as Source }, ...String(env.PI_FACTORY_BUNDLES || "").split(delimiter).filter(Boolean).map((dir) => ({ dir, source: "external" as Source }))];
@@ -110,7 +178,8 @@ export function catalog(dirs = bundleDirs()): Entry[] {
       const id = String(m.id || name); if (out.has(id)) continue;
       out.set(id, { id, version: String(m.version), title: String(m.title || id), description: String(m.description || ""), detect: Array.isArray(m.detect) ? m.detect : [], dir: bdir, source, faults: manifestFaults(m, bdir),
         layerDirs: m.layers && typeof m.layers === "object" ? Object.values(m.layers).filter((g): g is string => typeof g === "string").map(layerDir).filter(Boolean) : [],
-        tools: Object.values(m.requires && typeof m.requires === "object" ? m.requires : {}).flatMap((g: any) => (g && typeof g === "object" ? Object.entries(g).map(([n, v]) => `${n} ${v}`) : [])) });
+        tools: Object.entries(m.requires && typeof m.requires === "object" ? m.requires : {}).flatMap(([kind, g]: [string, any]) => (g && typeof g === "object" ? Object.entries(g).map(([n, v]) => (kind === "files" ? n : `${kind === "go" ? n.split("/").filter((x) => !/^v\d+$/.test(x)).pop() : n} ${v}${kind === "toolchain" ? " or newer (not installed by the harness)" : ""}`)) : [])),
+        ...(typeof m.tests === "string" && m.tests ? { tests: m.tests } : {}) });
     }
   }
   return [...out.values()];
@@ -124,7 +193,7 @@ export const detected = (root: string, cat: Entry[]) => cat.filter((b) => b.dete
 /** The list the plan stage shows the model: what can be chosen, and what the files suggest. */
 export function catalogText(root: string, cat = catalog()): string {
   const fits = detected(root, cat);
-  return cat.filter((b) => b.id !== BASE && !b.faults.length).map((b) => `- \`${b.id}@${b.version}\`${b.source === "external" ? " (external)" : ""}: ${b.title}. ${b.description}${b.tools?.length ? ` Tools it installs: ${b.tools.join(", ")}.` : ""}${fits.includes(b.id) ? " **The project's files fit this bundle.**" : ""}`).join("\n") || "- (no bundle besides the starter)";
+  return cat.filter((b) => b.id !== BASE && !b.faults.length).map((b) => `- \`${b.id}@${b.version}\`${b.source === "external" ? " (external)" : ""}: ${b.title}. ${b.description}${b.tools?.length ? ` Tools it installs: ${b.tools.join(", ")}.` : ""}${b.tests ? ` How its tests are written: ${b.tests}` : ""}${fits.includes(b.id) ? " **The project's files fit this bundle.**" : ""}`).join("\n") || "- (no bundle besides the starter)";
 }
 
 /** The bundles a plan lists, as installed in the project. */
@@ -161,22 +230,37 @@ export function installBundles(root: string, plan: any, cat = catalog()): string
   }
   const base = join(root, INSTALLED);
   for (const d of existsSync(base) ? readdirSync(base) : []) if (!keep.has(d)) rmSync(join(base, d), { recursive: true, force: true });
+  // A bundle with an end-to-end stage (#134 E) needs the runner that stage calls: the base bundle's, copied once like its linter.
+  const runner = join(root, "tools/e2e.mjs"); const shipped = join(BUILTIN, BASE, "e2e.mjs");
+  if (!existsSync(runner) && existsSync(shipped) && installedBundles(root, plan).some((b) => b.m.e2e)) { mkdirSync(dirname(runner), { recursive: true }); cpSync(shipped, runner); }
   // A new project gets its package.json here, before bundle-tools' npm install would write one without "type" (#186): the
   // bundles' tools and tests are ES modules, and Node warns on every gate about a package.json that does not say so.
   const pkg = join(root, "package.json");
-  if (!existsSync(pkg) && installedBundles(root, plan).some((b) => Object.keys(b.m.requires?.devDependencies || {}).length)) {
+  if (!existsSync(pkg) && installedBundles(root, plan).some((b) => Object.keys({ ...b.m.requires?.devDependencies, ...b.m.requires?.dependencies }).length)) {
     const name = String(plan?.name || "project").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "project";
     writeFileSync(pkg, JSON.stringify({ name, private: true, type: "module" }, null, 2) + "\n");
   }
   return p;
 }
 
-/** The command that installs the tools of the plan's bundles, at the versions they were tested with: npm tools, then Python ones in .venv (#28). */
+/** The name of the program `go install` makes from a package path: its last part that is not a major version ("…/v2/cmd/golangci-lint" → golangci-lint). */
+export const goBinary = (pkg: string) => pkg.split("/").filter((x) => !/^v\d+$/.test(x)).pop()!;
+/** Checks a fetched file against its sha256 with Node, which every machine that runs the harness has. */
+const SHA_CHECK = `node -e 'const c=require("crypto"),f=require("fs");process.exit(c.createHash("sha256").update(f.readFileSync(process.argv[1])).digest("hex")===process.argv[2]?0:1)'`;
+/**
+ * The command that installs the tools of the plan's bundles, at the versions they were tested with: npm tools and the
+ * product's npm packages, Python tools in .venv (#28), Go tools in .tools/bin and fetched files in .tools/lib (#134). The Go
+ * install names the public proxy itself, because a run sets the variables that keep Go off the network.
+ */
 export function toolsCommand(bundles: Installed[]): string {
-  const deps = new Map<string, string>(); for (const b of bundles) for (const [k, v] of Object.entries(b.m.requires?.devDependencies || {})) deps.set(k, v);
-  const pip = new Map<string, string>(); for (const b of bundles) for (const [k, v] of Object.entries(b.m.requires?.pip || {})) pip.set(k, v);
-  return [deps.size ? `npm install --save-dev --save-exact --no-audit --no-fund ${[...deps].map(([k, v]) => `${k}@${v}`).join(" ")}` : "",
-    pip.size ? `python3 -m venv ${VENV} && ${VENV}/bin/python -m pip install --no-input --disable-pip-version-check -q ${[...pip].map(([k, v]) => `${k}==${v}`).join(" ")}` : ""].filter(Boolean).join(" && ");
+  const all = (k: "devDependencies" | "dependencies" | "pip" | "go") => { const m = new Map<string, string>(); for (const b of bundles) for (const [n, v] of Object.entries(b.m.requires?.[k] || {})) m.set(n, v); return m; };
+  const dev = all("devDependencies"), deps = all("dependencies"), pip = all("pip"), go = all("go");
+  const files = new Map<string, { url: string; sha256: string }>(); for (const b of bundles) for (const [n, v] of Object.entries(b.m.requires?.files || {})) files.set(n, v);
+  return [dev.size ? `npm install --save-dev --save-exact --no-audit --no-fund ${[...dev].map(([k, v]) => `${k}@${v}`).join(" ")}` : "",
+    deps.size ? `npm install --save-exact --no-audit --no-fund ${[...deps].map(([k, v]) => `${k}@${v}`).join(" ")}` : "",
+    pip.size ? `python3 -m venv ${VENV} && ${VENV}/bin/python -m pip install --no-input --disable-pip-version-check -q ${[...pip].map(([k, v]) => `${k}==${v}`).join(" ")}` : "",
+    ...[...go].map(([k, v]) => `GOBIN="$PWD/${TOOLS_DIR}/bin" GOFLAGS= GOPROXY="\${PI_FACTORY_GOPROXY:-https://proxy.golang.org,direct}" go install ${k}@v${v}`),
+    ...[...files].map(([n, f]) => `mkdir -p ${TOOLS_DIR}/lib && curl -fsSL --retry 3 -o ${TOOLS_DIR}/lib/${n} '${f.url}' && ${SHA_CHECK} ${TOOLS_DIR}/lib/${n} ${f.sha256}`)].filter(Boolean).join(" && ");
 }
 /** A pip package is installed in .venv at its version when its dist-info folder is there (names compared as pip does). */
 const pipInstalled = (root: string, name: string, version: string) => {
@@ -186,9 +270,11 @@ const pipInstalled = (root: string, name: string, version: string) => {
 };
 /** Tools a bundle needs that are not installed in the project. */
 export function missingTools(root: string, bundles: Installed[]): string[] {
-  const npm = [...new Set(bundles.flatMap((b) => Object.keys(b.m.requires?.devDependencies || {})))].filter((k) => !existsSync(join(root, "node_modules", k, "package.json")));
+  const npm = [...new Set(bundles.flatMap((b) => Object.keys({ ...b.m.requires?.devDependencies, ...b.m.requires?.dependencies })))].filter((k) => !existsSync(join(root, "node_modules", k, "package.json")));
   const pip = [...new Map(bundles.flatMap((b) => Object.entries(b.m.requires?.pip || {}))).entries()].filter(([k, v]) => !pipInstalled(root, k, v)).map(([k, v]) => `${k}==${v} (pip)`);
-  return [...npm, ...pip];
+  const go = [...new Set(bundles.flatMap((b) => Object.keys(b.m.requires?.go || {})))].filter((k) => !existsSync(join(root, TOOLS_DIR, "bin", goBinary(k)))).map((k) => `${goBinary(k)} (go)`);
+  const files = [...new Set(bundles.flatMap((b) => Object.keys(b.m.requires?.files || {})))].filter((n) => !existsSync(join(root, TOOLS_DIR, "lib", n))).map((n) => `${n} (file)`);
+  return [...npm, ...pip, ...go, ...files];
 }
 /** Two bundles that set the same key. The plan itself may override any key of a bundle; two bundles may not disagree. */
 export function conflicts(bundles: Installed[]): string[] {
@@ -198,7 +284,7 @@ export function conflicts(bundles: Installed[]): string[] {
     for (const k of Object.keys(b.m.commands || {})) claim(`commands.${k}`, b.id);
     for (const r of b.m.rules || []) claim(`rules.${r.id}`, b.id);
     for (const k of Object.keys(b.m.stages || {})) claim(`stages.${k}`, b.id);
-    for (const k of ["tryout", "pipeline", "layers"] as const) if (b.m[k] !== undefined) claim(k, b.id);
+    for (const k of ["tryout", "pipeline", "layers", "e2e"] as const) if (b.m[k] !== undefined) claim(k, b.id);
   }
   return p;
 }
@@ -232,17 +318,17 @@ export function bundleFaults(root: string, plan: any): string[] {
 export function withBundles<T extends Record<string, any>>(plan: T, root: string): T & { architecture?: { bundle: string; run: string }[] } {
   const inst = installedBundles(root, plan); if (!inst.length) return plan;
   const lint = [...(plan.lint || [])]; const rules = [...(plan.rules || [])]; let commands: Record<string, any> = {}; const architecture: { bundle: string; run: string }[] = [];
-  let pipeline = plan.pipeline; let tryout = plan.tryout;
+  let pipeline = plan.pipeline; let tryout = plan.tryout; let e2e = plan.e2e;
   for (const b of inst) {
     for (const l of b.m.lint || []) if (!lint.some((x: any) => x.files === l.files && x.run === l.run)) lint.push(l);
     for (const r of b.m.rules || []) if (!rules.some((x: any) => x.id === r.id)) rules.push(r);
     commands = { ...commands, ...(b.m.commands || {}) };
     if (b.m.architecture) architecture.push({ bundle: b.id, run: b.m.architecture.run });
-    pipeline ??= b.m.pipeline; tryout ??= b.m.tryout;
+    pipeline ??= b.m.pipeline; tryout ??= b.m.tryout; e2e ??= b.m.e2e;
   }
   const tools = toolsCommand(inst);
   if (tools) commands["bundle-tools"] = { run: tools, description: "Install the tools the plan's bundles need, at the versions they were tested with" };
-  return { ...plan, lint, rules, commands: { ...commands, ...(plan.commands || {}) }, ...(pipeline !== undefined ? { pipeline } : {}), ...(tryout !== undefined ? { tryout } : {}), architecture };
+  return { ...plan, lint, rules, commands: { ...commands, ...(plan.commands || {}) }, ...(pipeline !== undefined ? { pipeline } : {}), ...(tryout !== undefined ? { tryout } : {}), ...(e2e !== undefined ? { e2e } : {}), architecture };
 }
 
 /** A prompt file a bundle of the plan replaces (tools/bundle/<id>/<path>), or "" when none does. */
@@ -260,7 +346,8 @@ export function bundleView(root: string, plan: any) {
     allow: b.m.allow || [], architecture: b.m.architecture?.run || "",
     lint: (b.m.lint || []).map((l) => ({ files: l.files, run: l.run })), rules: (b.m.rules || []).map((r) => ({ id: r.id, decision: r.decision, reason: r.reason })),
     commands: Object.entries(b.m.commands || {}).map(([name, c]) => ({ name, run: c.run })), stages: Object.keys(b.m.stages || {}),
-    requires: { ...(b.m.requires?.devDependencies || {}), ...(b.m.requires?.pip || {}) }, tested: b.m.tested || {}, examples: (b.m.examples || []).length,
+    requires: { ...(b.m.requires?.devDependencies || {}), ...(b.m.requires?.dependencies || {}), ...(b.m.requires?.pip || {}), ...Object.fromEntries(Object.entries(b.m.requires?.go || {}).map(([k, v]) => [goBinary(k), v])),
+      ...Object.fromEntries(Object.entries(b.m.requires?.toolchain || {}).map(([k, v]) => [k, `${v} or newer`])) }, tested: b.m.tested || {}, examples: (b.m.examples || []).length,
     missing: missingTools(root, [b]),
   }));
 }
@@ -277,6 +364,7 @@ export async function selfTest(root: string, b: Installed, exec: Exec): Promise<
     if (existsSync(join(root, "tools"))) cpSync(join(root, "tools"), join(d, "tools"), { recursive: true });
     if (existsSync(join(root, "node_modules"))) symlinkSync(join(root, "node_modules"), join(d, "node_modules"), "dir");
     if (existsSync(join(root, VENV))) symlinkSync(join(root, VENV), join(d, VENV), "dir");
+    if (existsSync(join(root, TOOLS_DIR))) symlinkSync(join(root, TOOLS_DIR), join(d, TOOLS_DIR), "dir");
     return d;
   };
   for (const e of b.m.examples || []) {

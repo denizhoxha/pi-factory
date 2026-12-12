@@ -47,6 +47,8 @@ Shape of the parts you write (the starter keys stay as they are):
   "tryout": { "kind": "web", "start": "static", "url": "/index.html" },
   "humanGates": ["what only a human can judge"] }
 ```
+When the tests are listed in `factory/tests.json` (Go, Java, TypeScript), a gate runs that milestone's files with the runner the list names, and must name each of them by its file, its folder or its class: `go test -count=1 ./factory/acceptance/m1`, `mvn -o -q -B test -Dtest=M1WordsTest,M1LinesTest`, `node --experimental-strip-types factory/acceptance/m1-words.test.ts`.
+
 Check your work with `/factory validate` in mind: every gate file must exist and be used, every `needs` must name an earlier milestone (or stage), and plan.json must stay valid JSON.
 Then stop.
 

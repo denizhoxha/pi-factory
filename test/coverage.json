@@ -88,6 +88,11 @@
       "lines": 93,
       "branches": 83,
       "functions": 95
+    },
+    "bundles/js-plain/e2e.mjs": {
+      "lines": 100,
+      "branches": 86,
+      "functions": 97
     }
   }
 }

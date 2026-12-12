@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
 import { CONTRACT, REPO, fakeExec, project, read, validPlan, validProject, write } from "../../helpers.ts";
-import { PROMPTS, STAGES, checkLight, promptFor, stagesFor, checkStage, deriveWaves, flowPreview, isSlow, listMutants, maskStrings, clearStaleChecks, MAX_MUTANT_LINE, MAX_MUTANT_FILE, promptList, promptPath, nextRequirement, requirementDefs, requirementIds, reviewRounds, sourceFiles, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinkFaults, worktreeLinks } from "../../../src/planning/planning.ts";
+import { CHECKS, PROMPTS, STAGES, checkLight, promptFor, stagesFor, checkStage, deriveWaves, flowPreview, isSlow, listMutants, maskStrings, clearStaleChecks, MAX_MUTANT_LINE, MAX_MUTANT_FILE, promptList, promptPath, nextRequirement, requirementDefs, requirementIds, reviewRounds, sourceFiles, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinkFaults, worktreeLinks } from "../../../src/planning/planning.ts";
 
 const step = (id: string, files: string[], needs?: string[]) => ({ id, goal: `do ${id}`, files, ...(needs ? { needs } : {}) });
 const ids = (w: ReturnType<typeof deriveWaves>) => w.waves.map((wave) => wave.map((s) => s.id));
@@ -132,7 +132,7 @@ describe("checkStage", () => {
     assert.deepEqual(await checkStage(project({ "factory/CONTRACT.md": noReq }), "contract", ex), ['CONTRACT.md has no "## Requirements" section', "Only 0 numbered requirements (R1., R2., …)"]);
   });
   test("tests: every requirement tested, syntax valid, and red before the build", async () => {
-    assert.deepEqual(await checkStage(project(), "tests", ex), ["No test files in factory/acceptance/ (name them m1-<topic>.test.mjs, or m1-<topic>.test.py for a Python product)"]);
+    assert.deepEqual(await checkStage(project(), "tests", ex), ["No test files in factory/acceptance/ (name them m1-<topic>.test.mjs, or m1-<topic>.test.py for a Python product; for Go, Java or TypeScript list them in factory/tests.json with the command that runs one)"]);
     const dir = project({ "factory/CONTRACT.md": CONTRACT, "factory/acceptance/a.test.mjs": "// [R1]", "factory/acceptance/b.test.mjs": "// @slow [R2]",
       "factory/acceptance/c.test.mjs": "x", "factory/acceptance/d.test.mjs": "y" });
     const calls: string[] = [];
@@ -194,6 +194,31 @@ describe("validatePlan", () => {
     assert.ok(validatePlan(validProject(validPlan({ approved: undefined }))).includes('"approved" must include tools/** (the linter and command scripts are part of what you approve)'));
     const noTools = project({ "factory/plan.json": JSON.stringify(validPlan({ approved: undefined, locked: undefined })), "factory/acceptance/m1.test.mjs": "" });
     assert.ok(validatePlan(noTools).includes('"approved" must include factory/CONTRACT.md'));
+  });
+  test("#134: a new product's listed test outside factory/, and a bundle's dependency manifest, must be approved and locked by name", () => {
+    const tests = { "factory/tests.json": JSON.stringify({ run: "mvn -o -q test -Dtest=$(basename {file} .java)", acceptance: ["src/test/java/acceptance/M1WordsTest.java", "factory/acceptance/m1/words_test.go"] }),
+      "src/test/java/acceptance/M1WordsTest.java": "// [R1]\n", "factory/acceptance/m1/words_test.go": "// [R1]\n" };
+    const ms = [{ id: "M1", goal: "g", gate: "mvn -o -q test -Dtest=M1WordsTest && go test ./factory/acceptance/m1", steps: [{ id: "a", goal: "g", files: ["a.js"] }] }];
+    const faults = validatePlan(validProject(validPlan({ milestones: ms }), tests)).filter((f) => !/is not used by any gate/.test(f));
+    assert.deepEqual(faults, ['"approved" must include src/test/java/acceptance/M1WordsTest.java: factory/tests.json lists it as a test, and a test is not the worker\'s to change', '"locked" must include src/test/java/acceptance/M1WordsTest.java: factory/tests.json lists it as a test, and a test is not the worker\'s to change']);
+    const named = validPlan({ milestones: ms, approved: [...validPlan().approved, "src/test/java/acceptance/M1WordsTest.java"], locked: [...validPlan().locked, "src/test/java/acceptance/M1WordsTest.java"] });
+    assert.deepEqual(validatePlan(validProject(named, tests)).filter((f) => !/is not used by any gate/.test(f)), [], "the gate names the class and the folder");
+    assert.deepEqual(validatePlan(validProject({ ...named, mode: "change" }, tests)).filter((f) => /must include src\/test/.test(f)), [], "a change has its own rule");
+    // A bundle that fetches dependencies: its manifest, when it exists, is approved and locked.
+    const bundle = { "tools/bundle/gosvc/bundle.json": JSON.stringify({ id: "gosvc", version: "1.0.0", title: "Go", offline: { fetch: "go mod download", manifests: ["go.mod", "go.sum"] } }), "go.mod": "module x\n" };
+    const withBundle = validPlan({ bundles: ["gosvc@1.0.0"] });
+    assert.deepEqual(validatePlan(validProject(withBundle, bundle)).filter((f) => /go\.(mod|sum)/.test(f)), ['"approved" must include go.mod: it names the product\'s dependencies, which the harness fetches when the run starts. A new dependency is a change to the plan',
+      '"locked" must include go.mod: it names the product\'s dependencies, which the harness fetches when the run starts. A new dependency is a change to the plan'], "go.sum does not exist yet, so it is not asked for");
+    assert.equal(validatePlan(validProject({ ...withBundle, approved: undefined, locked: undefined }, { ...bundle, ...tests })).filter((f) => /must include (go\.mod|src\/test)/.test(f)).length, 4, "a plan without the lists is told the same");
+    assert.deepEqual(validatePlan(validProject({ ...withBundle, approved: [...withBundle.approved, "go.mod"], locked: [...withBundle.locked, "go.mod"] }, bundle)).filter((f) => /go\.(mod|sum)/.test(f)), []);
+  });
+  test("#134 A: the plan check names a toolchain a bundle needs and this machine lacks; a bundle that cannot be installed is said first", async () => {
+    const dir = validProject(validPlan({ bundles: ["jsvc@1.0.0"] }), { "tools/bundle/jsvc/bundle.json": JSON.stringify({ id: "jsvc", version: "1.0.0", title: "Java", requires: { toolchain: { java: "21" } }, tested: {} }) });
+    const run = (exec: any) => CHECKS["plan-bundles"].run({ root: dir, exec } as any);
+    assert.deepEqual(await run(fakeExec({ "java -version": { code: 0, out: 'openjdk version "21.0.4"' } })), []);
+    assert.deepEqual(await run(fakeExec({})), ["the bundle jsvc needs java 21 or newer, and this machine has none (`java -version` does not answer). The harness does not install it: get it from a JDK, for example from https://adoptium.net"]);
+    const gone = validProject(validPlan({ bundles: ["nope@1.0.0"] }));
+    assert.match((await CHECKS["plan-bundles"].run({ root: gone, exec: fakeExec({}) } as any))[0], /^bundle "nope" does not exist/);
   });
   test("a rule judges shell commands (match) or tool calls (tool), not both or neither; capability faults are part of the check", () => {
     const rules = [...validPlan().rules, { id: "both", match: "x", tool: "y", decision: "deny", reason: "r" }, { id: "none", decision: "deny", reason: "r" }, { id: "tool", tool: "mcp__t__*", decision: "deny", reason: "r" }];
@@ -362,7 +387,7 @@ describe("the mutant list cannot hang or wander into other people's code (#112)"
 });
 
 test("sourceFiles lists the product's script files only", () => {
-  const dir = project({ "a.js": "", "b.mjs": "", "c.ts": "", "a.test.js": "", "x.spec.mjs": "", "src/d.js": "", "src/deep/e.mjs": "",
+  const dir = project({ "a.js": "", "b.mjs": "", "c.rb": "", "a.test.js": "", "x.spec.mjs": "", "src/d.js": "", "src/deep/e.mjs": "",
     ".hidden/f.js": "", "node_modules/g.js": "", "factory/h.js": "", "scratch/i.js": "", "tools/j.js": "", "test/k.js": "", "tests/l.js": "", "__tests__/m.js": "", "approach/n.js": "",
     "vendor/three.module.js": "", "src/vendor/o.js": "", "third_party/p.js": "", "third-party/q.js": "", "bower_components/r.js": "", "dist/s.js": "", "build/t.js": "", "lib.min.js": "" });
   assert.deepEqual(sourceFiles(dir), ["a.js", "b.mjs", "src/d.js", "src/deep/e.mjs"]);
@@ -561,8 +586,8 @@ test("testList: the quick check names the test files, for a change too (#31)", (
 });
 
 test("worktreeLinks: node_modules always, plus what the plan names, inside the project only (#40)", () => {
-  assert.deepEqual(worktreeLinks(undefined), ["node_modules"]);
-  assert.deepEqual(worktreeLinks({ worktreeLinks: [".cache/", "./.venv", "node_modules", "../up", "/abs", "factory/x", ".git", 3] }), ["node_modules", ".cache", ".venv"]);
+  assert.deepEqual(worktreeLinks(undefined), ["node_modules", ".venv", ".tools"]);   // #220: the bundles' tool folders too
+  assert.deepEqual(worktreeLinks({ worktreeLinks: [".cache/", "./.venv", "node_modules", "../up", "/abs", "factory/x", ".git", 3] }), ["node_modules", ".venv", ".tools", ".cache"]);
   assert.deepEqual(worktreeLinkFaults({}), []);
   assert.deepEqual(worktreeLinkFaults({ worktreeLinks: ".cache" }), ['"worktreeLinks" must be a list of folders to link into each worktree, e.g. [".cache", ".venv"]']);
   assert.deepEqual(worktreeLinkFaults({ worktreeLinks: [".cache", "../x", ".worktrees/a"] }), [

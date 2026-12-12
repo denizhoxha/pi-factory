@@ -56,7 +56,14 @@ export const checkerVerdict = (text: string): { problems: number; verdict: boole
   const problems = (text.match(/PROBLEM:/g) || []).length;
   return { problems, verdict: problems > 0 || /^\s*[-*]?\s*(OK\b|VERDICT:\s*no problems)/im.test(text) };
 };
-export const pipelineOf = (plan: any): StageDef[] => (Array.isArray(plan?.pipeline) ? plan.pipeline : DEFAULT_PIPELINE);
+/**
+ * The stages between a green gate and the commit: the plan's, or review alone. A plan that has an end-to-end stage from a
+ * bundle (`e2e`, #134) gets it as the last blocking stage, unless its own pipeline already has a stage with that id.
+ */
+export const pipelineOf = (plan: any): StageDef[] => {
+  const base: StageDef[] = Array.isArray(plan?.pipeline) ? plan.pipeline : DEFAULT_PIPELINE;
+  return plan?.e2e && !base.some((s) => s?.id === "e2e") ? [...base, STAGE_TEMPLATES.e2e] : base;
+};
 
 /** One model session the harness started or drove: a worker, a reviewer, a fixer, the checker, or the main session's share of a milestone. */
 export type Rec = {
