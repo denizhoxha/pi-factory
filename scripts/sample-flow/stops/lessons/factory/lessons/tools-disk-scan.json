@@ -1,0 +1,55 @@
+{
+ "schema": 1,
+ "id": "tools-disk-scan",
+ "state": "proposed",
+ "scope": "project",
+ "kind": "tools",
+ "title": "Workers were refused a command by the rule \"disk-scan\" 2 times in 2 sessions",
+ "text": "Search inside the project folder only (for example: find . -name ...). A search of the whole disk or the home folder is refused.",
+ "for": [
+  "worker"
+ ],
+ "when": {
+  "bundle": null,
+  "stepKind": null,
+  "files": null,
+  "model": null
+ },
+ "evidence": {
+  "rule": "disk-scan",
+  "head": "",
+  "count": 2,
+  "sessions": 2,
+  "events": [
+   {
+    "at": "2026-12-12T19:06:10.867Z",
+    "event": "regulated",
+    "session": "4e676a58",
+    "summary": "find / -name \"*.test.mjs\""
+   },
+   {
+    "at": "2026-12-12T19:06:10.873Z",
+    "event": "regulated",
+    "session": "edc5cbd9",
+    "summary": "find / -name \"*.test.mjs\""
+   }
+  ]
+ },
+ "learnedOn": {
+  "piFactory": "0.2.0",
+  "model": "example/coder-small",
+  "revision": 1
+ },
+ "history": [
+  {
+   "state": "proposed",
+   "at": "2026-12-12T19:06:15.000Z",
+   "by": "harness"
+  }
+ ],
+ "effect": {
+  "givenTo": 0,
+  "recurredIn": 0,
+  "lastSeen": "2026-12-12T19:06:10.873Z"
+ }
+}

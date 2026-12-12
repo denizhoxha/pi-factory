@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_POLICY, POLICY_LIMITS, contextFor, policyChanges, policyFaults, policyOf, renderContext, reviewerPast, saidLine, type RunRecord } from "../../context.ts";
+import { DEFAULT_POLICY, NOTES_CAP, POLICY_LIMITS, contextFor, policyChanges, policyFaults, policyOf, renderContext, reviewerPast, saidLine, type RunRecord } from "../../context.ts";
 import type { Rec } from "../../build.ts";
+import type { Lesson } from "../../experience.ts";
 
 const T0 = Date.parse("2026-01-01T00:00:00Z");
 const iso = (s: number) => new Date(T0 + s * 1000).toISOString();
@@ -163,4 +164,58 @@ test("policy in the plan: numbers within the limits, narrowing allowed, no histo
   assert.deepEqual(policyOf(null), Object.fromEntries(Object.entries(DEFAULT_POLICY)));
   assert.deepEqual(policyChanges(plan), [{ role: "worker", key: "attempts", from: 2, to: 1 }, { role: "checker", key: "knowledge", from: 0, to: 1000 }]);
   assert.deepEqual(policyChanges({}), []);
+});
+
+test("worker: the notes workers before it left are handed on, newest per step, as their own words (#199)", () => {
+  const recs = [
+    rec({ step: "solver", started: T0 + 1000, ended: T0 + 2000, verdict: "step too big", notes: "old notes" }),
+    rec({ step: "solver", started: T0 + 3000, ended: T0 + 4000, verdict: "step too big", run: 2, notes: " the table has 24 entries \n" }),
+    rec({ step: "solver", started: T0 + 5000, ended: T0 + 6000, verdict: "interrupted" }),                      // kept none
+    rec({ step: "solver.one", started: T0 + 7000, ended: T0 + 8000, verdict: "done", notes: "skeleton runs" }),
+    rec({ step: "solver.one", started: T0 - 9000, ended: T0 - 8000, verdict: "done", notes: "earlier approval" }),
+    rec({ step: "other", started: T0 + 7000, ended: T0 + 8000, verdict: "done", notes: "not for you" }),
+    rec({ step: "solver.two", started: T0 + 9000, ended: T0 + 9500, notes: "my own last try" }),
+  ];
+  const c = contextFor("worker", { milestone: "M1", step: "solver.two", notesFrom: ["solver", "solver.one", "solver"] }, rr(recs));
+  const n = c.sections.find((s) => s.id === "notes")!;
+  assert.equal(n.source, "the workers' own words · copied by the harness, not checked");
+  assert.equal(n.text, "Notes of the worker of solver, Run 2 (it ended as: step too big):\nthe table has 24 entries\nNotes of the worker of solver.one, Run 1 (it ended as: done):\nskeleton runs\nNotes of the worker of solver.two, Run 1 (it ended as: ended):\nmy own last try");
+  assert.match(renderContext(c), /Notes the workers before you left \(the workers' own words/);
+  // No notes: no section. A role without history gets none, and that is named. Over the cap: the newest are kept.
+  assert.equal(contextFor("worker", { milestone: "M1", step: "zzz" }, rr(recs)).sections.length, 0);
+  const none = contextFor("worker", { milestone: "M1", step: "solver.two", notesFrom: ["solver"] }, rr(recs), { ...DEFAULT_POLICY, worker: { attempts: 0, cap: 0 } });
+  assert.equal(none.sections.some((x) => x.id === "notes"), false); assert.ok(none.left.some((l) => l.what === "2 workers' notes" && /gives a worker none/.test(l.why)));
+  const one = contextFor("worker", { milestone: "M1", step: "solver.one" }, rr(recs), { ...DEFAULT_POLICY, worker: { attempts: 0, cap: 0 } });
+  assert.ok(one.left.some((l) => l.what === "1 worker's notes"));
+  const big = [rec({ step: "a", started: T0 + 1, ended: T0 + 2, notes: "x".repeat(2000) }), rec({ step: "b", started: T0 + 1, ended: T0 + 2, notes: "y".repeat(2000) })];
+  const cut = contextFor("worker", { milestone: "M1", step: "b", notesFrom: ["a"] }, rr(big));
+  const kept = cut.sections.find((x) => x.id === "notes")!;
+  assert.ok(kept.text.length <= NOTES_CAP); assert.match(kept.text, /^Notes of the worker of b/);
+  assert.ok(cut.left.some((l) => l.what === "1 worker's notes" && /over the cap of 2500 characters for notes/.test(l.why)));
+  const huge = contextFor("worker", { milestone: "M1", step: "a" }, rr([rec({ step: "a", started: T0 + 1, ended: T0 + 2, notes: "z".repeat(4000) })]));
+  assert.equal(huge.sections.find((x) => x.id === "notes")!.cut, true);
+});
+
+test("#200: accepted lessons that match the session are a section of their own, named on the context, and never history", () => {
+  const AT = "2026-12-12T10:00:00.000Z";
+  const l = (over: Partial<Lesson> = {}): Lesson => ({ schema: 1, id: "tools-disk-scan", state: "accepted", scope: "project", kind: "tools", title: "Refused scans", text: "Search inside the project folder only.", for: ["worker", "reviewer"],
+    when: { bundle: null, stepKind: null, files: null, model: null }, evidence: { rule: "disk-scan", head: "", count: 2, sessions: 2, events: [{ at: AT, event: "regulated", session: "s1", summary: "find /" }] },
+    learnedOn: { piFactory: "0.2.0", model: "m", revision: 1 }, history: [{ state: "proposed", at: AT, by: "harness" }, { state: "accepted", at: AT, by: "person" }], effect: { givenTo: 0, recurredIn: 0, lastSeen: AT }, ...over });
+  const lessons = [l(), l({ id: "ts-only", text: "Tables go in src/tables.", for: ["worker"], when: { bundle: "ts-three-tier", stepKind: null, files: "src/*.ts", model: "m" } }), l({ id: "huge", text: "h".repeat(600), for: ["worker"], effect: { givenTo: 0, recurredIn: 0, lastSeen: null } }),
+    l({ id: "big-2", text: "g".repeat(590), for: ["worker"] })];
+  const r: RunRecord = { ...rr([]), lessons, bundles: ["ts-three-tier@1.0.0"] };
+  const w = contextFor("worker", { milestone: "M1", step: "a", files: ["src/a.ts"], model: "m" }, r, DEFAULT_POLICY, true);
+  assert.deepEqual(w.lessons, ["big-2", "tools-disk-scan", "ts-only"]);
+  assert.deepEqual(w.left, [{ what: "lesson: Refused scans", why: "over the cap for lessons" }]);
+  assert.equal(w.sections[0].id, "lessons"); assert.equal(w.sections[0].source, "lessons · 3 lessons a person accepted");
+  assert.match(renderContext(w), /^What earlier sessions ran into in this project \(lessons · 3 lessons a person accepted\)\. Follow them from the start:\n- g+\n- Search inside the project folder only\.\n- Tables go in src\/tables\.$/);
+  // Another step, no bundle: only what matches. A reviewer gets its tools lesson and still no history; a role no lesson is for gets none.
+  const other = contextFor("worker", { milestone: "M1", step: "b", files: ["b.js"] }, { ...rr([]), lessons: lessons.slice(0, 2) });
+  assert.deepEqual(other.lessons, ["tools-disk-scan"]);
+  const rv = contextFor("reviewer", { milestone: "M1", stage: "review" }, r);
+  assert.deepEqual(rv.lessons, ["tools-disk-scan"]); assert.ok(rv.left.some((x) => /looks fresh/.test(x.why)));
+  assert.equal(contextFor("checker", { milestone: "M1" }, { ...rr([]), lessons: [l({ for: ["worker"] })] }).lessons, undefined);
+  // With knowledge and history: knowledge, then lessons, then what happened.
+  const full = contextFor("worker", { milestone: "M1", step: "a" }, { ...rr([rec({ step: "a", verdict: "gate red", summary: "tried x", started: T0 + 1, ended: T0 + 2 })]), lessons: [l()], knowledge: [{ id: "k", title: "K", kind: "yours", path: "k.md", text: "decided" }], version: "v1" });
+  assert.match(renderContext(full), /^What this project has decided[\s\S]*\n\nWhat earlier sessions ran into in this project[\s\S]*\n\nWhat the harness recorded before you/);
 });

@@ -74,6 +74,8 @@ export const PROMPTS = [
     origin: "Own design, from the M6 solver run that drifted without approval." },
   { file: "worker.md", kind: "agent", title: "Worker", agent: "one fresh worker process per step", when: "Build: milestones with steps; also reworks",
     origin: "Written for pi-factory, modelled on the lights-on workflow-worker role (one step, own files only, DONE / DEVIATION / BLOCKED)." },
+  { file: "split.md", kind: "agent", title: "Split a step", agent: "one fresh read-only process", when: "Build: after a worker was stopped because its step is too big for one session",
+    origin: "Own design (#199), from a cube run where one step, the whole solver, used 233k tokens and wrote no file. The model words the stages; code checks them before you see the proposal." },
   { file: "triage.md", kind: "agent", title: "Triage", agent: "one fresh read-only process", when: "Entry: Suggest a path, before any planning",
     origin: "Written for pi-factory. Routing by situation: Matt Pocock's ask-matt skill (one session → implement, more → spec and tickets). Size limit of one topic and four files: a step in lights-on /plan-execution." },
   { file: "light.md", kind: "instruction", title: "Light plan", agent: "main pi session", when: "Planning, light path: after you accept the light suggestion",

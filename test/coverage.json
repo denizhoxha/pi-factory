@@ -32,7 +32,9 @@
     "guard.ts",
     "window.ts",
     "codesearch.ts",
-    "thinking.ts"
+    "thinking.ts",
+    "sizing.ts",
+    "experience.ts"
   ],
   "ratchet": {
     "index.ts": {

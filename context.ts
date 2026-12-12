@@ -12,6 +12,7 @@
  */
 import type { Rec } from "./build.ts";
 import type { Item } from "./knowledge.ts";
+import { lessonsFor, type Lesson } from "./experience.ts";
 
 /** How many earlier attempts a role is told about, and at most how many characters that takes. 0 attempts: none. For the main session any number above 0 means each step's last attempt. */
 export type RolePolicy = { attempts: number; cap: number; /** Characters of knowledge (#141 step 4); 0 or none: no knowledge. */ knowledge?: number };
@@ -64,10 +65,12 @@ export type Section = { id: string; title: string; source: string; text: string;
 /** Something the record holds that this agent is not told, and why. */
 export type Left = { what: string; why: string };
 /** `sent`: false while the layer runs in shadow mode (computed and shown, not given to the model). */
-export type Context = { role: string; milestone: string; step?: string; stage?: string; sections: Section[]; left: Left[]; gist: string; sent: boolean; /** The version of the knowledge it saw ("" when there was none). */ knowledge?: string };
+export type Context = { role: string; milestone: string; step?: string; stage?: string; sections: Section[]; left: Left[]; gist: string; sent: boolean; /** The version of the knowledge it saw ("" when there was none). */ knowledge?: string; /** The ids of the lessons it was given (#200): what their effect is counted from. */ lessons?: string[] };
 /** What the layer reads: every session record, the log, and when the approval in force was given (ms). */
-export type RunRecord = { recs: Rec[]; events: any[]; since: number; /** The project's knowledge and its version (knowledge.ts). */ knowledge?: Item[]; version?: string };
-export type Where = { milestone: string; step?: string; stage?: string };
+export type RunRecord = { recs: Rec[]; events: any[]; since: number; /** The project's knowledge and its version (knowledge.ts). */ knowledge?: Item[]; version?: string; /** The project's lessons (experience.ts) and the plan's bundles, which a lesson can ask for. */ lessons?: Lesson[]; bundles?: string[] };
+export type Where = { milestone: string; step?: string; stage?: string; /** Steps whose workers' notes this step's worker gets besides its own (#199): the stages before it, and the step it is a stage of. */ notesFrom?: string[]; /** Facts a lesson can ask for (#200): the files of the step, and the model the session runs on. */ files?: string[]; model?: string };
+/** The most a worker is given of the notes that workers before it left (#199), and the most that is kept of one worker's notes. */
+export const NOTES_CAP = 2500, NOTE_MAX = 2000;
 
 const NOTHING_SAID: Record<string, string> = { interrupted: "it was stopped before it finished, so it says nothing about the step", "model error": "the model did not answer, so it says nothing about the step" };
 const at = (e: any) => Date.parse(e.at || "") || 0;
@@ -114,6 +117,20 @@ function workerAttempts(r: RunRecord, w: Where, p: RolePolicy, left: Left[]): st
   return items;
 }
 
+/**
+ * What the workers before this one wrote down for it (#199): the newest notes of each step in `notesFrom` and of its own
+ * step, under this approval. They are the workers' own words; the harness copied them and checked nothing in them. A
+ * session that was stopped still says something here: what it found is the point of the notes.
+ */
+function workerNotes(r: RunRecord, w: Where): string[] {
+  const items: string[] = [];
+  for (const step of [...new Set([...(w.notesFrom || []), w.step!])]) {
+    const x = r.recs.filter((x) => x.role === "worker" && x.milestone === w.milestone && x.step === step && x.ended && x.started >= r.since && x.notes?.trim()).sort((a, b) => a.started - b.started).at(-1);
+    if (x) items.push(`Notes of the worker of ${step}, Run ${x.run} (it ended as: ${x.verdict || "ended"}):\n${x.notes!.trim()}`);
+  }
+  return items;
+}
+
 /** Fixes of this stage that turned the gate red and were thrown away, under this approval. */
 function rejectedFixes(r: RunRecord, w: Where): string[] {
   return r.events.filter((e) => e.event === "fix" && !e.merged && e.milestone === w.milestone && e.stage === w.stage && at(e) >= r.since)
@@ -152,11 +169,24 @@ export function contextFor(role: string, where: Where, r: RunRecord, policy: Pol
     for (const k of know) { const t = `${k.title}:\n${k.text}`; if (size + t.length > p.knowledge!) { left.push({ what: `knowledge: ${k.title}`, why: `over the knowledge cap of ${p.knowledge} characters` }); continue; } kept.push(k); size += t.length + 1; }
     if (kept.length) sections.push({ id: "knowledge", title: "What this project has decided", source: `knowledge · ${count(kept.length, "item")}${r.version ? ` · version ${r.version}` : ""}`, text: kept.map((k) => `${k.title}:\n${k.text}`).join("\n\n") });
   }
-  if (role === "worker" && where.step) add("attempts", "Earlier attempts at this step", "run record · this approval · this step", workerAttempts(r, where, p, left), "attempt");
+  // Lessons (#200): the accepted ones whose role and facts match this session. Which ones is a filter by code; one that does not fit is named.
+  const mine = lessonsFor(r.lessons || [], { role, bundles: r.bundles, files: where.files, model: where.model });
+  for (const l of mine.over) left.push({ what: `lesson: ${l.title}`, why: "over the cap for lessons" });
+  if (mine.given.length) sections.push({ id: "lessons", title: "What earlier sessions ran into", source: `lessons · ${count(mine.given.length, "lesson")} a person accepted`, text: mine.given.map((l) => `- ${l.text}`).join("\n") });
+  if (role === "worker" && where.step) {
+    add("attempts", "Earlier attempts at this step", "run record · this approval · this step", workerAttempts(r, where, p, left), "attempt");
+    const notes = workerNotes(r, where);
+    if (notes.length && !p.attempts) left.push({ what: count(notes.length, "worker's notes", "workers' notes"), why: `the policy gives a ${role} none` });
+    else if (notes.length) {
+      const f = fit(notes, NOTES_CAP);
+      if (f.dropped) left.push({ what: count(f.dropped, "worker's notes", "workers' notes"), why: `over the cap of ${NOTES_CAP} characters for notes` });
+      sections.push({ id: "notes", title: "Notes the workers before you left", source: "the workers' own words · copied by the harness, not checked", text: f.text, ...(f.cut ? { cut: true } : {}) });
+    }
+  }
   else if (role === "fixer" && where.stage) add("fixes", "Earlier fixes of these findings", "run record · this approval · this stage", rejectedFixes(r, where), "fix");
   else if (role === "main") add("workers", "What the workers did", "run record · this approval · this milestone", workerReports(r, where, left), "report");
   else left.push({ what: "how the code was built (earlier attempts, fixes and their findings)", why: `a ${role} looks fresh: the factory gives it no history` });
-  return { role, milestone: where.milestone, ...(where.step ? { step: where.step } : {}), ...(where.stage ? { stage: where.stage } : {}), sections, left, gist: gist.slice(0, 200), sent, ...(r.knowledge ? { knowledge: r.version || "" } : {}) };
+  return { role, milestone: where.milestone, ...(where.step ? { step: where.step } : {}), ...(where.stage ? { stage: where.stage } : {}), sections, left, gist: gist.slice(0, 200), sent, ...(r.knowledge ? { knowledge: r.version || "" } : {}), ...(mine.given.length ? { lessons: mine.given.map((l) => l.id) } : {}) };
 }
 
 /**
@@ -170,8 +200,8 @@ export function reviewerPast(c: Context, title: string, source: string, text: st
 
 /** The text an agent is given for its context: each section under its title, then how to use it. "" when there is none. */
 export function renderContext(c: Context): string {
-  const k = c.sections.find((s) => s.id === "knowledge"); const past = c.sections.filter((s) => s.id !== "knowledge");
-  const decided = k ? `What this project has decided (${k.source}). Follow it:\n${k.text}` : "";
+  const k = c.sections.find((s) => s.id === "knowledge"), l = c.sections.find((s) => s.id === "lessons"); const past = c.sections.filter((s) => s.id !== "knowledge" && s.id !== "lessons");
+  const decided = [k ? `What this project has decided (${k.source}). Follow it:\n${k.text}` : "", l ? `${l.title} in this project (${l.source}). Follow them from the start:\n${l.text}` : ""].filter(Boolean).join("\n\n");
   if (!past.length) return decided;
   const body = past.map((s) => `${s.title} (${s.source}):\n${s.text}`).join("\n\n");
   const use = c.role === "worker" ? "Decide first whether your code is wrong: continue from the code on disk, or take another approach. Do not repeat what failed, and change only your files."

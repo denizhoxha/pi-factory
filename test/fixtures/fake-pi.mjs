@@ -4,7 +4,7 @@
 // What it does comes from the script in FAKE_PI_SCRIPT, a JSON list of rules; the first rule whose `match` (a regex)
 // is found in the prompt and that still has uses left decides:
 //   { "match": "Step M1/a", "times": 1, "write": { "a.js": "…" }, "text": "DONE", "tokens": 100, "exit": 0, "sleepMs": 0,
-//     "think": 0, "tool": "write", "stopReason": "stop", "cost": 0.01, "waitFor": "/a/file/the/test/writes", "onTerm": 0 }
+//     "think": 0, "tool": "write", "stopReason": "stop", "cost": 0.01, "waitFor": "/a/file/the/test/writes", "onTerm": 0, "log": [] }
 // "saveCalls": true saves each write in the session file as pi does: the tool call with the whole file content, and its result.
 // "error": the provider's error text: the model call fails, as pi reports it (an assistant message with stopReason "error"), and the fake exits with 1.
 // "onTerm": the exit code when the harness terminates it while it sleeps. pi itself exits with 0 then; without it the fake dies of the signal.
@@ -44,6 +44,9 @@ const sessionFile = dir && sid ? join(dir, `2026-01-01_${sid}.jsonl`) : "";
 const started = Date.now();
 if (sessionFile) { mkdirSync(dir, { recursive: true }); writeFileSync(sessionFile, JSON.stringify({ type: "message", timestamp: new Date(started).toISOString(), message: { role: "user", content: prompt.slice(0, 200) } }) + "\n"); }
 
+// "log": events this session writes to the run's log as the harness inside a real session does (a refused command, a write
+// outside the step), with the session and role the harness named when it started this process.
+for (const e of rule.log || []) appendFileSync(process.env.PI_FACTORY_LOG, JSON.stringify({ at: new Date().toISOString(), event: e.event, session: process.env.PI_FACTORY_SESSION, role: process.env.PI_FACTORY_ROLE, ...e }) + "\n");
 if (rule.onTerm !== undefined) process.on("SIGTERM", () => process.exit(rule.onTerm));
 out({ type: "agent_start" });
 out({ type: "message_update", assistantMessageEvent: { type: "thinking_start" } });

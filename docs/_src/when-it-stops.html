@@ -21,6 +21,7 @@
   <tr><td><b>Paused for you · M1: Review did not pass</b>, and a card with <b>Accept the findings and continue</b></td><td><a href="#review">3. A review with open findings</a></td></tr>
   <tr><td>The same headline, and a card that says <b>did not run</b>; the stage's pill says <b>Not run</b> or <b>Interrupted</b></td><td><a href="#verdict">4. A review without a verdict</a></td></tr>
   <tr><td><b>Paused for you · M1: the plan may be wrong</b></td><td><a href="#health">5. The plan may be wrong</a></td></tr>
+  <tr><td><b>Paused for you · M1: a step is too big for one worker session</b></td><td><a href="#toobig">5. A step too big for one worker session</a></td></tr>
   <tr><td><b>M1 is still red after using its time and token budget twice</b>, or <b>The token cap for this revision is used up</b></td><td><a href="#limits">6. A budget or the cap is used up</a></td></tr>
   <tr><td>A worker with a cross that ended as <b>hung</b>, <b>thinking loop</b> or <b>timed out</b></td><td><a href="#hang">7. A worker that hangs or thinks without end</a></td></tr>
   <tr><td><b>The model did not answer</b></td><td><a href="#model">8. The model did not answer</a></td></tr>
@@ -118,6 +119,25 @@
 <p>Both commands work without the milestone's name while one milestone waits for this decision. <code>/factory run</code> does not decide for you: it starts nothing and answers <code>factory: cannot run. M1 is paused because the plan may be wrong, and that is yours to decide first: /factory rework M1 reopens planning and gives pi the evidence, /factory proceed M1 goes on with the plan as it is (the main session takes M1 over). In the window: Rework the plan, Proceed anyway</code>.</p>
 <p><b>In the log.</b> <code>plan-health</code> with the milestone and the signals, then <code>stop</code>. Your choice writes <code>replan</code> or <code>plan-health-waived</code>.</p>
 
+<h3 id="toobig">A step too big for one worker session</h3>
+<p><b>What you see.</b> The headline says <b>Paused for you · M1: a step is too big for one worker session</b>, and under it <b>A split into stages is ready for your approval</b>. The card names the step and why its worker was stopped, then the proposal: the stages in the order they are built, with what each builds, its files, and the command that says it is done. <b>Run</b> is off.</p>
+<figure><img src="img/56-step-too-big.png" alt="The Build tab with the headline Paused for you, M1: a step is too big for one worker session. A split into stages is ready for your approval. A card with one signal: Step count is too big for one worker session, after 41k output tokens it had written none of its step's files, src/words.mjs and src/lines.mjs; the limit is 12 turns or 40k tokens. Below it: Proposed: build step count in 2 stages, one worker each, in this order. A table with the stages words and lines, what each builds, its file and the command that passes when it is done. Buttons: Approve the split and build, Rework the plan, Proceed anyway." width="2880" height="1800"><figcaption><b>A step that one session could not do, and the split that waits for you.</b> Notice the sentence above the table: what the harness checked about the proposal before it showed it. Rendered from <code>scripts/sample-flow/stops</code>; the stages are the scripted model's words.</figcaption></figure>
+<p><b>Why.</b> A step can be too big for the model that builds it. The harness does not wait for the budget to show it:</p>
+<ol>
+  <li><b>Code notices early.</b> A worker that reached 12 turns or 40,000 output tokens and has changed none of its step's files on disk is stopped. It ends as <b>step too big</b>, not as a thinking loop or over budget. A first attempt is always watched; a rework only while one of the step's files does not exist yet, since a rework of code that is there may rightly end without a change. Set the limit with <code>"progress": { "turns": 12, "tokens": 40000 }</code> in <code>factory/settings.json</code>; <code>"progress": false</code> turns it off.</li>
+  <li><b>A planner session words a split</b>, read-only: 2 to 6 stages that build on each other. It gets the step, why the worker was stopped, the approved approach note if there is one, and the notes the worker left.</li>
+  <li><b>Code decides whether you see it.</b> A proposal is refused unless every stage has an id, a goal, files and a check; the stages name only the step's files, and all of them; no check is refused by the plan's command rules; and every check, run once, <b>fails now</b>: a check that passes before the work proves nothing. A refused proposal goes back once with the faults. If the second one is refused too, the card says so and has the two buttons of the plan-health pause.</li>
+</ol>
+<p>The split is a file of its own, <code>factory/splits/&lt;milestone&gt;.&lt;step&gt;.json</code>. The contract, the tests, the gate and <code>plan.json</code> are not touched, so no approved file changes. A step is split once: a stage that is too big again goes to the rework rounds, and its next attempt runs on the <b>Stronger model</b> if you named one for workers on the <b>Prompts</b> tab.</p>
+<p><b>What to do.</b></p>
+<table class="wrapfirst">
+  <tr><th>Button</th><th>What it does and records</th></tr>
+  <tr><td><b>Approve the split and build</b>, or <code>/factory approve-split M1</code></td><td>The step is replaced by its stages, one worker each, one after the other; a step that waited for it waits for the last stage. Each stage's worker may write only that stage's files and is told its check. The first stage starts with the notes of the worker that was stopped. Records <code>split-approved</code> and starts the run.</td></tr>
+  <tr><td><b>Rework the plan</b> and <b>Proceed anyway</b></td><td>As above. The proposal is left in its file and changes nothing.</td></tr>
+</table>
+<p><b>On autopilot</b> a split that passed these checks is approved by code, without the decision model, and recorded with <code>by: "autopilot"</code>.</p>
+<p><b>In the log.</b> <code>worker</code> with the verdict <code>step too big</code>; <code>split-refused</code> with the faults; <code>split-proposed</code> with the stages, or with <code>ready: false</code>; <code>plan-health</code> with the signal and <code>splits</code>; then <code>split-approved</code> with who approved. <code>escalated</code> when a stage runs on the stronger model.</p>
+
 <h2 id="limits">6. A budget or the cap is used up</h2>
 <p>There are two limits, and each has its own card.</p>
 <h3>A milestone over its budget</h3>
@@ -150,6 +170,7 @@
   <tr><th>It ends as</th><th>When</th><th>Set with</th></tr>
   <tr><td><b>hung</b></td><td>Nothing came from it for 240 seconds.</td><td><code>PI_FACTORY_STALL_MS</code>, in milliseconds. Default 240000.</td></tr>
   <tr><td><b>thinking loop</b></td><td>It thought for more than 60000 characters in one turn without doing anything and at least half of its recent sentences repeated what it had already thought, or it thought for more than 300000 characters, or its reply reached the model's output limit before it did anything. Long thinking that keeps saying new things goes on: a model that reasons needs it for a hard step.</td><td><code>"thinking": { "loopAfter", "stopAt" }</code> in <code>factory/settings.json</code>; <code>PI_FACTORY_THINK_LIMIT</code> sets <code>stopAt</code>. In characters.</td></tr>
+  <tr><td><b>step too big</b></td><td>A step's worker reached 12 turns or 40000 output tokens and had changed none of its step's files. This one pauses the run with a split to approve (<a href="#toobig">section 5</a>).</td><td><code>"progress": { "turns", "tokens" }</code> in <code>factory/settings.json</code>; <code>false</code> turns it off.</td></tr>
   <tr><td><b>timed out</b></td><td>A worker or fixer ran longer than the plan's minutes for one worker (20 if the plan gives none). A reviewer has 15 minutes.</td><td><b>One worker</b> in the Limits form (<a href="#limits">section 6</a>).</td></tr>
 </table>
 <p>Both variables are read when pi starts. Set them in the shell that starts pi, for example <code>PI_FACTORY_STALL_MS=600000 pi</code>. A slow local model that is silent for minutes while it loads or thinks needs a higher value. The main pi session is not watched this way; its limit is the milestone's budget.</p>

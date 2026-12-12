@@ -157,6 +157,10 @@ sent('51-locked-file-approval', 'stops', 'locked-approval', "tab = 'approval';")
 sent('54-context-policy', 'stops', 'locked-approval', `tab = 'approval'; ${into('h2', 'Context policy')}`);
 // 55. A run on autopilot (#190), the cap run of 48 again: the pill and Take over in the top bar, and each decision as a line in Chat.
 sent('55-autopilot', 'stops', 'autopilot', "tab = 'chat';");
+// 56. A step too big for one worker session (#199): the stop with the split the harness checked, and Approve the split and build.
+sent('56-step-too-big', 'stops', 'split', build('M1', 'g:build'));
+// 57. Lessons from the run (#200): the same refusals in several sessions, proposed by the harness with their evidence; Accept or Not now.
+sent('57-lessons', 'stops', 'lessons', `${build('M2', 'g:build')} setTimeout(() => { const e = document.getElementById('lessons'); if (e) { e.querySelector('details').open = true; e.scrollIntoView({ block: 'start' }); } }, 0);`);
 console.log('pages written to', out);
 if (png) { const { capture, onlyFrom } = await import('./capture.mjs'); await capture(pages, onlyFrom(process.argv)); }
 process.exit(0);
