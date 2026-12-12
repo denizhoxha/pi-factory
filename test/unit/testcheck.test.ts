@@ -158,7 +158,7 @@ test("#126 noPlantWhy: why no bug could be planted, from what the reference is m
     "The reference has no .js file of its own: its code is in HTML (index.html), which the check does not change, and in fetched files (vendor/three.module.js), which are other people's code and are left out.");
   assert.equal(noPlantWhy({ own: 0, html: ["a.html", "b.html", "c.html", "d.html", "e.html", "f.html"], fetched: [] }), "The reference has no .js file of its own: its code is in HTML (a.html, b.html, c.html, d.html and 2 more), which the check does not change.");
   assert.equal(noPlantWhy({ own: 0, html: [], fetched: ["vendor/x.js"] }), "The reference has no .js file of its own: its code is in fetched files (vendor/x.js), which are other people's code and are left out.");
-  assert.equal(noPlantWhy({ own: 0, html: [], fetched: [] }), "The reference has no .js file of its own, and bugs are planted only in .js and .mjs files.");
+  assert.equal(noPlantWhy({ own: 0, html: [], fetched: [] }), "The reference has no .js file of its own, and bugs are planted only in .js, .mjs and .py files.");
   assert.equal(noPlantWhy({ own: 1, html: ["index.html"], fetched: [] }), "The fast tests run no line that the check could change in the reference's 1 script file.");
   assert.equal(noPlantWhy({ own: 3, html: [], fetched: [] }), "The fast tests run no line that the check could change in the reference's 3 script files.");
 });

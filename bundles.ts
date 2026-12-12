@@ -22,6 +22,9 @@ export const BASE = "js-plain";
 const ORIGIN = ".origin.json";
 const ID = /^[a-z0-9][a-z0-9-]*$/;
 const VERSION = /^\d+\.\d+\.\d+$/;
+const PIP_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+/** Where the Python tools of a project's bundles live (#28): a virtual environment the harness makes, never a worker. */
+export const VENV = ".venv";
 
 export type Example = { check: "lint" | "architecture" | "command"; rule: string; file?: string; bad: string; good: string; expect?: string };
 export type Manifest = {
@@ -32,7 +35,7 @@ export type Manifest = {
   rules?: { id: string; match: string; decision: "deny" | "allow"; reason?: string }[];
   commands?: Record<string, { run: string; description: string }>;
   pipeline?: any[]; stages?: Record<string, string>; tryout?: any;
-  requires?: { devDependencies?: Record<string, string> }; tested?: Record<string, string>;
+  requires?: { devDependencies?: Record<string, string>; pip?: Record<string, string> }; tested?: Record<string, string>;
   examples?: Example[];
 };
 export type Source = "built-in" | "external";
@@ -76,7 +79,8 @@ export function manifestFaults(m: any, dir: string): string[] {
   for (const [k, f] of Object.entries(m.stages || {})) file(`stages.${k}`, f);
   if (m.tryout !== undefined) p.push(...tryoutFaults(m.tryout).map((x) => `${m.id}: ${x}`));
   for (const [k, v] of Object.entries(m.requires?.devDependencies || {})) if (!VERSION.test(String(v))) p.push(`${at("requires")}: ${k} must name an exact version (x.y.z), the one the bundle was tested with`);
-  if (m.requires?.devDependencies && !m.tested) p.push(`${at("tested")} is missing: say which tool versions the bundle was tested with`);
+  for (const [k, v] of Object.entries(m.requires?.pip || {})) if (!PIP_NAME.test(k) || !/^\d+(\.\d+)+$/.test(String(v))) p.push(`${at("requires")}: pip package ${k} must name an exact version (such as 2.17 or 9.2.0), the one the bundle was tested with`);
+  if ((m.requires?.devDependencies || m.requires?.pip) && !m.tested) p.push(`${at("tested")} is missing: say which tool versions the bundle was tested with`);
   // The quality bar: every rule the bundle brings is proven on a bad and a good example.
   const ex: Example[] = Array.isArray(m.examples) ? m.examples : [];
   for (const e of ex) {
@@ -164,16 +168,25 @@ export function installBundles(root: string, plan: any, cat = catalog()): string
   return p;
 }
 
-/** The command that installs the tools of the plan's bundles, at the versions they were tested with. */
+/** The command that installs the tools of the plan's bundles, at the versions they were tested with: npm tools, then Python ones in .venv (#28). */
 export function toolsCommand(bundles: Installed[]): string {
   const deps = new Map<string, string>(); for (const b of bundles) for (const [k, v] of Object.entries(b.m.requires?.devDependencies || {})) deps.set(k, v);
-  return deps.size ? `npm install --save-dev --save-exact --no-audit --no-fund ${[...deps].map(([k, v]) => `${k}@${v}`).join(" ")}` : "";
+  const pip = new Map<string, string>(); for (const b of bundles) for (const [k, v] of Object.entries(b.m.requires?.pip || {})) pip.set(k, v);
+  return [deps.size ? `npm install --save-dev --save-exact --no-audit --no-fund ${[...deps].map(([k, v]) => `${k}@${v}`).join(" ")}` : "",
+    pip.size ? `python3 -m venv ${VENV} && ${VENV}/bin/python -m pip install --no-input --disable-pip-version-check -q ${[...pip].map(([k, v]) => `${k}==${v}`).join(" ")}` : ""].filter(Boolean).join(" && ");
 }
+/** A pip package is installed in .venv at its version when its dist-info folder is there (names compared as pip does). */
+const pipInstalled = (root: string, name: string, version: string) => {
+  const lib = join(root, VENV, "lib"); const norm = (n: string) => n.toLowerCase().replace(/[-_.]+/g, "_");
+  const hit = (d: string) => { const m = /^(.+?)-(\d[^-]*)\.dist-info$/.exec(d); return !!m && norm(m[1]) === norm(name) && m[2] === version; };
+  return existsSync(lib) && readdirSync(lib).some((py) => { const sp = join(lib, py, "site-packages"); return existsSync(sp) && readdirSync(sp).some(hit); });
+};
 /** Tools a bundle needs that are not installed in the project. */
 export function missingTools(root: string, bundles: Installed[]): string[] {
-  return [...new Set(bundles.flatMap((b) => Object.keys(b.m.requires?.devDependencies || {})))].filter((k) => !existsSync(join(root, "node_modules", k, "package.json")));
+  const npm = [...new Set(bundles.flatMap((b) => Object.keys(b.m.requires?.devDependencies || {})))].filter((k) => !existsSync(join(root, "node_modules", k, "package.json")));
+  const pip = [...new Map(bundles.flatMap((b) => Object.entries(b.m.requires?.pip || {}))).entries()].filter(([k, v]) => !pipInstalled(root, k, v)).map(([k, v]) => `${k}==${v} (pip)`);
+  return [...npm, ...pip];
 }
-
 /** Two bundles that set the same key. The plan itself may override any key of a bundle; two bundles may not disagree. */
 export function conflicts(bundles: Installed[]): string[] {
   const p: string[] = []; const seen = new Map<string, string>();
@@ -244,7 +257,7 @@ export function bundleView(root: string, plan: any) {
     allow: b.m.allow || [], architecture: b.m.architecture?.run || "",
     lint: (b.m.lint || []).map((l) => ({ files: l.files, run: l.run })), rules: (b.m.rules || []).map((r) => ({ id: r.id, decision: r.decision, reason: r.reason })),
     commands: Object.entries(b.m.commands || {}).map(([name, c]) => ({ name, run: c.run })), stages: Object.keys(b.m.stages || {}),
-    requires: b.m.requires?.devDependencies || {}, tested: b.m.tested || {}, examples: (b.m.examples || []).length,
+    requires: { ...(b.m.requires?.devDependencies || {}), ...(b.m.requires?.pip || {}) }, tested: b.m.tested || {}, examples: (b.m.examples || []).length,
     missing: missingTools(root, [b]),
   }));
 }
@@ -260,6 +273,7 @@ export async function selfTest(root: string, b: Installed, exec: Exec): Promise<
     const d = mkdtempSync(join(tmpdir(), `pf-bundle-${b.id}-`));
     if (existsSync(join(root, "tools"))) cpSync(join(root, "tools"), join(d, "tools"), { recursive: true });
     if (existsSync(join(root, "node_modules"))) symlinkSync(join(root, "node_modules"), join(d, "node_modules"), "dir");
+    if (existsSync(join(root, VENV))) symlinkSync(join(root, VENV), join(d, VENV), "dir");
     return d;
   };
   for (const e of b.m.examples || []) {

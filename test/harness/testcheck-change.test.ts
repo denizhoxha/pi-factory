@@ -67,3 +67,27 @@ test("a Python change: the reference change is tested with python3, bugs go only
   assert.equal(events(dir, "testcheck-accepted").length, 1, f.notes.at(-1)!.text);
   assert.equal(JSON.parse(readFileSync(join(dir, "factory/planning.json"), "utf8")).stage, "plan");
 });
+
+// #134: a new Python product. Its acceptance tests are plain python3 scripts in factory/acceptance/, the tests stage checks
+// that they fail first, the gates command runs them, and the test check plants bugs in the reference's .py files.
+test("a new Python product: m1-*.test.py fails first, the gates run it with python3, the test check plants bugs in .py", async (t) => {
+  try { execFileSync("python3", ["--version"], { stdio: "pipe" }); } catch { return t.skip("python3 is not installed"); }
+  const PYTEST = '# [R1]\nimport sys\nsys.path.insert(0, ".")\nbad = 0\ntry:\n    from app.calc import clamp\n    for name, ok in [("app/calc.py: [R1] keeps 5", clamp(5) == 5), ("app/calc.py: [R1] raises -1 to 0", clamp(-1) == 0)]:\n        print(("PASS " if ok else "FAIL ") + name)\n        bad += not ok\nexcept Exception as e:\n    print("FAIL app/calc.py loads: " + str(e)); bad = 1\nsys.exit(1 if bad else 0)\n';
+  const dir = project({ "factory/CONTRACT.md": "# Contract: clamp\n\n## Requirements\n- R1. clamp(-1) returns 0\n", "factory/acceptance/m1-clamp.test.py": PYTEST,
+    "factory/planning.json": JSON.stringify({ active: true, idea: "clamp in Python", mode: "new", stage: "testcheck", problems: [] }) });
+  const { checkStage, testFiles } = await import("../../planning.ts");
+  const exec = async (cmd: string, cwd: string) => { try { return { code: 0, out: execFileSync("bash", ["-c", cmd], { cwd, stdio: "pipe" }).toString() }; } catch (e: any) { return { code: e.status ?? 1, out: String(e.stdout || "") + String(e.stderr || "") }; } };
+  assert.deepEqual(testFiles(dir), ["factory/acceptance/m1-clamp.test.py"]);
+  assert.deepEqual(await checkStage(dir, "tests", exec), [], "it exists, names R1, parses and fails while nothing is built");
+  useFakeWorker([{ match: "^You are writing a reference implementation", write: { "app/__init__.py": "", "app/calc.py": 'def clamp(x, low=0):\n    """Raise x to low."""\n    if x < low:\n        return low\n    return x\n' }, text: "DONE" }], join(dir, "..", "scratch-py2"));
+  const f = await loadHarness(); const c = f.ctx(dir, { hasUI: true });
+  await f.factory("testcheck", c);
+  const r = JSON.parse(readFileSync(join(dir, "factory/planning.json"), "utf8")).testcheck;
+  assert.deepEqual(r.failing, []);
+  assert.equal(r.reach, "all", "Node's coverage cannot see Python: every line of the reference's .py code is a candidate");
+  assert.deepEqual([r.mutants, r.killed], [2, 2], JSON.stringify(r));
+  write(dir, { "app/__init__.py": "", "app/calc.py": "def clamp(x, low=0):\n    return max(x, low)\n" });
+  const { starterKeys } = await import("../../bundles.ts");
+  const gates = await exec(starterKeys().commands.gates.run, dir);
+  assert.equal(gates.out.trim(), "factory/acceptance/m1-clamp.test.py: pass");
+});

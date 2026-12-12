@@ -132,7 +132,7 @@ describe("checkStage", () => {
     assert.deepEqual(await checkStage(project({ "factory/CONTRACT.md": noReq }), "contract", ex), ['CONTRACT.md has no "## Requirements" section', "Only 0 numbered requirements (R1., R2., …)"]);
   });
   test("tests: every requirement tested, syntax valid, and red before the build", async () => {
-    assert.deepEqual(await checkStage(project(), "tests", ex), ["No test files in factory/acceptance/ (name them m1-<topic>.test.mjs)"]);
+    assert.deepEqual(await checkStage(project(), "tests", ex), ["No test files in factory/acceptance/ (name them m1-<topic>.test.mjs, or m1-<topic>.test.py for a Python product)"]);
     const dir = project({ "factory/CONTRACT.md": CONTRACT, "factory/acceptance/a.test.mjs": "// [R1]", "factory/acceptance/b.test.mjs": "// @slow [R2]",
       "factory/acceptance/c.test.mjs": "x", "factory/acceptance/d.test.mjs": "y" });
     const calls: string[] = [];
@@ -155,7 +155,7 @@ describe("checkStage", () => {
     const dir = validProject(validPlan({ bundles: ["js-plain@1.0.0"] }));
     assert.deepEqual(await checkStage(dir, "plan", ex), []);
     assert.ok(existsSync(join(dir, "tools/bundle/js-plain/bundle.json")), "copied at the plan check");
-    assert.deepEqual(await checkStage(validProject(validPlan({ bundles: ["nope@1.0.0"] })), "plan", ex), ['bundle "nope" does not exist. Bundles: js-plain, ts-three-tier', "bundle nope is not installed in tools/bundle/nope (the plan check installs it)"]);
+    assert.deepEqual(await checkStage(validProject(validPlan({ bundles: ["nope@1.0.0"] })), "plan", ex), ['bundle "nope" does not exist. Bundles: js-plain, py-service, ts-three-tier', "bundle nope is not installed in tools/bundle/nope (the plan check installs it)"]);
     const ext = project({ "mine/bundle.json": JSON.stringify({ id: "mine", version: "1.0.0", title: "Mine", rules: [{ id: "r", match: "^rm", decision: "deny", reason: "no" }], examples: [{ check: "command", rule: "r", bad: "ls", good: "ls" }] }) });
     const was = process.env.PI_FACTORY_BUNDLES; process.env.PI_FACTORY_BUNDLES = ext;
     try { assert.deepEqual(await checkStage(validProject(validPlan({ bundles: ["mine@1.0.0"] })), "plan", ex), ['mine example "r": the rule does not match its bad example `ls`']); }

@@ -1,6 +1,6 @@
 # Planning stage 3 of 5: Acceptance tests
 
-Write the acceptance tests for `factory/CONTRACT.md` in `factory/acceptance/`, as files named `m1-<topic>.test.mjs`, `m2-…` in the order the product should be built. Each file runs with `node <file>`, prints one line per test, and exits non-zero on any failure.
+Write the acceptance tests for `factory/CONTRACT.md` in `factory/acceptance/`, as files named `m1-<topic>.test.mjs`, `m2-…` in the order the product should be built. Each file runs with `node <file>`, prints one line per test, and exits non-zero on any failure. If the contract says the product is written in Python, write `m1-<topic>.test.py` files instead: plain scripts that run with `python3 <file>`, use the standard library only (no pytest), and follow the same rules.
 
 Rules:
 - Test only through the seams in the contract. Never reach into internals.
@@ -8,7 +8,7 @@ Rules:
 - A failing test prints a line that names the file it exercises (the module it imports, or the script it runs): `FAIL src/solver.mjs: [R3] solve on an empty history changes nothing — got 2 moves`. The harness sends a failure back to the step that owns that file; a line without a file name can only go to the main session.
 - Expected values must come from an independent source: a literal from the contract, a worked example, or a property (applying the output gives the wanted state). Never recompute the expected value the way the code would. If a value needs computing, write a tiny independent oracle and commit its output as a fixture.
 - Prefer properties and many seeded random cases over a few hand-picked examples.
-- A test that needs a real browser goes in its own file whose first line is `// @slow`.
+- A test that needs a real browser goes in its own file whose first line is `// @slow` (`# @slow` in Python).
 - Do not write the implementation. All tests must fail now, because nothing exists, and they must fail cleanly (no syntax errors in the tests).
 
 Run each file to confirm it fails for the right reason. Then stop.

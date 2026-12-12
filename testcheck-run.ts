@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { type Mutant, type SlowPass, type TestcheckAccepted, type V8Report, acceptRefusal, acceptedLine, changedCodeLines, htmlFiles, isSlow, listMutants, mutationLanguage, noPlantWhy, reachedLines, sourceFiles, stagePrompt, testFiles, testList, testcheckNote, testcheckSettings, unreachedCode } from "./planning.ts";
+import { type Mutant, type SlowPass, type TestcheckAccepted, type V8Report, acceptRefusal, acceptedLine, changedCodeLines, htmlFiles, isSlow, listMutants, mutationLanguage, runFile, syntaxCheck, noPlantWhy, reachedLines, sourceFiles, stagePrompt, testFiles, testList, testcheckNote, testcheckSettings, unreachedCode } from "./planning.ts";
 import { declaredDownloads } from "./downloads.ts";
 import { readEvents } from "./ui.ts";
 import { tmpdir } from "node:os";
@@ -72,6 +72,16 @@ export function makeTestcheckRun(h: TestcheckRunHost) {
   const refHome = () => join(userHome(), "refs", createHash("sha256").update(h.root).digest("hex").slice(0, 16));
   const refMeta = (): RefMeta | null => { try { return JSON.parse(readFileSync(join(refHome(), "meta.json"), "utf8")); } catch { return null; } };
   const dropReference = () => rmSync(refHome(), { recursive: true, force: true });
+  /**
+   * Write a file of the reference, and drop Python's cached bytecode of it: a planted bug of the same size, written in the
+   * same second, would otherwise run the old code from __pycache__, and every such bug would look missed.
+   */
+  const writeSource = (dir: string, file: string, text: string) => {
+    writeFileSync(join(dir, file), text);
+    if (!file.endsWith(".py")) return;
+    const cache = join(dir, file, "..", "__pycache__"); const stem = file.split("/").pop()!.slice(0, -3) + ".";
+    for (const n of existsSync(cache) ? readdirSync(cache) : []) if (n.startsWith(stem) && n.endsWith(".pyc")) rmSync(join(cache, n), { force: true });
+  };
   const SLOW_TEST_MS = 180_000, SLOW_PASS_MS = 600_000;
   /**
    * Which lines of the reference the fast tests run (#120): each fast test file runs once more with Node's own coverage
@@ -138,13 +148,14 @@ export function makeTestcheckRun(h: TestcheckRunHost) {
       if (before !== files.map((f) => createHash("sha256").update(readFileSync(join(tmp, f))).digest("hex")).join()) res.failing.push("The reference worker changed the tests");
     } else log("testcheck", { phase: "same-reference", round: kept.round });
     h.planning.testcheck = { state: "running the tests on the reference", startedAt: tcStart, done: 0, total: files.length, kept: !!kept }; savePlanning();
-    for (const f of files) { const t = await shell(`node '${f}'`, tmp, 120_000); h.planning.testcheck.done++; pushState(); if (t.code !== 0) res.failing.push(`${f}: ${(t.out.split("\n").filter((l) => /^\s*(FAIL|not ok|✗)/.test(l)).slice(0, 3).join(" | ") || tail(t.out.trim(), 2)).slice(0, 400)}`); }
+    for (const f of files) { const t = await shell(runFile(f), tmp, 120_000); h.planning.testcheck.done++; pushState(); if (t.code !== 0) res.failing.push(`${f}: ${(t.out.split("\n").filter((l) => /^\s*(FAIL|not ok|✗)/.test(l)).slice(0, 3).join(" | ") || tail(t.out.trim(), 2)).slice(0, 400)}`); }
     let meta: RefMeta | null = kept;
     if (!res.failing.length) {
       // Listing is the harness's own code: say so first, and let the window draw it before the work starts (#112).
       h.planning.testcheck = { state: "listing the bugs to plant", startedAt: tcStart, kept: !!kept }; savePlanning(); pushState(); await new Promise((r) => setImmediate(r));
       const src = sourceFiles(tmp).filter((f) => !given.includes(f));   // a download is other people's code: no bug is planted in it
-      const reached = await fastReach(tmp, files, src);
+      // Node's coverage sees no Python (#134): a product with .py code gets bugs in every line, as when the coverage saw nothing.
+      const reached = src.some((f) => f.endsWith(".py")) ? {} : await fastReach(tmp, files, src);
       if (!meta) {
         // No file seen running (the tests start the product without the environment, or only read it): every line is a candidate, as before #120.
         const reach = Object.keys(reached).length ? "coverage" as const : "all" as const; const skipped: string[] = [];
@@ -158,12 +169,12 @@ export function makeTestcheckRun(h: TestcheckRunHost) {
       /** One planted bug: true when a test fails with it, false when none does, null when the changed file no longer parses. */
       const plant = async (mu: Mutant, tests: string[], limit: number): Promise<boolean | null> => {
         const path = join(tmp, mu.file); const original = readFileSync(path, "utf8"); const lines = original.split("\n"); lines[mu.line - 1] = mu.after;
-        writeFileSync(planting, mu.file); writeFileSync(path, lines.join("\n")); let caught: boolean | null = null;
-        if ((await shell(`node --check '${mu.file}'`, tmp, 20_000)).code === 0) {
+        writeFileSync(planting, mu.file); writeSource(tmp, mu.file, lines.join("\n")); let caught: boolean | null = null;
+        if ((await shell(syntaxCheck(mu.file), tmp, 20_000)).code === 0) {
           caught = false;
-          for (const f of tests) { if ((await shell(`node '${f}'`, tmp, limit)).code !== 0) { caught = true; break; } }
+          for (const f of tests) { if ((await shell(runFile(f), tmp, limit)).code !== 0) { caught = true; break; } }
         }
-        writeFileSync(path, original); rmSync(planting, { force: true });
+        writeSource(tmp, mu.file, original); rmSync(planting, { force: true });
         return caught;
       };
       const where = (mu: Mutant) => `${mu.file}:${mu.line} ${mu.name} — ${mu.before.slice(0, 90)}`;
@@ -179,7 +190,7 @@ export function makeTestcheckRun(h: TestcheckRunHost) {
       if (slowFiles.length && slowMus.length && opts.slow !== false) {
         const slow: SlowPass = { tests: slowFiles.length, mutants: 0, killed: 0, survivors: [] }; const t0 = Date.now();
         h.planning.testcheck = { state: "running the slow tests", startedAt: tcStart, done: 0, total: slowMus.length, killed: 0, kept: !!kept }; savePlanning();
-        const bad: string[] = []; for (const f of slowFiles) if ((await shell(`node '${f}'`, tmp, SLOW_TEST_MS)).code !== 0) bad.push(f);
+        const bad: string[] = []; for (const f of slowFiles) if ((await shell(runFile(f), tmp, SLOW_TEST_MS)).code !== 0) bad.push(f);
         if (bad.length) slow.note = `not run, because ${bad.join(", ")} did not pass on the reference`;
         else for (const mu of slowMus) {
           if (Date.now() - t0 > SLOW_PASS_MS) { slow.note = `stopped after ${slow.mutants} of ${slowMus.length} bugs, at the limit of ${SLOW_PASS_MS / 60_000} minutes`; break; }
@@ -266,15 +277,14 @@ export function makeTestcheckRun(h: TestcheckRunHost) {
       res.reach = meta.reach;
       if (meta.skipped.length) { res.skipped = meta.skipped; log("testcheck", { phase: "mutants", skipped: meta.skipped }); }
       const py = (await shell("command -v python3", tmp, 10_000)).code === 0;
-      const parses = async (file: string) => mutationLanguage(file) === "js" ? (await shell(`node --check ${q(file)}`, tmp, 20_000)).code === 0
-        : !py || (await shell(`python3 -c 'import ast,sys; ast.parse(open(sys.argv[1], encoding="utf-8").read())' ${q(file)}`, tmp, 20_000)).code === 0;
+      const parses = async (file: string) => (mutationLanguage(file) === "py" && !py) || (await shell(syntaxCheck(file), tmp, 20_000)).code === 0;
       const where = (mu: Mutant) => `${mu.file}:${mu.line} ${mu.name} — ${mu.before.slice(0, 90)}`;
       p.testcheck = { state: "running mutants", startedAt: tcStart, done: 0, total: meta.mutants.length, killed: 0, kept: !!kept }; savePlanning();
       for (const mu of meta.mutants) {
         const path = join(tmp, mu.file); const original = readFileSync(path, "utf8"); const lines = original.split("\n"); lines[mu.line - 1] = mu.after;
-        writeFileSync(planting, mu.file); writeFileSync(path, lines.join("\n")); let caught: boolean | null = null;
+        writeFileSync(planting, mu.file); writeSource(tmp, mu.file, lines.join("\n")); let caught: boolean | null = null;
         if (await parses(mu.file)) { caught = false; for (const f of tests) if ((await shell(runTest(spec, f), tmp, TEST_MS)).code !== 0) { caught = true; break; } }
-        writeFileSync(path, original); rmSync(planting, { force: true });
+        writeSource(tmp, mu.file, original); rmSync(planting, { force: true });
         if (caught !== null) { res.mutants++; if (caught) res.killed++; else res.survivors.push(where(mu)); }
         p.testcheck.done++; p.testcheck.killed = res.killed; pushState();
       }

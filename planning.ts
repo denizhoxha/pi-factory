@@ -114,10 +114,10 @@ const section = (md: string, heading: string) => {
   const end = rest.findIndex((l) => /^##\s/.test(l));
   return (end < 0 ? rest : rest.slice(0, end)).join("\n").trim();
 };
-/** The acceptance tests: factory/acceptance/*.test.mjs, then the files a change lists in factory/tests.json. */
+/** The acceptance tests: factory/acceptance/*.test.mjs (or .test.py, #134), then the files a change lists in factory/tests.json. */
 export const testFiles = (root: string) => {
   const d = join(root, "factory/acceptance");
-  const own = existsSync(d) ? readdirSync(d).filter((f) => /\.test\.m?js$/.test(f)).sort().map((f) => `factory/acceptance/${f}`) : [];
+  const own = existsSync(d) ? readdirSync(d).filter((f) => /\.test\.(m?js|py)$/.test(f)).sort().map((f) => `factory/acceptance/${f}`) : [];
   return [...new Set([...own, ...changeTestFiles(root)])];
 };
 /** The test files the quick check reads (#31): a change keeps its tests in the project's own folder, listed in tests.json. */
@@ -151,7 +151,7 @@ export function noPlantWhy(n: NoPlant): string {
   const some = (xs: string[]) => xs.slice(0, 4).join(", ") + (xs.length > 4 ? ` and ${xs.length - 4} more` : "");
   if (n.own) return `The fast tests run no line that the check could change in the reference's ${n.own} script file${n.own === 1 ? "" : "s"}.`;
   const where = [n.html.length ? `in HTML (${some(n.html)}), which the check does not change` : "", n.fetched.length ? `in fetched files (${some(n.fetched)}), which are other people's code and are left out` : ""].filter(Boolean);
-  return `The reference has no .js file of its own${where.length ? `: its code is ${where.join(", and ")}` : ", and bugs are planted only in .js and .mjs files"}.`;
+  return `The reference has no .js file of its own${where.length ? `: its code is ${where.join(", and ")}` : ", and bugs are planted only in .js, .mjs and .py files"}.`;
 }
 /** What a person can do when no bug could be planted. Running the same check again is not one of them: it gives the same result. */
 export const NO_PLANT_CHOICES = ["ask pi to move the behaviour into a .js file that the fast tests run (the contract and the tests say so), so that the check has something to test",
@@ -220,7 +220,10 @@ export function acceptRefusal(tc: TestcheckResult | null | undefined, floor: num
 export type TestcheckAccepted = { rate: number; mutants: number; killed: number; survivors: string[]; slow?: SlowPass; round: number; note: string; user: string; at: string };
 /** The acceptance in one line, as the approval shows it. */
 export const acceptedLine = (a: TestcheckAccepted) => `test check: ${a.rate}% of ${a.mutants} planted bugs caught, accepted by ${a.user} on ${a.at.slice(0, 10)}`;
-export const isSlow = (root: string, file: string) => read(root, file).startsWith("// @slow");
+export const isSlow = (root: string, file: string) => /^(\/\/|#) @slow/.test(read(root, file));
+/** How the harness runs an acceptance test of a new product, and checks that a file of code parses (#134): by its language. */
+export const runFile = (file: string) => (/\.py$/.test(file) ? `python3 '${file}'` : `node '${file}'`);
+export const syntaxCheck = (file: string) => (/\.py$/.test(file) ? `python3 -c 'import ast,sys; ast.parse(open(sys.argv[1], encoding="utf-8").read())' '${file}'` : `node --check '${file}'`);
 export const requirementIds = (contract: string) => [...new Set([...(section(contract, "Requirements") || "").matchAll(/^\s*(?:[-*]\s*)?\**(R\d+)\b/gm)].map((m) => m[1]))];
 
 /**
@@ -288,7 +291,7 @@ export const CHECKS: Record<string, Check> = {
     (section(contract(root), "Requirements") || "").split("\n").filter((l) => /^\s*(?:[-*]\s*)?\**R\d+/.test(l))
       .filter((line) => !/[`"“]|→|->|=>|\be\.g\.|: \S|\b(results? in|returns?|becomes?|equals?|equal to|shows?|is \d)/i.test(line)).map((line) => `${line.match(/R\d+/)![0]} has no concrete example (input → output)`) },
   "tests-change": { about: "The change's tests are in the project's own runner, cover every requirement, and fail before the change", run: ({ root, exec }) => checkChangeTests(root, requirementIds(contract(root)), exec) },
-  "tests-exist": { about: "There are acceptance tests", halts: true, run: ({ root }) => (testFiles(root).length ? [] : ["No test files in factory/acceptance/ (name them m1-<topic>.test.mjs)"]) },
+  "tests-exist": { about: "There are acceptance tests", halts: true, run: ({ root }) => (testFiles(root).length ? [] : ["No test files in factory/acceptance/ (name them m1-<topic>.test.mjs, or m1-<topic>.test.py for a Python product)"]) },
   "tests-cover-requirements": { about: "Every requirement has a test that names it ([R1])", run: ({ root }) => {
     const all = testFiles(root).map((f) => read(root, f)).join("\n");
     return requirementIds(contract(root)).filter((id) => !new RegExp(`\\[${id}\\]`).test(all)).map((id) => `${id} has no test (put [${id}] in a test name)`);
@@ -296,10 +299,10 @@ export const CHECKS: Record<string, Check> = {
   "tests-fail-first": { about: "Every test file is valid and fails while nothing is built", run: async ({ root, exec }) => {
     const p: string[] = [];
     for (const f of testFiles(root)) {
-      const syn = await exec(`node --check '${f}'`, root, 20_000);
+      const syn = await exec(syntaxCheck(f), root, 20_000);
       if (syn.code !== 0) { p.push(`${f}: syntax error: ${syn.out.split("\n").find((l) => /Error/.test(l)) || ""}`); continue; }
       if (isSlow(root, f)) continue;
-      const r = await exec(`node '${f}'`, root, 120_000);
+      const r = await exec(runFile(f), root, 120_000);
       if (r.code === 0) p.push(`${f} passes although nothing is implemented, so it tests nothing`);
     }
     return p;
@@ -585,7 +588,7 @@ export function unreachedCode(root: string, files: string[], reached: Record<str
   }).filter((u) => u.missed > 0);
 }
 /** Folders that hold other people's code or built output: never the product's own source, so never mutated (#112). */
-export const NOT_SOURCE = /^(\.|node_modules$|bower_components$|jspm_packages$|vendor$|vendors$|third[_-]?party$|dist$|build$|out$|coverage$|factory$|scratch$|tools$|tests?$|__tests__$|approach$)/i;
+export const NOT_SOURCE = /^(\.|node_modules$|bower_components$|jspm_packages$|vendor$|vendors$|third[_-]?party$|dist$|build$|out$|coverage$|factory$|scratch$|tools$|tests?$|__tests__$|approach$|__pycache__$|site-packages$|venv$)/i;
 /**
  * A test check that was still running when pi ended (#112): no process is behind it any more, so it is marked
  * interrupted instead of blocking the stage for good. Returns true when it changed something.
@@ -603,7 +606,7 @@ export const sourceFiles = (dir: string, sub = ""): string[] =>
   readdirSync(join(dir, sub), { withFileTypes: true }).flatMap((e) => {
     const p = sub ? `${sub}/${e.name}` : e.name;
     if (e.isDirectory()) return NOT_SOURCE.test(e.name) ? [] : sourceFiles(dir, p);
-    return e.isFile() && /\.(m?js)$/.test(e.name) && !/\.(test|spec|min)\./.test(e.name) ? [p] : [];
+    return e.isFile() && /\.(m?js|py)$/.test(e.name) && !/\.(test|spec|min)\./.test(e.name) && !isTestPath(p) ? [p] : [];
   }).sort();
 /** The product's HTML files, found as sourceFiles finds its scripts: the check plants no bug in them (#126). */
 export const htmlFiles = (dir: string, sub = ""): string[] =>
