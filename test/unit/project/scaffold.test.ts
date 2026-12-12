@@ -96,7 +96,7 @@ test("#135: the scaffold step writes the files, proves them with the bundle's li
   assert.deepEqual(r!.record.kept, ["tsconfig.json"], "a file that is there is kept");
   assert.equal(r!.record.files.length, 7);
   assert.ok(r!.record.checks.every((c) => c.ok));
-  assert.deepEqual(r!.record.checks.map((c) => c.name).filter((n) => !n.startsWith("lint ")), ["architecture (ts-three-tier)", "node_modules/.bin/tsc --noEmit -p . 2>&1 | head -30", "node --experimental-strip-types --no-warnings --test test/scaffold.test.ts 2>&1 | tail -20"]);
+  assert.deepEqual(r!.record.checks.map((c) => c.name).filter((n) => !n.startsWith("lint ")), ["architecture (ts-three-tier)", "node_modules/.bin/tsc --noEmit -p .", "node --experimental-strip-types --no-warnings --test test/scaffold.test.ts"]);
   assert.ok(r!.record.checks.some((c) => c.name === "lint src/ui/main.ts"));
   assert.match((await exec("node tools/bundle/ts-three-tier/arch.mjs", d)).out, /layers ui, api, data, no forbidden import/, "the architecture check sees every layer, not 'nothing to check'");
   assert.deepEqual(JSON.parse(readFileSync(join(d, SCAFFOLD_RECORD), "utf8")), r!.record);

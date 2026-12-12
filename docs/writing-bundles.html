@@ -73,7 +73,7 @@ Allowed directions: ui → api, api → data. Go through the api layer instead.<
 <ul>
   <li><b>Templates</b> are plain files. <code>{{name}}</code> in a file or in its path is replaced by the plan's value; there are no conditions and no loops. A template that uses a value <code>vars</code> does not name is a manifest fault. The same bundle version with the same values gives the same files.</li>
   <li><b>Layer folders</b> get a <code>README.md</code> generated from <code>layers</code> and <code>allow</code>, unless the scaffold brings its own.</li>
-  <li><b><code>prove</code></b> lists commands that must pass on the written files, besides the bundle's lint and architecture check, which always run. With an <code>e2e</code> stage, a spec whose name starts with <code>m0</code> is run as the smoke test: the product starts and answers.</li>
+  <li><b><code>prove</code></b> lists commands that must pass on the written files (their exit code decides, so do not pipe them into <code>head</code>), besides the bundle's lint and architecture check, which always run. With an <code>e2e</code> stage, a spec whose name starts with <code>m0</code> is run as the smoke test: the product starts and answers.</li>
   <li><b><code>probe</code></b> says how a file of one layer imports a file of another: <code>{rel}</code> is the relative path without the extension, <code>{dotted}</code> the path with dots. With it a plan can <a href="using-bundles.html#derive">derive its own layer table</a> from your bundle, and the harness generates the examples for it.</li>
   <li>Do not call generators (<code>create-vite</code>, <code>go mod init</code>, Maven archetypes). They need the network and change between versions. Pin what they would write.</li>
 </ul>
