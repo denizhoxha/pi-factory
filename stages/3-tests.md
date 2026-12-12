@@ -2,6 +2,20 @@
 
 Write the acceptance tests for `factory/CONTRACT.md` in `factory/acceptance/`, as files named `m1-<topic>.test.mjs`, `m2-…` in the order the product should be built. Each file runs with `node <file>`, prints one line per test, and exits non-zero on any failure. If the contract says the product is written in Python, write `m1-<topic>.test.py` files instead: plain scripts that run with `python3 <file>`, use the standard library only (no pytest), and follow the same rules.
 
+If the contract says the product is written in **Go, Java or TypeScript**, the tests are written in that language and run by its own test runner. Write them, and write `factory/tests.json` to say how one test file is run and which files there are:
+
+| Language | Where the test files go | `"run"` in factory/tests.json |
+|---|---|---|
+| Go | one folder per milestone: `factory/acceptance/m1/<topic>_test.go` (package `m1_test`; import the product by the module path the contract names) | `go test -count=1 ./$(dirname {file})` |
+| Java (Maven) | `src/test/java/acceptance/M1<Topic>Test.java` (JUnit 5, package `acceptance`) | `mvn -o -q -B test -Dtest=$(basename {file} .java)` |
+| TypeScript | `factory/acceptance/m1-<topic>.test.ts` (plain scripts, `node:assert`, no test framework) | `node --experimental-strip-types {file}` |
+
+```json
+{ "run": "go test -count=1 ./$(dirname {file})", "acceptance": ["factory/acceptance/m1/words_test.go", "factory/acceptance/m2/top_test.go"] }
+```
+
+`{file}` is where the harness puts one file of the list. Name the milestone in every file or folder (`m1`, `M1`). The rules below hold in every language; a test's name carries the requirement id in the way the language allows (Go: `t.Run("[R3] …", …)`; JUnit: `@DisplayName("[R3] …")`). A slow test's first line is `// @slow`.
+
 Rules:
 - Test only through the seams in the contract. Never reach into internals.
 - Every requirement needs at least one test, and the test name must carry its id: `[R3] solve on an empty history changes nothing`.

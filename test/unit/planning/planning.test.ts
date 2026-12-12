@@ -132,7 +132,7 @@ describe("checkStage", () => {
     assert.deepEqual(await checkStage(project({ "factory/CONTRACT.md": noReq }), "contract", ex), ['CONTRACT.md has no "## Requirements" section', "Only 0 numbered requirements (R1., R2., …)"]);
   });
   test("tests: every requirement tested, syntax valid, and red before the build", async () => {
-    assert.deepEqual(await checkStage(project(), "tests", ex), ["No test files in factory/acceptance/ (name them m1-<topic>.test.mjs, or m1-<topic>.test.py for a Python product)"]);
+    assert.deepEqual(await checkStage(project(), "tests", ex), ["No test files in factory/acceptance/ (name them m1-<topic>.test.mjs, or m1-<topic>.test.py for a Python product; for Go, Java or TypeScript list them in factory/tests.json with the command that runs one)"]);
     const dir = project({ "factory/CONTRACT.md": CONTRACT, "factory/acceptance/a.test.mjs": "// [R1]", "factory/acceptance/b.test.mjs": "// @slow [R2]",
       "factory/acceptance/c.test.mjs": "x", "factory/acceptance/d.test.mjs": "y" });
     const calls: string[] = [];
@@ -362,7 +362,7 @@ describe("the mutant list cannot hang or wander into other people's code (#112)"
 });
 
 test("sourceFiles lists the product's script files only", () => {
-  const dir = project({ "a.js": "", "b.mjs": "", "c.ts": "", "a.test.js": "", "x.spec.mjs": "", "src/d.js": "", "src/deep/e.mjs": "",
+  const dir = project({ "a.js": "", "b.mjs": "", "c.rb": "", "a.test.js": "", "x.spec.mjs": "", "src/d.js": "", "src/deep/e.mjs": "",
     ".hidden/f.js": "", "node_modules/g.js": "", "factory/h.js": "", "scratch/i.js": "", "tools/j.js": "", "test/k.js": "", "tests/l.js": "", "__tests__/m.js": "", "approach/n.js": "",
     "vendor/three.module.js": "", "src/vendor/o.js": "", "third_party/p.js": "", "third-party/q.js": "", "bower_components/r.js": "", "dist/s.js": "", "build/t.js": "", "lib.min.js": "" });
   assert.deepEqual(sourceFiles(dir), ["a.js", "b.mjs", "src/d.js", "src/deep/e.mjs"]);

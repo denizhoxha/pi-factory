@@ -255,6 +255,19 @@ export function suiteFiles(root: string): string[] {
   const r = spawnSync("git", ["ls-files", "--cached", "--others", "--exclude-standard"], { cwd: root, encoding: "utf8" });
   return r.status === 0 ? r.stdout.split("\n").filter((f) => TEST_FILE.test(f) && !f.startsWith("factory/")).sort() : [];
 }
+/**
+ * The commands `gates` and `failing` for a project whose tests factory/tests.json lists, with its runner: a change (#34),
+ * and a new product in a language the harness does not run by itself (#134). {} when the file names no runner or no test.
+ */
+export function testsCommands(root: string): Record<string, { run: string; description: string }> {
+  const t = readTests(root); const files = changeTestFiles(root);
+  if (!t?.run || !files.length) return {};
+  const one = (f: string) => t.run.split("{file}").join(f);
+  return {
+    gates: { run: `for f in ${files.map(q).join(" ")}; do printf '%s: ' "$f"; ${one('"$f"')} >/dev/null 2>&1 && echo pass || echo FAIL; done`, description: "One line per test file of factory/tests.json: pass or FAIL" },
+    failing: { run: `${one("{args}")} 2>&1 | grep -iE 'fail|error|not ok|✗' | head -15`, description: `Only the failing lines of one test file of factory/tests.json, e.g. args "${files[0]}"` },
+  };
+}
 /** The starter part of a change plan, from what Discovery found and the tests the human accepted. */
 export function changeStarter(root: string): Record<string, any> {
   const cmds = discoveryCommands(read(root, DISCOVERY)); const t = readTests(root);
@@ -266,11 +279,7 @@ export function changeStarter(root: string): Record<string, any> {
   if (t?.run) commands["test-file"] = { run: t.run.split("{file}").join("{args}"), description: "Run one test file with the project's runner, e.g. args \"tests/test_x.py\"" };
   const files = changeTestFiles(root);
   // #34: a change has no factory/acceptance/. Its gates and failing commands run the files tests.json lists, with its runner.
-  if (t?.run && files.length) {
-    const one = (f: string) => t.run.split("{file}").join(f);
-    commands.gates = { run: `for f in ${files.map(q).join(" ")}; do printf '%s: ' "$f"; ${one('"$f"')} >/dev/null 2>&1 && echo pass || echo FAIL; done`, description: "One line per test file of factory/tests.json: pass or FAIL" };
-    commands.failing = { run: `${one("{args}")} 2>&1 | grep -iE 'fail|error|not ok|✗' | head -15`, description: `Only the failing lines of one test file of factory/tests.json, e.g. args "${files[0]}"` };
-  }
+  Object.assign(commands, testsCommands(root));
   const links = ignoredFolders(root);
   // #36: the suite minus the new acceptance tests (red until the change is built), made by code when the runner takes one file.
   const rest = t?.run.includes("{file}") ? suiteFiles(root).filter((f) => !t.acceptance.includes(f)) : [];

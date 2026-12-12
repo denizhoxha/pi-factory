@@ -30,7 +30,7 @@ import { MCP_FILE, allowedFor, allowedPaths, mcpServers, piArgs, serverOf, toolV
 import { FACTORY_HELP, fillCommand } from "./plan/commands.ts";
 import { DISK_SCAN, bareWait, judged, notAllowed, outsideDelete, redirectTargets, segments } from "./core/regulator.ts";
 import { agentBrief, tryExample, tryOrigin, tryStart, tryState, tryStop, tryoutOf } from "./plan/tryout.ts";
-import { CHANGE, DISCOVERY, SELF_REFUSAL, holdsSelf, type Mode, type Repo, TESTS, changeStarter, changeSummary, discoveryBlock, inspectRepo, readTests, repoSummary, strangers } from "./project/brownfield.ts";
+import { CHANGE, DISCOVERY, SELF_REFUSAL, holdsSelf, type Mode, type Repo, TESTS, changeStarter, changeSummary, changeTestFiles, testsCommands, discoveryBlock, inspectRepo, readTests, repoSummary, strangers } from "./project/brownfield.ts";
 import { BASE, BUILTIN, bundleView, catalogText, parseRef, starterKeys, withBundles } from "./project/bundles.ts";
 import { NO_FINDINGS, type Rec, type StageDef, STAGE_TEMPLATES, buildResult, buildView, checkerVerdict, gatePassCount, healthSignals, pipelineOf, readRecs, reviewVerdict, saveRec } from "./view/build.ts";
 import { flowView, layersFor, refusalView } from "./view/flowview.ts";
@@ -1421,6 +1421,11 @@ export default async function (rawPi: any) {
           commands: { ...skeleton.commands, ...ch.commands }, rules: [...ch.rules, ...skeleton.rules], ...(ch.worktreeLinks ? { worktreeLinks: ch.worktreeLinks } : {}) });
         // #34: no command may point at factory/acceptance/, which a change does not have (gates and failing come from tests.json when it names a runner).
         for (const [k, c] of Object.entries(skeleton.commands as Record<string, any>)) if (String(c?.run || "").includes("factory/acceptance/") && !ch.commands[k]) delete (skeleton.commands as any)[k];
+      }
+      else if (readTests(root)) {
+        // A new product whose tests factory/tests.json lists (#134: Go, Java, TypeScript): the list is approved, a test outside factory/ is approved and locked like the others, and gates and failing run the list with its runner.
+        const outside = changeTestFiles(root).filter((f) => !f.startsWith("factory/"));
+        Object.assign(skeleton, { approved: [...skeleton.approved, TESTS, ...outside], locked: [...skeleton.locked, ...outside], commands: { ...skeleton.commands, ...testsCommands(root) } });
       }
       writeFileSync(abs(PLAN), JSON.stringify({ ...skeleton, ...(own || {}) }, null, 2) + "\n");
     }

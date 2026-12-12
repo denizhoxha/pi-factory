@@ -6,9 +6,9 @@
  */
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { type Mutant, type SlowPass, type TestcheckAccepted, type V8Report, acceptRefusal, acceptedLine, changedCodeLines, sinceRestart, htmlFiles, isSlow, listMutants, mutationLanguage, runFile, syntaxCheck, noPlantWhy, reachedLines, sourceFiles, stagePrompt, testFiles, testList, testcheckNote, testcheckSettings, unreachedCode } from "./planning.ts";
+import { type Mutant, type SlowPass, type TestcheckAccepted, type V8Report, acceptRefusal, acceptedLine, changedCodeLines, sinceRestart, htmlFiles, isSlow, listMutants, mutationLanguage, runFile, syntaxLimit, syntaxCheck, noPlantWhy, reachedLines, sourceFiles, stagePrompt, testFiles, testList, testcheckNote, testcheckSettings, unreachedCode } from "./planning.ts";
 import { referenceTooBig } from "../plan/sizing.ts";
 import { declaredDownloads } from "../plan/downloads.ts";
 import { readEvents } from "../view/ui.ts";
@@ -134,12 +134,14 @@ export function makeTestcheckRun(h: TestcheckRunHost) {
     const tmp = join(refHome(), "ref"); const planting = join(refHome(), "planting");
     let kept = opts.fresh ? null : refMeta();
     if (kept && (kept.contract !== contract || !existsSync(tmp) || existsSync(planting))) kept = null;
-    if (kept) { rmSync(join(tmp, "factory/acceptance"), { recursive: true, force: true }); if (existsSync(abs("factory/acceptance"))) cpSync(abs("factory/acceptance"), join(tmp, "factory/acceptance"), { recursive: true }); }
+    if (kept) { rmSync(join(tmp, "factory/acceptance"), { recursive: true, force: true }); if (existsSync(abs("factory/acceptance"))) cpSync(abs("factory/acceptance"), join(tmp, "factory/acceptance"), { recursive: true }); if (existsSync(abs("factory/tests.json"))) cpSync(abs("factory/tests.json"), join(tmp, "factory/tests.json")); }
     else {
       dropReference(); mkdirSync(tmp, { recursive: true });
       cpSync(abs("factory"), join(tmp, "factory"), { recursive: true });
       for (const f of ["plan.json", "approvals.json", "planning.json", "progress.jsonl"]) rmSync(join(tmp, "factory", f), { force: true });
     }
+    // A test that factory/tests.json lists outside factory/ (Java's src/test/java) is part of the reference too (#134).
+    for (const f of testFiles(h.root).filter((x) => !x.startsWith("factory/") && existsSync(abs(x)))) { mkdirSync(dirname(join(tmp, f)), { recursive: true }); cpSync(abs(f), join(tmp, f)); }
     // The reference needs the files the plan's downloads name, as the build will have them. A kept reference has them already; one declared since is added.
     const noFile = await placeDownloads(tmp);
     if (noFile) { if (!kept) dropReference(); return ctx.ui.notify(`factory: the test check cannot start. ${noFile}`, "error"); }
@@ -166,14 +168,14 @@ export function makeTestcheckRun(h: TestcheckRunHost) {
       else if (!ownFiles().length) return notBuilt(ctx, res, r, round, cfg.required, p!);
     } else log("testcheck", { phase: "same-reference", round: kept.round });
     p.testcheck = { state: "running the tests on the reference", startedAt: tcStart, done: 0, total: files.length, kept: !!kept }; save();
-    for (const f of files) { const t = await shell(runFile(f), tmp, 120_000); p.testcheck.done++; pushState(); if (t.code !== 0) res.failing.push(`${f}: ${(t.out.split("\n").filter((l) => /^\s*(FAIL|not ok|✗)/.test(l)).slice(0, 3).join(" | ") || tail(t.out.trim(), 2)).slice(0, 400)}`); }
+    for (const f of files) { const t = await shell(runFile(f, tmp), tmp, 120_000); p.testcheck.done++; pushState(); if (t.code !== 0) res.failing.push(`${f}: ${(t.out.split("\n").filter((l) => /^\s*(FAIL|not ok|✗)/.test(l)).slice(0, 3).join(" | ") || tail(t.out.trim(), 2)).slice(0, 400)}`); }
     let meta: RefMeta | null = kept;
     if (!res.failing.length) {
       // Listing is the harness's own code: say so first, and let the window draw it before the work starts (#112).
       p.testcheck = { state: "listing the bugs to plant", startedAt: tcStart, kept: !!kept }; save(); pushState(); await new Promise((r) => setImmediate(r));
       const src = sourceFiles(tmp).filter((f) => !given.includes(f));   // a download is other people's code: no bug is planted in it
       // Node's coverage sees no Python (#134): a product with .py code gets bugs in every line, as when the coverage saw nothing.
-      const reached = src.some((f) => f.endsWith(".py")) ? {} : await fastReach(tmp, files, src);
+      const reached = src.some((f) => mutationLanguage(f) !== "js") ? {} : await fastReach(tmp, files, src);
       if (!meta) {
         // No file seen running (the tests start the product without the environment, or only read it): every line is a candidate, as before #120.
         const reach = Object.keys(reached).length ? "coverage" as const : "all" as const; const skipped: string[] = [];
@@ -188,9 +190,9 @@ export function makeTestcheckRun(h: TestcheckRunHost) {
       const plant = async (mu: Mutant, tests: string[], limit: number): Promise<boolean | null> => {
         const path = join(tmp, mu.file); const original = readFileSync(path, "utf8"); const lines = original.split("\n"); lines[mu.line - 1] = mu.after;
         writeFileSync(planting, mu.file); writeSource(tmp, mu.file, lines.join("\n")); let caught: boolean | null = null;
-        if ((await shell(syntaxCheck(mu.file), tmp, 20_000)).code === 0) {
+        if ((await shell(syntaxCheck(mu.file), tmp, syntaxLimit(mu.file))).code === 0) {
           caught = false;
-          for (const f of tests) { if ((await shell(runFile(f), tmp, limit)).code !== 0) { caught = true; break; } }
+          for (const f of tests) { if ((await shell(runFile(f, tmp), tmp, limit)).code !== 0) { caught = true; break; } }
         }
         writeSource(tmp, mu.file, original); rmSync(planting, { force: true });
         return caught;
@@ -208,7 +210,7 @@ export function makeTestcheckRun(h: TestcheckRunHost) {
       if (slowFiles.length && slowMus.length && opts.slow !== false) {
         const slow: SlowPass = { tests: slowFiles.length, mutants: 0, killed: 0, survivors: [] }; const t0 = Date.now();
         p.testcheck = { state: "running the slow tests", startedAt: tcStart, done: 0, total: slowMus.length, killed: 0, kept: !!kept }; save();
-        const bad: string[] = []; for (const f of slowFiles) if ((await shell(runFile(f), tmp, SLOW_TEST_MS)).code !== 0) bad.push(f);
+        const bad: string[] = []; for (const f of slowFiles) if ((await shell(runFile(f, tmp), tmp, SLOW_TEST_MS)).code !== 0) bad.push(f);
         if (bad.length) slow.note = `not run, because ${bad.join(", ")} did not pass on the reference`;
         else for (const mu of slowMus) {
           if (Date.now() - t0 > SLOW_PASS_MS) { slow.note = `stopped after ${slow.mutants} of ${slowMus.length} bugs, at the limit of ${SLOW_PASS_MS / 60_000} minutes`; break; }
@@ -299,7 +301,7 @@ export function makeTestcheckRun(h: TestcheckRunHost) {
       res.reach = meta.reach;
       if (meta.skipped.length) { res.skipped = meta.skipped; log("testcheck", { phase: "mutants", skipped: meta.skipped }); }
       const py = (await shell("command -v python3", tmp, 10_000)).code === 0;
-      const parses = async (file: string) => (mutationLanguage(file) === "py" && !py) || (await shell(syntaxCheck(file), tmp, 20_000)).code === 0;
+      const parses = async (file: string) => (mutationLanguage(file) === "py" && !py) || (await shell(syntaxCheck(file), tmp, syntaxLimit(file))).code === 0;
       const where = (mu: Mutant) => `${mu.file}:${mu.line} ${mu.name} — ${mu.before.slice(0, 90)}`;
       p.testcheck = { state: "running mutants", startedAt: tcStart, done: 0, total: meta.mutants.length, killed: 0, kept: !!kept }; save();
       for (const mu of meta.mutants) {
@@ -313,7 +315,7 @@ export function makeTestcheckRun(h: TestcheckRunHost) {
     }
     if (!kept && (res.failing.length || !meta)) dropReference(); else if (!kept) writeFileSync(join(refHome(), "meta.json"), JSON.stringify(meta));
     res.rate = res.mutants ? Math.round((100 * res.killed) / res.mutants) : 0;
-    if (!res.failing.length && !res.mutants) res.noPlant = "The reference changed no line of .py or .js code outside the tests that the check could plant a bug in.";
+    if (!res.failing.length && !res.mutants) res.noPlant = "The reference changed no line of code outside the tests that the check could plant a bug in (JavaScript, TypeScript, Python, Go or Java).";
     res.ok = !res.failing.length && res.mutants > 0 && res.rate >= cfg.required; res.at = Date.now();
     h.checking--; p.testcheck = res;
     if (h.planning !== p) { log("testcheck", { phase: "dropped", round, why: "planning was started over while it ran" }); return; }
