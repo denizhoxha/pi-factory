@@ -1,8 +1,7 @@
 name: CI
 
 on:
-  # A pull request's commits run once, as the pull request (#25): a push run of the same commits asked for a second set of
-  # macOS runners, and with several open pull requests the hosted macOS queue cancelled jobs before they started.
+  # A pull request's commits run once, as the pull request (#25): a push run of the same commits would only repeat it.
   push:
     branches: [main]
   pull_request:
@@ -24,12 +23,12 @@ jobs:
     runs-on: ${{ matrix.os }}
     # A job that never gets a runner or hangs fails with a clear timeout instead of a cancel with no log (#25). A full run takes ~6 min.
     timeout-minutes: 30
-    # macOS is the supported platform. Linux runs to show what breaks there; it may fail until a Linux story exists.
-    continue-on-error: ${{ matrix.os == 'ubuntu-latest' }}
+    # Linux only: the hosted macOS runners are not free for this repository, so their jobs never ran. macOS is still the platform
+    # the window is built and used on; what needs a Mac is checked on one, and the same set runs locally in a Docker container.
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest]
+        os: [ubuntu-latest]
         node: ["22", "latest"]
     steps:
       - uses: actions/checkout@v4
@@ -57,7 +56,7 @@ jobs:
     name: mutation score
     # Nightly, on demand, and on pull requests labelled "mutation".
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'mutation')
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

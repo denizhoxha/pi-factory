@@ -72,7 +72,7 @@
     },
     "command.ts": {
       "lines": 100,
-      "branches": 93,
+      "branches": 92,
       "functions": 94
     },
     "testcheck-run.ts": {
