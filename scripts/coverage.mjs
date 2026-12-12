@@ -18,9 +18,27 @@ const files = suites.length ? suites : ["test/unit/**/*.test.ts", "test/unit/**/
 
 mkdirSync(join(root, "coverage"), { recursive: true });
 const lcovFile = join(root, "coverage/lcov.info");
-const r = spawnSync(process.execPath, ["--test", "--experimental-test-coverage", "--test-coverage-exclude=test/**", "--test-coverage-exclude=node_modules/**", "--test-coverage-exclude=scripts/**",
-  "--test-reporter=spec", "--test-reporter-destination=stdout", "--test-reporter=lcov", `--test-reporter-destination=${lcovFile}`, ...files], { cwd: root, stdio: "inherit", env: { ...process.env, PI_FACTORY_TESTING: "1" } });
+// A test that never ends is a failure with its name, not a job that hangs until the runner's limit (#213).
+const TEST_TIMEOUT_MS = 600_000;
+/**
+ * Node writes the report from the coverage files of every process of the run, the children the harness starts and stops
+ * among them. A child that is killed while it writes its file leaves it cut off, and Node then gives no report at all
+ * ("Could not report code coverage. SyntaxError: Unexpected end of JSON input"), with every test passing (#207). That says
+ * nothing about the code, so the run is repeated, at most twice.
+ */
+export const reportLost = (out) => /Could not report code coverage/.test(out) && /^ℹ fail 0$/m.test(out);
+const runTests = () => {
+  const r = spawnSync(process.execPath, ["--test", "--experimental-test-coverage", `--test-timeout=${TEST_TIMEOUT_MS}`, "--test-coverage-exclude=test/**", "--test-coverage-exclude=node_modules/**", "--test-coverage-exclude=scripts/**",
+    "--test-reporter=spec", "--test-reporter-destination=stdout", "--test-reporter=lcov", `--test-reporter-destination=${lcovFile}`, ...files],
+    { cwd: root, stdio: ["inherit", "pipe", "inherit"], encoding: "utf8", maxBuffer: 1 << 30, env: { ...process.env, PI_FACTORY_TESTING: "1" } });
+  process.stdout.write(r.stdout || "");
+  const lost = reportLost(r.stdout || "");
+  return { status: lost ? 0 : r.status, lost };
+};
+let r = runTests();
+for (let again = 1; r.lost && again <= 2; again++) { console.error(`\nNode gave no coverage report (a coverage file was cut off). Running the tests again (${again} of 2).`); r = runTests(); }
 if (r.status !== 0) { console.error(`\nTests failed (exit ${r.status}).`); process.exit(r.status || 1); }
+if (r.lost) { console.error("\nNode gave no coverage report in three runs, so the coverage policy cannot be checked."); process.exit(1); }
 
 /** Per file: lines, branches and functions found and hit, from the lcov report. */
 export function parseLcov(text) {
