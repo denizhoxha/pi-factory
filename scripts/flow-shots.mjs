@@ -11,8 +11,8 @@ const F = join(dirname(fileURLToPath(import.meta.url)), '..');
 // Never the machine's own metrics store or settings folder (~/.pi-factory): both are temporary folders here.
 { const { mkdtempSync } = await import('node:fs'); const { tmpdir } = await import('node:os');
   process.env.PI_FACTORY_DB ||= join(mkdtempSync(join(tmpdir(), 'pf-db-')), 'metrics.db'); process.env.PI_FACTORY_HOME ||= mkdtempSync(join(tmpdir(), 'pf-home-')); }
-const ui = await import(`${F}/ui.ts`), pl = await import(`${F}/planning.ts`), B = await import(`${F}/build.ts`);
-const FL = await import(`${F}/flow.ts`), FV = await import(`${F}/flowview.ts`);
+const ui = await import(`${F}/src/view/ui.ts`), pl = await import(`${F}/src/planning/planning.ts`), B = await import(`${F}/src/view/build.ts`);
+const FL = await import(`${F}/src/flow/flow.ts`), FV = await import(`${F}/src/view/flowview.ts`);
 const [out, png] = [process.argv[2], process.argv.includes('--png')]; mkdirSync(out, { recursive: true });
 const S = join(F, 'scripts/sample-flow');
 const read = (dir, f) => readFileSync(join(dir, f), 'utf8');
@@ -64,7 +64,7 @@ const pages = [];
 }
 // 19. AI adapt (#50): the pack waits for approval, with its mapping, the refused step, the changes and the self-test.
 {
-  const dir = join(S, 'adapt'); const AD = await import(`${F}/adapt.ts`);
+  const dir = join(S, 'adapt'); const AD = await import(`${F}/src/adapt/adapt.ts`);
   const none = { name: 'shop', milestones: [], approved: [], locked: [], maxAttempts: 0 };
   const st = { ...ui.buildState(dir, none, { running: false, scanning: false, current: -1, approvals: { ok: false, problems: [] } }), ...common(dir, FL.flowFor('new')), name: 'shop', root: '~/code/shop',
     hasPlan: false, planning: null, flowView: null, adapt: AD.adaptView(dir), adapting: false, spent: { runTokens: 0, cap: 0, msTokens: 0, msCap: 0 }, commands: [], pipeline: [], flow: null, build: null, exists: {} };

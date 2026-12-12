@@ -6,7 +6,7 @@
  * `show(html, wire)` does the same for another part of the page: `html` and `wire` are expressions of the page's script.
  */
 import vm from "node:vm";
-import { buildHtml } from "../ui.ts";
+import { buildHtml } from "../src/view/ui.ts";
 
 type El = { tag: string; tagName: string; id: string; value: string; disabled: boolean; dataset: Record<string, string>; onclick: any; oninput: any; onkeydown: any; focus: () => void; blur: () => void; scrollIntoView: () => void };
 const unesc = (s: string) => s.replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");

@@ -7,7 +7,7 @@ import "./setup.ts";
 import { plan } from "./setup.ts";
 import { REPO } from "../helpers.ts";
 import { loadHarness, useFakeWorker } from "./fake-pi.ts";
-import { SELF_REFUSAL } from "../../brownfield.ts";
+import { SELF_REFUSAL } from "../../src/project/brownfield.ts";
 
 test("planning, the light path and a run are refused in the folder of the running extension", async () => {
   const hadFactory = existsSync(join(REPO, "factory"));

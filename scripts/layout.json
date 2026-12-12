@@ -1,0 +1,22 @@
+{
+  "about": "The layout of this repository (issue #211), enforced by scripts/check-layout.mjs in `npm run lint`, in `npm test` and in CI. A change to this file changes the architecture: make it only when a person asked for it, and say so in the pull request.",
+  "root": [
+    ".github", ".gitignore", "AGENTS.md", "CONTRIBUTING.md", "LICENSE", "README.md",
+    "assets", "bundles", "docs", "factory", "flows", "package-lock.json", "package.json",
+    "scripts", "src", "stages", "test", "tsconfig.json", "web"
+  ],
+  "srcFiles": ["index.ts", "globals.d.ts"],
+  "tiers": [
+    { "folders": { "core": "building blocks that use nothing else: where the shipped folders are, shell command rules, the tree guard, the eight rules", "sessions": "the pi sessions the factory starts: what they may load, what they loaded, code search, thinking loops, decisions, metrics", "store": "the SQLite store" } },
+    { "folders": { "plan": "the plan as data: the dependency graph, step sizing, commands, downloads, try it" } },
+    { "folders": { "project": "the project being worked on: an existing repository (change mode) and its bundles" } },
+    { "folders": { "flow": "flows and packs, sign-off records, a person's settings" } },
+    { "folders": { "view": "what the window shows, derived from files: its state, the Build screen, the flow" } },
+    { "folders": { "context": "what an agent is told: the context layer, knowledge, lessons" } },
+    { "folders": { "planning": "the planning phase: stage checks, the plan validator, the mutation engine, the test check" } },
+    { "folders": { "adapt": "adapt (a model drafts a flow pack) and publish" } },
+    { "folders": { "run": "the parts of a run: git, the tool guard, pipeline stages, workers, graph runs, sign-offs, autopilot", "window": "the bridge to the Factory window", "cli": "the /factory command" } }
+  ],
+  "test": ["coverage.json", "e2e", "fixtures", "harness", "helpers.ts", "mutation.json", "page.ts", "unit"],
+  "unitExtra": ["scripts"]
+}

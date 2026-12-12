@@ -21,34 +21,66 @@ Node 22.18 or newer runs the `.ts` files directly; Node's built-in test runner a
 
 | Folder | What is in it |
 |---|---|
-| `test/unit/` | One file per module. The pure modules are tested as plain functions. |
-| `test/harness/` | `index.ts` driven through the fake pi, with the fake worker in place of pi workers. |
+| `src/` | The harness. `src/index.ts` is the pi extension; every other module is in a folder of `src/` (below). |
+| `test/unit/` | One file per module, in a folder with the name of the module's folder in `src/` (`test/unit/plan/graph.test.ts` tests `src/plan/graph.ts`); `test/unit/scripts/` tests the tooling. The pure modules are tested as plain functions. |
+| `test/harness/` | `src/index.ts` driven through the fake pi, with the fake worker in place of pi workers. |
 | `test/e2e/` | One small project from `/factory new` to a delivered milestone with a commit. |
 | `test/fixtures/` | The fake worker (`fake-pi.mjs`). |
 | `test/helpers.ts` | Temp project folders, a valid plan, a contract. |
 | `test/coverage.json` | The coverage policy: which files must stay at 100%, and the stored floors of the others. |
 | `test/mutation.json` | The mutation policy: the test files of each pure module, and the stored scores. |
-| `bundles/` | The shipped bundles. `test/unit/bundles.test.ts` runs every example of each one (bad must be reported, good must pass) with the real tools. |
+| `bundles/` | The shipped bundles. `test/unit/project/bundles.test.ts` runs every example of each one (bad must be reported, good must pass) with the real tools. |
 | `flows/` | The shipped flows (`standard`, `standard-change`) and the `bmad` pack, with its vendored BMad skills, its import script and its self-test. |
 | `stages/` | The prompts the stages and agents send, one file each. A project or pack can replace any of them. |
-| `web/index.html` | The whole window: one page, filled with the state `ui.ts` builds. |
+| `web/index.html` | The whole window: one page, filled with the state `src/view/ui.ts` builds. |
 | `scripts/` | The documentation build (`build-docs.mjs`) and its link check (`check-docs.mjs`), the picture scripts, their capture step (`capture.mjs`) and their sample projects (below), coverage, mutation, and `self-host/`. |
+
+## The structure of the source, and the check that holds it
+
+No source file is in the repository root. The harness is in `src/`, in folders that are ordered in tiers (issue #211):
+
+| Tier | Folder | What is in it |
+|---|---|---|
+| 1 | `src/core/` | Building blocks that use nothing else: `paths.ts` (where the shipped folders are), `regulator.ts` (shell command rules), `treeguard.ts`, `rules.ts` (the eight rules). |
+| 1 | `src/sessions/` | The pi sessions the factory starts: `allowlist.ts`, `capabilities.ts`, `codesearch.ts`, `thinking.ts`, `decide.ts`, `metrics.ts`. |
+| 1 | `src/store/` | `db.ts`, the SQLite store. |
+| 2 | `src/plan/` | The plan as data: `graph.ts`, `sizing.ts`, `commands.ts`, `downloads.ts`, `tryout.ts`. |
+| 3 | `src/project/` | The project being worked on: `brownfield.ts` (an existing repository), `bundles.ts`. |
+| 4 | `src/flow/` | Flows and packs: `flow.ts`, `packs.ts`, `signoff.ts`, `userconfig.ts`. |
+| 5 | `src/view/` | What the window shows, derived from files: `ui.ts`, `build.ts`, `flowview.ts`. |
+| 6 | `src/context/` | What an agent is told: `context.ts`, `knowledge.ts`, `experience.ts`. |
+| 7 | `src/planning/` | The planning phase: `planning.ts` (stage checks, the plan validator, the mutation engine), `testcheck-run.ts`. |
+| 8 | `src/adapt/` | `adapt.ts`, `publish.ts`. |
+| 9 | `src/run/` | The parts of a run: `git.ts`, `guard.ts`, `stages.ts`, `workers.ts`, `graph-run.ts`, `signoff-run.ts`, `autopilot.ts`. |
+| 9 | `src/window/` | `window.ts`, the bridge to the Factory window. |
+| 9 | `src/cli/` | `command.ts`, the `/factory` command. |
+| top | `src/index.ts` | The pi extension (`pi.extensions` in `package.json`): the run's state, wired to everything above. |
+
+The rules, all held by `scripts/check-layout.mjs` from the table in `scripts/layout.json`:
+
+- **The root holds only what is on the list** (`root` in `scripts/layout.json`): the docs, the scripts, the tests, `src/`, and what pi-factory ships to projects (`stages/`, `flows/`, `bundles/`, `web/`, `assets/`). A new `.ts` file in the root fails the check.
+- **A source file is a `.ts` file in one folder of `src/`**, one level deep, and its name is unique in `src/`, so that "`planning.ts`" in a comment or a message means one file.
+- **A module imports values only from its own folder or from a folder in an earlier tier.** Folders in the same tier do not import each other. Type-only imports (`import type`, or `import { type X }`) are free: they are gone at run time, and the parts of a run know the types of `src/index.ts` this way (the host pattern below). When a module needs something from a later tier, it gets it as an argument.
+- **Nothing in `src/` imports from outside `src/`**, and no module computes "the folder I am in" to find a shipped file: `ROOT` in `src/core/paths.ts` is the package root.
+- **`test/unit/` mirrors `src/`**: a unit test is in the folder with the name of the folder it tests. Harness and end-to-end tests are not mirrored: each drives the whole harness, so it belongs to a journey and not to a folder.
+
+The check runs in `npm run lint`, in `npm test` (`test/unit/scripts/layout.test.ts`) and so in CI, and it says what to do about each fault. To add a module, put it in the folder its job belongs to, add it to `test/coverage.json`, and put its test in the same folder of `test/unit/`. A new folder, a new tier or a new root entry is a change to `scripts/layout.json`: that is a change of the architecture, so a person decides it, and the pull request says so.
 
 ## Where the code is
 
-`index.ts` is the pi extension: it holds the run's state and wires pi's events, the `/factory` command and the window to the modules. The modules beside it each do one job and take what they need as arguments, so they are tested as plain functions in `test/unit/`. `index.ts` was split along its seams in #149. The parts that moved out take the run's state through a host object: getters for what they read (setters for what they change), and the operations they call, typed as `index.ts` declares them. These are:
+`src/index.ts` is the pi extension: it holds the run's state and wires pi's events, the `/factory` command and the window to the modules. The modules in the folders beside it each do one job and take what they need as arguments, so they are tested as plain functions in `test/unit/`. `src/index.ts` was split along its seams in #149. The parts that moved out take the run's state through a host object: getters for what they read (setters for what they change), and the operations they call, typed as `src/index.ts` declares them. These are:
 
 | Module | What it does |
 |---|---|
-| `git.ts` | The run's git: its own branch, a worktree per worker, merging a worker's work (and dropping files outside its step's list), one git job at a time. `runGit(deps)` keeps whether git is on, the branch and the commit identity. Tested against a real git in a temp folder. |
-| `guard.ts` | What a session may do with a tool. pi's `tool_call` hook asks `toolCallVerdict(event, deps)` before every call: locked files, the human's prompts, flows and settings, the test check's reference, the plan's shell rules, a worker's file list and its MCP servers. What the process is (worker, read-only, spawned, …) comes in as a `Session`, read from its environment once by `index.ts`. |
-| `window.ts` | The window bridge: `handleWindowMessage(msg, ctx, host)` handles every message the Factory window sends, by its `type`. `index.ts` passes a `WindowHost`: the state as getters (and setters for what a click changes, such as the open question), and the operations the window calls. Tested with a recording host. |
-| `stages.ts` | The pipeline stages of a milestone, between its green gate and its commit: `look` (one read-only agent), `runFix` (a fixer in its own worktree) and `runStage` (rounds and fix cycles). `makeStages(host)` gets the run's state and operations. |
-| `signoff-run.ts` | The flow's sign-offs during a run (#113): what is asked before a milestone's commit, before the run is done and on the approval screen, and what an answer does. The records themselves are `signoff.ts`. `makeSignoffRun(host)`. |
-| `workers.ts` | The workers of a run: a red milestone with steps goes to parallel workers wave by wave, each in its own worktree, with rework from the gate's evidence; then the main session. Also the final checker, and `advance()`, which finds the next milestone to build. `makeWorkers(host)`. |
-| `graph-run.ts` | Graph runs (#2): milestones whose needs are delivered are built at the same time, each in its own worktree, and merged in plan order, with every delivered gate checked again after each merge. `makeGraphRun(host)`. |
-| `command.ts` | The `/factory` command: `factoryCommand(args, ctx, host)` reads what the person typed and calls the harness. The help text is `commands.ts`; `test/unit/help.test.ts` checks that it names every subcommand. |
-| `testcheck-run.ts` | The test check while planning (#120): the reference built outside the project, the tests run against it and against planted bugs, the quick look that is the price of skipping it, and accepting a rate. The pure parts (mutants, reach) are `planning.ts`. `makeTestcheckRun(host)`. |
+| `src/run/git.ts` | The run's git: its own branch, a worktree per worker, merging a worker's work (and dropping files outside its step's list), one git job at a time. `runGit(deps)` keeps whether git is on, the branch and the commit identity. Tested against a real git in a temp folder. |
+| `src/run/guard.ts` | What a session may do with a tool. pi's `tool_call` hook asks `toolCallVerdict(event, deps)` before every call: locked files, the human's prompts, flows and settings, the test check's reference, the plan's shell rules, a worker's file list and its MCP servers. What the process is (worker, read-only, spawned, …) comes in as a `Session`, read from its environment once by `src/index.ts`. |
+| `src/window/window.ts` | The window bridge: `handleWindowMessage(msg, ctx, host)` handles every message the Factory window sends, by its `type`. `src/index.ts` passes a `WindowHost`: the state as getters (and setters for what a click changes, such as the open question), and the operations the window calls. Tested with a recording host. |
+| `src/run/stages.ts` | The pipeline stages of a milestone, between its green gate and its commit: `look` (one read-only agent), `runFix` (a fixer in its own worktree) and `runStage` (rounds and fix cycles). `makeStages(host)` gets the run's state and operations. |
+| `src/run/signoff-run.ts` | The flow's sign-offs during a run (#113): what is asked before a milestone's commit, before the run is done and on the approval screen, and what an answer does. The records themselves are `src/flow/signoff.ts`. `makeSignoffRun(host)`. |
+| `src/run/workers.ts` | The workers of a run: a red milestone with steps goes to parallel workers wave by wave, each in its own worktree, with rework from the gate's evidence; then the main session. Also the final checker, and `advance()`, which finds the next milestone to build. `makeWorkers(host)`. |
+| `src/run/graph-run.ts` | Graph runs (#2): milestones whose needs are delivered are built at the same time, each in its own worktree, and merged in plan order, with every delivered gate checked again after each merge. `makeGraphRun(host)`. |
+| `src/cli/command.ts` | The `/factory` command: `factoryCommand(args, ctx, host)` reads what the person typed and calls the harness. The help text is `src/plan/commands.ts`; `test/unit/cli/help.test.ts` checks that it names every subcommand. |
+| `src/planning/testcheck-run.ts` | The test check while planning (#120): the reference built outside the project, the tests run against it and against planted bugs, the quick look that is the price of skipping it, and accepting a rate. The pure parts (mutants, reach) are `src/planning/planning.ts`. `makeTestcheckRun(host)`. |
 
 ## The fake pi
 
@@ -61,7 +93,7 @@ await f.factory("run", f.ctx(dir));
 const r = await f.emit("agent_before_settle", { entries: [] }, f.ctx(dir));   // pi's events, as pi would send them
 ```
 
-`index.ts` reads some settings from the environment when it loads (worker mode, read-only mode). A test that needs one sets the variable at the top of its own file: the test runner runs every file in its own process. See `worker-mode.test.ts`.
+`src/index.ts` reads some settings from the environment when it loads (worker mode, read-only mode). A test that needs one sets the variable at the top of its own file: the test runner runs every file in its own process. See `worker-mode.test.ts`.
 
 ## The fake worker
 
@@ -109,11 +141,11 @@ A line that cannot be reached is deleted. If it must stay (a guard, a timeout to
 
 ## Mutation testing
 
-`npm run test:mutation` uses the factory's own mutation engine (`listMutants` in `planning.ts`): every mechanical change it can make to a pure module (`===` to `!==`, `<` to `>=`, `&&` to `||`, a number plus one, …) is applied in a scratch copy, and the module's unit tests must fail. The score must reach the stored one in `test/mutation.json`, and never less than 80%. CI runs it nightly and on pull requests labelled `mutation`. `--update` stores a higher score.
+`npm run test:mutation` uses the factory's own mutation engine (`listMutants` in `src/planning/planning.ts`): every mechanical change it can make to a pure module (`===` to `!==`, `<` to `>=`, `&&` to `||`, a number plus one, …) is applied in a scratch copy, and the module's unit tests must fail. The score must reach the stored one in `test/mutation.json`, and never less than 80%. CI runs it nightly and on pull requests labelled `mutation`. `--update` stores a higher score.
 
 ## The eight rules
 
-`rules.ts` names the eight rules no flow can switch off (issue #43), with the functions that hold each one today. `test/harness/rules.test.ts` attacks every rule once, through the fake pi, in a test whose name starts with the rule's id (`R4: …`); a further test checks there is exactly one per rule. A change that weakens a rule makes its attack pass, so that test fails. If you move or rename a function a rule names, update `enforcedBy`: `test/unit/rules.test.ts` checks the names still exist.
+`src/core/rules.ts` names the eight rules no flow can switch off (issue #43), with the functions that hold each one today. `test/harness/rules.test.ts` attacks every rule once, through the fake pi, in a test whose name starts with the rule's id (`R4: …`); a further test checks there is exactly one per rule. A change that weakens a rule makes its attack pass, so that test fails. If you move or rename a function a rule names, update `enforcedBy`: `test/unit/core/rules.test.ts` checks the names still exist.
 
 ## Bugs found by tests
 
@@ -180,7 +212,7 @@ What to tell the factory about this repository:
 - **Discovery.** Test command `npm test` (it includes the coverage policy). Lint `npm run lint`, typecheck `npm run typecheck`. Name issues the change fixes.
 - **Tests.** Acceptance tests are tests in `test/unit/` or `test/harness/`, run one file at a time with `node --test {file}` (`factory/tests.json`). A `todo` test that names the bug is the acceptance test of its fix: the change removes the `todo`.
 - **Baseline.** `npm test` (unit, harness and coverage). A milestone that lowers coverage is red.
-- **Plan.** A gate per milestone: its acceptance test file plus `npm run typecheck`. Steps name their files; `index.ts` is large, so give a step the smallest file list that does the job.
+- **Plan.** A gate per milestone: its acceptance test file plus `npm run typecheck`. Steps name their files; `src/index.ts` is large, so give a step the smallest file list that does the job.
 - **Model.** Name it in the pull request. Workers are set per role in `factory/settings.json` (`models`).
 
 When the run is green, `factory/CHANGE.md` on the factory's branch is the start of the pull request. The planning files stay out of `main`: make the pull request from the factory's branch without `factory/` (for example `git checkout -b my-change main && git checkout factory/<name> -- . ':!factory'`). Put the run summary in the pull request: model, wall time, gate attempts, rework rounds, cost. Every problem the run showed is filed as an issue with the run's evidence (`factory/progress.jsonl`, `factory/agents.jsonl`, the metrics view).
@@ -200,7 +232,7 @@ node ~/pf-tool/scripts/self-host/host.mjs ~/pf-work ~/pf-queue >> ~/pf-queue/hos
 echo '/factory new --change <what>' >> ~/pf-queue/host.in
 ```
 
-- `scripts/self-host/host.mjs` loads the tool's `index.ts` into a stand-in for pi's extension API and reads the human's commands from `host.in` (`/factory …`, `settle`, `start`, `quit`). Every prompt the harness gives the main session, every notification, and the result of each `settle` goes to `host.log`. The outside agent plays the main session: it writes the files each planning stage asks for, then appends `/factory next`.
+- `scripts/self-host/host.mjs` loads the tool's `src/index.ts` into a stand-in for pi's extension API and reads the human's commands from `host.in` (`/factory …`, `settle`, `start`, `quit`). Every prompt the harness gives the main session, every notification, and the result of each `settle` goes to `host.log`. The outside agent plays the main session: it writes the files each planning stage asks for, then appends `/factory next`.
 - `scripts/self-host/relay-pi.mjs` is started by the factory in place of `pi` for every worker, reviewer and check. It writes the task to `~/pf-queue/tasks/<id>.md` (its folder, the files it may change, the prompt) and waits for `<id>.reply.md`, the worker's final answer. The outside agent does the work in that folder, then writes the reply.
 
 What the first runs taught (issue #7):

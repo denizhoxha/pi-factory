@@ -10,7 +10,7 @@ import "./setup.ts";
 import { approveAndRun, makeProject, plan } from "./setup.ts";
 import { project, write } from "../helpers.ts";
 import { events, loadHarness, run, useFakeWorker } from "./fake-pi.ts";
-import { PROJECT_FLOW, RESOLVED } from "../../flow.ts";
+import { PROJECT_FLOW, RESOLVED } from "../../src/flow/flow.ts";
 
 const STANDARD = JSON.parse(readFileSync(join(import.meta.dirname, "../../flows/standard/flow.json"), "utf8"));
 const lastNote = (f: any) => f.notes.at(-1)!.text;

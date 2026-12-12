@@ -7,8 +7,8 @@ import { join } from "node:path";
 import "./setup.ts";
 import { approveAndRun, makeProject, plan } from "./setup.ts";
 import { events, loadHarness, openWindow, useFakeWorker } from "./fake-pi.ts";
-import { FACTORY_HELP } from "../../commands.ts";
-import { RESOLVED } from "../../flow.ts";
+import { FACTORY_HELP } from "../../src/plan/commands.ts";
+import { RESOLVED } from "../../src/flow/flow.ts";
 
 const STANDARD = JSON.parse(readFileSync(join(import.meta.dirname, "../../flows/standard/flow.json"), "utf8"));
 

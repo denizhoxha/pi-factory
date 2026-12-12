@@ -10,7 +10,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } fr
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { packFaults, packHash } from "../packs.ts";
+import { packFaults, packHash } from "../src/flow/packs.ts";
 
 const pack = join(dirname(fileURLToPath(import.meta.url)), "../flows/bmad");
 const file = join(pack, "pack.json");

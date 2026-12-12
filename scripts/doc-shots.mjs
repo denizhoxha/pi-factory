@@ -10,8 +10,8 @@ const F = join(dirname(fileURLToPath(import.meta.url)), '..');
 // Never the machine's own metrics store or settings folder (~/.pi-factory): both are temporary folders here.
 { const { mkdtempSync } = await import('node:fs'); const { tmpdir } = await import('node:os');
   process.env.PI_FACTORY_DB ||= join(mkdtempSync(join(tmpdir(), 'pf-db-')), 'metrics.db'); process.env.PI_FACTORY_HOME ||= mkdtempSync(join(tmpdir(), 'pf-home-')); }
-const ui = await import(`${F}/ui.ts`), pl = await import(`${F}/planning.ts`), B = await import(`${F}/build.ts`), M = await import(`${F}/metrics.ts`), T = await import(`${F}/tryout.ts`), db = await import(`${F}/db.ts`);
-const FL = await import(`${F}/flow.ts`), FV = await import(`${F}/flowview.ts`);
+const ui = await import(`${F}/src/view/ui.ts`), pl = await import(`${F}/src/planning/planning.ts`), B = await import(`${F}/src/view/build.ts`), M = await import(`${F}/src/sessions/metrics.ts`), T = await import(`${F}/src/plan/tryout.ts`), db = await import(`${F}/src/store/db.ts`);
+const FL = await import(`${F}/src/flow/flow.ts`), FV = await import(`${F}/src/view/flowview.ts`);
 // The Flow list of the Start tab (#111), as index.ts builds it for a folder.
 const flowPick = (dir) => ({ new: FL.flowPick(dir, 'new'), change: FL.flowPick(dir, 'change') });
 // A view of a rewound moment is built with the clock at that moment, so no time in it is counted up to today.
@@ -38,7 +38,7 @@ const home = process.env.HOME || '/nowhere'; const user = home.split('/').filter
 const page = (name, st, extra = '') => writeFileSync(join(out, `${name}.html`), ui.buildHtml(st).replace('render();\n</script>', `${extra} render();\n</script>`).split(home).join('~').split(user).join('you'));
 
 // Graph plans (issue #2): the pictures of milestones built at the same time come from scripts/sample-graph-project.
-const G = await import(`${F}/graph.ts`);
+const G = await import(`${F}/src/plan/graph.ts`);
 if (G.milestoneGraph(plan).graph) {
   const idea = 'A small notes tool: add, list, search, save, and a command line.';
   const base = { ...done, product: ['src/notes.js', 'src/store.js', 'src/search.js', 'src/cli.js'], planning: { active: false, idea } };
@@ -135,7 +135,7 @@ const metrics = { ...M.analyze(entries, events, 0), scope: 'project', sessions: 
 // 11 and 12. A change to an existing project (#4), from scripts/sample-change: copied to a temp folder and committed, so the
 // harness's own code inspects the repository and runs the commands its DISCOVERY.md names. The sample itself is written by hand.
 {
-  const bf = await import(`${F}/brownfield.ts`); const { cpSync, mkdtempSync } = await import('node:fs'); const { execFileSync, spawnSync } = await import('node:child_process'); const { tmpdir } = await import('node:os');
+  const bf = await import(`${F}/src/project/brownfield.ts`); const { cpSync, mkdtempSync } = await import('node:fs'); const { execFileSync, spawnSync } = await import('node:child_process'); const { tmpdir } = await import('node:os');
   const src = join(F, 'scripts/sample-change'); const dir = join(mkdtempSync(join(tmpdir(), 'pf-shots-')), 'greet'); cpSync(src, dir, { recursive: true, filter: (p) => !p.endsWith('README.md') || dirname(p) !== src });
   const g = (...a) => execFileSync('git', ['-c', 'user.name=you', '-c', 'user.email=you@localhost', ...a], { cwd: dir });
   g('init', '-q', '-b', 'main'); g('add', '-A', '--', '.', ':(exclude)factory'); g('commit', '-q', '-m', 'greet 1.4');
@@ -159,7 +159,7 @@ const metrics = { ...M.analyze(entries, events, 0), scope: 'project', sessions: 
 // 13 and 14. A plan that chose a bundle (#5), from scripts/sample-bundle: the bundle is installed by the harness's own code,
 // with the tools it was tested with linked in, so the window shows what a real project would. The sample is written by hand.
 {
-  const bu = await import(`${F}/bundles.ts`); const { cpSync, mkdtempSync, symlinkSync } = await import('node:fs'); const { tmpdir } = await import('node:os');
+  const bu = await import(`${F}/src/project/bundles.ts`); const { cpSync, mkdtempSync, symlinkSync } = await import('node:fs'); const { tmpdir } = await import('node:os');
   const dir = join(mkdtempSync(join(tmpdir(), 'pf-shots-')), 'notes'); cpSync(join(F, 'scripts/sample-bundle'), dir, { recursive: true, filter: (p) => !p.endsWith('README.md') });
   const tools = join(F, '.cache/bundle-tools/ts-three-tier/node_modules');
   if (!existsSync(tools)) throw new Error('run `npm run bundle-tools` first: the bundle pictures show the tools as installed');
@@ -174,7 +174,7 @@ const metrics = { ...M.analyze(entries, events, 0), scope: 'project', sessions: 
   page('14-bundle-gate', st, "cache.flowSel = { t: 'gate', m: 'M1' }; tab = 'flow';");
   // 53. Knowledge on the Documents tab (#141): the bundle's layers, a file of the person's, and a lesson added from the first
   // proposal of IMPROVEMENTS.md with the harness's own code; the second waits with its button. The plan is approved here.
-  const K = await import(`${F}/knowledge.ts`);
+  const K = await import(`${F}/src/context/knowledge.ts`);
   const approvedAt = K.knowledgeVersion(K.knowledgeItems(dir, bplan));
   K.addLesson(dir, 1, new Date('2026-12-11T09:00:00Z'));
   const kst = { ...st, approvals: { ok: true, problems: [] }, planning: { active: false, idea: st.planning.idea }, revision: 1, exists: { ...common.exists, 'factory/IMPROVEMENTS.md': true },

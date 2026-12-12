@@ -6,7 +6,7 @@ import { join } from "node:path";
 import "./setup.ts";
 import { makeProject, plan } from "./setup.ts";
 import { events, loadHarness, openWindow, useFakeWorker } from "./fake-pi.ts";
-import { readRecs } from "../../build.ts";
+import { readRecs } from "../../src/view/build.ts";
 
 test("workers and reviewers get the project's knowledge, the checker does not; a proposal is added from the window, and the change shows", async () => {
   const review = { id: "review", title: "Review", kind: "agent", prompt: "review.md", blocking: true, fixCycles: 1 };

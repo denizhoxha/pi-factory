@@ -45,7 +45,7 @@ jobs:
         run: npm run bundle-tools
       - name: Type check
         run: npm run typecheck
-      - name: Lint
+      - name: Lint, and the layout of the repository (scripts/layout.json)
         run: npm run lint
       - name: Unit and harness tests, with the coverage policy
         run: npm test

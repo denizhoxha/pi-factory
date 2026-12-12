@@ -9,8 +9,8 @@ import { join } from "node:path";
 import "./setup.ts";
 import { approveAndRun, makeProject, plan } from "./setup.ts";
 import { events, loadHarness, openWindow, run, useFakeWorker } from "./fake-pi.ts";
-import { RESOLVED } from "../../flow.ts";
-import { SIGNOFFS } from "../../signoff.ts";
+import { RESOLVED } from "../../src/flow/flow.ts";
+import { SIGNOFFS } from "../../src/flow/signoff.ts";
 
 const STANDARD = JSON.parse(readFileSync(join(import.meta.dirname, "../../flows/standard/flow.json"), "utf8"));
 const resolved = (extra: any) => ({ [RESOLVED]: JSON.stringify({ ...STANDARD, ...extra }) });

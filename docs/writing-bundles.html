@@ -66,7 +66,7 @@ Allowed directions: ui → api, api → data. Go through the api layer instead.<
   <li>Every rule has a bad and a good example. A rule, a lint or an architecture check without one is a fault in the manifest, so the bundle cannot be chosen.</li>
   <li>Every message says what to do instead.</li>
   <li>The bundle says which tool versions it was tested with, and installs only those.</li>
-  <li>Built-in bundles run all their examples in pi-factory's CI (<code>test/unit/bundles.test.ts</code>), with the real tools. A bundle from <code>PI_FACTORY_BUNDLES</code> runs them at the plan check, before you can approve.</li>
+  <li>Built-in bundles run all their examples in pi-factory's CI (<code>test/unit/project/bundles.test.ts</code>), with the real tools. A bundle from <code>PI_FACTORY_BUNDLES</code> runs them at the plan check, before you can approve.</li>
 </ul>
 
 <h2 id="use">Using it</h2>

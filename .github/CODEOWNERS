@@ -1,0 +1,9 @@
+# The files that define the repository's structure (issue #211): a change to one of them is a change of the architecture
+# and needs the owner's review.
+/scripts/layout.json                  @denizhoxha
+/scripts/check-layout.mjs             @denizhoxha
+/test/unit/scripts/layout.test.ts     @denizhoxha
+/AGENTS.md                            @denizhoxha
+/.github/                             @denizhoxha
+/package.json                         @denizhoxha
+/tsconfig.json                        @denizhoxha

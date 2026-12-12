@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const F = join(dirname(fileURLToPath(import.meta.url)), '../..');
-const ui = await import(`${F}/ui.ts`), pl = await import(`${F}/planning.ts`), B = await import(`${F}/build.ts`);
+const ui = await import(`${F}/src/view/ui.ts`), pl = await import(`${F}/src/planning/planning.ts`), B = await import(`${F}/src/view/build.ts`);
 const [root, out] = process.argv.slice(2);
 const plan = JSON.parse(readFileSync(join(root, 'factory/plan.json'), 'utf8')); const planning = JSON.parse(readFileSync(join(root, 'factory/planning.json'), 'utf8'));
 const branch = [...ui.readEvents(root)].reverse().find((e) => e.event === 'git' && e.on)?.branch || '';

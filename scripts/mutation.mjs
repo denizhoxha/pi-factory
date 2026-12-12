@@ -4,7 +4,7 @@
 // A mutant the tests do not notice "survives". The score (killed / all) must reach the stored ratchet in
 // test/mutation.json, which never drops below the 80% the factory asks of its own users.
 //   npm run test:mutation                  all modules
-//   npm run test:mutation -- decide.ts     some modules
+//   npm run test:mutation -- src/sessions/decide.ts     some modules
 //   npm run test:mutation -- --update      raise the stored scores to what was measured
 import { runLimited } from "./run-limited.mjs";
 import { appendFileSync, cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -13,7 +13,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const { listMutants } = await import(join(root, "planning.ts"));
+const { listMutants } = await import(join(root, "src/planning/planning.ts"));
 const policyFile = join(root, "test/mutation.json");
 const policy = JSON.parse(readFileSync(policyFile, "utf8"));
 const update = process.argv.includes("--update");

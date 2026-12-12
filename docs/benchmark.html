@@ -85,7 +85,7 @@ Model: litellm/qwen-35b. Tasks: 50.
 </ul>
 
 <h2 id="checked">How the script was checked</h2>
-<p>Its tests (<code>test/unit/swebench.test.ts</code>) run a whole task without Docker or a model: a stand-in pi in RPC mode (<code>test/fixtures/fake-pi-rpc.mjs</code>) answers <code>/factory new</code>, asks two dialogs, applies a fix, writes factory files and a test file, and ends with <code>autopilot-done</code>; the test checks the one-commit history, the issue file, the answered dialogs, that only the fix is in the prediction, the tokens, a rerun that skips, and the time limit.</p>
+<p>Its tests (<code>test/unit/scripts/swebench.test.ts</code>) run a whole task without Docker or a model: a stand-in pi in RPC mode (<code>test/fixtures/fake-pi-rpc.mjs</code>) answers <code>/factory new</code>, asks two dialogs, applies a fix, writes factory files and a test file, and ends with <code>autopilot-done</code>; the test checks the one-commit history, the issue file, the answered dialogs, that only the fix is in the prediction, the tokens, a rerun that skips, and the time limit.</p>
 <p>With Docker and the real grader it was run on Linux, on <code>django__django-11099</code> (the image built from the task repo's Dockerfile, because Docker Hub refused anonymous pulls from that machine):</p>
 <ul>
   <li><code>--gold</code>: resolved 1 of 1. The grading path works.</li>

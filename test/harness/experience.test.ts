@@ -7,7 +7,7 @@ import { join } from "node:path";
 import "./setup.ts";
 import { approveAndRun, makeProject, plan } from "./setup.ts";
 import { events, loadHarness, openWindow, useFakeWorker } from "./fake-pi.ts";
-import { type Lesson, writeLesson } from "../../experience.ts";
+import { type Lesson, writeLesson } from "../../src/context/experience.ts";
 
 const SCAN = { event: "regulated", rule: "disk-scan", command: "find / -name x" };
 const recs = (dir: string) => [...new Map(readFileSync(join(dir, "factory/agents.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).map((r) => [r.id, r])).values()];

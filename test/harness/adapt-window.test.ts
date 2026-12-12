@@ -7,7 +7,7 @@ import { join } from "node:path";
 import "./setup.ts";
 import { project, read } from "../helpers.ts";
 import { events, loadHarness, openWindow, useFakeWorker } from "./fake-pi.ts";
-import { ADAPT_STATE, ANSWERS, MAPPING, draftDir, mappingText } from "../../adapt.ts";
+import { ADAPT_STATE, ANSWERS, MAPPING, draftDir, mappingText } from "../../src/adapt/adapt.ts";
 import { MAPPING_OK, packFiles, under } from "../fixtures/adapt/sample.ts";
 
 const lastNote = (f: any) => f.notes.at(-1)!.text;
