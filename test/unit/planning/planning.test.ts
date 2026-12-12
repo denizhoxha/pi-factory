@@ -534,6 +534,11 @@ test("testcheckNote: the result of a test check, said to the human (#32)", () =>
   const bad = testcheckNote("change", { state: "done", findings: ["t.js:3 - 2 and 3"] });
   assert.equal(bad.level, "warning"); assert.match(bad.text, /cannot pass:\n- t\.js:3 - 2 and 3\nFix the tests/);
   assert.match(testcheckNote("change", { state: "failed", findings: ["x"] }).text, /no clear answer\. Run \/factory testcheck again/);
+  // #199 point 7: a reference that was stopped at a limit adds the early warning to whatever the check found, and makes it a warning
+  const big = testcheckNote("new", null, { ok: true, rate: 100, mutants: 4, tooBig: "it reached its time limit of 20 min" } as any);
+  assert.equal(big.level, "warning"); assert.match(big.text, /^factory: the test check passed[\s\S]*\nEarly warning about size: the reference worker did not finish in one session \(it reached its time limit of 20 min\)/);
+  assert.match(testcheckNote("new", null, { notBuilt: "it timed out", tooBig: "t" } as any).text, /the reference worker wrote nothing \(it timed out\)[\s\S]*Early warning about size/);
+  assert.doesNotMatch(testcheckNote("new", null, { interrupted: true, tooBig: "t" } as any).text, /Early warning/);
   assert.match(testcheckNote("change", null).text, /no clear answer/);
   assert.deepEqual(testcheckNote("new", null, { ok: true, rate: 90, mutants: 10 }), { text: "factory: the test check passed: the reference passes every test, and the tests caught 90% of 10 mutants. Continue with /factory next.", level: "info" });
   const red = testcheckNote("new", null, { ok: false, rate: 50, mutants: 4, failing: ["a.test.mjs: boom"], survivors: ["src/a.js:3 x", "b", "c", "d", "e", "f"] });

@@ -185,3 +185,33 @@ test("the stages of an approach note are checked by code and become the steps wh
   assert.deepEqual(events(dir, "worker").map((e) => `${e.step}:${e.verdict}`), ["ab.first:done", "ab.second:done"]);
   assert.ok(events(dir, "delivered").length);
 });
+
+test("#199 point 5: a stage may carry a test the planner wrote; the harness writes it, proves it red, and the stage is done when it passes", async () => {
+  const dir = makeProject(plan(ONE));
+  const T = "factory/splits/M1.ab/second.test.mjs";
+  const code = 'import { readFileSync, existsSync } from "node:fs";\nprocess.exit(existsSync("b.js") && readFileSync("b.js", "utf8").trim() === "B" ? 0 : 1);';
+  const stages = (check: string) => "```json\n" + JSON.stringify({ stages: [{ id: "first", goal: "write a.js", files: ["a.js"], check: "test -f a.js" },
+    { id: "second", goal: "write b.js", files: ["b.js"], check, test: { file: "second.test.mjs", code } }] }) + "\n```";
+  useFakeWorker([
+    { match: "^Step M1/ab:", text: "still reading", tokens: 50_000 },
+    // the first answer's check does not run the test file: refused, and the file is not left behind
+    { match: "^Step M1/ab of the plan was too big", times: 1, text: stages("test -f b.js") },
+    { match: "^Step M1/ab of the plan was too big", text: stages(`node ${T}`) },
+    { match: "^Step M1/ab.first:", write: { "a.js": "A\n" }, text: "DONE" },
+    { match: "^Step M1/ab.second:", write: { "b.js": "B\n" }, text: "DONE" },
+  ], dir);
+  const f = await loadHarness();
+  await approveAndRun(f, dir);
+  assert.ok(events(dir, "split-refused")[0].faults.some((x: string) => x === `second: its check does not run its test file; the check must name ${T}`), JSON.stringify(events(dir, "split-refused")));
+  const proposed = events(dir, "split-proposed").at(-1);
+  assert.deepEqual([proposed.ready, proposed.tests], [true, [T]]);
+  assert.equal(readFileSync(join(dir, T), "utf8"), code + "\n", "the harness wrote the planner's test, under factory/");
+  const split = JSON.parse(readFileSync(join(dir, "factory/splits/M1.ab.json"), "utf8"));
+  assert.deepEqual(split.stages[1].test, { file: "second.test.mjs", code }, "the test is part of the record a person approves");
+  const told = recs(dir).find((r) => r.role === "planner").task;
+  assert.match(told, /The harness writes it to `factory\/splits\/M1\.ab\/<file>`/);
+  await f.factory("approve-split", f.ctx(dir));
+  assert.deepEqual(events(dir, "worker").map((e) => `${e.step}:${e.verdict}`), ["ab:step too big", "ab.first:done", "ab.second:done"]);
+  assert.match(recs(dir).find((r) => r.step === "ab.second").task, new RegExp(`Your step is done when this passes: node ${T.replace(/[.\/]/g, "\\$&")}`));
+  assert.ok(events(dir, "delivered").length, "M1 is delivered");
+});

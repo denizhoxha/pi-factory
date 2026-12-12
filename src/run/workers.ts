@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { deriveWaves, stagePrompt } from "../planning/planning.ts";
 import { type Rec, checkerVerdict, gatePassCount, healthSignals, saveRec } from "../view/build.ts";
 import { type Context, NOTE_MAX, type Where, renderContext } from "../context/context.ts";
-import { type Split, TOO_BIG, TOO_MUCH, cleanStages, parseStages, splitFile, stageFaults } from "../plan/sizing.ts";
+import { type Split, TOO_BIG, TOO_MUCH, cleanStages, dropStageTests, parseStages, readSplits, splitFile, stageFaults, stageTestDir, stageTestPath, writeStageTests } from "../plan/sizing.ts";
 import { type StopKind } from "../store/db.ts";
 import { type Ready as SearchReady, searchLine } from "../sessions/codesearch.ts";
 import { type Worktree } from "./git.ts";
@@ -183,25 +183,30 @@ export function makeWorkers(h: WorkersHost) {
     const why = last?.guard || "it wrote none of its files";
     const note = m.approach && existsSync(abs(`approach/${m.id}.md`)) ? `The approach the human approved for this milestone (approach/${m.id}.md); stages it names are a good split:\n${readFileSync(abs(`approach/${m.id}.md`), "utf8")}\n` : "";
     const known = note + (last?.notes ? `What the worker wrote down before it was stopped (its own words, not checked):\n${last.notes}\n` : "");
-    const vars = { id: `${m.id}/${st.id}`, why, goal: st.goal, files: st.files.join(", "), gate: m.gate, contract: h.plan!.contract, known, commands: commandsLine() };
+    const vars = { id: `${m.id}/${st.id}`, key: stageTestDir(m.id, st.id).split("/").pop()!, why, goal: st.goal, files: st.files.join(", "), gate: m.gate, contract: h.plan!.contract, known, commands: commandsLine() };
     let faults: string[] = []; let session = "";
     for (let attempt = 1; attempt <= 2 && h.running; attempt++) {
       const prompt = stagePrompt("split.md", vars, h.root) + (faults.length ? `\n\nYour last answer was refused by the harness. Fix exactly this and answer again in the same form:\n- ${faults.join("\n- ")}` : "");
       const r = await runPi(prompt, { PI_FACTORY_READONLY: "1" }, `split ${m.id}/${st.id}`, 10, pl.dir, { role: "planner", milestone: m.id, stage: "split", step: st.id });
       h.tokensOut += r.tokensOut; sessionBudget(m.id); session = r.rec.id;
       const parsed = parseStages(r.text);
-      faults = r.why ? [`the planner session gave no answer: ${r.why}`] : parsed.fault ? [parsed.fault] : stageFaults(parsed.stages, st, h.plan!.rules || []);
+      faults = r.why ? [`the planner session gave no answer: ${r.why}`] : parsed.fault ? [parsed.fault] : stageFaults(parsed.stages, st, h.plan!.rules || [], m.id);
       if (!faults.length) {
         // A check that passes before the work proves nothing: each one is run now, in the place the stages will be built.
         const stages = cleanStages(parsed.stages as any[]);
+        // The planner's test files (#199, point 5) are written by the harness, where no worker can change them, before the
+        // checks that run them are proven red. A proposal that is refused takes them away again.
+        const places = [...new Set([pl.dir, h.root])];
+        for (const d of places) { dropStageTests(d, m.id, st.id); writeStageTests(d, m.id, st.id, stages); }
         for (const s of stages) { const c = await pi.exec("bash", ["-c", s.check], { cwd: pl.dir, timeout: 120_000 }); if (c.code === 0) faults.push(`${s.id}: its check passes already, before any work (\`${s.check}\`); it must fail until the stage is built`); }
         if (!faults.length) {
           const split: Split = { schema: 1, milestone: m.id, step: { id: st.id, goal: st.goal, files: st.files, ...(st.needs?.length ? { needs: st.needs } : {}) }, source: "too-big", why, stages, at: new Date().toISOString() };
           mkdirSync(dirname(abs(splitFile(m.id, st.id))), { recursive: true }); writeFileSync(abs(splitFile(m.id, st.id)), JSON.stringify(split, null, 1) + "\n");
           r.rec.verdict = `${stages.length} stages`; saveRec(h.root, r.rec);
-          log("split-proposed", { milestone: m.id, step: st.id, ready: true, stages: stages.map((s) => s.id), attempt, session, file: splitFile(m.id, st.id) });
+          log("split-proposed", { milestone: m.id, step: st.id, ready: true, stages: stages.map((s) => s.id), tests: stages.filter((s) => s.test).map((s) => stageTestPath(m.id, st.id, s.test!.file)), attempt, session, file: splitFile(m.id, st.id) });
           return { ready: true, stages: stages.length, faults: [] };
         }
+        for (const d of places) dropStageTests(d, m.id, st.id);
       }
       r.rec.verdict = "refused"; saveRec(h.root, r.rec);
       log("split-refused", { milestone: m.id, step: st.id, attempt, session, faults: faults.slice(0, 12) });
@@ -225,6 +230,8 @@ export function makeWorkers(h: WorkersHost) {
   async function buildWithWorkers(m: Milestone, pl: Place, pause: Pause): Promise<{ state: "done" | "halt"; last?: GateResult }> {
     if (lockBroken()) return { state: "halt" };
     fanned.add(m.id);
+    // The test files of this milestone's splits are in the tree the stages are built in, as the split's record has them.
+    for (const s of readSplits(h.root).filter((x) => x.milestone === m.id)) writeStageTests(pl.dir, m.id, s.step.id, s.stages);
     await commitAll(`${rv()}${m.id}: before workers`, false, pl.dir);
     await fanOut(m, pl);
     // A step that was too big for one session is not paid for again as it is (#199): a split is proposed, once per step, and

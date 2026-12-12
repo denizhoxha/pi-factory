@@ -257,3 +257,38 @@ const ok = /<script>/.test(readFileSync("index.html", "utf8")); console.log(ok ?
     assert.equal(side.text(), "No bugs could be planted | The check says nothing about the tests yet. Next: choose one of three ways on. | Ask pi to move the behaviour into a .js file");
   } finally { win.close(); }
 });
+
+test("#199 point 7: a reference that was stopped at a limit is the early warning about size: said with the result, and given to the plan stage", async () => {
+  const { dir, f, c, w } = await atTestcheck();
+  // The reference wrote the product, but its last reply was cut at the model's output limit: the harness stopped it.
+  useFakeWorker([{ ...REFERENCE, stopReason: "length", tokens: 41_000 }, { match: "CANNOT-PASS", text: "NONE" }], dir); void w;
+  await f.factory("testcheck", c);
+  const tc = planning(dir).testcheck;
+  assert.match(tc.tooBig, /^it was stopped: its reply reached the model's output limit before it did anything, after \d turns?, 41k output tokens and 1 min$/);
+  assert.deepEqual(events(dir, "testcheck").filter((e) => e.phase === "too-big").map((e) => e.why), [tc.tooBig]);
+  assert.match(lastNote(f), /\nEarly warning about size: the reference worker did not finish in one session \(it was stopped: its reply reached the model's output limit[^)]*\)\. The build will meet the same work, so plan it in small milestones and steps; the plan stage is told this\.$/);
+  // the plan stage starts with it, before anything was built
+  await f.factory("next skip", c);
+  const prompt = f.sent.at(-1)!.text;
+  assert.match(prompt, /Planning stage \d of \d: Plan/);
+  assert.match(prompt, /- the whole product in one session \(the test check's reference\): too big \(it was stopped: its reply reached the model's output limit/);
+});
+
+test("#199 point 7: on autopilot a reference that was too big and left nothing to check is not built again: the check is skipped past, and the plan stage knows", { timeout: 120_000 }, async () => {
+  const { dir, f, c, w } = await atTestcheck();
+  // The reference was cut at the output limit before it wrote a file: nothing to test, and another one meets the same size.
+  useFakeWorker([{ match: REFERENCE.match, text: "", stopReason: "length", tokens: 41_000 }, { match: "CANNOT-PASS", text: "NONE" }], dir); void w;
+  process.env.PI_FACTORY_NO_WINDOW = "1";
+  try {
+    await f.emit("message_end", { message: { role: "assistant", content: [{ type: "text", text: "Done." }], stopReason: "stop" } }, c);
+    await f.emit("agent_settled", {}, c);   // pi's turn is over: autopilot acts only then
+    await f.factory("autopilot on", c);
+    const t0 = Date.now();
+    while (Date.now() - t0 < 60_000 && planning(dir).stage === "testcheck") await new Promise((r) => setTimeout(r, 50));
+    await f.factory("autopilot off", c);
+  } finally { delete process.env.PI_FACTORY_NO_WINDOW; }
+  const choices = events(dir, "autopilot").filter((e) => e.point === "test check").map((e) => e.choice);
+  assert.deepEqual(choices, ["run it", "skip: the reference was too big for one session"]);
+  assert.equal(references(w) <= 1, true);
+  assert.notEqual(planning(dir).stage, "testcheck");
+});

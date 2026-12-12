@@ -468,7 +468,9 @@ if (want('stops')) {
         text: 'I compared four ways to split a text in scratch/ and have not chosen one yet.', tokens: 41000, sleepMs: 600 },
       { match: 'too big for one worker session of this model', tokens: 900, sleepMs: 400, text: 'The step has two parts that do not depend on each other\'s code. Words first: it is the part the worker was stuck on.\n```json\n' + JSON.stringify({ stages: [
         { id: 'words', goal: 'Count the words of a text: split on white space, several spaces count once, an empty text has none', files: ['src/words.mjs'], check: stageCheck('src/words.mjs', 'words', "'one  two'", 2) },
-        { id: 'lines', goal: 'Count the lines of a text: an empty text has 0 lines', files: ['src/lines.mjs'], check: stageCheck('src/lines.mjs', 'lines', "'a\\nb'", 2) }] }, null, 1) + '\n```' }],
+        // This stage carries a test of its own (#199, point 5): one command cannot say "0 for the empty text and 2 for two lines".
+        { id: 'lines', goal: 'Count the lines of a text: an empty text has 0 lines', files: ['src/lines.mjs'], check: 'node factory/splits/M1.count/lines.test.mjs',
+          test: { file: 'lines.test.mjs', code: 'const { lines } = await import("../../../src/lines.mjs").catch(() => ({ lines: () => -1 }));\nlet bad = 0; const ok = (name, c) => { console.log((c ? "PASS " : "FAIL ") + name); if (!c) bad++; };\nok("R2 two lines", lines("a\\nb") === 2);\nok("R2 an empty text has no line", lines("") === 0);\nprocess.exit(bad ? 1 : 0);' } }] }, null, 1) + '\n```' }],
     play: async ({ win, shot }) => { await win.msg({ type: 'run' }); await shot('split', M1_ROWS); } });
   // Lessons (#200): every gate turns green, but all three workers were refused `python3` and two of them a search of the
   // whole disk. At the stop the harness proposes a lesson for each, worded by its own reason for the refusal; nobody is told yet.

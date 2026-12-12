@@ -4,6 +4,9 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { CUT_ENDS, referenceTooBig, tooBigLine, tooBigNote } from "../../../src/plan/sizing.ts";
+import { STAGE_TEST_MAX, dropStageTests, stageTestDir, stageTestFaults, stageTestPath, writeStageTests } from "../../../src/plan/sizing.ts";
+import { existsSync, readFileSync } from "node:fs";
 import { PROGRESS_DEFAULTS, type Split, type Stage, applySplits, cleanStages, fileMarks, inForce, noProgress, noteStageFaults, noteStages, parseStages, progressLimits, readSplits, refusedBy, splitFile, splitHash, splitKey,
   stageFaults, stageSteps, watched, wroteAny } from "../../../src/plan/sizing.ts";
 
@@ -143,4 +146,54 @@ test("an approach note may name stages; they are checked like a split and left o
   assert.deepEqual(noteStageFaults(note, { id: "M4", steps: [{ id: "solver.skeleton", files: ["src/solve.ts"], of: "solver" }, { id: "solver.tables", files: ["src/solve.ts"], of: "solver" }] }), [], "after the approval the stages are the steps");
   assert.deepEqual(noteStageFaults("## Stages\n- just words\n- a | b | files: src/solve.ts | check: x", m), ['a line under "## Stages" is not in the form `- <id> | <what this stage builds> | files: <a, b> | check: <one command>`: - just words']);
   assert.deepEqual(noteStageFaults("## Stages\n- a | b | files: src/solve.ts | check: x\n", m), ['"## Stages": a split has 2 to 6 stages, this one has 1']);
+});
+
+test("#199 point 5: a stage's test file is checked by code: a bare name, some code, and a check that runs it", () => {
+  const P = "factory/splits/M4.solver/two.test.mjs";
+  assert.equal(stageTestDir("M4", "solver"), "factory/splits/M4.solver"); assert.equal(stageTestPath("M4", "solver", "two.test.mjs"), P);
+  assert.equal(stageTestDir("M 4", "a/b"), "factory/splits/M-4.a-b", "the folder is named like the split's record");
+  const ok = { file: "two.test.mjs", code: "process.exit(1)" };
+  assert.deepEqual(stageTestFaults(ok, "two", `node ${P}`, "M4", "solver"), []);
+  assert.deepEqual(stageTestFaults(ok, "two", "node scratch/two.mjs", "M4", "solver"), [`two: its check does not run its test file; the check must name ${P}`]);
+  assert.deepEqual(stageTestFaults(ok, "two", `node ${P}`, "", "solver"), ["two: a stage of an approach note cannot carry a test file"]);
+  for (const file of ["../x.mjs", "a/b.mjs", "", ".hidden", "x.json", 7, "x".repeat(70)]) assert.match(stageTestFaults({ file, code: "x" }, "two", "c", "M4", "solver")[0], /"test\.file" must be a bare file name/, String(file));
+  for (const code of ["", "  ", 5, "x".repeat(STAGE_TEST_MAX + 1)]) assert.match(stageTestFaults({ file: "t.mjs", code }, "two", "c", "M4", "solver")[0], /"test\.code" must be the test's code, at most 12000 characters/);
+  assert.equal(stageTestFaults("no", "two", "c", "M4", "solver").length, 2);
+  assert.equal(stageTestFaults(null, "two", "c", "M4", "solver").length, 2);
+  // inside a split: the faults of the test join the stage's, and two stages may not share a file
+  const withTest = (id: string, file: string) => stage({ id, check: `node factory/splits/M4.solver/${file}`, test: { file, code: "process.exit(1)" } });
+  assert.deepEqual(stageFaults([withTest("one", "one.test.mjs"), stage({ id: "two", files: ["src/tables/corner.ts"] })], STEP, [], "M4"), []);
+  assert.deepEqual(stageFaults([withTest("one", "t.mjs"), { ...withTest("two", "t.mjs"), files: ["src/tables/corner.ts"] }], STEP, [], "M4"), ["two stages name the same test file; each stage's test has its own file"]);
+  assert.deepEqual(stageFaults([{ ...withTest("one", "t.mjs"), check: 7 }, stage({ id: "two", files: ["src/tables/corner.ts"] })], STEP, [], "M4").filter((x) => /test file/.test(x)),
+    ["one: its check does not run its test file; the check must name factory/splits/M4.solver/t.mjs"]);
+  assert.deepEqual(stageFaults([null, withTest("one", "t.mjs")], STEP, [], "M4").filter((x) => /same test file/.test(x)), [], "a stage that is no object names no file");
+  assert.deepEqual(cleanStages([{ ...withTest("one", "t.mjs"), extra: 1 }])[0].test, { file: "t.mjs", code: "process.exit(1)" });
+  assert.equal(cleanStages([stage()])[0].test, undefined);
+});
+
+test("#199 point 5: the harness writes the tests of a split, takes a refused proposal's away, and the approval covers the test", () => {
+  const dir = tmp();
+  const stages: Stage[] = [stage(), stage({ id: "two", test: { file: "two.test.mjs", code: "process.exit(1)" } }), stage({ id: "three", test: { file: "three.test.mjs", code: "ok\n" } })];
+  assert.deepEqual(writeStageTests(dir, "M4", "solver", stages), ["factory/splits/M4.solver/two.test.mjs", "factory/splits/M4.solver/three.test.mjs"]);
+  assert.equal(readFileSync(join(dir, "factory/splits/M4.solver/two.test.mjs"), "utf8"), "process.exit(1)\n");
+  assert.equal(readFileSync(join(dir, "factory/splits/M4.solver/three.test.mjs"), "utf8"), "ok\n");
+  dropStageTests(dir, "M4", "solver"); assert.equal(existsSync(join(dir, "factory/splits/M4.solver")), false);
+  dropStageTests(dir, "M4", "solver");
+  const base = { milestone: "M4", step: STEP, stages: TWO };
+  const tested = { ...base, stages: [TWO[0], { ...TWO[1], test: { file: "t.mjs", code: "a" } }] };
+  assert.notEqual(splitHash(base), splitHash(tested), "adding a test changes what is approved");
+  assert.notEqual(splitHash(tested), splitHash({ ...base, stages: [TWO[0], { ...TWO[1], test: { file: "t.mjs", code: "b" } }] }), "so does changing its code");
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("#199 point 7: a reference session that was stopped at a limit is the early warning; one that ended otherwise is not", () => {
+  const r = { end: "timeout", why: "it reached its time limit of 20 min", turns: 55, tokensOut: 233_000, ms: 20 * 60_000 };
+  assert.deepEqual(CUT_ENDS, ["timeout", "guard", "budget"]);
+  assert.equal(referenceTooBig(r), "it reached its time limit of 20 min, after 55 turns, 233k output tokens and 20 min");
+  assert.equal(referenceTooBig({ ...r, end: "guard", why: "", turns: 1, tokensOut: 900, ms: 10 }), "it was stopped at a limit, after 1 turn, 900 output tokens and 1 min");
+  assert.match(referenceTooBig({ ...r, end: "budget" }), /^it reached/);
+  for (const end of ["self", "stopped", "model-error", "exit"]) assert.equal(referenceTooBig({ ...r, end }), "", end);
+  assert.equal(tooBigNote("x"), "Early warning about size: the reference worker did not finish in one session (x). The build will meet the same work, so plan it in small milestones and steps; the plan stage is told this.");
+  assert.equal(tooBigLine("x", "new"), "- the whole product in one session (the test check's reference): too big (x)");
+  assert.equal(tooBigLine("x", "change"), "- the whole change in one session (the test check's reference): too big (x)");
 });

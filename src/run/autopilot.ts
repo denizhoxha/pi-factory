@@ -360,6 +360,9 @@ export function makeAutopilot(h: AutopilotHost) {
     const fixes = count("tc-fixed");
     const sendBack = (choice: string, text: string) => { count("tc-fixed", 1); count("tc-need", 1); did("test check", choice); h.say(text, ctx); };
     if (tc.ok) { did("test check", `accept: ${tc.rate}% of planted bugs caught`); await h.nextStage(ctx); return skipped(ctx); }
+    // #199, point 7: a reference that was stopped at a limit and gave no usable result is not built again: another one costs
+    // the same session and meets the same size. The check is skipped past, and the plan stage is told to plan small.
+    if (tc.tooBig && (tc.notBuilt || tc.failing.length)) { did("test check", "skip: the reference was too big for one session", { why: tc.tooBig }); await h.nextStage(ctx, true); return skipped(ctx); }
     // The reference was not built (#180): another one, twice; then the check is skipped past (the quick look still runs).
     if (tc.notBuilt) { if (count("tc-notbuilt", 1) <= 2) { count("tc-need", 1); return poke(ctx); } did("test check", "skip: the reference could not be built", { why: tc.notBuilt }); await h.nextStage(ctx, true); return skipped(ctx); }
     // Nothing could be planted (a stack the mutants do not cover, #134): the check proves nothing either way, so it is skipped past.
