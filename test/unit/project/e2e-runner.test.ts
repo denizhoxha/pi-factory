@@ -50,3 +50,9 @@ test("the plan's bundles give e2e and the try-out where the plan has none; a spe
   const r = run(dir, "M1", { E2E_SPEC_MS: "500" });
   assert.equal(r.code, 1); assert.equal(r.out, "✓ factory/acceptance/e2e/m1-a.sh\n✗ factory/acceptance/e2e/m1-b.sh\n  (stopped after 1 s)");
 });
+
+test("#135: m0 runs only the scaffold's smoke spec, before any milestone exists", () => {
+  const dir = project({ "factory/plan.json": JSON.stringify({ tryout: { kind: "web", start: "static", url: "/index.html" }, e2e: { run: "node {spec}", serve: true } }), "index.html": "<h1>Hello</h1>\n",
+    "factory/acceptance/e2e/m0-smoke.e2e.mjs": SPEC("Hello"), "factory/acceptance/e2e/m1-later.e2e.mjs": SPEC("Not yet") });
+  assert.deepEqual(run(dir, "m0"), { code: 0, out: "✓ factory/acceptance/e2e/m0-smoke.e2e.mjs" });
+});

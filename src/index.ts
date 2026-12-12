@@ -31,6 +31,7 @@ import { FACTORY_HELP, fillCommand } from "./plan/commands.ts";
 import { DISK_SCAN, bareWait, judged, notAllowed, outsideDelete, redirectTargets, segments } from "./core/regulator.ts";
 import { agentBrief, tryExample, tryOrigin, tryStart, tryState, tryStop, tryoutOf } from "./plan/tryout.ts";
 import { CHANGE, DISCOVERY, SELF_REFUSAL, holdsSelf, type Mode, type Repo, TESTS, changeStarter, changeSummary, changeTestFiles, testsCommands, discoveryBlock, inspectRepo, readTests, repoSummary, strangers } from "./project/brownfield.ts";
+import { runScaffold, scaffoldView } from "./project/scaffold.ts";
 import { BASE, BUILTIN, bundleView, catalogText, installedBundles, offlineOf, parseRef, starterKeys, withBundles } from "./project/bundles.ts";
 import { NO_FINDINGS, type Rec, type StageDef, STAGE_TEMPLATES, buildResult, buildView, checkerVerdict, gatePassCount, healthSignals, pipelineOf, readRecs, reviewVerdict, saveRec } from "./view/build.ts";
 import { flowView, layersFor, refusalView } from "./view/flowview.ts";
@@ -505,7 +506,7 @@ export default async function (rawPi: any) {
       return { new: flowPick(root, "new", standardChosen(), undefined, user), change: flowPick(root, "change", standardChosen(), undefined, user) }; })(),
     pipelineEditable: !running, stageTemplates: Object.values(STAGE_TEMPLATES).map((t) => { const sc = t.kind === "command" ? (String(t.run || "").match(/\btools\/[\w./-]+/) || [])[0] : ""; return sc && !existsSync(abs(sc)) ? { ...t, missing: sc } : t; }), pipeline: plan ? pipelineNow() : [],
     agents: agents.filter((a) => a.role !== "main").slice(-12).map((a) => ({ ...a, task: undefined, seconds: Math.round(((a.ended || Date.now()) - a.started) / 1000) })), changed: changedSinceAccepted(), tests: testFiles(root), product: productFiles(),
-    exists: Object.fromEntries(["factory/draft/DECISIONS.md", "factory/CONTRACT.md", "factory/plan.json", "factory/IMPROVEMENTS.md", DISCOVERY, TESTS, CHANGE].map((f) => [f, existsSync(abs(f))])), session, sessions: sessionList(), question: pending ? { id: pending.id, question: pending.question, options: pending.options, recommended: pending.recommended } : null, flow: plan ? flowPreview(plan) : null, bundles: plan ? bundleView(root, plan) : [], stages: projectFlow(root, modeNow()).stages.map((st) => ({ id: st.id, title: st.title, prompt: st.prompt })), flowRef: planning?.flow || plan?.flow || MODE_FLOWS[modeNow()], mode: modeNow(), repo: repoInfo ? { ...repoInfo, tracked: repoInfo.tracked.length } : null, chat: chat.slice(-200), working, awaiting,
+    exists: Object.fromEntries(["factory/draft/DECISIONS.md", "factory/CONTRACT.md", "factory/plan.json", "factory/IMPROVEMENTS.md", DISCOVERY, TESTS, CHANGE].map((f) => [f, existsSync(abs(f))])), session, sessions: sessionList(), question: pending ? { id: pending.id, question: pending.question, options: pending.options, recommended: pending.recommended } : null, flow: plan ? flowPreview(plan) : null, bundles: plan ? bundleView(root, plan) : [], scaffold: plan ? scaffoldView(root, plan) : null, stages: projectFlow(root, modeNow()).stages.map((st) => ({ id: st.id, title: st.title, prompt: st.prompt })), flowRef: planning?.flow || plan?.flow || MODE_FLOWS[modeNow()], mode: modeNow(), repo: repoInfo ? { ...repoInfo, tracked: repoInfo.tracked.length } : null, chat: chat.slice(-200), working, awaiting,
     autopilot: (() => { const a = autopilot.state(); return a ? { ...a, model: autopilot.deciderModel(lastCtx) } : null; })(),
     approaches: approachState(), splits: healthOpen() ? openSplits(healthOpen()).map((x) => ({ milestone: x.milestone, step: x.step.id, goal: x.step.goal, why: x.why, stages: x.stages })) : [], spent: { runTokens: tokensOut, cap: plan?.cap?.runTokens || 0, runMinutes: runMinutes(plan), runSince: running ? runStart : 0, msTokens: spentNow(), msCap: plan?.budget?.tokens || 0 },
     commands: Object.entries(plan?.commands || {}).map(([name, c]) => ({ name, description: c.description, takesArgs: c.run.includes("{args}") })) });
@@ -792,6 +793,13 @@ export default async function (rawPi: any) {
     running = true; runStart = Date.now(); log("run", plan!.bundles?.length ? { bundles: plan!.bundles } : {});
     try { writeFileSync(abs("factory/.run.lock"), JSON.stringify({ pid: process.pid, at: new Date().toISOString() })); } catch { /* no folder */ }
     await gitSetup();
+    // An empty project gets its starting files from the bundle, written and proven by the harness, as the run's first commit (#135).
+    const sc = await runScaffold(root, plan, shell);
+    if (sc) {
+      log("scaffold", { ok: !sc.why, bundles: sc.record.bundles, files: sc.record.files.length, kept: sc.record.kept.length, checks: sc.record.checks, summary: sc.why ? sc.why.split("\n")[0] : `${sc.record.files.length} starting files of ${sc.record.bundles.join(", ")}, ${sc.record.checks.length} checks green` });
+      if (sc.why) { scanning = false; return stop(ctx, sc.why, "error", "other"); }
+      await commitAll(`factory: scaffold of ${sc.record.bundles.join(", ")}`);
+    }
     const next = await advance(0).finally(() => { scanning = false; });
     if (!running) return;
     if (next.index === -1) { const why = (await runSignoffs()) || (await finishChange()); if (why) return stop(ctx, why, "warning", "other"); if (plan!.checker) await runChecker(); if (!running) return; log("done", { milestones: plan!.milestones.length }); return stop(ctx, allGreen(), "info", "finished"); }

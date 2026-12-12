@@ -88,21 +88,24 @@ test("catalog: external folders, built-in ids win, broken manifests are skipped"
   assert.deepEqual(detected(root, cat), ["mine"]);
   const text = catalogText(root, cat);
   assert.match(text, /`mine@1.0.0` \(external\): B\. Go \*\*The project's files fit this bundle\.\*\*/);
-  assert.match(text, /`ts-three-tier@1.0.0`: Three-tier web app in TypeScript\./);
+  assert.match(text, /`ts-three-tier@1.1.0`: Three-tier web app in TypeScript\./);
+  assert.match(text, /`ts-three-tier@1.1.0`: .* In an empty folder it writes the starting files; the plan gives "scaffold": \{ "name": "…" \}\. Its tools can carry the contract's own layers \("derive"\)\./);
+  const sdir = project({ "sc/bundle.json": JSON.stringify(good({ id: "sc", scaffold: { dir: "s" } })), "sc/s/a.txt": "a" });
+  assert.match(catalogText(project(), catalog(bundleDirs({ PI_FACTORY_BUNDLES: sdir }))), /`sc@1\.0\.0` \(external\): B\. {2}In an empty folder it writes the starting files\.$/m);
   assert.doesNotMatch(text, /js-plain|noid/, "the base bundle and broken bundles are not offered");
   assert.equal(catalogText(root, []), "- (no bundle besides the starter)");
 });
 
 test("install: copies the chosen bundle once, records where it came from, removes what the plan dropped", () => {
   const root = project({ [`${INSTALLED}/old/bundle.json`]: "{}" });
-  const plan = { bundles: ["ts-three-tier@1.0.0", "nope@1.0.0", "js-plain@9.9.9", "bad"] };
+  const plan = { bundles: ["ts-three-tier@1.1.0", "nope@1.0.0", "js-plain@9.9.9", "bad"] };
   assert.deepEqual(installBundles(root, plan), ['bundle "nope" does not exist. Bundles: js-plain, py-service, ts-three-tier', "bundle js-plain is available in version 1.0.0, not 9.9.9"]);
   assert.ok(existsSync(join(root, INSTALLED, "ts-three-tier/arch.mjs")));
   assert.ok(!existsSync(join(root, INSTALLED, "old")));
   assert.deepEqual(JSON.parse(readFileSync(join(root, INSTALLED, "ts-three-tier/.origin.json"), "utf8")), { source: "built-in", from: "pi-factory/bundles/ts-three-tier" });
   // An installed copy with the right version is never replaced: it is what the human approved.
   writeFileSync(join(root, INSTALLED, "ts-three-tier/arch.mjs"), "// edited");
-  installBundles(root, { bundles: ["ts-three-tier@1.0.0"] });
+  installBundles(root, { bundles: ["ts-three-tier@1.1.0"] });
   assert.equal(readFileSync(join(root, INSTALLED, "ts-three-tier/arch.mjs"), "utf8"), "// edited");
   // An external bundle records its folder; its node_modules are not copied.
   const ext = project({ "mine/bundle.json": JSON.stringify(good({ id: "mine" })), "mine/node_modules/x/index.js": "" });
@@ -116,13 +119,13 @@ test("install: copies the chosen bundle once, records where it came from, remove
 
 test("plan faults: refs, installation, conflicts, missing tools", () => {
   assert.deepEqual(bundleFaults(project(), {}), []);
-  assert.deepEqual(bundleFaults(project(), { bundles: "x" }), ['"bundles" must be a list like ["ts-three-tier@1.0.0"]']);
+  assert.deepEqual(bundleFaults(project(), { bundles: "x" }), ['"bundles" must be a list like ["ts-three-tier@1.1.0"]']);
   const root = project({ [`${INSTALLED}/a/bundle.json`]: JSON.stringify(good({ id: "a", commands: { go: { run: "x", description: "d" } }, tryout: { kind: "none" }, requires: { devDependencies: { left: "1.0.0" } }, tested: {} })),
     [`${INSTALLED}/b/bundle.json`]: JSON.stringify(good({ id: "b", commands: { go: { run: "y", description: "d" } }, tryout: { kind: "none" }, title: "" })),
     [`${INSTALLED}/c/bundle.json`]: JSON.stringify(good({ id: "c", version: "2.0.0" })) });
   assert.deepEqual(bundleFaults(root, { bundles: ["a@1.0.0", "b@1.0.0", "a@1.0.0", "c@1.0.0", "d@1.0.0", "x"] }), [
     "b: title is missing", "bundle a is listed twice", `${INSTALLED}/c holds version 2.0.0, the plan asks for 1.0.0`,
-    `bundle d is not installed in ${INSTALLED}/d (the plan check installs it)`, 'bundle "x" must be written id@x.y.z, with the version, for example "ts-three-tier@1.0.0"',
+    `bundle d is not installed in ${INSTALLED}/d (the plan check installs it)`, 'bundle "x" must be written id@x.y.z, with the version, for example "ts-three-tier@1.1.0"',
     "bundles a and b both set commands.go", "bundles a and b both set tryout",
     'the bundles need tools that are not installed: left. Run the project command "bundle-tools" (npm install --save-dev --save-exact --no-audit --no-fund left@1.0.0)',
   ]);
@@ -207,12 +210,12 @@ test("self-test: a rule that misses its bad example, or flags its good one, is a
     ['x example "r": no rule with that id', 'x example "l": no lint entry of the bundle covers a.js'], "a bundle with no rules and no lint");
 });
 
-for (const id of ["js-plain", "ts-three-tier", "py-service"]) {
+for (const [id, version] of [["js-plain", "1.0.0"], ["ts-three-tier", "1.1.0"], ["py-service", "1.0.0"]]) {
   test(`shipped bundle ${id}: every rule is reported on its bad example and quiet on its good one`, async () => {
     const root = tsProject();
-    assert.deepEqual(installBundles(root, { bundles: [`${id}@1.0.0`] }), []);
-    assert.deepEqual(bundleFaults(root, { bundles: [`${id}@1.0.0`] }), []);
-    const [b] = installedBundles(root, { bundles: [`${id}@1.0.0`] });
+    assert.deepEqual(installBundles(root, { bundles: [`${id}@${version}`] }), []);
+    assert.deepEqual(bundleFaults(root, { bundles: [`${id}@${version}`] }), []);
+    const [b] = installedBundles(root, { bundles: [`${id}@${version}`] });
     assert.ok((b.m.examples || []).length >= 7);
     assert.deepEqual(await selfTest(root, b, exec), []);
   });
@@ -232,7 +235,7 @@ test("ts-three-tier: every ESLint rule it turns on has an example", async () => 
 });
 
 test("ts-three-tier at the gate: a UI file importing the data layer fails, naming the allowed directions", () => {
-  const root = tsProject(); installBundles(root, { bundles: ["ts-three-tier@1.0.0"] });
+  const root = tsProject(); installBundles(root, { bundles: ["ts-three-tier@1.1.0"] });
   const run = () => spawnSync("bash", ["-c", "node tools/bundle/ts-three-tier/arch.mjs"], { cwd: root, encoding: "utf8" });
   assert.match(run().stdout, /no layer folder exists yet/);
   cpSync(join(BUILTIN, "ts-three-tier/examples/ui-imports-data/good"), root, { recursive: true });
@@ -267,14 +270,14 @@ test("detected: a layered bundle fits only a project that has its layer folders 
 
 test("#186: a new project gets a package.json of type module before bundle-tools runs; an existing one is left alone", () => {
   const root = project({});
-  installBundles(root, { name: "Cube A!", bundles: ["ts-three-tier@1.0.0"] });
+  installBundles(root, { name: "Cube A!", bundles: ["ts-three-tier@1.1.0"] });
   assert.deepEqual(JSON.parse(readFileSync(join(root, "package.json"), "utf8")), { name: "cube-a", private: true, type: "module" });
   const own = project({ "package.json": '{"name":"mine"}\n' });
-  installBundles(own, { bundles: ["ts-three-tier@1.0.0"] });
+  installBundles(own, { bundles: ["ts-three-tier@1.1.0"] });
   assert.equal(readFileSync(join(own, "package.json"), "utf8"), '{"name":"mine"}\n');
   const none = project({}); installBundles(none, { name: "!!!", bundles: ["js-plain@1.0.0"] });
   assert.ok(!existsSync(join(none, "package.json")), "a bundle that needs no tools writes no package.json");
-  const odd = project({}); installBundles(odd, { name: "!!!", bundles: ["ts-three-tier@1.0.0"] });
+  const odd = project({}); installBundles(odd, { name: "!!!", bundles: ["ts-three-tier@1.1.0"] });
   assert.equal(JSON.parse(readFileSync(join(odd, "package.json"), "utf8")).name, "project");
 });
 
@@ -354,7 +357,7 @@ test("#134 E: a bundle's e2e goes into the plan a run uses, unless the plan has 
   assert.equal(readFileSync(join(root, "tools/e2e.mjs"), "utf8"), readFileSync(join(BUILTIN, BASE, "e2e.mjs"), "utf8"));
   writeFileSync(join(root, "tools/e2e.mjs"), "// mine"); installBundles(root, plan, cat);
   assert.equal(readFileSync(join(root, "tools/e2e.mjs"), "utf8"), "// mine", "a runner that is there is the project's");
-  const plain = project(); installBundles(plain, { bundles: ["ts-three-tier@1.0.0"] }); assert.equal(existsSync(join(plain, "tools/e2e.mjs")), false, "no e2e stage, no runner");
+  const plain = project(); installBundles(plain, { bundles: ["ts-three-tier@1.1.0"] }); assert.equal(existsSync(join(plain, "tools/e2e.mjs")), false, "no e2e stage, no runner");
   assert.deepEqual(withBundles(plan, root).e2e, { run: "node {spec}", serve: true });
   assert.deepEqual(withBundles({ ...plan, e2e: { run: "mine {spec}" } }, root).e2e, { run: "mine {spec}" });
   assert.deepEqual(bundleView(root, plan)[0].requires, { lint: "1.0.0", node: "22 or newer" });

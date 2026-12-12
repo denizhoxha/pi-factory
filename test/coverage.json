@@ -36,7 +36,8 @@
     "src/plan/sizing.ts",
     "src/context/experience.ts",
     "src/core/paths.ts",
-    "src/plan/clock.ts"
+    "src/plan/clock.ts",
+    "src/project/scaffold.ts"
   ],
   "ratchet": {
     "src/index.ts": {

@@ -307,14 +307,14 @@ test("#90 #97 approvalView: the person approves documents, by stage; a pack is o
 });
 
 test("#97 pins: bundles and packs copied into the project, each with its version and files; a pin the approval does not cover is not listed", () => {
-  const dir = project({ "tools/bundle/ts-three-tier/bundle.json": JSON.stringify({ id: "ts-three-tier", version: "1.0.0" }), "tools/bundle/ts-three-tier/lint.mjs": "", "tools/bundle/ts-three-tier/.origin.json": JSON.stringify({ source: "external" }),
+  const dir = project({ "tools/bundle/ts-three-tier/bundle.json": JSON.stringify({ id: "ts-three-tier", version: "1.1.0" }), "tools/bundle/ts-three-tier/lint.mjs": "", "tools/bundle/ts-three-tier/.origin.json": JSON.stringify({ source: "external" }),
     "tools/bundle/js-plain/bundle.json": JSON.stringify({ id: "js-plain", version: "2.1.0" }), "tools/bundle/.keep": "", "tools/bundle/loose.txt": "",
     "tools/flow/acme/flow.json": JSON.stringify({ id: "acme", version: "3.0.0" }), "tools/flow/hand/stages/x.md": "", "tools/lint.mjs": "", "factory/flow.json": "{}", "factory/CONTRACT.md": "" });
-  assert.deepEqual(pins(dir).map((p) => [p.kind, p.ref, p.dir, p.files.length]), [["flow", "acme@3.0.0", "tools/flow/acme", 1], ["flow", "hand", "tools/flow/hand", 1], ["bundle", "js-plain@2.1.0", "tools/bundle/js-plain", 1], ["bundle", "ts-three-tier@1.0.0", "tools/bundle/ts-three-tier", 2]]);
+  assert.deepEqual(pins(dir).map((p) => [p.kind, p.ref, p.dir, p.files.length]), [["flow", "acme@3.0.0", "tools/flow/acme", 1], ["flow", "hand", "tools/flow/hand", 1], ["bundle", "js-plain@2.1.0", "tools/bundle/js-plain", 1], ["bundle", "ts-three-tier@1.1.0", "tools/bundle/ts-three-tier", 2]]);
   assert.deepEqual(pins(project()), []);
   const files = ["factory/CONTRACT.md", "factory/flow.json", "tools/bundle/js-plain/bundle.json", "tools/bundle/loose.txt", "tools/bundle/ts-three-tier/.origin.json", "tools/bundle/ts-three-tier/bundle.json", "tools/bundle/ts-three-tier/lint.mjs", "tools/flow/acme/flow.json", "tools/lint.mjs"];
   const v = approvalView(dir, files);
-  assert.deepEqual(v.pinned.map((p) => [p.ref, p.files.length, p.tested]), [["acme@3.0.0", 1, "no self-test on record"], ["js-plain@2.1.0", 1, "built-in, tested with pi-factory"], ["ts-three-tier@1.0.0", 3, "its examples ran at the Plan stage"]]);
+  assert.deepEqual(v.pinned.map((p) => [p.ref, p.files.length, p.tested]), [["acme@3.0.0", 1, "no self-test on record"], ["js-plain@2.1.0", 1, "built-in, tested with pi-factory"], ["ts-three-tier@1.1.0", 3, "its examples ran at the Plan stage"]]);
   assert.deepEqual(v.groups, [{ title: "Flow", files: ["factory/flow.json"], open: [] }, { title: "Other", files: ["factory/CONTRACT.md", "tools/bundle/loose.txt", "tools/lint.mjs"], open: [] }]);
-  assert.deepEqual(v.counts, { documents: 4, pinned: { "acme@3.0.0": 1, "js-plain@2.1.0": 1, "ts-three-tier@1.0.0": 3 } });
+  assert.deepEqual(v.counts, { documents: 4, pinned: { "acme@3.0.0": 1, "js-plain@2.1.0": 1, "ts-three-tier@1.1.0": 3 } });
 });

@@ -28,8 +28,9 @@ const WAIT_MS = Number(process.env.E2E_WAIT_MS) || 45_000, SPEC_MS = Number(proc
 const fail = (text) => { console.log(`✗ end to end: ${text}`); process.exit(1); };
 if (!e2e || typeof e2e.run !== "string" || !e2e.run.includes("{spec}")) fail('the plan and its bundles have no "e2e" with a "run" command that holds {spec}');
 const ids = (plan.milestones || []).map((m) => String(m.id));
-const upTo = ids.includes(milestone) ? ids.slice(0, ids.indexOf(milestone) + 1) : ids;
-if (milestone && !ids.includes(milestone)) fail(`the plan has no milestone ${milestone}`);
+// "m0" is the scaffold's smoke spec (#135): the product starts and answers, before any milestone is built.
+const upTo = milestone === "m0" ? ["m0"] : ids.includes(milestone) ? ids.slice(0, ids.indexOf(milestone) + 1) : ids;
+if (milestone && milestone !== "m0" && !ids.includes(milestone)) fail(`the plan has no milestone ${milestone}`);
 
 /** Every file under the specs folder, sorted. */
 const walk = (dir, sub = "") => (existsSync(join(root, dir, sub)) ? readdirSync(join(root, dir, sub), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(dir, join(sub, e.name)) : [join(dir, sub, e.name).split(sep).join("/")])).sort() : []);

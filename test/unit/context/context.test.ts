@@ -203,7 +203,7 @@ test("#200: accepted lessons that match the session are a section of their own, 
     learnedOn: { piFactory: "0.2.0", model: "m", revision: 1 }, history: [{ state: "proposed", at: AT, by: "harness" }, { state: "accepted", at: AT, by: "person" }], effect: { givenTo: 0, recurredIn: 0, lastSeen: AT }, ...over });
   const lessons = [l(), l({ id: "ts-only", text: "Tables go in src/tables.", for: ["worker"], when: { bundle: "ts-three-tier", stepKind: null, files: "src/*.ts", model: "m" } }), l({ id: "huge", text: "h".repeat(600), for: ["worker"], effect: { givenTo: 0, recurredIn: 0, lastSeen: null } }),
     l({ id: "big-2", text: "g".repeat(590), for: ["worker"] })];
-  const r: RunRecord = { ...rr([]), lessons, bundles: ["ts-three-tier@1.0.0"] };
+  const r: RunRecord = { ...rr([]), lessons, bundles: ["ts-three-tier@1.1.0"] };
   const w = contextFor("worker", { milestone: "M1", step: "a", files: ["src/a.ts"], model: "m" }, r, DEFAULT_POLICY, true);
   assert.deepEqual(w.lessons, ["big-2", "tools-disk-scan", "ts-only"]);
   assert.deepEqual(w.left, [{ what: "lesson: Refused scans", why: "over the cap for lessons" }]);
