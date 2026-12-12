@@ -35,7 +35,8 @@
     "src/sessions/thinking.ts",
     "src/plan/sizing.ts",
     "src/context/experience.ts",
-    "src/core/paths.ts"
+    "src/core/paths.ts",
+    "src/plan/clock.ts"
   ],
   "ratchet": {
     "src/index.ts": {

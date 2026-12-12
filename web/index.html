@@ -1889,7 +1889,7 @@ const pipelineLine = () => ['Build', 'Gate', ...(S.pipeline || []).map((x) => (x
 /** How often a milestone may use up its budget before the run stops (the plan's budget.maxOverruns; 2 when the plan names none), in words. */
 const timesWord = (n) => { n = Number(n) > 0 ? Number(n) : 2; return n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`; };
 const limitsLine = () => { const b = S.budget || {}, cap = S.build ? S.build.totals.planCap : (S.spent || {}).cap;
-  return `${cap ? fmtTok(cap) + ' tokens for the whole build' : '<span class="warn">no cap on the whole build</span>'} · ${b.tokens ? fmtTok(b.tokens) + ' per milestone' : 'no milestone budget'} · ${b.minutes || '?'} min per worker${b.turns ? ` · ${b.turns} turns` : ''}`; };
+  return `${cap ? fmtTok(cap) + ' tokens for the whole build' : '<span class="warn">no cap on the whole build</span>'} · ${b.tokens ? fmtTok(b.tokens) + ' per milestone' : 'no milestone budget'} · ${b.minutes || '?'} min per worker${b.turns ? ` · ${b.turns} turns` : ''} · ${(S.spent || {}).runMinutes ? `a run stops after ${S.spent.runMinutes} min` : '<span class="warn">no time cap for a run</span>'}`; };
 // ---------- Flow graph: hand-written SVG of what a run does, drawn from flowPreview() and, during a run, from the Build data ----------
 // Every state has a glyph and a word as well as a colour. Every arrow kind and every loop is named on the screen.
 const GSTATE = { none: ['·', 'not started'], run: ['▶', 'running'], pass: ['✓', 'passed'], fail: ['✗', 'failed'], back: ['↺', 'sent back'], wait: ['⏸', 'waiting for you'],
@@ -2160,7 +2160,7 @@ function pipelineHtml() {
 }
 function limitsHtml() {
   const bu = S.budget || {}, T = S.build ? S.build.totals : { planCap: (S.spent || {}).cap || 0, capUsed: 0 }, can = !S.running;
-  const cur = { lCap: T.planCap || 0, lTok: bu.tokens || 0, lMin: bu.minutes || 0, lTurns: bu.turns || 0 };
+  const cur = { lCap: T.planCap || 0, lTok: bu.tokens || 0, lMin: bu.minutes || 0, lTurns: bu.turns || 0, lRun: (S.spent || {}).runMinutes || 0 };
   const row = (id, label, unit, step, help) => `<tr><td style="white-space:nowrap"><b>${label}</b></td><td style="white-space:nowrap"><input type="number" id="${id}" data-lim="${id}" min="0" step="${step}" value="${(cache.lim || {})[id] ?? cur[id]}" ${can ? '' : 'disabled'} style="width:110px"> ${unit}</td><td class="note" style="white-space:normal">${help}</td></tr>`;
   const dirty = cache.lim && Object.keys(cache.lim).some((k) => Number(cache.lim[k]) !== cur[k]);
   const open = S.hasPlan && S.approvals && !S.approvals.ok && !(S.planning && S.planning.active);
@@ -2168,6 +2168,7 @@ function limitsHtml() {
     <table>
       ${row('lTok', 'One milestone', 'tokens', 10000, 'Output tokens of a milestone, all its sessions together, before the harness checks the gate and steers.')}
       ${row('lCap', 'Whole build', 'tokens', 50000, `Output tokens for all work under one approved revision. At the cap the build stops and asks you.${T.capUsed ? ` Used so far: ${fmtTok(T.capUsed)}.` : ''}`)}
+      ${row('lRun', 'One run', 'minutes', 30, 'How long a run may work after you press Run. At this time cap it stops, whatever a model is doing, and says where the time went. 0 means no time cap.')}
       ${row('lMin', 'One worker', 'minutes', 5, 'How long a single worker session may run before it is stopped.')}
       ${row('lTurns', 'Turns', 'turns', 5, 'Model turns of the main session on one milestone before the harness checks the gate.')}
     </table>
@@ -2177,7 +2178,7 @@ function limitsHtml() {
 /** The Limits form's numbers go to the harness, which writes them into factory/plan.json (#123). An empty field is left as it is. */
 function saveLimits() {
   const g = (id) => { const el = document.getElementById(id); return el && String(el.value).trim() !== '' ? Number(el.value) : ''; };
-  send({ type: 'limits-set', cap: g('lCap'), tokens: g('lTok'), minutes: g('lMin'), turns: g('lTurns') }); cache.lim = null;
+  send({ type: 'limits-set', cap: g('lCap'), tokens: g('lTok'), minutes: g('lMin'), turns: g('lTurns'), runMinutes: g('lRun') }); cache.lim = null;
 }
 const setPipe = (p2) => { cache.planFault = ''; send({ type: 'pipeline-set', pipeline: p2 }); };
 document.addEventListener('click', (ev) => {
@@ -2332,6 +2333,10 @@ ${r.guard ? `<div>Stopped because</div><div style="color:var(--amber,#e0a030)">$
       if (st.kind === 'budget used up' || st.kind === 'gate still red') return `<div class="bcard warn"><b style="font-size:14px">${esc(st.milestone || 'The milestone')} is still red after ${st.kind === 'budget used up' ? `using its time and token budget ${timesWord((S.budget || {}).maxOverruns)}` : 'every allowed attempt'}</b>
         <div style="margin:4px 0 0">${ms ? `${fmtTok(ms.tokensOut)} tokens and ${fmtDur(ms.ms)} went into it; the gate shows ${esc(ms.stages.gate.note || 'red')}.` : ''} The harness stopped so it does not keep spending.</div>
         <div class="row" style="margin:8px 0 0">${rework.replace('<button ', '<button class="primary" ')}<button id="stRun" title="Runs the milestone again with a fresh budget">Give it one more try</button><button data-goto="gate">See the gate output</button></div></div>`;
+      if (st.kind === 'time cap') return `<div class="bcard warn"><b style="font-size:14px">The run reached its time limit</b>
+        <div style="margin:4px 0 0">${esc(st.reason)}.</div>
+        <div class="row" style="margin:8px 0 0"><button class="primary" id="stRun" title="Runs on from where it stopped, with the time cap starting again">Run on</button><button data-planctl="limits">Change the limits…</button>${rework}</div>
+        <div class="note" style="margin:6px 0 0">The harness reads the clock every few seconds, so a model that never answers cannot keep a run going. If one session took most of the time, look at it in Sessions before you run on.</div></div>`;
       if (st.kind === 'locked file changed') return `<div class="bcard warn"><b style="font-size:14px">A file you approved was changed</b><div style="margin:4px 0 0">${esc(st.reason)}</div>
         <div class="row" style="margin:8px 0 0"><button class="primary" data-goto="approval">See what changed</button></div></div>`;
       return ''; })()}

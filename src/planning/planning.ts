@@ -1,5 +1,6 @@
 /** Planning: stage checks, the plan validator and the mutation engine. Pure code, no model calls. */
 import { capabilityFaults } from "../sessions/allowlist.ts";
+import { runMinutes, runMinutesFaults } from "../plan/clock.ts";
 import { policyFaults } from "../context/context.ts";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
@@ -394,6 +395,7 @@ export function validatePlan(root: string): string[] {
   for (const k of ["name", "contract", "approved", "locked", "maxAttempts", "milestones"]) if (plan[k] === undefined) p.push(`plan.json has no "${k}"`);
   if (!plan.budget?.minutes || !plan.budget?.tokens) p.push('plan.json needs "budget" with "minutes" and "tokens" (per milestone)');
   if (!plan.cap?.runTokens) p.push('plan.json needs "cap": { "runTokens": … } (hard limit for a whole run)');
+  p.push(...runMinutesFaults(plan));
   if (!Array.isArray(plan.milestones) || !plan.milestones.length) return [...p, "plan.json has no milestones"];
   for (const a of ["factory/CONTRACT.md", "factory/plan.json", "factory/acceptance/**"]) if (!(plan.approved || []).includes(a)) p.push(`"approved" must include ${a}`);
   if (!(plan.locked || []).includes("factory/**")) p.push('"locked" must include factory/**');
@@ -679,7 +681,7 @@ export const reviewRounds = (s: { rounds?: number; blocking?: boolean }) => Math
 export function flowPreview(plan: any, flow?: Pick<Flow, "pipeline" | "hooks"> | null): { lines: string[]; faults: string[]; data: any } {
   const lines: string[] = []; const faults: string[] = []; const par = Math.max(1, plan.parallel ?? 3); const b = plan.budget || {};
   const limits = [b.minutes && `${b.minutes} min`, b.turns && `${b.turns} turns`, b.tokens && `${b.tokens} tokens`].filter(Boolean).join(" / ");
-  lines.push(`RUN  cap: ${plan.cap?.runTokens ? plan.cap.runTokens + " output tokens" : "none"} · per milestone: ${limits || "no budget"} · ${plan.maxAttempts} attempts · up to ${par} workers at once`);
+  lines.push(`RUN  cap: ${plan.cap?.runTokens ? plan.cap.runTokens + " output tokens" : "none"} · ${runMinutes(plan) ? `a run stops after ${runMinutes(plan)} min` : "no time cap"} · per milestone: ${limits || "no budget"} · ${plan.maxAttempts} attempts · up to ${par} workers at once`);
   lines.push(`     every gate is run first: a green milestone is skipped with no model call`);
   const mg = milestoneGraph(plan); const sg = stageGraph(pipelineOf(plan)); faults.push(...mg.faults, ...sg.faults);
   if (mg.graph) {
@@ -723,7 +725,7 @@ export function flowPreview(plan: any, flow?: Pick<Flow, "pipeline" | "hooks"> |
   const pipeline = pipelineOf(plan).map((s) => ({ id: s.id, title: s.title, kind: s.kind, blocking: s.blocking !== false, only: Array.isArray(s.only) ? s.only : null,
     rounds: s.kind === "agent" ? reviewRounds(s) : 0, fixCycles: s.fixCycles ?? 3, ...(sg.graph ? { needs: sg.needs[s.id] || [] } : {}) }));
   const data = {
-    run: { cap: plan.cap?.runTokens || 0, budget: b, maxAttempts: plan.maxAttempts, parallel: par, checker: !!plan.checker, humanGates: plan.humanGates || [],
+    run: { cap: plan.cap?.runTokens || 0, runMinutes: runMinutes(plan), budget: b, maxAttempts: plan.maxAttempts, parallel: par, checker: !!plan.checker, humanGates: plan.humanGates || [],
       tryout: plan.tryout ? String(plan.tryout.kind || "none") : "", reworkRounds: REWORK_ROUNDS },
     pipeline,
     // The milestone graph and the stage graph, when the plan uses `needs`. Without them: a chain in listed order, as before.

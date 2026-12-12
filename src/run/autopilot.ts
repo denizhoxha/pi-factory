@@ -16,7 +16,7 @@ import { join } from "node:path";
 
 // ---------- settings ----------
 export type AutopilotSettings = { decisions: number; hours: number; addTokens: number; stageChanges: number; retries: number; reworks: number; retryMs: number };
-export const AUTOPILOT_DEFAULTS: AutopilotSettings = { decisions: 80, hours: 6, addTokens: 300_000, stageChanges: 2, retries: 3, reworks: 2, retryMs: 30_000 };
+export const AUTOPILOT_DEFAULTS: AutopilotSettings = { decisions: 80, hours: 2, addTokens: 300_000, stageChanges: 2, retries: 3, reworks: 2, retryMs: 30_000 };
 /**
  * `"autopilot"` in factory/settings.json: `true`, or an object with `on` and the limits. PI_FACTORY_AUTOPILOT=1 turns it on
  * for a process (headless runs). Unknown or bad values fall back to the defaults, with the fault named.
@@ -125,7 +125,7 @@ export type StopAction = { act: "done" } | { act: "run" } | { act: "rework"; mil
  * What autopilot does after the run stopped, by the stop's kind (#127). `tries` counts what was done before for this
  * milestone or kind; `limits` are the settings. Code decides everything here except the three judgement calls (`ask`).
  */
-export function stopAction(kind: string, x: { reason: string; milestone: string; tries: number; reworks: number; added: number; modelError: boolean; signoffDue: boolean; notRun: boolean; /** A split of a too-big step, checked by code, waits for approval (#199). */ split?: boolean }, limits: AutopilotSettings): StopAction {
+export function stopAction(kind: string, x: { reason: string; milestone: string; tries: number; reworks: number; added: number; modelError: boolean; signoffDue: boolean; notRun: boolean; /** A split of a too-big step, checked by code, waits for approval (#199). */ split?: boolean; /** The main session went silent (#216). */ stalled?: boolean }, limits: AutopilotSettings): StopAction {
   if (kind === "finished") return { act: "done" };
   if (kind === "you stopped it") return { act: "off", why: "a person stopped the run, so autopilot hands over" };
   if (kind === "pi was closed") return { act: "off", why: "pi was closed during the run" };
@@ -133,6 +133,10 @@ export function stopAction(kind: string, x: { reason: string; milestone: string;
   if (kind === "light task escalated") return { act: "give-up", why: "the light task was escalated; autopilot plans with the full path only" };
   const rework = (why: string): StopAction => (x.reworks < limits.reworks && x.milestone ? { act: "rework", milestone: x.milestone } : { act: "give-up", why: `${why}, and the plan was reworked ${x.reworks} time${x.reworks === 1 ? "" : "s"} already` });
   if (kind === "gate still red" || kind === "budget used up") return x.tries < 1 ? { act: "run" } : rework(`${x.milestone || "a milestone"} is still red after one more try`);
+  // The time cap is the limit on how long anything may go on unattended (#216): autopilot never extends it by itself.
+  if (kind === "time cap") return { act: "give-up", why: x.reason };
+  // The main session went silent and its turn was interrupted: the run is taken up again, a few times.
+  if (x.stalled) return x.tries < limits.retries ? { act: "run" } : { act: "give-up", why: `pi's own session went silent ${x.tries} times: ${x.reason}` };
   if (kind === "token cap") return x.added + 100_000 <= limits.addTokens ? { act: "add-tokens", tokens: 100_000 } : { act: "give-up", why: `the token cap is used up, and ${x.added} tokens were added already (autopilot.addTokens is ${limits.addTokens})` };
   // A split that passed the harness's checks is approved by code: what a person would check mechanically, code checked already.
   if (kind === "plan health" && x.split) return { act: "approve-split" };
@@ -418,7 +422,7 @@ export function makeAutopilot(h: AutopilotHost) {
     const kind = String(last.kind || "other"); const milestone = String(last.milestone || h.healthOpen() || lastBlocked(ev)?.milestone || h.firstOpenMilestone() || "");
     const blocked = kind === "review findings left" ? lastBlocked(ev) : null;
     const key = `stop:${kind}:${milestone}`;
-    const a = stopAction(kind, { reason: String(last.reason || ""), milestone, tries: count(key), reworks: count("reworks"), added: s.addedTokens, modelError: /did not answer/.test(String(last.reason || "")), signoffDue: h.signoffsDue().length > 0, notRun: !!blocked?.notRun, split: kind === "plan health" && h.splitsOpen(milestone) > 0 }, l);
+    const a = stopAction(kind, { reason: String(last.reason || ""), milestone, tries: count(key), reworks: count("reworks"), added: s.addedTokens, modelError: /did not answer/.test(String(last.reason || "")), stalled: /gave no sign of life/.test(String(last.reason || "")), signoffDue: h.signoffsDue().length > 0, notRun: !!blocked?.notRun, split: kind === "plan health" && h.splitsOpen(milestone) > 0 }, l);
     count(key, 1);
     // The stop's notice says it needs the person; autopilot takes it, so it goes (it stays when autopilot hands over or gives up).
     if (a.act !== "give-up" && a.act !== "off" && a.act !== "done") h.clearNotice();
@@ -457,8 +461,17 @@ export function makeAutopilot(h: AutopilotHost) {
     h.reworkPlan(ctx, milestone);
   }
 
+  /** The main session's turn was interrupted because it went silent (#216). In planning it is told to go on, twice; a run's stop is answered by the policy. */
+  function stalled(ctx: any, why: string, running: boolean) {
+    if (!on() || running) return;
+    if (count("main-stalled", 1) > 2) return end("gave-up", `pi's own session went silent 3 times: ${why}`);
+    did("main session silent", "tell pi to go on", { why: why.slice(0, 300) });
+    setTimeout(() => { if (on()) h.say("Your last turn was interrupted because nothing came from you for a long time. Go on where you stopped.", ctx); }, 1000);
+  }
   return {
-    on, start, end, poke, tick, answerQuestion, deciderModel,
+    on, start, end, poke, tick, answerQuestion, deciderModel, stalled,
+    /** Why autopilot is over its limits now ("" when it is not, or is off): read by the harness's clock while work goes on (#216). */
+    overtime: () => (on() ? overLimits() : ""),
     state: () => load(),
     /** The person takes over: autopilot stops deciding. */
     off: (why: string) => { if (on()) end("off", why); },

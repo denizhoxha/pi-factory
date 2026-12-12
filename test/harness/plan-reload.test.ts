@@ -65,7 +65,7 @@ test("#123: the Limits form writes the plan through the harness, and the change 
     const p = JSON.parse(read(dir, "factory/plan.json"));
     assert.deepEqual([p.cap.runTokens, p.budget], [1000000, { minutes: 10, tokens: 450000, turns: 60, maxOverruns: 2 }], "only the numbers that were sent change");
     assert.deepEqual(events(dir, "limits").map((e) => [e.by, e.before, e.after, e.needsApproval]),
-      [["human", { cap: 300000, tokens: 80000, minutes: 10, turns: 50 }, { cap: 1000000, tokens: 450000, minutes: 10, turns: 60 }, true]]);
+      [["human", { cap: 300000, tokens: 80000, minutes: 10, turns: 50, runMinutes: 120 }, { cap: 1000000, tokens: 450000, minutes: 10, turns: 60, runMinutes: 120 }, true]]);
     assert.equal(read(dir, "factory/approvals.json"), before, "saving the limits does not approve them");
     assert.equal(lastNote(f), "factory: the limits are saved in factory/plan.json. The plan now differs from what you approved: approve it as a new revision (Approval tab, or /factory approve), then Run");
     assert.deepEqual([win.state().approvals.ok, win.state().approvals.problems], [false, ["factory/plan.json: changed after approval"]]);

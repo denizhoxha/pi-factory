@@ -1,0 +1,72 @@
+/**
+ * Time limits that hold whatever a model does (#216). Nothing the factory starts may go on for hours unnoticed:
+ *
+ * - A run has a time cap (`cap.runMinutes` in the plan, 120 by default, 0 turns it off). It is measured from the press of
+ *   Run by a clock, not at the end of a turn, so a model call that never returns is stopped too.
+ * - The main session is watched while its turn goes on: when nothing came from it for `stall.mainMinutes`
+ *   (factory/settings.json, 15 by default, false turns it off), its turn is interrupted.
+ * - A command the harness runs (a gate, the baseline, a check) that outlives its limit says so in its output.
+ *
+ * Every such stop says why in words a person can act on, and where the time went (`whereTimeWent`), so nobody has to
+ * read the log to find out. This module is pure: the clock and the stop are the caller's.
+ */
+export const RUN_MINUTES = 120;
+export const MAIN_STALL_MINUTES = 15;
+
+/** The plan's time cap for one run, in minutes: its own number, else the default. 0 means no cap. */
+export function runMinutes(plan: { cap?: { runMinutes?: unknown } } | null | undefined): number {
+  const v = plan?.cap?.runMinutes;
+  return typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : RUN_MINUTES;
+}
+/** Faults of `cap.runMinutes` for the plan check. */
+export function runMinutesFaults(plan: { cap?: { runMinutes?: unknown } } | null | undefined): string[] {
+  const v = plan?.cap?.runMinutes;
+  if (v === undefined) return [];
+  return typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1440 ? [] : ['plan.json "cap.runMinutes" must be a number of minutes from 0 (no time cap) to 1440'];
+}
+/** Whether a limit of `minutes` (0 = none) that started at `start` is reached at `now`. */
+export const timeUp = (start: number, now: number, minutes: number): boolean => minutes > 0 && start > 0 && now - start >= minutes * 60_000;
+
+/** `"stall"` in factory/settings.json: `false` (off), or `{ "mainMinutes": n }`. Bad values fall back to the default, with the fault named. */
+export function stallLimits(raw: unknown): { mainMinutes: number; faults: string[] } {
+  if (raw === false) return { mainMinutes: 0, faults: [] };
+  if (raw === undefined || raw === true) return { mainMinutes: MAIN_STALL_MINUTES, faults: [] };
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { mainMinutes: MAIN_STALL_MINUTES, faults: ['"stall" must be false or an object with "mainMinutes"'] };
+  const faults: string[] = []; let mainMinutes = MAIN_STALL_MINUTES;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (k !== "mainMinutes") { faults.push(`stall.${k} is not a setting (use mainMinutes)`); continue; }
+    if (typeof v !== "number" || !Number.isFinite(v) || v < 0) { faults.push("stall.mainMinutes must be a number of 0 or more"); continue; }
+    mainMinutes = v;
+  }
+  return { mainMinutes, faults };
+}
+
+/** A length of time as a person reads it: seconds under a minute, one decimal under ten minutes. */
+const span = (ms: number) => { const m = ms / 60_000; return m < 1 ? `${Math.round(ms / 1000)} s` : `${m >= 10 ? Math.round(m) : Math.round(m * 10) / 10} min`; };
+export type Spent = { label?: string; role?: string; started: number; ended?: number; verdict?: string };
+/**
+ * Where the time of a run went, for the stop's text: the sessions that took longest since `since`, each with how it ended,
+ * then the share nobody's session accounts for (gates, checks, waiting for a slot). Counted from the session records.
+ */
+export function whereTimeWent(recs: Spent[], since: number, now: number, top = 4): string {
+  const mine = recs.filter((r) => r.started >= since).map((r) => ({ r, ms: Math.max(0, (r.ended || now) - r.started) })).sort((a, b) => b.ms - a.ms);
+  if (!mine.length) return "no session was started in that time, so it went into gates and checks";
+  const name = (r: Spent) => (r.label && r.role && !r.label.includes(r.role) ? `${r.role} ${r.label}` : r.label || r.role || "session");
+  const lines = mine.slice(0, top).map(({ r, ms }) => `${name(r)} ${span(ms)} (${r.ended ? r.verdict || "ended" : "still working"})`);
+  const rest = mine.length - lines.length;
+  return `${lines.join("; ")}${rest > 0 ? `; ${rest} more session${rest === 1 ? "" : "s"}` : ""}`;
+}
+/** The text of the stop at the time cap. */
+export function timeCapText(minutes: number, where: string): string {
+  return `the run worked for ${span(minutes * 60_000)}, its time cap, so it needs the human. Where the time went: ${where}. Run goes on for another ${span(minutes * 60_000)}; /factory limits runMinutes=<n> changes the cap`;
+}
+/** What is said when the main session went silent in the middle of its turn. */
+export function mainStallText(quietMs: number, last: string, stage: string): string {
+  return `pi's own session gave no sign of life for ${span(quietMs)}${stage ? ` (${stage})` : ""}, so its turn was interrupted. The last thing it did: ${last || "nothing yet"}. Nothing was lost: say "go on" in Chat, or check the model server first`;
+}
+/** A harness command's result when it outlived its limit: what the output says instead of a bare exit code. */
+export function lateNote(what: string, limitMs: number): string {
+  return `${what} did not finish within ${span(limitMs)} and was stopped at that limit. A command that waits for input, a server that never exits, or a test that hangs does this`;
+}
+/** Whether a finished command hit its limit: the runner says it was killed, or the clock does. */
+export const wasLate = (r: { killed?: boolean }, startedAt: number, now: number, limitMs: number): boolean => !!r.killed || now - startedAt >= limitMs;

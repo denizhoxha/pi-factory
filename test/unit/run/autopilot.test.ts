@@ -91,6 +91,11 @@ test("what autopilot does after a stop, by kind", () => {
   assert.match((stopAction("gate still red", { ...x, tries: 1, reworks: 2 }, L) as any).why, /still red after one more try, and the plan was reworked 2 times already/);
   assert.match((stopAction("gate still red", { ...x, tries: 1, reworks: 1, milestone: "" }, { ...L, reworks: 1 }) as any).why, /a milestone is still red[\s\S]*1 time already/);
   assert.deepEqual(stopAction("token cap", x, L), { act: "add-tokens", tokens: 100_000 });
+  // #216: the time cap is never extended by autopilot; a main session that went silent is taken up again, a few times
+  assert.deepEqual(stopAction("time cap", { ...x, reason: "the run worked for 120 min, its time cap" }, L), { act: "give-up", why: "the run worked for 120 min, its time cap" });
+  assert.deepEqual(stopAction("other", { ...x, stalled: true }, L), { act: "run" });
+  assert.match((stopAction("other", { ...x, stalled: true, tries: 3, reason: "gave no sign of life" }, L) as any).why, /^pi's own session went silent 3 times: gave no sign of life$/);
+  assert.equal(AUTOPILOT_DEFAULTS.hours, 2, "autopilot does not go on for more than two hours unless the person says so");
   assert.match((stopAction("token cap", { ...x, added: 300_000 }, L) as any).why, /300000 tokens were added already/);
   assert.deepEqual(stopAction("plan health", x, L), { act: "ask", point: "plan-health" });
   assert.deepEqual(stopAction("plan health", { ...x, split: true, tries: 5 }, L), { act: "approve-split" }, "a split checked by code is approved by code (#199)");

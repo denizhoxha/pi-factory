@@ -18,7 +18,7 @@ describe("stopKind", () => {
       ["M1: the approach note took too long", "approach too long"], ["M1: the plan may be wrong (x)", "plan health"],
       ["M1: Review still has open findings after 3 fix cycles", "review findings left"], ["M1: Review did not pass", "review findings left"],
       ["M1: this is bigger than a light task", "light task escalated"], ["M1 used its budget 2 times", "budget used up"],
-      ["the run reached its cap of 5 output tokens", "token cap"], ["M1 is still red after 4 attempts", "gate still red"],
+      ["the run reached its cap of 5 output tokens", "token cap"], ["the run worked for 120 min, its time cap, so it needs the human", "time cap"], ["M1 is still red after 4 attempts", "gate still red"],
       ["approved files changed, stopping", "locked file changed"], ["M1: the approved approach note changed", "locked file changed"],
       ["stopped by the human", "you stopped it"], ["pi was closed", "pi was closed"], ["pi ended without stopping the run", "pi was closed"],
       ["all 3 gates are green", "finished"], ["Every milestone is delivered", "finished"], ["something else", "other"]];

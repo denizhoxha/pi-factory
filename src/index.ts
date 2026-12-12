@@ -55,6 +55,7 @@ import { type WindowHost, handleWindowMessage } from "./window/window.ts";
 import { autopilotSettings, makeAutopilot } from "./run/autopilot.ts";
 import { BASH_WRITES, type Session, WRITE_TOOLS, toolCallVerdict, tryCurlFor, within } from "./run/guard.ts";
 import { thinkLimits, thinkWatch } from "./sessions/thinking.ts";
+import { lateNote, mainStallText, runMinutes, stallLimits, timeCapText, timeUp, wasLate, whereTimeWent } from "./plan/clock.ts";
 import { MAX_STAGES, MIN_STAGES, SPLITS, STAGE_BULLET, type Split, TOO_BIG, applySplits, fileMarks, noProgress, noteStageFaults, noteStages, progressLimits, readSplits, splitFile, splitHash, splitKey, stageFaults, watched, wroteAny } from "./plan/sizing.ts";
 import { type Ready as SearchReady, type Runner, SERVER as SEARCH_SERVER, getsSearch, prepare as prepareSearch } from "./sessions/codesearch.ts";
 import { type StageState, blockedBy, limiter, milestoneGraph, nextInLine, readyToStart, stageGraph, stagesReady } from "./plan/graph.ts";
@@ -78,7 +79,7 @@ export type Plan = {
   /** Per-milestone budget. When it runs out, the harness runs the gate mid-work and steers; after maxOverruns it stops for the human. */
   budget?: { turns?: number; minutes?: number; tokens?: number; maxOverruns?: number };
   /** Hard limit on output tokens for one run (main session plus workers). The run stops for the human when it is reached. */
-  cap?: { runTokens?: number };
+  cap?: { runTokens?: number; runMinutes?: number };
   /** Max worker processes at once (default 3). */
   parallel?: number;
   /** Run a read-only checker process at the end that tries to refute the result. */
@@ -161,6 +162,9 @@ const REPORT_MAX = 4000;
 /** How much of the evidence against one step a `blame` event keeps. */
 const BLAME_MAX = 2000;
 const STALL_MS = Number(process.env.PI_FACTORY_STALL_MS) || 240_000;        // silence from a worker before it counts as hung
+
+const GATE_MS = Number(process.env.PI_FACTORY_GATE_MS) || 600_000;          // longest a milestone's gate may run
+const BASELINE_MS = Number(process.env.PI_FACTORY_BASELINE_MS) || 1_800_000; // longest the existing suite of a change may run
 const CMD_LIMIT_S = Number(process.env.PI_FACTORY_CMD_LIMIT) || 120;        // longest a spawned agent's shell command may run
 /** What this process is, for the tool guard (guard.ts). */
 const SESSION: Session = { spawned: SPAWNED, readOnly: READ_ONLY, workerFiles: WORKER_FILES, projectRoot: PROJECT_ROOT, fetchHosts: FETCH_HOSTS, allowedMcp: ALLOWED.mcp, cmdLimitS: CMD_LIMIT_S, get reference() { return process.env.PI_FACTORY_REFERENCE === "1"; }, tryOrigin: TRY_ORIGIN };
@@ -186,7 +190,10 @@ export default async function (rawPi: any) {
       return tapped.get(ui); }));
     return tapped.get(ctx);
   };
-  const pi = like(rawPi, (k) => k === "on" ? (name: string, fn: (e: any, ctx: any) => any) => rawPi.on(name, (e: any, ctx: any) => fn(e, tap(ctx)))
+  // Signs of life of the main session (#216): every event pi sends, and every command the harness runs for it.
+  let mainLast = Date.now(); let execs = 0;
+  const pi = like(rawPi, (k) => k === "on" ? (name: string, fn: (e: any, ctx: any) => any) => rawPi.on(name, (e: any, ctx: any) => { mainLast = Date.now(); return fn(e, tap(ctx)); })
+    : k === "exec" ? (...a: any[]) => { execs++; mainLast = Date.now(); return Promise.resolve(rawPi.exec(...a)).finally(() => { execs--; mainLast = Date.now(); }); }
     : k === "registerCommand" ? (name: string, c: any) => rawPi.registerCommand(name, { ...c, handler: (args: string, ctx: any) => c.handler(args, tap(ctx)) })
     : k === "registerTool" ? (t: any) => rawPi.registerTool({ ...t, execute: (id: string, params: any, signal: any, onUpdate: any, ctx: any) => t.execute(id, params, signal, onUpdate, tap(ctx)) })
     : undefined);
@@ -206,6 +213,7 @@ export default async function (rawPi: any) {
   let scanning = false;
   let msTurns = 0;      // turns spent in the current budget window
   let msStart = 0;      // start of the current budget window
+  let runStart = 0;     // when Run was pressed: the time cap counts from here (#216)
   let msTokens = 0;     // output tokens spent in the current budget window
   let awaiting = "";    // milestone whose approach note the model is writing
   let runNo = 0;        // which run of this project this is (1, 2, …): sessions are grouped by it
@@ -335,8 +343,10 @@ export default async function (rawPi: any) {
   const signoffsRaw = () => (existsSync(abs(SIGNOFFS)) ? readFileSync(abs(SIGNOFFS), "utf8") : "");
   async function gate(m: Milestone, dir = root): Promise<GateResult> {
     const t = Date.now();
-    const r = await pi.exec("bash", ["-c", m.gate], { cwd: dir, timeout: 600_000 });
-    const output = `${r.stdout || ""}${r.stderr || ""}`.trim();
+    const r = await pi.exec("bash", ["-c", m.gate], { cwd: dir, timeout: GATE_MS });
+    // A gate that outlived its limit is not a red test (#216): the output says so, and the log does.
+    const late = wasLate(r, t, Date.now(), GATE_MS); if (late) log("late", { what: "gate", milestone: m.id, limitMs: GATE_MS });
+    const output = `${`${r.stdout || ""}${r.stderr || ""}`.trim()}${late ? `\n\n${lateNote(`The gate of ${m.id} (\`${m.gate}\`)`, GATE_MS)}.` : ""}`.trim();
     // A change is green only when the existing suite still is: the baseline runs after a green gate, and its failure is the gate's.
     if (r.code === 0 && plan?.baseline?.run) {
       const b = await baseline(plan.baseline.run, dir);
@@ -348,12 +358,13 @@ export default async function (rawPi: any) {
       log("architecture", { bundle: a.bundle, pass: x.code === 0, out: tail(out, 20) });
       if (x.code !== 0) return { pass: false, code: x.code, output: `${output}\n\nThe milestone's tests pass, but the architecture check of the ${a.bundle} bundle (\`${a.run}\`) found imports in a forbidden direction. They are part of this milestone:\n${out}`.trim(), ms: Date.now() - t };
     }
-    return { pass: r.code === 0, code: r.code, output, ms: Date.now() - t };
+    return { pass: r.code === 0 && !late, code: r.code, output, ms: Date.now() - t };
   }
   async function baseline(cmd: string, dir = root): Promise<GateResult> {
     const t = Date.now();
-    const r = await pi.exec("bash", ["-c", cmd], { cwd: dir, timeout: 1_800_000 });
-    const res = { pass: r.code === 0, code: r.code, output: tail(`${r.stdout || ""}${r.stderr || ""}`.trim(), 40), ms: Date.now() - t };
+    const r = await pi.exec("bash", ["-c", cmd], { cwd: dir, timeout: BASELINE_MS });
+    const late = wasLate(r, t, Date.now(), BASELINE_MS); if (late) log("late", { what: "baseline", limitMs: BASELINE_MS });
+    const res = { pass: r.code === 0 && !late, code: r.code, output: `${tail(`${r.stdout || ""}${r.stderr || ""}`.trim(), 40)}${late ? `\n\n${lateNote(`The existing suite (\`${cmd}\`)`, BASELINE_MS)}.` : ""}`.trim(), ms: Date.now() - t };
     log("baseline", { cmd, pass: res.pass, ms: res.ms, out: tail(res.output, 20) });
     return res;
   }
@@ -489,7 +500,7 @@ export default async function (rawPi: any) {
     agents: agents.filter((a) => a.role !== "main").slice(-12).map((a) => ({ ...a, task: undefined, seconds: Math.round(((a.ended || Date.now()) - a.started) / 1000) })), changed: changedSinceAccepted(), tests: testFiles(root), product: productFiles(),
     exists: Object.fromEntries(["factory/draft/DECISIONS.md", "factory/CONTRACT.md", "factory/plan.json", "factory/IMPROVEMENTS.md", DISCOVERY, TESTS, CHANGE].map((f) => [f, existsSync(abs(f))])), session, sessions: sessionList(), question: pending ? { id: pending.id, question: pending.question, options: pending.options, recommended: pending.recommended } : null, flow: plan ? flowPreview(plan) : null, bundles: plan ? bundleView(root, plan) : [], stages: projectFlow(root, modeNow()).stages.map((st) => ({ id: st.id, title: st.title, prompt: st.prompt })), flowRef: planning?.flow || plan?.flow || MODE_FLOWS[modeNow()], mode: modeNow(), repo: repoInfo ? { ...repoInfo, tracked: repoInfo.tracked.length } : null, chat: chat.slice(-200), working, awaiting,
     autopilot: (() => { const a = autopilot.state(); return a ? { ...a, model: autopilot.deciderModel(lastCtx) } : null; })(),
-    approaches: approachState(), splits: healthOpen() ? openSplits(healthOpen()).map((x) => ({ milestone: x.milestone, step: x.step.id, goal: x.step.goal, why: x.why, stages: x.stages })) : [], spent: { runTokens: tokensOut, cap: plan?.cap?.runTokens || 0, msTokens: spentNow(), msCap: plan?.budget?.tokens || 0 },
+    approaches: approachState(), splits: healthOpen() ? openSplits(healthOpen()).map((x) => ({ milestone: x.milestone, step: x.step.id, goal: x.step.goal, why: x.why, stages: x.stages })) : [], spent: { runTokens: tokensOut, cap: plan?.cap?.runTokens || 0, runMinutes: runMinutes(plan), runSince: running ? runStart : 0, msTokens: spentNow(), msCap: plan?.budget?.tokens || 0 },
     commands: Object.entries(plan?.commands || {}).map(([name, c]) => ({ name, description: c.description, takesArgs: c.run.includes("{args}") })) });
   // Metrics are pushed, not polled: whatever changes the numbers (a finished model turn of pi or of a worker, a logged
   // event) calls metricsChanged(), and the window gets fresh numbers if its Metrics tab is open. `var`: log() may run first.
@@ -766,7 +777,7 @@ export default async function (rawPi: any) {
     modelArg = ctx.model?.provider && ctx.model?.id ? `${ctx.model.provider}/${ctx.model.id}` : "";
     lastCtx = ctx; runNo = readEvents(root).filter((e) => e.event === "run").length + 1; revNo = readEvents(root).filter((e) => e.event === "approved").length; mainRecs.clear();
     fanned.clear(); overOf.clear(); helperBase.clear(); mainOn = ""; inFlight.clear(); built.clear(); handedBack.clear(); paused.clear(); pausedKind.clear(); notWorker.clear(); graphLogged = false; slots = limiter(plan!.parallel ?? 3);
-    running = true; log("run", plan!.bundles?.length ? { bundles: plan!.bundles } : {});
+    running = true; runStart = Date.now(); log("run", plan!.bundles?.length ? { bundles: plan!.bundles } : {});
     try { writeFileSync(abs("factory/.run.lock"), JSON.stringify({ pid: process.pid, at: new Date().toISOString() })); } catch { /* no folder */ }
     await gitSetup();
     const next = await advance(0).finally(() => { scanning = false; });
@@ -1454,7 +1465,7 @@ export default async function (rawPi: any) {
   const mainModel = (ctx: any): string => (ctx?.model?.provider && ctx?.model?.id ? `${ctx.model.provider}/${ctx.model.id}` : modelArg);
   // Per-project choice of model for each kind of agent (factory/settings.json). Only the human sets it, in the window.
   const SETTINGS = "factory/settings.json";
-  const settings = (): { models?: Record<string, string>; flow?: string; testcheck?: unknown; thinking?: unknown; autopilot?: unknown; progress?: unknown } => { try { return JSON.parse(readFileSync(abs(SETTINGS), "utf8")); } catch { return {}; } };
+  const settings = (): { models?: Record<string, string>; flow?: string; testcheck?: unknown; thinking?: unknown; autopilot?: unknown; progress?: unknown; stall?: unknown } => { try { return JSON.parse(readFileSync(abs(SETTINGS), "utf8")); } catch { return {}; } };
   const roleOf = (label: string) => (label === "reference" || label === "checker" ? label : "worker");
   const modelRole = (role: string) => (role === "fixer" ? "worker" : role);
   /**
@@ -1747,15 +1758,16 @@ export default async function (rawPi: any) {
    * The limits, set by the person (#123): only these numbers change in the plan. The harness writes the file; the approval is
    * not renewed, so the change is approved as a new revision. Returns what to tell the person, or null when there is nothing to say.
    */
-  function setLimits(msg: { cap?: unknown; tokens?: unknown; minutes?: unknown; turns?: unknown }): { text: string; level: string } | null {
+  function setLimits(msg: { cap?: unknown; tokens?: unknown; minutes?: unknown; turns?: unknown; runMinutes?: unknown }): { text: string; level: string } | null {
     if (running || !plan) return { text: "factory: stop the run before changing its limits", level: "warning" };
     const num = (v: any, lo: number, hi: number) => (v === null || v === "" || v === undefined || !Number.isFinite(Number(v)) ? undefined : Math.max(lo, Math.min(hi, Math.round(Number(v)))));
-    const cap = num(msg.cap, 0, 20_000_000), tokens = num(msg.tokens, 1000, 5_000_000), minutes = num(msg.minutes, 1, 600), turns = num(msg.turns, 1, 1000);
-    const was = { cap: plan.cap?.runTokens || 0, tokens: plan.budget?.tokens || 0, minutes: plan.budget?.minutes || 0, turns: plan.budget?.turns || 0 };
-    const after = { cap: cap ?? was.cap, tokens: tokens ?? was.tokens, minutes: minutes ?? was.minutes, turns: turns ?? was.turns };
+    const cap = num(msg.cap, 0, 20_000_000), tokens = num(msg.tokens, 1000, 5_000_000), minutes = num(msg.minutes, 1, 600), turns = num(msg.turns, 1, 1000), runMin = num(msg.runMinutes, 0, 1440);
+    const was = { cap: plan.cap?.runTokens || 0, tokens: plan.budget?.tokens || 0, minutes: plan.budget?.minutes || 0, turns: plan.budget?.turns || 0, runMinutes: runMinutes(plan) };
+    const after = { cap: cap ?? was.cap, tokens: tokens ?? was.tokens, minutes: minutes ?? was.minutes, turns: turns ?? was.turns, runMinutes: runMin ?? was.runMinutes };
     const approved = checkApprovals().ok;
     const faults = JSON.stringify(after) === JSON.stringify(was) ? [] : humanPlanChange("limits", (pj) => {
-      if (cap !== undefined) { if (cap === 0) delete pj.cap; else pj.cap = { ...(pj.cap || {}), runTokens: cap }; }
+      if (cap !== undefined) { if (cap === 0) delete pj.cap?.runTokens; else pj.cap = { ...(pj.cap || {}), runTokens: cap }; }
+      if (runMin !== undefined && runMin !== was.runMinutes) pj.cap = { ...(pj.cap || {}), runMinutes: runMin };
       pj.budget = { ...(pj.budget || {}), ...(tokens !== undefined ? { tokens } : {}), ...(minutes !== undefined ? { minutes } : {}), ...(turns !== undefined ? { turns } : {}) };
     }, { before: was, after, ...(approved ? { needsApproval: true } : {}) }, false);
     if (faults.length) return { text: `factory: these limits were not saved:\n- ${faults.join("\n- ")}`, level: "warning" };
@@ -2340,6 +2352,46 @@ export default async function (rawPi: any) {
     answerSignoff: (ctx, a, by) => answerSignoff(ctx, a, by), clearModelError: () => { modelError = null; pushState(); }, clearNotice: () => { notice = null; pushState(); },
     firstOpenMilestone: () => plan?.milestones.find((m) => !isDelivered(m))?.id || "",
   });
+  /**
+   * The clock (#216): every few seconds, whatever a model is doing, the limits on time are read. A run at its time cap
+   * stops; autopilot at its hours gives up; a main session that went silent in the middle of its turn is interrupted.
+   * Each one says why, and where the time went.
+   */
+  let stallSaid = 0;
+  function beat() {
+    if (SPAWNED || WORKER_FILES || READ_ONLY || !root) return;
+    const now = Date.now(); const ctx = lastCtx || tap(latestCtx);
+    const interrupt = () => { if (working) try { ctx?.abort?.(); } catch { /* no turn to interrupt */ } };
+    const where = (since: number) => whereTimeWent(agents, since, now);
+    const hours = autopilot.overtime();
+    if (hours) {
+      const since = Date.parse(autopilot.state()?.since || "") || now;
+      log("time-limit", { what: "autopilot", why: hours });
+      autopilot.end("gave-up", `${hours}. Where the time went: ${where(since)}`);
+      if (running) stop(ctx, `autopilot ${hours}, so the run was stopped`, "warning", "time cap");
+      interrupt(); pushState(); return;
+    }
+    const cap = runMinutes(plan);
+    if (running && timeUp(runStart, now, cap)) {
+      log("time-cap", { minutes: cap, since: new Date(runStart).toISOString() });
+      stop(ctx, timeCapText(cap, where(runStart)), "warning", "time cap");
+      interrupt(); return;
+    }
+    const limit = stallLimits(settings().stall).mainMinutes * 60_000; const quiet = now - mainLast;
+    if (limit && working && !pending && !execs && !procs.size && !checking && quiet >= limit && stallSaid !== mainLast) {
+      stallSaid = mainLast;
+      const last = [...chat].reverse().find((c) => c.role === "tool" || c.role === "assistant")?.text.split("\n")[0].slice(0, 140) || "";
+      const text = mainStallText(quiet, last, running ? `building ${plan?.milestones[current]?.id || "a milestone"}` : planning?.active ? `planning, stage ${planning.stage}` : "");
+      log("main-stalled", { quietMs: quiet, last, stage: planning?.active ? planning.stage : undefined, running });
+      addChat("error", text);
+      if (running) stop(ctx, text, "warning", "other"); else { try { ctx?.ui.notify(`factory: ${text}`, "warning"); } catch { /* no terminal */ } }
+      interrupt();
+      autopilot.stalled(ctx, text, running);
+    }
+  }
+  const beatTimer = setInterval(() => { try { beat(); } catch (e: any) { try { log("beat-error", { why: String(e?.message || e).slice(0, 300) }); } catch { /* no project */ } } }, Number(process.env.PI_FACTORY_BEAT_MS) || 5000);
+  (beatTimer as any).unref?.();
+  pi.on("session_shutdown", async () => clearInterval(beatTimer));
   /** Whether a new planning starts on autopilot: asked for with --autopilot, or on in factory/settings.json or the environment. */
   const autopilotWanted = (asked: boolean) => asked || autopilotSettings(settings().autopilot, process.env).on;
 

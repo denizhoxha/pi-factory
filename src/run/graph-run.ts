@@ -34,7 +34,7 @@ export type GraphRunHost = {
   log: (event: string, data?: Record<string, unknown>) => void;
   notWorker: Set<string>;
   paused: Map<string, string>;
-  pausedKind: Map<string, "contract conflict" | "approach approval" | "approach too long" | "plan health" | "review findings left" | "light task escalated" | "budget used up" | "token cap" | "gate still red" | "locked file changed" | "you stopped it" | "pi was closed" | "finished" | "other">;
+  pausedKind: Map<string, "contract conflict" | "approach approval" | "approach too long" | "plan health" | "review findings left" | "light task escalated" | "budget used up" | "token cap" | "time cap" | "gate still red" | "locked file changed" | "you stopped it" | "pi was closed" | "finished" | "other">;
   placeOf: Map<string, Place>;
   pushState: (extra?: Record<string, unknown>) => void;
   recordMetrics: (ctx: any, reason?: string) => void;

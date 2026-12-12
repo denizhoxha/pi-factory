@@ -3,6 +3,7 @@
  * dispatched here. The harness's state and operations come in as a CommandHost, built when the command runs.
  */
 import { FACTORY_HELP } from "../plan/commands.ts";
+import { runMinutes } from "../plan/clock.ts";
 import { type Mode } from "../project/brownfield.ts";
 import { RESOLVED, type Signoff, type SignoffField, projectFlow } from "../flow/flow.ts";
 import { downloadsOf } from "../plan/downloads.ts";
@@ -62,7 +63,7 @@ export type CommandHost = {
   runTestcheck: (ctx: any, opts?: { fresh?: boolean; slow?: boolean; }) => Promise<any>;
   runTriage: (idea: string, ctx: any) => Promise<any>;
   savePlanning: () => void;
-  setLimits: (msg: { cap?: unknown; tokens?: unknown; minutes?: unknown; turns?: unknown; }) => { text: string; level: string; } | null;
+  setLimits: (msg: { cap?: unknown; tokens?: unknown; minutes?: unknown; turns?: unknown; runMinutes?: unknown; }) => { text: string; level: string; } | null;
   signoffView: () => { due: { shown: undefined; last: { decision: "approve" | "reject"; note: string; user: string; at: string; } | null; key: string; id: string; title: string; role: string; when: Signoff["when"]; fields: SignoffField[]; milestone: string; evidence: Record<string, unknown>; }[]; given: { id: string; title: string; when: "run" | "planning" | "milestone"; milestone: string; decision: "approve" | "reject"; line: string; }[]; };
   sinceApproved: () => Record<string, any>[];
   startLight: (idea: string, ctx: any) => any;
@@ -204,12 +205,12 @@ export async function factoryCommand(args: string, ctx: any, h: CommandHost): Pr
     return ctx.ui.notify(`factory: planning is open again at the stage ${stage}${h.planning!.mode === "change" ? ", as a change to this project" : ""}${h.planning!.flow ? `, with the flow ${h.planning!.flow}` : ""}. Tell pi what to change; /factory next moves on, and you approve the result as a new revision`, "info");
   }
   if (cmd === "limits") {
-    const usage = "/factory limits [cap=<n>] [tokens=<n>] [minutes=<n>] [turns=<n>], or /factory limits add <tokens>";
+    const usage = "/factory limits [cap=<n>] [runMinutes=<n>] [tokens=<n>] [minutes=<n>] [turns=<n>], or /factory limits add <tokens>";
     if (restArgs[0] === "add") return refused(await addTokens(ctx, restArgs[1]));
-    const now = () => `cap ${h.plan!.cap?.runTokens ? `${h.plan!.cap.runTokens} output tokens for this revision${capNow() > h.plan!.cap.runTokens ? ` plus ${capNow() - h.plan!.cap.runTokens} you added` : ""}` : "none"}; per milestone ${h.plan!.budget?.tokens ?? "no limit on"} output tokens, ${h.plan!.budget?.minutes ?? "no limit on"} minutes, ${h.plan!.budget?.turns ?? "no limit on"} turns`;
+    const now = () => `cap ${h.plan!.cap?.runTokens ? `${h.plan!.cap.runTokens} output tokens for this revision${capNow() > h.plan!.cap.runTokens ? ` plus ${capNow() - h.plan!.cap.runTokens} you added` : ""}` : "none"}; ${runMinutes(h.plan!) ? `a run stops after ${runMinutes(h.plan!)} minutes` : "no time cap for a run"}; per milestone ${h.plan!.budget?.tokens ?? "no limit on"} output tokens, ${h.plan!.budget?.minutes ?? "no limit on"} minutes, ${h.plan!.budget?.turns ?? "no limit on"} turns`;
     if (!rest) return ctx.ui.notify(`factory: limits: ${now()}. Change them with ${usage}`, "info");
     const vals: Record<string, number> = {};
-    for (const w of restArgs) { const x = /^(cap|tokens|minutes|turns)=(\d+)$/.exec(w); if (!x) return refused(`"${w}" is not a limit. Use ${usage}`); vals[x[1]] = Number(x[2]); }
+    for (const w of restArgs) { const x = /^(cap|runMinutes|tokens|minutes|turns)=(\d+)$/.exec(w); if (!x) return refused(`"${w}" is not a limit. Use ${usage}`); vals[x[1]] = Number(x[2]); }
     const said = setLimits(vals);
     return ctx.ui.notify(said ? said.text : `factory: limits: ${now()}`, said ? said.level : "info");
   }
