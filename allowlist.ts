@@ -11,6 +11,7 @@
  * that is not allowed is refused and the plan's tool rules judge the rest (see `toolVerdict`).
  */
 import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
 
 export type Grant = { skills?: string[]; extensions?: string[]; prompts?: string[]; mcp?: string[] };
@@ -41,14 +42,28 @@ export function allowedFor(plan: any, role: string, stage = ""): Allowed {
   return out;
 }
 
-/** The pi arguments that give a session exactly what it may load. Paths are resolved against the project root. */
-export function piArgs(a: Allowed, root: string): string[] {
+/**
+ * The pi arguments that give a session exactly what it may load. Paths are resolved against the project root.
+ * `user`: the servers of the user's own pi config, which pi's MCP support connects too. The tools of those the session was not
+ * given are switched off (#176), so the model never sees them: a home-folder AGENTS.md that names one cannot lead it there.
+ */
+export function piArgs(a: Allowed, root: string, user: string[] = []): string[] {
   const at = (p: string) => resolve(root, p);
+  const hide = a.mcp.length ? user.filter((u) => !a.mcp.some((m) => norm(m) === norm(u))) : [];
   return [...LOCKED_DOWN,
     ...a.extensions.flatMap((e) => ["-e", at(e)]),
     ...a.skills.flatMap((s) => ["--skill", at(s)]),
     ...a.prompts.flatMap((p) => ["--prompt-template", at(p)]),
-    ...(a.mcp.length ? MCP_BUILTINS.flatMap((b) => ["-e", b]) : [])];
+    ...(a.mcp.length ? MCP_BUILTINS.flatMap((b) => ["-e", b]) : []),
+    ...(hide.length ? ["--exclude-tools", hide.map((u) => `mcp__${norm(u)}__*`).join(",")] : [])];
+}
+
+/** The server names in the user's own pi config (PI_CODING_AGENT_DIR, else ~/.pi/agent), none when it has no valid mcp.json. */
+export function userMcpServers(env: Record<string, string | undefined> = process.env, home = homedir()): string[] {
+  try {
+    const s = JSON.parse(readFileSync(join(env.PI_CODING_AGENT_DIR || join(home, ".pi", "agent"), "mcp.json"), "utf8"))?.mcpServers;
+    return s && typeof s === "object" && !Array.isArray(s) ? Object.keys(s) : [];
+  } catch { return []; }
 }
 
 /** Absolute paths of what a session was given on purpose, so the record does not list them as "not in the plan". */
@@ -78,10 +93,13 @@ const globRe = (g: string) => new RegExp("^" + g.split("*").map((x) => x.replace
  * An MCP server the session was not given is refused (`mcp` null: the human's own session, which is not limited). Then the plan's tool rules decide, the first whose `tool` glob matches.
  * Returns null when the call may go ahead.
  */
-export function toolVerdict(tool: string, input: any, mcp: string[] | null, rules: ToolRule[] = []): { rule: string; reason: string } | null {
+export function toolVerdict(tool: string, input: any, mcp: string[] | null, rules: ToolRule[] = [], instead: Record<string, string> = {}): { rule: string; reason: string } | null {
   const server = serverOf(tool, input);
   if (server && mcp) {
     const ok = RESOURCE_TOOLS.has(tool) ? mcp.some((s) => norm(s) === norm(server)) : mcp.some((s) => server.startsWith(`${norm(s)}__`));
+    // `instead`: a server this session has under another name (the user's semble -> the factory's), so the refusal can point to it.
+    const alt = Object.entries(instead).find(([from, to]) => server.startsWith(`${norm(from)}__`) && mcp.includes(to));
+    if (!ok && alt) return { rule: "mcp-not-allowed", reason: `In this session the ${alt[0]} tools are ${`mcp__${norm(alt[1])}__`}*: call ${tool.replace(`mcp__${norm(alt[0])}__`, `mcp__${norm(alt[1])}__`)} with the same arguments.` };
     if (!ok) return { rule: "mcp-not-allowed", reason: `This MCP server is not allowed for this session. The approved plan allows: ${mcp.join(", ") || "no MCP server"}. Do the work without it, or stop and say what you need.` };
   }
   const rule = rules.find((r) => r.tool && globRe(r.tool).test(tool));

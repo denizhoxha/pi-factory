@@ -136,7 +136,7 @@ describe("making code search ready for a run", () => {
     const home = temp(); mkdirSync(join(home, ".pi", "agent"), { recursive: true });
     writeFileSync(join(home, ".pi", "agent", "mcp.json"), JSON.stringify({ mcpServers: { semble: { command: "uvx" } } }));
     const own = await base(temp(), runner(), { home }); assert.ok(own.ok);
-    assert.equal(own.ready.warning, '~/.pi/agent/mcp.json defines a "semble" server; it also starts in the factory\'s sessions, which may not call it (they get "factory_semble")');
+    assert.equal(own.ready.warning, '~/.pi/agent/mcp.json defines a "semble" server; it also starts in the factory\'s sessions, with its tools switched off (they get "factory_semble")');
     writeFileSync(join(home, ".pi", "agent", "mcp.json"), JSON.stringify({ mcpServers: { factory_semble: { command: "x" } } }));
     const clash = await base(temp(), runner(), { home }); assert.ok(clash.ok);
     assert.equal(clash.ready.warning, '~/.pi/agent/mcp.json defines a "factory_semble" server; pi lets it replace the factory\'s in every session');
@@ -149,7 +149,7 @@ describe("who gets it, and what they are told", () => {
     const out = await base(temp(), runner()); assert.ok(out.ok); const ready = out.ready;
     assert.equal(getsSearch(ready, "worker"), true); assert.equal(getsSearch(ready, "fixer"), true);
     assert.equal(getsSearch(ready, "reviewer"), false); assert.equal(getsSearch(null, "worker"), false);
-    assert.match(searchLine(ready, "worker"), /^\nCode search: the factory_semble MCP tools mcp__factory_semble__search .* mcp__factory_semble__find_related .* Pass repo: "\."\./);
+    assert.match(searchLine(ready, "worker"), /^\nCode search: the factory_semble MCP tools mcp__factory_semble__search .* mcp__factory_semble__find_related .* Pass repo: "\."\. .* Where AGENTS\.md or another file names the semble MCP server \(mcp__semble__search, mcp__semble__find_related\), it means these tools here\.$/);
     assert.equal(searchLine(ready, "checker"), ""); assert.equal(searchLine(null, "fixer"), "");
     assert.equal(SERVER, "factory_semble");
     assert.deepEqual(Object.keys(serverFor("/p", ready.launch, ready.lock).env).sort(), ["HF_HOME", "HF_HUB_OFFLINE", "SEMBLE_CACHE_LOCATION", "SEMBLE_GRAMMARS_CACHE_DIR", "SEMBLE_MODEL_NAME", "SEMBLE_SPARSE_MODEL_NAME"]);

@@ -25,7 +25,7 @@ import { readEvents } from "./ui.ts";
 import { tmpdir } from "node:os";
 import { parseDecision } from "./decide.ts";
 import { inventory, origin } from "./capabilities.ts";
-import { MCP_FILE, allowedFor, allowedPaths, mcpServers, piArgs, serverOf, toolVerdict, type Grant } from "./allowlist.ts";
+import { MCP_FILE, allowedFor, allowedPaths, mcpServers, piArgs, serverOf, toolVerdict, userMcpServers, type Grant } from "./allowlist.ts";
 import { FACTORY_HELP, fillCommand } from "./commands.ts";
 import { DISK_SCAN, bareWait, judged, notAllowed, outsideDelete, redirectTargets, segments } from "./regulator.ts";
 import { agentBrief, tryExample, tryOrigin, tryStart, tryState, tryStop, tryoutOf } from "./tryout.ts";
@@ -1406,7 +1406,7 @@ export default async function (rawPi: any) {
       if (meta.skills?.length) allowed.skills = [...new Set([...allowed.skills, ...meta.skills])];   // a flow's agent stage (#47)
       const search = getsSearch(codeSearch, meta.role) && !allowed.mcp.includes(SEARCH_SERVER);   // code search (#168): pi starts and stops the server with this session
       if (search) allowed.mcp = [...allowed.mcp, SEARCH_SERVER];
-      const args = [...(process.argv[1] ? [process.argv[1]] : []), "--mode", "json", "-p", "--session-dir", abs("factory/.sessions"), "--session-id", id, ...piArgs(allowed, root), "-e", SELF, ...(model ? ["--model", model] : []), prompt];
+      const args = [...(process.argv[1] ? [process.argv[1]] : []), "--mode", "json", "-p", "--session-dir", abs("factory/.sessions"), "--session-id", id, ...piArgs(allowed, root, userMcpServers()), "-e", SELF, ...(model ? ["--model", model] : []), prompt];
       // PI_FACTORY_LOADED: where the session writes what it had loaded (capabilities.ts). PI_FACTORY_ALLOWED: what it was given on purpose.
       const loadedFile = abs(`factory/.sessions/${id}.loaded.json`);
       const given = JSON.stringify({ mcp: allowed.mcp, paths: allowedPaths(allowed, root), mcpFile: abs(MCP_FILE), ...(search ? { servers: { [SEARCH_SERVER]: codeSearch!.server } } : {}) });

@@ -16,6 +16,7 @@ import { INSTALLED_FLOWS, PROJECT_FLOW, RESOLVED } from "./flow.ts";
 import { userConfigFile, userHome } from "./userconfig.ts";
 import { SIGNOFFS, isSignoffFile } from "./signoff.ts";
 import { toolVerdict } from "./allowlist.ts";
+import { INSTEAD as SEARCH_INSTEAD } from "./codesearch.ts";
 import { mayWrite } from "./treeguard.ts";
 
 export const WRITE_TOOLS = new Set(["write", "edit"]);
@@ -133,7 +134,7 @@ export function toolCallVerdict(event: { toolName: string; input?: any }, d: Gua
   // Tools that are neither pi's nor the factory's (MCP servers, allowed extensions) are logged like shell commands and judged
   // by the plan's tool rules. A session the factory started may reach only the MCP servers the plan gave it.
   if (event.toolName !== "bash" && (SPAWNED || plan)) {
-    const no = toolVerdict(event.toolName, early, SPAWNED ? ALLOWED_MCP : null, plan?.rules || []);
+    const no = toolVerdict(event.toolName, early, SPAWNED ? ALLOWED_MCP : null, plan?.rules || [], SEARCH_INSTEAD);
     if ((SPAWNED && outsideTool(event.toolName)) || no) log(no ? "regulated" : "tool-call", { tool: event.toolName, ...(no ? { rule: no.rule } : {}), input: JSON.stringify(early).slice(0, 200) });
     if (no) return { block: true, reason: no.reason };
   }

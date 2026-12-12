@@ -24,6 +24,8 @@ export const SEMBLE_VERSION = "0.9.0";
 export const SERVER = "factory_semble";
 /** A server by this name in factory/mcp.json is the project's own Semble: it replaces the built-in one. */
 export const OWN = "semble";
+/** A file the session reads (a home-folder AGENTS.md) may name the user's own Semble; in a factory session that is this server (#176). */
+export const INSTEAD: Record<string, string> = { [OWN]: SERVER };
 /** Where the models, the index and the lock live: harness-owned (treeguard.ts) and git-ignored. */
 export const DIR = "factory/.semble";
 export const LOCK = `${DIR}/lock.json`;
@@ -144,7 +146,7 @@ export async function prepare(root: string, run: Runner, opts: { plan: any; proj
   if (probe.code !== 0) return { ok: false, why: `the Semble MCP server did not start: ${tail(probe.out) || `exit ${probe.code}`}` };
   const user = userServers(opts.home);
   const warning = user.clash ? `~/.pi/agent/mcp.json defines a "${SERVER}" server; pi lets it replace the factory's in every session`
-    : user.own ? `~/.pi/agent/mcp.json defines a "${OWN}" server; it also starts in the factory's sessions, which may not call it (they get "${SERVER}")` : undefined;
+    : user.own ? `~/.pi/agent/mcp.json defines a "${OWN}" server; it also starts in the factory's sessions, with its tools switched off (they get "${SERVER}")` : undefined;
   return { ok: true, ready: { server, launch, lock: pinned, fetched, ...(warning ? { warning } : {}) } };
 }
 
@@ -153,4 +155,4 @@ export const getsSearch = (ready: Ready | null, role: string) => !!ready && SEAR
 
 /** The line a worker's or fixer's task gets, so it knows the tools and what to pass as `repo` (its own folder). */
 export const searchLine = (ready: Ready | null, role: string) => !getsSearch(ready, role) ? "" :
-  `\nCode search: the ${SERVER} MCP tools mcp__${SERVER}__search (find code by what it does or by name) and mcp__${SERVER}__find_related (code like a place you found). Pass repo: ".". Search before you read files one by one.`;
+  `\nCode search: the ${SERVER} MCP tools mcp__${SERVER}__search (find code by what it does or by name) and mcp__${SERVER}__find_related (code like a place you found). Pass repo: ".". Search before you read files one by one. Where AGENTS.md or another file names the ${OWN} MCP server (mcp__${OWN}__search, mcp__${OWN}__find_related), it means these tools here.`;

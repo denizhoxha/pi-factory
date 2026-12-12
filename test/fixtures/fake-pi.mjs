@@ -33,6 +33,7 @@ if (scriptFile) appendFileSync(`${scriptFile}.log`, JSON.stringify({ rule: i, st
   files: process.env.PI_FACTORY_WORKER_FILES || "", readonly: process.env.PI_FACTORY_READONLY === "1", model: opt("--model"),
   // What pi would load: the discovery switches and every -e, --skill and --prompt-template, and what the harness says it gave.
   off: args.filter((a) => /^--no-/.test(a)), load: args.flatMap((a, n) => (["-e", "--skill", "--prompt-template"].includes(a) ? [`${a} ${args[n + 1]}`] : [])),
+  hidden: args.includes("--exclude-tools") ? args[args.indexOf("--exclude-tools") + 1] : "",
   allowed: JSON.parse(process.env.PI_FACTORY_ALLOWED || "{}") }) + "\n");
 
 const out = (e) => process.stdout.write(JSON.stringify(e) + "\n");
