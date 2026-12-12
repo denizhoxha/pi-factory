@@ -29,7 +29,8 @@
     "context.ts",
     "knowledge.ts",
     "git.ts",
-    "guard.ts"
+    "guard.ts",
+    "window.ts"
   ],
   "ratchet": {
     "index.ts": {
