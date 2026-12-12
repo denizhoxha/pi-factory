@@ -28,6 +28,9 @@
     "downloads.ts",
     "context.ts",
     "knowledge.ts",
+    "git.ts",
+    "guard.ts",
+    "window.ts",
     "codesearch.ts"
   ],
   "ratchet": {
@@ -45,6 +48,36 @@
       "lines": 100,
       "branches": 87,
       "functions": 98
+    },
+    "stages.ts": {
+      "lines": 100,
+      "branches": 84,
+      "functions": 100
+    },
+    "signoff-run.ts": {
+      "lines": 100,
+      "branches": 83,
+      "functions": 100
+    },
+    "workers.ts": {
+      "lines": 97,
+      "branches": 87,
+      "functions": 96
+    },
+    "graph-run.ts": {
+      "lines": 100,
+      "branches": 80,
+      "functions": 93
+    },
+    "command.ts": {
+      "lines": 100,
+      "branches": 93,
+      "functions": 94
+    },
+    "testcheck-run.ts": {
+      "lines": 100,
+      "branches": 80,
+      "functions": 90
     }
   }
 }

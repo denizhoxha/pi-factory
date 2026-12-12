@@ -34,6 +34,22 @@ Node 22.18 or newer runs the `.ts` files directly; Node's built-in test runner a
 | `web/index.html` | The whole window: one page, filled with the state `ui.ts` builds. |
 | `scripts/` | The documentation build (`build-docs.mjs`) and its link check (`check-docs.mjs`), the picture scripts, their capture step (`capture.mjs`) and their sample projects (below), coverage, mutation, and `self-host/`. |
 
+## Where the code is
+
+`index.ts` is the pi extension: it holds the run's state and wires pi's events, the `/factory` command and the window to the modules. The modules beside it each do one job and take what they need as arguments, so they are tested as plain functions in `test/unit/`. `index.ts` was split along its seams in #149. The parts that moved out take the run's state through a host object: getters for what they read (setters for what they change), and the operations they call, typed as `index.ts` declares them. These are:
+
+| Module | What it does |
+|---|---|
+| `git.ts` | The run's git: its own branch, a worktree per worker, merging a worker's work (and dropping files outside its step's list), one git job at a time. `runGit(deps)` keeps whether git is on, the branch and the commit identity. Tested against a real git in a temp folder. |
+| `guard.ts` | What a session may do with a tool. pi's `tool_call` hook asks `toolCallVerdict(event, deps)` before every call: locked files, the human's prompts, flows and settings, the test check's reference, the plan's shell rules, a worker's file list and its MCP servers. What the process is (worker, read-only, spawned, …) comes in as a `Session`, read from its environment once by `index.ts`. |
+| `window.ts` | The window bridge: `handleWindowMessage(msg, ctx, host)` handles every message the Factory window sends, by its `type`. `index.ts` passes a `WindowHost`: the state as getters (and setters for what a click changes, such as the open question), and the operations the window calls. Tested with a recording host. |
+| `stages.ts` | The pipeline stages of a milestone, between its green gate and its commit: `look` (one read-only agent), `runFix` (a fixer in its own worktree) and `runStage` (rounds and fix cycles). `makeStages(host)` gets the run's state and operations. |
+| `signoff-run.ts` | The flow's sign-offs during a run (#113): what is asked before a milestone's commit, before the run is done and on the approval screen, and what an answer does. The records themselves are `signoff.ts`. `makeSignoffRun(host)`. |
+| `workers.ts` | The workers of a run: a red milestone with steps goes to parallel workers wave by wave, each in its own worktree, with rework from the gate's evidence; then the main session. Also the final checker, and `advance()`, which finds the next milestone to build. `makeWorkers(host)`. |
+| `graph-run.ts` | Graph runs (#2): milestones whose needs are delivered are built at the same time, each in its own worktree, and merged in plan order, with every delivered gate checked again after each merge. `makeGraphRun(host)`. |
+| `command.ts` | The `/factory` command: `factoryCommand(args, ctx, host)` reads what the person typed and calls the harness. The help text is `commands.ts`; `test/unit/help.test.ts` checks that it names every subcommand. |
+| `testcheck-run.ts` | The test check while planning (#120): the reference built outside the project, the tests run against it and against planted bugs, the quick look that is the price of skipping it, and accepting a rate. The pure parts (mutants, reach) are `planning.ts`. `makeTestcheckRun(host)`. |
+
 ## The fake pi
 
 `test/harness/fake-pi.ts` builds the object pi hands an extension: `on`, `registerTool`, `registerCommand`, `exec` (which really runs the command, so gates and git are real), `sendUserMessage` and `sendMessage` (recorded in `sent` and `messages`). `ctx(dir)` gives the context a hook or command receives; `ui.notify` is recorded in `notes`.

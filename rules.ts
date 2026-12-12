@@ -18,7 +18,7 @@ export const RULES: readonly Rule[] = [
     enforcedBy: ["planning.ts: checkStage", "planning.ts: requirementIds"] },
   { id: "R3", title: "Tests fail first and are tested",
     text: "Tests exist and fail before the build, and are themselves tested (full test check, or the quick check with the skip recorded); a person may accept a lower rate after seeing the result, and that is recorded.",
-    enforcedBy: ["planning.ts: checkStage", "index.ts: runTestcheck", "index.ts: runQuick", "index.ts: nextStage", "index.ts: acceptTestcheck"] },
+    enforcedBy: ["planning.ts: checkStage", "testcheck-run.ts: runTestcheck", "testcheck-run.ts: runQuick", "index.ts: nextStage", "testcheck-run.ts: acceptTestcheck"] },
   { id: "R4", title: "A gate is an exit code",
     text: "A gate is a command's exit code, never a model's verdict.",
     enforcedBy: ["index.ts: gate"] },
@@ -27,13 +27,13 @@ export const RULES: readonly Rule[] = [
     enforcedBy: ["allowlist.ts: piArgs", "allowlist.ts: allowedFor", "allowlist.ts: toolVerdict"] },
   { id: "R6", title: "A step writes only its files",
     text: "A step writes only its listed files, and the engine's own guards on tool calls always apply.",
-    enforcedBy: ["index.ts: tool_call", "regulator.ts: bareWait", "regulator.ts: outsideDelete"] },
+    enforcedBy: ["guard.ts: toolCallVerdict", "regulator.ts: bareWait", "regulator.ts: outsideDelete"] },
   { id: "R7", title: "Nothing is committed while red",
     text: "Nothing is committed until the gate and every blocking stage are green.",
-    enforcedBy: ["index.ts: deliver", "index.ts: runStage"] },
+    enforcedBy: ["index.ts: deliver", "stages.ts: runStage"] },
   { id: "R8", title: "A person approves and accepts",
     text: "A person approves before the build, gives the sign-offs the flow asks for, and accepts the result at the end; every pause, skip and waiver is recorded.",
-    enforcedBy: ["index.ts: doRun", "index.ts: checkApprovals", "index.ts: stop", "index.ts: answerSignoff"] },
+    enforcedBy: ["index.ts: doRun", "index.ts: checkApprovals", "index.ts: stop", "signoff-run.ts: answerSignoff"] },
 ];
 
 /** The rule in one line, for a message: "R4 (A gate is an exit code): A gate is a command's exit code, …". */
