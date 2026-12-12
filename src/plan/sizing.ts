@@ -19,13 +19,24 @@ import { mayWrite } from "../core/treeguard.ts";
 export const TOO_BIG = "step too big";
 export type ProgressLimits = { turns: number; tokens: number };
 export const PROGRESS_DEFAULTS: ProgressLimits = { turns: 12, tokens: 40_000 };
-/** `"progress"` in factory/settings.json: `false` turns the check off; a value that is not a positive number keeps its default. */
-export function progressLimits(setting: unknown): ProgressLimits | null {
+/**
+ * `"progress"` in factory/settings.json: `false` turns the check off; a value that is not a positive number keeps its default.
+ *
+ * A stage of a split is not watched unless the person sets `"stages": { "turns", "tokens" }` there. In the cube run (#173) the
+ * two stages that were built wrote their file after 55 turns and 169k output tokens, and after 26 turns and 135k: a model that
+ * reasons probes long before it writes, and the step's limit would have stopped both. A stage cannot be split again, so its
+ * budget is its limit.
+ */
+export function progressLimits(setting: unknown, stage = false): ProgressLimits | null {
   if (setting === false) return null;
   const s = (setting && typeof setting === "object" ? setting : {}) as Record<string, unknown>;
   const num = (v: unknown, d: number) => (typeof v === "number" && v > 0 ? v : d);
-  return { turns: num(s.turns, PROGRESS_DEFAULTS.turns), tokens: num(s.tokens, PROGRESS_DEFAULTS.tokens) };
+  if (!stage) return { turns: num(s.turns, PROGRESS_DEFAULTS.turns), tokens: num(s.tokens, PROGRESS_DEFAULTS.tokens) };
+  const st = s.stages; if (!st || typeof st !== "object") return null;
+  return { turns: num((st as any).turns, PROGRESS_DEFAULTS.turns), tokens: num((st as any).tokens, PROGRESS_DEFAULTS.tokens) };
 }
+/** The verdicts after which a stage's next attempt runs on the stronger model: it was too much for one session of the worker's model. */
+export const TOO_MUCH = [TOO_BIG, "over budget", "thinking loop"];
 const hashOf = (f: string) => createHash("sha256").update(readFileSync(f)).digest("hex");
 /** What one entry of a step's file list looks like on disk now: a file's hash, a folder's files and their hashes, "" when it is not there. */
 function mark(dir: string, entry: string): string {

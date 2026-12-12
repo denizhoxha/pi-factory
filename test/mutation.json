@@ -17,7 +17,8 @@
       "tests": [
         "test/unit/planning/planning.test.ts",
         "test/unit/flow/flows.test.ts",
-        "test/unit/planning/testcheck.test.ts"
+        "test/unit/planning/testcheck.test.ts",
+        "test/unit/planning/mutate-python.test.ts"
       ],
       "score": 91
     },
