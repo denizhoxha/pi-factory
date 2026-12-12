@@ -67,7 +67,9 @@ export type Left = { what: string; why: string };
 export type Context = { role: string; milestone: string; step?: string; stage?: string; sections: Section[]; left: Left[]; gist: string; sent: boolean; /** The version of the knowledge it saw ("" when there was none). */ knowledge?: string };
 /** What the layer reads: every session record, the log, and when the approval in force was given (ms). */
 export type RunRecord = { recs: Rec[]; events: any[]; since: number; /** The project's knowledge and its version (knowledge.ts). */ knowledge?: Item[]; version?: string };
-export type Where = { milestone: string; step?: string; stage?: string };
+export type Where = { milestone: string; step?: string; stage?: string; /** Steps whose workers' notes this step's worker gets besides its own (#199): the stages before it, and the step it is a stage of. */ notesFrom?: string[] };
+/** The most a worker is given of the notes that workers before it left (#199), and the most that is kept of one worker's notes. */
+export const NOTES_CAP = 2500, NOTE_MAX = 2000;
 
 const NOTHING_SAID: Record<string, string> = { interrupted: "it was stopped before it finished, so it says nothing about the step", "model error": "the model did not answer, so it says nothing about the step" };
 const at = (e: any) => Date.parse(e.at || "") || 0;
@@ -114,6 +116,20 @@ function workerAttempts(r: RunRecord, w: Where, p: RolePolicy, left: Left[]): st
   return items;
 }
 
+/**
+ * What the workers before this one wrote down for it (#199): the newest notes of each step in `notesFrom` and of its own
+ * step, under this approval. They are the workers' own words; the harness copied them and checked nothing in them. A
+ * session that was stopped still says something here: what it found is the point of the notes.
+ */
+function workerNotes(r: RunRecord, w: Where): string[] {
+  const items: string[] = [];
+  for (const step of [...new Set([...(w.notesFrom || []), w.step!])]) {
+    const x = r.recs.filter((x) => x.role === "worker" && x.milestone === w.milestone && x.step === step && x.ended && x.started >= r.since && x.notes?.trim()).sort((a, b) => a.started - b.started).at(-1);
+    if (x) items.push(`Notes of the worker of ${step}, Run ${x.run} (it ended as: ${x.verdict || "ended"}):\n${x.notes!.trim()}`);
+  }
+  return items;
+}
+
 /** Fixes of this stage that turned the gate red and were thrown away, under this approval. */
 function rejectedFixes(r: RunRecord, w: Where): string[] {
   return r.events.filter((e) => e.event === "fix" && !e.merged && e.milestone === w.milestone && e.stage === w.stage && at(e) >= r.since)
@@ -152,7 +168,16 @@ export function contextFor(role: string, where: Where, r: RunRecord, policy: Pol
     for (const k of know) { const t = `${k.title}:\n${k.text}`; if (size + t.length > p.knowledge!) { left.push({ what: `knowledge: ${k.title}`, why: `over the knowledge cap of ${p.knowledge} characters` }); continue; } kept.push(k); size += t.length + 1; }
     if (kept.length) sections.push({ id: "knowledge", title: "What this project has decided", source: `knowledge · ${count(kept.length, "item")}${r.version ? ` · version ${r.version}` : ""}`, text: kept.map((k) => `${k.title}:\n${k.text}`).join("\n\n") });
   }
-  if (role === "worker" && where.step) add("attempts", "Earlier attempts at this step", "run record · this approval · this step", workerAttempts(r, where, p, left), "attempt");
+  if (role === "worker" && where.step) {
+    add("attempts", "Earlier attempts at this step", "run record · this approval · this step", workerAttempts(r, where, p, left), "attempt");
+    const notes = workerNotes(r, where);
+    if (notes.length && !p.attempts) left.push({ what: count(notes.length, "worker's notes", "workers' notes"), why: `the policy gives a ${role} none` });
+    else if (notes.length) {
+      const f = fit(notes, NOTES_CAP);
+      if (f.dropped) left.push({ what: count(f.dropped, "worker's notes", "workers' notes"), why: `over the cap of ${NOTES_CAP} characters for notes` });
+      sections.push({ id: "notes", title: "Notes the workers before you left", source: "the workers' own words · copied by the harness, not checked", text: f.text, ...(f.cut ? { cut: true } : {}) });
+    }
+  }
   else if (role === "fixer" && where.stage) add("fixes", "Earlier fixes of these findings", "run record · this approval · this stage", rejectedFixes(r, where), "fix");
   else if (role === "main") add("workers", "What the workers did", "run record · this approval · this milestone", workerReports(r, where, left), "report");
   else left.push({ what: "how the code was built (earlier attempts, fixes and their findings)", why: `a ${role} looks fresh: the factory gives it no history` });

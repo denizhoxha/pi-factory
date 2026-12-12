@@ -120,12 +120,12 @@ export function writeState(root: string, s: AutopilotState) { mkdirSync(join(roo
 
 // ---------- the policy for a stop of the run ----------
 export type StopAction = { act: "done" } | { act: "run" } | { act: "rework"; milestone: string } | { act: "add-tokens"; tokens: number } | { act: "ask"; point: "plan-health" | "findings" | "approach" }
-  | { act: "retry-model" } | { act: "signoff" } | { act: "give-up"; why: string } | { act: "off"; why: string };
+  | { act: "retry-model" } | { act: "signoff" } | { act: "approve-split" } | { act: "give-up"; why: string } | { act: "off"; why: string };
 /**
  * What autopilot does after the run stopped, by the stop's kind (#127). `tries` counts what was done before for this
  * milestone or kind; `limits` are the settings. Code decides everything here except the three judgement calls (`ask`).
  */
-export function stopAction(kind: string, x: { reason: string; milestone: string; tries: number; reworks: number; added: number; modelError: boolean; signoffDue: boolean; notRun: boolean }, limits: AutopilotSettings): StopAction {
+export function stopAction(kind: string, x: { reason: string; milestone: string; tries: number; reworks: number; added: number; modelError: boolean; signoffDue: boolean; notRun: boolean; /** A split of a too-big step, checked by code, waits for approval (#199). */ split?: boolean }, limits: AutopilotSettings): StopAction {
   if (kind === "finished") return { act: "done" };
   if (kind === "you stopped it") return { act: "off", why: "a person stopped the run, so autopilot hands over" };
   if (kind === "pi was closed") return { act: "off", why: "pi was closed during the run" };
@@ -134,6 +134,8 @@ export function stopAction(kind: string, x: { reason: string; milestone: string;
   const rework = (why: string): StopAction => (x.reworks < limits.reworks && x.milestone ? { act: "rework", milestone: x.milestone } : { act: "give-up", why: `${why}, and the plan was reworked ${x.reworks} time${x.reworks === 1 ? "" : "s"} already` });
   if (kind === "gate still red" || kind === "budget used up") return x.tries < 1 ? { act: "run" } : rework(`${x.milestone || "a milestone"} is still red after one more try`);
   if (kind === "token cap") return x.added + 100_000 <= limits.addTokens ? { act: "add-tokens", tokens: 100_000 } : { act: "give-up", why: `the token cap is used up, and ${x.added} tokens were added already (autopilot.addTokens is ${limits.addTokens})` };
+  // A split that passed the harness's checks is approved by code: what a person would check mechanically, code checked already.
+  if (kind === "plan health" && x.split) return { act: "approve-split" };
   if (kind === "plan health") return x.tries < 2 ? { act: "ask", point: "plan-health" } : rework("the plan was doubted again");
   if (kind === "review findings left") return x.notRun ? (x.tries < limits.retries ? { act: "run" } : { act: "give-up", why: "a review gave no verdict again and again" }) : x.tries < 2 ? { act: "ask", point: "findings" } : { act: "give-up", why: "the review findings stayed open" };
   if (kind === "approach approval") return x.tries < 2 ? { act: "ask", point: "approach" } : { act: "give-up", why: "the approach note was sent back and is not approved" };
@@ -178,6 +180,8 @@ export type AutopilotHost = {
   reopenPlanning: (stage: string) => string;
   healthOpen: () => string;
   healthProceed: (ctx: any, id: string, by: string) => Promise<string>;
+  splitsOpen: (id: string) => number;
+  approveSplit: (ctx: any, id: string, by: string) => Promise<string>;
   acceptFindings: (ctx: any, id: string, stage: string, by: string) => Promise<string>;
   addTokens: (ctx: any, n: number, by: string) => Promise<string>;
   approveApproach: (id: string, by: string) => void;
@@ -414,7 +418,7 @@ export function makeAutopilot(h: AutopilotHost) {
     const kind = String(last.kind || "other"); const milestone = String(last.milestone || h.healthOpen() || lastBlocked(ev)?.milestone || h.firstOpenMilestone() || "");
     const blocked = kind === "review findings left" ? lastBlocked(ev) : null;
     const key = `stop:${kind}:${milestone}`;
-    const a = stopAction(kind, { reason: String(last.reason || ""), milestone, tries: count(key), reworks: count("reworks"), added: s.addedTokens, modelError: /did not answer/.test(String(last.reason || "")), signoffDue: h.signoffsDue().length > 0, notRun: !!blocked?.notRun }, l);
+    const a = stopAction(kind, { reason: String(last.reason || ""), milestone, tries: count(key), reworks: count("reworks"), added: s.addedTokens, modelError: /did not answer/.test(String(last.reason || "")), signoffDue: h.signoffsDue().length > 0, notRun: !!blocked?.notRun, split: kind === "plan health" && h.splitsOpen(milestone) > 0 }, l);
     count(key, 1);
     // The stop's notice says it needs the person; autopilot takes it, so it goes (it stays when autopilot hands over or gives up).
     if (a.act !== "give-up" && a.act !== "off" && a.act !== "done") h.clearNotice();
@@ -426,6 +430,7 @@ export function makeAutopilot(h: AutopilotHost) {
     if (a.act === "add-tokens") { s.addedTokens += a.tokens; save(); did(kind, `add ${a.tokens} tokens`); const no = await h.addTokens(ctx, a.tokens, "autopilot"); if (no) return end("gave-up", no); return; }
     if (a.act === "rework") return rework(ctx, a.milestone, kind);
     if (a.act === "signoff") return approveAndRun(ctx);
+    if (a.act === "approve-split") { did(kind, `approve the split of ${milestone} into stages (checked by code)`); const no = await h.approveSplit(ctx, milestone, "autopilot"); if (no) return end("gave-up", no); return; }
     if (a.point === "plan-health") {
       const sig = [...ev].reverse().find((e) => e.event === "plan-health" && e.milestone === milestone);
       const d = await ask("plan-health", { milestone, signals: sig?.signals || [], files: knownFiles() }, ctx, fallback("plan-health", { reworked: count("reworks") > 0 }));

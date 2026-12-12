@@ -1420,7 +1420,7 @@ function renderViewNow() {
     const stageNow = S.planning && S.planning.active ? S.planning.stage : '';
     const stageFile = stageNow === 'testcheck' ? (S.mode === 'change' ? 'reference-change.md' : 'reference.md') : ((S.stages || []).find((x) => x.id === stageNow) || {}).prompt;
     if (!cache.pfile) cache.pfile = stageFile || P.list[0].file;
-    const ROLE = { 'reference.md': 'reference', 'reference-change.md': 'reference', 'worker.md': 'worker', 'checker.md': 'checker', 'decider.md': 'decider' };
+    const ROLE = { 'reference.md': 'reference', 'reference-change.md': 'reference', 'worker.md': 'worker', 'checker.md': 'checker', 'decider.md': 'decider', 'split.md': 'planner' };
     const cur = P.list.find((x) => x.file === cache.pfile) || P.list[0]; const draft = cache['pdraft:' + cur.file] ?? cur.text; const changed = draft !== cur.text;
     v.innerHTML = `<p class="note" style="margin:0 0 8px">Everything the factory says to a model: instructions for your main session, and the tasks of the agents it starts. These are not pi skills. Nothing else is sent, apart from gate output and your chat messages.</p>
       <div style="display:grid;grid-template-columns:250px minmax(0,1fr);gap:12px;flex:1;min-height:0">
@@ -1436,7 +1436,10 @@ function renderViewNow() {
             ${cur.kind === 'agent' ? `<tr><td>Model</td><td><select id="pModel" style="font:inherit;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text);max-width:100%">
               <option value="">Same as the main session${P.main ? ` (${esc(P.main.split('/').pop())})` : ''}</option>
               ${(P.models || []).map((m) => `<option value="${esc(m)}" ${(P.agentModels || {})[ROLE[cur.file]] === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select>
-              <div class="note" style="margin:4px 0 0">For this project. A local model has to be loaded in its server when the agent starts; two large local models may not fit in memory together.</div></td></tr>` : ''}<tr><td>When</td><td>${esc(cur.when)}</td></tr><tr><td>Where it comes from</td><td>${esc(cur.origin)}</td></tr>
+              <div class="note" style="margin:4px 0 0">For this project. A local model has to be loaded in its server when the agent starts; two large local models may not fit in memory together.</div></td></tr>` : ''}${cur.file === 'worker.md' ? `<tr><td>Stronger model</td><td><select id="pModelUp" style="font:inherit;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text);max-width:100%">
+              <option value="">None: a stage that stays too big is tried again on the model above</option>
+              ${(P.models || []).map((m) => `<option value="${esc(m)}" ${(P.agentModels || {}).escalation === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select>
+              <div class="note" style="margin:4px 0 0">Used only for a stage of a split step whose worker was stopped again as too big: its next attempt runs on this model.</div></td></tr>` : ''}<tr><td>When</td><td>${esc(cur.when)}</td></tr><tr><td>Where it comes from</td><td>${esc(cur.origin)}</td></tr>
             <tr><td>File</td><td><code>${cur.source === 'project' ? 'factory/stages/' : 'pi-factory/stages/'}${esc(cur.file)}</code></td></tr></table>
           <div class="row" style="margin-bottom:6px"><div class="seg"><button id="pView" class="${cache.pmode === 'code' ? '' : 'on'}" title="Read it as formatted text">👁 View</button><button id="pCode" class="${cache.pmode === 'code' ? 'on' : ''}" title="Edit the text">&lt;/&gt; Edit</button></div>
             ${changed ? '<span class="pill amber">edited, not saved</span>' : ''}<span class="spacer"></span></div>
@@ -1450,6 +1453,7 @@ function renderViewNow() {
         </div></div>`;
     document.querySelectorAll('[data-pf]').forEach((el) => (el.onclick = () => { cache.pfile = el.dataset.pf; renderView(); }));
     if ($('pModel')) $('pModel').onchange = () => send({ type: 'agent-model', role: ROLE[cur.file], model: $('pModel').value });
+    if ($('pModelUp')) $('pModelUp').onchange = () => send({ type: 'agent-model', role: 'escalation', model: $('pModelUp').value });
     $('pView').onclick = () => { cache.pmode = 'view'; renderView(); }; $('pCode').onclick = () => { cache.pmode = 'code'; renderView(); if ($('pText')) $('pText').focus(); };
     if ($('pText')) $('pText').oninput = () => { cache['pdraft:' + cur.file] = $('pText').value; const ch = $('pText').value === cur.text; $('pSave').disabled = ch; $('pSaveAll').disabled = ch; };
     const save = (scope) => { send({ type: 'prompt-save', file: cur.file, text: draft, scope }); delete cache['pdraft:' + cur.file]; cache.pmode = 'view'; };
@@ -2332,9 +2336,13 @@ ${r.guard ? `<div>Stopped because</div><div style="color:var(--amber,#e0a030)">$
         <div class="row" style="margin:8px 0 0"><button class="primary" data-goto="approval">See what changed</button></div></div>`;
       return ''; })()}
     ${SO().filter((x) => x.when !== 'planning').map(signoffCard).join('')}
-    ${B.health && !S.running ? `<div class="bcard warn"><div class="row" style="margin:0 0 6px"><b style="font-size:14px">${esc(B.health.milestone)}: the plan may be wrong, not the work</b><span class="pill amber">${B.health.signals.length} signals</span></div>
+    ${B.health && !S.running ? `<div class="bcard warn"><div class="row" style="margin:0 0 6px"><b style="font-size:14px">${esc(B.health.milestone)}: ${(S.splits || []).length ? 'a step is too big for one worker session' : 'the plan may be wrong, not the work'}</b><span class="pill amber">${B.health.signals.length} signal${B.health.signals.length === 1 ? '' : 's'}</span></div>
       <table>${B.health.signals.map((x) => `<tr><td style="white-space:nowrap"><b>${esc(x.title)}</b></td><td>${esc(x.detail)}</td></tr>`).join('')}</table>
-      <div class="row" style="margin:8px 0 0"><button class="primary" id="bRework">Rework the plan</button><button id="bProceed" title="The main session takes over this milestone with the gate output. Use it when you think the plan is right.">Proceed anyway</button>
+      ${(S.splits || []).map((sp) => `<div id="split-${esc(sp.step)}" style="margin:10px 0 0"><b>Proposed: build step ${esc(sp.step)} in ${sp.stages.length} stages, one worker each, in this order</b>
+        <div class="note" style="margin:2px 0 4px">The harness checked the proposal: the stages write only the step's files and all of them, they run one after the other, and every check fails now and is a command a worker may run. The contract, the tests, the gate and plan.json stay as you approved them.</div>
+        <table><tr class="note"><td>stage</td><td>builds</td><td>files</td><td>done when this passes</td></tr>${sp.stages.map((x, i) => `<tr><td style="white-space:nowrap">${i + 1}. <b>${esc(x.id)}</b></td><td>${esc(x.goal)}</td><td>${x.files.map((f) => `<code>${esc(f)}</code>`).join(' ')}</td><td><code>${esc(x.check)}</code></td></tr>`).join('')}</table></div>`).join('')}
+      ${(B.health.splits || []).filter((x) => !x.ready).map((x) => `<p class="note" style="margin:8px 0 0"><span class="warn">No split of step ${esc(x.step)} passed the harness's checks.</span> The last proposal was refused: ${esc((x.faults || []).slice(0, 3).join('; '))}</p>`).join('')}
+      <div class="row" style="margin:8px 0 0">${(S.splits || []).length ? '<button class="primary" id="bSplitOk" title="The step is replaced by these stages. Nothing else in the plan changes.">Approve the split and build</button>' : ''}<button ${(S.splits || []).length ? '' : 'class="primary"'} id="bRework">Rework the plan</button><button id="bProceed" title="The main session takes over this milestone with the gate output. Use it when you think the plan is right.">Proceed anyway</button>
       <span class="note" style="margin:0">Rework reopens planning and gives pi this evidence. Delivered milestones and their commits are kept.</span></div></div>` : ''}
     ${B.escalate ? `<div class="bcard warn"><div class="row" style="margin:0 0 6px"><b style="font-size:14px">This is bigger than a light task</b><span class="pill amber">${B.escalate.reasons.length} reason${B.escalate.reasons.length > 1 ? 's' : ''}</span></div>
       <table>${B.escalate.reasons.map((x) => `<tr><td style="white-space:nowrap"><b>${esc(x.title)}</b></td><td>${esc(x.detail)}</td></tr>`).join('')}</table>
@@ -2382,6 +2390,7 @@ ${r.guard ? `<div>Stopped because</div><div style="color:var(--amber,#e0a030)">$
   on('#stRun', () => send({ type: 'run' }));
   on('#bRework', () => { send({ type: 'health-rework', milestone: B.health.milestone }); tab = 'chat'; render(); });
   on('#bProceed', () => send({ type: 'health-proceed', milestone: B.health.milestone }));
+  on('#bSplitOk', () => send({ type: 'approve-split', milestone: B.health.milestone }));
   on('#bEscFull', () => { send({ type: 'escalate-full' }); tab = 'chat'; render(); }); on('#bEscRetry', () => send({ type: 'run' }));
   wireSignoffs();
   on('#bWaive', () => send({ type: 'stage-waive', milestone: B.blocked.milestone, stage: B.blocked.stage }));

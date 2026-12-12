@@ -70,6 +70,7 @@ export type WindowHost = {
   lastEvent: (pred: (e: any) => boolean) => any;
   humanPlanChange: (what: string, change: (pj: any) => void, detail?: any, renew?: boolean) => string[];
   healthProceed: Fn;
+  approveSplit: Fn;
   hashFile: Fn;
   evidenceText: Fn;
   doApprove: Fn;
@@ -139,7 +140,7 @@ export async function handleWindowMessage(msg: any, ctx: any, h: WindowHost): Pr
       pushState({ prompts: promptsPayload(ctx) });
     }
     else if (msg.type === "agent-model") {
-      if (["reference", "worker", "checker", "reviewer", "decider"].includes(msg.role)) {
+      if (["reference", "worker", "checker", "reviewer", "decider", "planner", "escalation"].includes(msg.role)) {
         const st = settings(); st.models = { ...(st.models || {}) }; if (msg.model) st.models[msg.role] = String(msg.model); else delete st.models[msg.role];
         mkdirSync(abs("factory"), { recursive: true }); writeFileSync(abs(SETTINGS), JSON.stringify(st, null, 1) + "\n"); log("agent-model", { role: msg.role, model: msg.model || "(same as main session)" });
       }
@@ -240,6 +241,7 @@ export async function handleWindowMessage(msg: any, ctx: any, h: WindowHost): Pr
     else if (msg.type === "changes") pushState({ changes: { id: msg.id, text: await changesText(msg.id) } });
     else if (msg.type === "stage-waive") await acceptFindings(ctx, String(msg.milestone), String(msg.stage));
     else if (msg.type === "health-proceed") await healthProceed(ctx, String(msg.milestone));
+    else if (msg.type === "approve-split") { const no = await h.approveSplit(ctx, String(msg.milestone)); if (no) ctx.ui.notify(`factory: ${no}`, "warning"); }
     else if (msg.type === "health-rework") { if (!h.running) reworkPlan(ctx, msg.milestone); }
     else if (msg.type === "pipeline-set") {
       let fault = "";

@@ -93,6 +93,7 @@ test("what autopilot does after a stop, by kind", () => {
   assert.deepEqual(stopAction("token cap", x, L), { act: "add-tokens", tokens: 100_000 });
   assert.match((stopAction("token cap", { ...x, added: 300_000 }, L) as any).why, /300000 tokens were added already/);
   assert.deepEqual(stopAction("plan health", x, L), { act: "ask", point: "plan-health" });
+  assert.deepEqual(stopAction("plan health", { ...x, split: true, tries: 5 }, L), { act: "approve-split" }, "a split checked by code is approved by code (#199)");
   assert.equal(stopAction("plan health", { ...x, tries: 2 }, L).act, "rework");
   assert.deepEqual(stopAction("review findings left", x, L), { act: "ask", point: "findings" });
   assert.equal(stopAction("review findings left", { ...x, tries: 2 }, L).act, "give-up");

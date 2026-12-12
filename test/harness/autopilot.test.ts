@@ -326,3 +326,23 @@ test("a change on autopilot: Discovery, an interview that never asks, a question
   assert.equal((globalThis as any).__fakeWindow, undefined, "no window with PI_FACTORY_NO_WINDOW");
   delete process.env.PI_FACTORY_NO_WINDOW;
 });
+
+test("a step too big for one session: autopilot approves the split the harness checked, by code, and the stages are built (#199)", { timeout: 200_000 }, async () => {
+  const dir = makeProject(JSON.parse(readFileSync(join(makeProject(), "factory/plan.json"), "utf8")));
+  const pj = JSON.parse(readFileSync(join(dir, "factory/plan.json"), "utf8")); pj.milestones[0].steps = [{ id: "ab", goal: "write a.js and b.js", files: ["a.js", "b.js"] }]; writeFileSync(join(dir, "factory/plan.json"), JSON.stringify(pj, null, 2));
+  useFakeWorker([
+    { match: "^Step M1/ab:", text: "thinking", tokens: 50_000 },
+    { match: "too big for one worker session of this model", text: '```json\n{"stages": [{"id": "first", "goal": "write a.js", "files": ["a.js"], "check": "test -f a.js"}, {"id": "second", "goal": "write b.js", "files": ["b.js"], "check": "test -f b.js"}]}\n```' },
+    { match: "^Step M1/ab.first:", write: { "a.js": "A\n" }, text: "DONE" },
+    { match: "^Step M1/ab.second:", write: { "b.js": "B\n" }, text: "DONE" },
+    { match: DECIDE, text: "ACCEPT" },
+  ], dir);
+  const f = await loadHarness(); const c = f.ctx(dir, { hasUI: true });
+  await f.factory("autopilot on", c);
+  await drive(f, dir, []);
+  assert.deepEqual(ended(dir).map((e) => e.event), ["autopilot-done"], JSON.stringify([ended(dir), ap(dir)]));
+  assert.deepEqual(events(dir, "split-approved").map((e) => [e.milestone, e.by]), [["M1", "autopilot"]]);
+  assert.ok(ap(dir).some((e) => /approve the split of M1 into stages \(checked by code\)/.test(JSON.stringify(e))), JSON.stringify(ap(dir)));
+  assert.ok(!ap(dir).some((e) => e.point === "plan-health" && e.model), "no decision model was asked");
+  assert.ok(events(dir, "delivered").some((e) => e.milestone === "M1"));
+});

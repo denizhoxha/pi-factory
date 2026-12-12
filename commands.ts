@@ -20,5 +20,5 @@ export function fillCommand(run: string, args: string): string {
 /** Every /factory subcommand, as pi lists it and as an unknown subcommand is answered (#81). Kept in step with the reference page. */
 export const FACTORY_HELP = "factory new [--flow <id@version>] [--change | --product] [--autopilot] <idea> | autopilot [on|off] | light <idea> | triage <idea> | next [skip] | next accept [note] | testcheck [new|fast] | testcheck accept [note] | restart | " +
   "adapt <pack id> [--version <x.y.z>] <links…> | adapt answer <question> <answer> | adapt skip | adapt next | adapt approve | adapt status | adapt publish <git repository or folder> [--push] | validate | flow | " +
-  "flow sources | flow add <id> <git:repo#tag> | flow default <id@version>|none | approve | approve-approach <id> | signoff <id> approve|reject [note] | run | stop | " +
+  "flow sources | flow add <id> <git:repo#tag> | flow default <id@version>|none | approve | approve-approach <id> | approve-split [milestone] | signoff <id> approve|reject [note] | run | stop | " +
   "accept <milestone> <stage> | proceed [milestone] | rework [milestone] | limits [cap=<n>] [tokens=<n>] [minutes=<n>] [turns=<n>] | limits add <tokens> | reopen [stage] | status | ui | db [rebuild] | where <session id>";

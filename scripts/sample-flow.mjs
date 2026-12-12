@@ -358,6 +358,8 @@ if (want('calc')) {
 //   gate      M1 red after two rework rounds of its workers and two attempts of the main session (maxAttempts 2)
 //   review    M1's review still has a finding after its two fix cycles
 //   health    M1's workers report BLOCKED and DEVIATION and the gate does not move: the plan may be wrong
+//   split     M1 has one step for both files; its worker writes nothing in 41,000 tokens and is stopped as too big (#199):
+//             the planner's split into two stages passes the harness's checks and waits for approval
 //   budget    M1 used its token budget twice and is still red
 //   cap       M1 is delivered, and M2's worker takes the run over its token cap
 //   download  two refused starts: an address that answers 503, then a file whose hash is not the pinned one
@@ -454,6 +456,17 @@ if (want('stops')) {
     worker('M1/words', 'src/words.mjs', RED[0], 'BLOCKED: R1 says several spaces count once, but not whether a tab or a line break separates words. I cannot choose for you.'),
     worker('M1/lines', 'src/lines.mjs', LINES, 'DEVIATION: an empty text has 0 lines as R2 says, but "a\\n" counts 2 lines. R2 does not say what a line break at the end means.', { tokens: 1400 })],
     play: async ({ win, shot }) => { await win.msg({ type: 'run' }); await shot('health', M1_ROWS); } });
+  // A step too big for one session (#199): the worker probes and writes no file; code stops it, a planner session words a
+  // split, code checks it (the step's files, a chain, checks that fail now), and the run waits with the proposal.
+  const stageCheck = (file, fn, call, want) => `node -e "import('./${file}').then((m) => process.exit(m.${fn}(${call}) === ${want} ? 0 : 1))"`;
+  await stopRun('split', { plan: planOf({ budget: { minutes: 15, tokens: 120000, turns: 40, maxOverruns: 2 }, milestones: [{ id: 'M1', goal: 'Count words and lines', gate: 'node factory/acceptance/m1-count.test.mjs',
+      steps: [{ id: 'count', goal: 'Count the words and the lines of a text', files: ['src/words.mjs', 'src/lines.mjs'] }] }, planOf().milestones[1]] }),
+    rules: [{ match: '^Step M1/count:', write: { 'scratch/notes/M1-count.md': '- R1: several spaces count once, so split on /\\s+/ and drop empty parts.\n- R2: an empty text has 0 lines, not 1.\n- Not decided yet: whether a line break at the end starts a new line.\n' },
+        text: 'I compared four ways to split a text in scratch/ and have not chosen one yet.', tokens: 41000, sleepMs: 600 },
+      { match: 'too big for one worker session of this model', tokens: 900, sleepMs: 400, text: 'The step has two parts that do not depend on each other\'s code. Words first: it is the part the worker was stuck on.\n```json\n' + JSON.stringify({ stages: [
+        { id: 'words', goal: 'Count the words of a text: split on white space, several spaces count once, an empty text has none', files: ['src/words.mjs'], check: stageCheck('src/words.mjs', 'words', "'one  two'", 2) },
+        { id: 'lines', goal: 'Count the lines of a text: an empty text has 0 lines', files: ['src/lines.mjs'], check: stageCheck('src/lines.mjs', 'lines', "'a\\nb'", 2) }] }, null, 1) + '\n```' }],
+    play: async ({ win, shot }) => { await win.msg({ type: 'run' }); await shot('split', M1_ROWS); } });
   // A milestone over its budget: 3000 output tokens for all its sessions together, used up twice while the gate stays red.
   await stopRun('budget', { plan: planOf({ budget: { minutes: 15, tokens: 3000, turns: 40, maxOverruns: 2 } }),
     rules: [worker('M1/words', 'src/words.mjs', RED[0], 'DONE: wrote src/words.mjs', { times: 1, tokens: 1700 }), worker('M1/words', 'src/words.mjs', RED[1], 'DONE: the text is trimmed before it is split', { tokens: 1700 }), ...GOOD],
