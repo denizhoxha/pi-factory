@@ -6,6 +6,7 @@ import { delimiter, join } from "node:path";
 import {
   BASE, BUILTIN, INSTALLED, bundleDirs, bundleFaults, bundlePrompt, bundleView, catalog, catalogText, conflicts, detected, globToRegex, layerDir,
   installBundles, installedBundles, manifestFaults, missingTools, parseRef, selfTest, starterKeys, toolsCommand, withBundles, type Installed,
+  TOOLCHAINS, TOOLS_DIR, atLeast, goBinary, offlineOf, toolchainFaults,
 } from "../../../src/project/bundles.ts";
 import { REPO, project, write } from "../../helpers.ts";
 
@@ -20,6 +21,7 @@ function tsProject(files: Record<string, string> = {}) {
   symlinkSync(TOOLS, join(d, "node_modules"), "dir");
   assert.ok(existsSync(PY_TOOLS), "run `node scripts/bundle-tools.mjs` first: it installs the Python tools of py-service (needs python3 with venv)");
   symlinkSync(PY_TOOLS, join(d, ".venv"), "dir");
+  mkdirSync(join(d, TOOLS_DIR));   // where Go tools and fetched files would be (#134): linked into a bundle's self-test like .venv
   return d;
 }
 
@@ -274,4 +276,88 @@ test("#186: a new project gets a package.json of type module before bundle-tools
   assert.ok(!existsSync(join(none, "package.json")), "a bundle that needs no tools writes no package.json");
   const odd = project({}); installBundles(odd, { name: "!!!", bundles: ["ts-three-tier@1.0.0"] });
   assert.equal(JSON.parse(readFileSync(join(odd, "package.json"), "utf8")).name, "project");
+});
+
+// ---------- #134: other ecosystems, dependencies without the network, the end-to-end stage ----------
+const inst = (m: Record<string, unknown>): Installed => ({ id: String(m.id || "b"), version: "1.0.0", dir: "/x", m: good(m), source: "built-in", from: "" });
+
+test("#134 manifest faults: go tools, fetched files, toolchains, the product's packages, e2e, tests and offline are checked", () => {
+  const ok = good({ tested: { go: "1.24" }, tests: "Tests are go test packages.", e2e: { run: "go test {spec}", serve: true, specs: "factory/acceptance/e2e" },
+    offline: { fetch: "go mod download", env: { GOPROXY: "off", GOFLAGS: "-mod=mod" }, manifests: ["go.mod", "go.sum"] },
+    requires: { toolchain: { go: "1.24", java: "21" }, go: { "github.com/golangci/golangci-lint/v2/cmd/golangci-lint": "2.1.6" }, dependencies: { react: "19.1.0" },
+      files: { "checkstyle.jar": { url: "https://example.org/c.jar", sha256: "a".repeat(64) } } } });
+  assert.deepEqual(manifestFaults(ok, "/nowhere"), []);
+  assert.deepEqual(manifestFaults(good({ offline: {} }), "/nowhere"), [], "an offline block may be empty");
+  const bad = good({ tests: 3, e2e: { run: "go test ./..." }, offline: { fetch: 1 },
+    requires: { toolchain: { rust: "1.80", go: "new" }, go: { "golangci lint": "2.1.6", "a.b/c": "2" }, dependencies: { react: "^19" }, files: { "../x.jar": { url: "https://e.org/x", sha256: "a".repeat(64) }, "y.jar": { url: "http://e.org/y", sha256: "a".repeat(64) }, "z.jar": { url: "https://e.org/z", sha256: "abc" }, "w.jar": null } } });
+  assert.deepEqual(manifestFaults(bad, "/nowhere"), [
+    "b: requires: react must name an exact version (x.y.z), the one the product starts with",
+    "b: requires: go tool golangci lint must be a package path with an exact version (x.y.z)", "b: requires: go tool a.b/c must be a package path with an exact version (x.y.z)",
+    ...["../x.jar", "y.jar", "z.jar", "w.jar"].map((n) => `b: requires: file ${n} needs a plain file name, an https "url" and its "sha256" (64 hex digits)`),
+    ...["rust", "go"].map((n) => `b: requires: toolchain ${n} must be one of go, java, maven, python, node with the lowest version that works (such as 21 or 1.24)`),
+    'b: e2e needs "run", the command for one spec with {spec} in it (and may say "serve": true and "specs", a folder)',
+    "b: tests must be text: how a product of this kind writes its tests",
+    'b: offline may have "fetch" (a command), "env" (variables in capitals, with text values) and "manifests" (file names)',
+    "b: tested is missing: say which tool versions the bundle was tested with",
+  ]);
+  for (const off of [null, 3, { env: [] }, { env: null }, { env: { goproxy: "off" } }, { env: { GOPROXY: 1 } }, { manifests: "go.mod" }, { manifests: [1] }]) assert.equal(manifestFaults(good({ offline: off }), "/x").length, 1, JSON.stringify(off));
+  for (const e2e of [null, { run: 1 }, { run: "x {spec}", specs: 3 }]) assert.equal(manifestFaults(good({ e2e }), "/x").length, 1, JSON.stringify(e2e));
+});
+
+test("#134 A: a toolchain is checked, never installed: missing or too old is a fault that says where to get it", async () => {
+  assert.deepEqual([atLeast("1.24.7", "1.24"), atLeast("1.24", "1.24"), atLeast("1.23.9", "1.24"), atLeast("21.0.2", "21"), atLeast("17", "21"), atLeast("2", "1.24"), atLeast("1", "1.24")], [true, true, false, true, false, true, false]);
+  const answers: Record<string, { code: number; out: string }> = { "go version": { code: 0, out: "go version go1.24.7 linux/amd64" }, "java -version 2>&1": { code: 0, out: 'openjdk version "17.0.9" 2023-10-17' },
+    "python3 --version 2>&1": { code: 127, out: "not found" }, "node --version": { code: 0, out: "v22.3.0" }, "mvn -v 2>&1": { code: 0, out: "nonsense" } };
+  const ran: string[] = []; const fake = async (cmd: string) => { ran.push(cmd); return answers[cmd]; };
+  assert.deepEqual(Object.keys(TOOLCHAINS), ["go", "java", "maven", "python", "node"]);
+  assert.deepEqual(await toolchainFaults([inst({ id: "plain" })], fake, "/p"), []); assert.deepEqual(ran, []);
+  const faults = await toolchainFaults([inst({ id: "a", requires: { toolchain: { go: "1.21", java: "21", node: "22" } } }), inst({ id: "b", requires: { toolchain: { go: "1.24", java: "11", python: "3.11", maven: "3.9", rust: "1" } } })], fake, "/p");
+  assert.deepEqual(faults, [
+    "the bundle a needs java 21 or newer, and this machine has 17.0.9. The harness does not install it: get it from a JDK, for example from https://adoptium.net",
+    "the bundle b needs python 3.11 or newer, and this machine has none (`python3 --version` does not answer). The harness does not install it: get it from https://www.python.org/downloads",
+    "the bundle b needs maven 3.9 or newer, and this machine has none (`mvn -v` does not answer). The harness does not install it: get it from https://maven.apache.org/download.cgi",
+  ], "the highest version asked for decides; go 1.24.7 and node 22.3 are enough");
+});
+
+test("#134 A: bundle-tools installs go tools and fetched files next to npm and pip, and says what is missing", () => {
+  assert.equal(goBinary("github.com/golangci/golangci-lint/v2/cmd/golangci-lint"), "golangci-lint"); assert.equal(goBinary("honnef.co/go/tools/cmd/staticcheck"), "staticcheck");
+  const b = [inst({ requires: { devDependencies: { vite: "7.0.0" }, dependencies: { react: "19.1.0" }, pip: { ruff: "0.17.7" }, go: { "example.com/x/v2/cmd/tool": "2.1.6" }, files: { "c.jar": { url: "https://e.org/c.jar", sha256: "b".repeat(64) } } } })];
+  const cmd = toolsCommand(b).split(" && ");
+  assert.deepEqual(cmd.slice(0, 2), ["npm install --save-dev --save-exact --no-audit --no-fund vite@7.0.0", "npm install --save-exact --no-audit --no-fund react@19.1.0"]);
+  assert.match(cmd[2], /^python3 -m venv \.venv$/); assert.match(cmd[3], /pip install .* ruff==0\.17\.7$/);
+  assert.equal(cmd[4], 'GOBIN="$PWD/.tools/bin" GOFLAGS= GOPROXY="${PI_FACTORY_GOPROXY:-https://proxy.golang.org,direct}" go install example.com/x/v2/cmd/tool@v2.1.6');
+  assert.deepEqual(cmd.slice(5, 7), ["mkdir -p .tools/lib", "curl -fsSL --retry 3 -o .tools/lib/c.jar 'https://e.org/c.jar'"]); assert.match(cmd[7], /^node -e .* \.tools\/lib\/c\.jar b{64}$/);
+  assert.equal(toolsCommand([inst({})]), "");
+  const root = project();
+  assert.deepEqual(missingTools(root, b), ["vite", "react", "ruff==0.17.7 (pip)", "tool (go)", "c.jar (file)"]);
+  write(root, { "node_modules/vite/package.json": "{}", "node_modules/react/package.json": "{}", [`${TOOLS_DIR}/bin/tool`]: "", [`${TOOLS_DIR}/lib/c.jar`]: "" });
+  assert.deepEqual(missingTools(root, b), ["ruff==0.17.7 (pip)"]);
+  // the sha256 check of a fetched file is real: the right hash passes, another one fails
+  const f = project({ "x.bin": "abc" }); const check = (sha: string) => spawnSync("bash", ["-c", cmd[7].replace(".tools/lib/c.jar", "x.bin").replace("b".repeat(64), sha)], { cwd: f }).status;
+  assert.deepEqual([check("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"), check("b".repeat(64))], [0, 1]);
+});
+
+test("#134 B: what the bundles say about dependencies without the network is joined", () => {
+  assert.deepEqual(offlineOf([inst({})]), { fetch: [], env: {}, manifests: [] });
+  assert.deepEqual(offlineOf([inst({ offline: { fetch: "go mod download", env: { GOPROXY: "off" }, manifests: ["go.mod", "go.sum"] } }), inst({ offline: { env: { MAVEN_ARGS: "-o" }, manifests: ["pom.xml", "go.mod"] } }), inst({ offline: {} })]),
+    { fetch: ["go mod download"], env: { GOPROXY: "off", MAVEN_ARGS: "-o" }, manifests: ["go.mod", "go.sum", "pom.xml"] });
+});
+
+test("#134 E: a bundle's e2e goes into the plan a run uses, unless the plan has its own; the runner is copied with the bundle; two bundles may not both bring one", () => {
+  const ext = project({ "svc/bundle.json": JSON.stringify(good({ id: "svc", e2e: { run: "node {spec}", serve: true }, tests: "Specs are node scripts.", requires: { toolchain: { node: "22" }, go: { "a.b/cmd/lint": "1.0.0" }, files: { "x.jar": { url: "https://e.org/x", sha256: "c".repeat(64) } } }, tested: {} })),
+    "other/bundle.json": JSON.stringify(good({ id: "other", e2e: { run: "sh {spec}" } })) });
+  const cat = catalog(bundleDirs({ PI_FACTORY_BUNDLES: ext }));
+  assert.deepEqual(cat.find((b) => b.id === "svc")!.tools, ["node 22 or newer (not installed by the harness)", "lint 1.0.0", "x.jar"]);
+  assert.match(catalogText(project(), cat), /`svc@1\.0\.0` \(external\): B\. {2}Tools it installs: node 22 or newer \(not installed by the harness\), lint 1\.0\.0, x\.jar\. How its tests are written: Specs are node scripts\./);
+  const root = project(); const plan: Record<string, any> = { bundles: ["svc@1.0.0"] };
+  assert.deepEqual(installBundles(root, plan, cat), []);
+  assert.equal(readFileSync(join(root, "tools/e2e.mjs"), "utf8"), readFileSync(join(BUILTIN, BASE, "e2e.mjs"), "utf8"));
+  writeFileSync(join(root, "tools/e2e.mjs"), "// mine"); installBundles(root, plan, cat);
+  assert.equal(readFileSync(join(root, "tools/e2e.mjs"), "utf8"), "// mine", "a runner that is there is the project's");
+  const plain = project(); installBundles(plain, { bundles: ["ts-three-tier@1.0.0"] }); assert.equal(existsSync(join(plain, "tools/e2e.mjs")), false, "no e2e stage, no runner");
+  assert.deepEqual(withBundles(plan, root).e2e, { run: "node {spec}", serve: true });
+  assert.deepEqual(withBundles({ ...plan, e2e: { run: "mine {spec}" } }, root).e2e, { run: "mine {spec}" });
+  assert.deepEqual(bundleView(root, plan)[0].requires, { lint: "1.0.0", node: "22 or newer" });
+  installBundles(root, { bundles: ["svc@1.0.0", "other@1.0.0"] }, cat);
+  assert.ok(conflicts(installedBundles(root, { bundles: ["svc@1.0.0", "other@1.0.0"] })).includes("bundles svc and other both set e2e"));
 });

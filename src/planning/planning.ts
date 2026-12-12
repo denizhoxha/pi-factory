@@ -12,7 +12,7 @@ import { downloadFaults, draftFaults } from "../plan/downloads.ts";
 import { pipelineOf } from "../view/build.ts";
 import { milestoneGraph, stageGraph } from "../plan/graph.ts";
 import { type Flow, INSTALLED_FLOWS, RESOLVED, cmd, flowFor, flowPipeline, projectFlow } from "../flow/flow.ts";
-import { bundleFaults, bundlePrompt, catalog, installBundles, installedBundles, selfTest } from "../project/bundles.ts";
+import { TOOLS_DIR, VENV, bundleFaults, bundlePrompt, catalog, installBundles, installedBundles, offlineOf, selfTest, toolchainFaults } from "../project/bundles.ts";
 import { type Mode, baselineFaults, changeContractFaults, changePlanFaults, changeTestFiles, checkChangeTests, checkDiscovery, projectMode, readTests, runTest } from "../project/brownfield.ts";
 
 const TESTS_FILE = "factory/tests.json";
@@ -347,7 +347,11 @@ export const CHECKS: Record<string, Check> = {
     return p;
   } },
   // The plan's bundles are copied into tools/bundle/ now, so what the human approves is what the run will use.
-  "plan-bundles": { about: "The plan's bundles exist and are copied into tools/bundle/", run: ({ root }) => installBundles(root, planJson(root), catalog()) },
+  // A toolchain a bundle asks for (Go, a JDK) is checked here, never installed (#134 A): the fault says where to get it.
+  "plan-bundles": { about: "The plan's bundles exist and are copied into tools/bundle/, and the toolchains they need are installed", run: async ({ root, exec }) => {
+    const p = installBundles(root, planJson(root), catalog());
+    return p.length ? p : toolchainFaults(installedBundles(root, planJson(root)), exec, root);
+  } },
   "plan-valid": { about: "plan.json is valid: milestones, gates, steps, files, pipeline, capabilities, downloads", run: ({ root }) => validatePlan(root) },
   // A built-in bundle is tested in pi-factory's CI; a bundle from elsewhere proves its examples here, before approval.
   "bundle-self-test": { about: "Every bundle from outside pi-factory passes its own examples", ifClean: true, run: async ({ root, exec }) => {
@@ -408,9 +412,9 @@ export async function checkLight(root: string, exec: Exec): Promise<string[]> {
 }
 /** A path that may be linked into a worktree: relative, inside the project, and not the factory's own folders. */
 const linkable = (l: unknown): l is string => typeof l === "string" && !!l.trim() && !isAbsolute(l) && !l.split(/[\\/]/).includes("..") && !/^(factory|\.git|\.worktrees)(\/|$)/.test(l.replace(/^\.\//, ""));
-/** What is linked from the project folder into every worktree (#40): node_modules always, and what plan.worktreeLinks adds. */
+/** What is linked from the project folder into every worktree (#40): node_modules and the folders the bundles' tools are installed in (.venv, .tools; #220) always, and what plan.worktreeLinks adds. */
 export const worktreeLinks = (plan: any): string[] =>
-  [...new Set(["node_modules", ...(Array.isArray(plan?.worktreeLinks) ? plan.worktreeLinks.filter(linkable).map((l: string) => l.replace(/^\.\//, "").replace(/\/+$/, "")) : [])])];
+  [...new Set(["node_modules", VENV, TOOLS_DIR, ...(Array.isArray(plan?.worktreeLinks) ? plan.worktreeLinks.filter(linkable).map((l: string) => l.replace(/^\.\//, "").replace(/\/+$/, "")) : [])])];
 export function worktreeLinkFaults(plan: any): string[] {
   if (plan?.worktreeLinks === undefined) return [];
   if (!Array.isArray(plan.worktreeLinks)) return ['"worktreeLinks" must be a list of folders to link into each worktree, e.g. [".cache", ".venv"]'];
@@ -428,6 +432,8 @@ export function validatePlan(root: string): string[] {
   if (!Array.isArray(plan.milestones) || !plan.milestones.length) return [...p, "plan.json has no milestones"];
   for (const a of ["factory/CONTRACT.md", "factory/plan.json", "factory/acceptance/**"]) if (!(plan.approved || []).includes(a)) p.push(`"approved" must include ${a}`);
   if (!(plan.locked || []).includes("factory/**")) p.push('"locked" must include factory/**');
+  // The files that name the product's dependencies (go.mod, pom.xml), where a bundle fetches them (#134 B): approved and locked, so what the harness downloads is what a person approved.
+  for (const f of offlineOf(installedBundles(root, plan)).manifests.filter((x) => existsSync(join(root, x)))) for (const k of ["approved", "locked"]) if (!(plan[k] || []).includes(f)) p.push(`"${k}" must include ${f}: it names the product's dependencies, which the harness fetches when the run starts. A new dependency is a change to the plan`);
   // A test that factory/tests.json lists outside factory/ (#134) is approved and locked by name, like the tests in factory/acceptance/. A change has its own rule for this (changePlanFaults).
   if (plan.mode !== "change") for (const f of changeTestFiles(root).filter((x) => !x.startsWith("factory/"))) for (const k of ["approved", "locked"]) if (!(plan[k] || []).includes(f)) p.push(`"${k}" must include ${f}: ${TESTS_FILE} lists it as a test, and a test is not the worker's to change`);
   // Deterministic checks must be in place before the build starts.

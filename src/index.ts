@@ -31,7 +31,7 @@ import { FACTORY_HELP, fillCommand } from "./plan/commands.ts";
 import { DISK_SCAN, bareWait, judged, notAllowed, outsideDelete, redirectTargets, segments } from "./core/regulator.ts";
 import { agentBrief, tryExample, tryOrigin, tryStart, tryState, tryStop, tryoutOf } from "./plan/tryout.ts";
 import { CHANGE, DISCOVERY, SELF_REFUSAL, holdsSelf, type Mode, type Repo, TESTS, changeStarter, changeSummary, changeTestFiles, testsCommands, discoveryBlock, inspectRepo, readTests, repoSummary, strangers } from "./project/brownfield.ts";
-import { BASE, BUILTIN, bundleView, catalogText, parseRef, starterKeys, withBundles } from "./project/bundles.ts";
+import { BASE, BUILTIN, bundleView, catalogText, installedBundles, offlineOf, parseRef, starterKeys, withBundles } from "./project/bundles.ts";
 import { NO_FINDINGS, type Rec, type StageDef, STAGE_TEMPLATES, buildResult, buildView, checkerVerdict, gatePassCount, healthSignals, pipelineOf, readRecs, reviewVerdict, saveRec } from "./view/build.ts";
 import { flowView, layersFor, refusalView } from "./view/flowview.ts";
 import { mayWrite, restoreOutside, snapshot as guardTree } from "./core/treeguard.ts";
@@ -165,6 +165,8 @@ const REPORT_MAX = 4000;
 const BLAME_MAX = 2000;
 const STALL_MS = Number(process.env.PI_FACTORY_STALL_MS) || 240_000;        // silence from a worker before it counts as hung
 
+/** How long the harness may take to fetch a project's dependencies at the start of a run (#134 B). */
+const DEPS_MS = Number(process.env.PI_FACTORY_DEPS_MS) || 10 * 60_000;
 const GATE_MS = Number(process.env.PI_FACTORY_GATE_MS) || 600_000;          // longest a milestone's gate may run
 const BASELINE_MS = Number(process.env.PI_FACTORY_BASELINE_MS) || 1_800_000; // longest the existing suite of a change may run
 const CMD_LIMIT_S = Number(process.env.PI_FACTORY_CMD_LIMIT) || 120;        // longest a spawned agent's shell command may run
@@ -768,6 +770,9 @@ export default async function (rawPi: any) {
     // What the plan declares under `downloads` is fetched by the harness now: before the first commit of the run, so every worktree has it, and before any worker.
     const noFile = await placeDownloads(root);
     if (noFile) { scanning = false; pushState(); return ctx.ui.notify(`factory: cannot run. ${noFile}`, "error"); }
+    // Dependencies without the network (#134 B): the harness fetches what the approved manifests name, then every later command of the run is offline.
+    const noDeps = await fetchDependencies();
+    if (noDeps) { scanning = false; pushState(); return ctx.ui.notify(`factory: cannot run. ${noDeps}`, "error"); }
     // Code search is a help, never a condition: whatever fails, the run goes on without it, and the log says why.
     let projectServers: Record<string, any> | null = null; try { projectServers = mcpServers(root); } catch { /* the plan check says it */ }
     const cs = await prepareSearch(root, runProgram, { plan, projectServers, env: process.env });
@@ -1931,6 +1936,29 @@ export default async function (rawPi: any) {
       recordEffects(root, recs, events);
       for (const r of retire(root, userHome(), recs, events, { plan, root, now })) log("lesson-retired", { id: r.id, why: r.why, version: lessonsVersion(readLessons(root).lessons) });
     } catch (e: any) { log("lesson-failed", { why: String(e?.message || e).slice(0, 300) }); }
+  }
+  /** The variables the last run set to keep its commands off the network, so that the next run starts from the person's own environment. */
+  let offlineSet: Record<string, string | undefined> = {};
+  /**
+   * What a bundle says under `offline` (#134 B). The fetch commands run once, here, by the harness, with the person's own
+   * environment and a time limit, and only when every manifest that exists (go.mod, pom.xml) is in the plan's approved
+   * files: then what is downloaded is what a person approved. After that the bundle's variables are set for the whole run,
+   * so a worker's build, a gate and the test check cannot download anything. Returns why the run cannot start, or "".
+   */
+  async function fetchDependencies(): Promise<string> {
+    for (const [k, v] of Object.entries(offlineSet)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    offlineSet = {};
+    const off = offlineOf(installedBundles(root, plan)); const here = off.manifests.filter((f) => existsSync(abs(f)));
+    const approved = new Set(Object.keys(readApprovals().files || {}));
+    if (off.fetch.length && here.length && here.every((f) => approved.has(f))) {
+      for (const cmd of off.fetch) {
+        const t0 = Date.now(); const r = await shell(cmd, root, DEPS_MS);
+        log("deps-fetched", { command: cmd, ok: r.code === 0, ms: Date.now() - t0, manifests: here, ...(r.code === 0 ? {} : { out: tail(r.out, 12) }) });
+        if (r.code !== 0) return `The dependencies the approved ${here.join(", ")} name${here.length === 1 ? "s" : ""} could not be fetched (\`${cmd}\`, ${Date.now() - t0 >= DEPS_MS ? `stopped after ${Math.round(DEPS_MS / 60000)} min` : `exit ${r.code}`}):\n${tail(r.out, 12).trim()}`;
+      }
+    } else if (off.fetch.length) log("deps-fetched", { skipped: here.length ? `not approved: ${here.filter((f) => !approved.has(f)).join(", ")}` : `no ${off.manifests.join(" or ") || "manifest"} yet` });
+    for (const [k, v] of Object.entries(off.env)) { offlineSet[k] = process.env[k]; process.env[k] = v; }
+    return "";
   }
   /** The models this project's sessions run on: the one pi was started with, and the ones the settings give a role. */
   const modelsInUse = (): string[] => [...new Set([modelArg, seenModel, ...Object.values((settings().models || {}) as Record<string, string>)].filter((m) => typeof m === "string" && m))];

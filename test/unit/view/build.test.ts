@@ -15,6 +15,11 @@ const plan = (over: any = {}) => ({ name: "p", budget: { tokens: 500 }, cap: { r
 test("pipelineOf: the plan's pipeline, or the default review", () => {
   assert.deepEqual(pipelineOf({ pipeline: [STAGE_TEMPLATES.e2e] }), [STAGE_TEMPLATES.e2e]);
   assert.equal(pipelineOf({}), DEFAULT_PIPELINE); assert.equal(pipelineOf(null), DEFAULT_PIPELINE);
+  // #134 E: a plan with an end-to-end stage from a bundle gets it last, unless its own pipeline has a stage with that id.
+  assert.deepEqual(pipelineOf({ e2e: { run: "node {spec}" } }), [STAGE_TEMPLATES.review, STAGE_TEMPLATES.e2e]);
+  assert.deepEqual(pipelineOf({ e2e: { run: "node {spec}" }, pipeline: [STAGE_TEMPLATES.security] }), [STAGE_TEMPLATES.security, STAGE_TEMPLATES.e2e]);
+  const own = { id: "e2e", title: "Mine", kind: "command" as const, run: "true" };
+  assert.deepEqual(pipelineOf({ e2e: { run: "node {spec}" }, pipeline: [own, null] }), [own, null]);
   assert.deepEqual(DEFAULT_PIPELINE.map((s) => s.id), ["review"]);
 });
 

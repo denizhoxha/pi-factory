@@ -56,3 +56,40 @@ test("a new TypeScript product: the listed test runs with node's type stripping,
   assert.deepEqual([r.reach, r.mutants, r.killed], ["all", 2, 2], JSON.stringify(r).slice(0, 900));
   assert.equal(events(dir, "testcheck").at(-1).ok, true);
 });
+
+// #134 B: dependencies without the network. A bundle says how they are fetched and which variables keep later commands
+// offline; the harness fetches once at the start of a run, only from an approved manifest, and then sets the variables.
+test("#134 B: the harness fetches dependencies once from the approved manifest, then the run's commands are offline; a failed fetch stops the run", { timeout: 120_000 }, async () => {
+  const { approveAndRun, makeProject, plan } = await import("./setup.ts");
+  const bundle = (fetch: string) => JSON.stringify({ id: "gosvc", version: "1.0.0", title: "Go service", offline: { fetch, env: { PF_TEST_PROXY: "off" }, manifests: ["go.mod", "go.sum"] } });
+  // The gate passes only when the offline variable reached it; the fetch passes only when it did not.
+  const p = (over: Record<string, unknown> = {}) => plan({ bundles: ["gosvc@1.0.0"], milestones: [{ id: "M1", goal: "write a and b", gate: 'test "$PF_TEST_PROXY" = off && node factory/acceptance/m1.test.mjs', steps: [{ id: "a", goal: "write a.js", files: ["a.js"] }, { id: "b", goal: "write b.js", files: ["b.js"] }] }], ...over });
+  const DONE = [{ match: "^Step M1/a:", write: { "a.js": "A\n" }, text: "DONE" }, { match: "^Step M1/b:", write: { "b.js": "B\n" }, text: "DONE" }];
+  const named = { approved: [...plan().approved, "go.mod"], locked: [...plan().locked, "go.mod"] };
+  delete process.env.PF_TEST_PROXY;
+  try {
+    // An approved manifest: fetched by the harness, without the offline variable, then the gate sees it.
+    const dir = makeProject(p(named), { "tools/bundle/gosvc/bundle.json": bundle('test -z "$PF_TEST_PROXY" && echo fetched'), "go.mod": "module x\n" });
+    useFakeWorker(DONE, dir); const f = await loadHarness();
+    await approveAndRun(f, dir);
+    assert.deepEqual(events(dir, "deps-fetched").map((e) => [e.command, e.ok, e.manifests]), [['test -z "$PF_TEST_PROXY" && echo fetched', true, ["go.mod"]]], f.notes.at(-1)?.text);
+    assert.equal(events(dir, "gate").at(-1).pass, true, "the gate ran with the offline variable set");
+    assert.equal(process.env.PF_TEST_PROXY, "off");
+
+    // No manifest yet (a worker writes go.mod later): nothing is fetched, and the run is offline all the same.
+    const bare = makeProject(p(), { "tools/bundle/gosvc/bundle.json": bundle("exit 9") });
+    useFakeWorker(DONE, bare); const g = await loadHarness();
+    await approveAndRun(g, bare);
+    assert.deepEqual(events(bare, "deps-fetched").map((e) => e.skipped), ["no go.mod or go.sum yet"]);
+    assert.equal(events(bare, "gate").at(-1).pass, true);
+
+    // The fetch fails: the run does not start, and the person is told with the command's own words.
+    delete process.env.PF_TEST_PROXY;   // a new pi process
+    const red = makeProject(p(named), { "tools/bundle/gosvc/bundle.json": bundle("echo no route to proxy.golang.org; exit 1"), "go.mod": "module x\n" });
+    useFakeWorker(DONE, red); const h = await loadHarness();
+    await approveAndRun(h, red);
+    assert.equal(h.notes.at(-1)!.text, "factory: cannot run. The dependencies the approved go.mod names could not be fetched (`echo no route to proxy.golang.org; exit 1`, exit 1):\nno route to proxy.golang.org");
+    assert.equal(events(red, "run").length, 0);
+    assert.equal(process.env.PF_TEST_PROXY, undefined, "a run that did not start leaves the person's environment as it was");
+  } finally { delete process.env.PF_TEST_PROXY; }
+});
