@@ -43,6 +43,7 @@ import { SIGNOFFS, type Shown, type SignoffRecord, answerFaults, answerLine, cle
 import { addLesson, knowledgeItems, knowledgeVersion, knowledgeView } from "./knowledge.ts";
 import { type Context, type RunRecord, type Where, contextFor, policyChanges, policyFaults, policyOf, renderContext, reviewerPast } from "./context.ts";
 import { runGit } from "./git.ts";
+import { makeStages } from "./stages.ts";
 import { type WindowHost, handleWindowMessage } from "./window.ts";
 import { BASH_WRITES, type Session, WRITE_TOOLS, toolCallVerdict, tryCurlFor, within } from "./guard.ts";
 import { type StageState, blockedBy, limiter, milestoneGraph, nextInLine, readyToStart, stageGraph, stagesReady } from "./graph.ts";
@@ -50,7 +51,7 @@ import { type StageState, blockedBy, limiter, milestoneGraph, nextInLine, readyT
 /** `needs`: steps of the same milestone that must finish first. `check`: a command that tells whether this step alone is done. */
 type Step = { id: string; goal: string; files: string[]; needs?: string[]; check?: string };
 /** Where a milestone is built: the project folder on the integration branch, or its own worktree (graph runs, issue #2). `base`: the commit it started from. */
-type Place = { dir: string; branch: string; base: string };
+export type Place = { dir: string; branch: string; base: string };
 /** A milestone waits for the human: why, and the kind of stop that is (#127). Without a kind it is "other". */
 type Pause = (why: string, kind?: StopKind) => void;
 /** A milestone with `steps` is a parallel group: one fresh worker process per step, then the gate. Steps must not share files. */
@@ -102,6 +103,9 @@ export type ModelError = { text: string; model: string; who: string; note: strin
 export type Pending = { id: string; question: string; options: { label: string; description?: string }[]; recommended?: string; resolve: (a: string) => void };
 /** A warning or an error the harness said, shown in the window until it is closed. */
 export type Notice = { text: string; level: string; at: string; n: number };
+/** How a session ended. Only "self" is an answer: the model ended its work by itself and pi exited with code 0. */
+export type End = "self" | "stopped" | "timeout" | "guard" | "budget" | "exit" | "model-error";
+export type Meta = { role: string; milestone?: string; stage?: string; step?: string; rework?: number; files?: string[]; worktree?: string; branch?: string; tokenCap?: number; skills?: string[]; /** What the context layer had for this session (#141). */ context?: Context };
 
 const PLAN = "factory/plan.json";
 const APPROVALS = "factory/approvals.json";
@@ -1505,8 +1509,6 @@ export default async function (rawPi: any) {
   // code 0 when it is terminated, so the kill is remembered here.
   const killed = new WeakSet<any>();
   const kill = (p: any) => { killed.add(p); try { p.kill("SIGTERM"); } catch { /* gone */ } };
-  /** How a session ended. Only "self" is an answer: the model ended its work by itself and pi exited with code 0. */
-  type End = "self" | "stopped" | "timeout" | "guard" | "budget" | "exit" | "model-error";
   /**
    * A model call failed (#119): the provider answered with an error, so nothing was answered and nothing can be judged.
    * It is said where the answer would be (the window's Chat, the terminal), and a run stops at once: no attempt, rework
@@ -1540,7 +1542,6 @@ export default async function (rawPi: any) {
   const settings = (): { models?: Record<string, string>; flow?: string; testcheck?: unknown } => { try { return JSON.parse(readFileSync(abs(SETTINGS), "utf8")); } catch { return {}; } };
   const roleOf = (label: string) => (label === "reference" || label === "checker" ? label : "worker");
   const modelRole = (role: string) => (role === "fixer" ? "worker" : role);
-  type Meta = { role: string; milestone?: string; stage?: string; step?: string; rework?: number; files?: string[]; worktree?: string; branch?: string; tokenCap?: number; skills?: string[]; /** What the context layer had for this session (#141). */ context?: Context };
   /**
    * Run one fresh `pi -p` process. Deterministic orchestration: code decides who runs, when, and with which files.
    * Each one is a saved pi session with its own id, recorded with its task, tokens and cost in factory/agents.jsonl.
@@ -1666,114 +1667,14 @@ export default async function (rawPi: any) {
     const have = new Set(snapshotNames(root)); const snap = ["base", ...ids.slice(0, ids.indexOf(m.id))].reverse().find((n) => have.has(n));
     return snap ? `diff -ruN -x factory -x node_modules -x scratch -x '.*' ${join(SNAPSHOTS, snap)} .` : "(no earlier state was recorded: read the files the plan lists for this milestone)";
   }
-  /** One read-only look by the stage's agent. `extra` tells it what kind of look this is. */
-  /**
-   * A look counts only when the reviewer ended by itself with a verdict the harness can read (#122): its findings, or the
-   * line that says there are none. `why` says why it does not count (a stop, a kill, a time limit, no verdict); "" when it does.
-   */
-  async function look(m: Milestone, st: StageDef, label: string, pl: Place, past?: { title: string; source: string; text: string; ask: string }): Promise<{ why: string; text: string; must: string[]; notes: string[] }> {
-    // Knowledge, and what this stage found before (past): a reviewer gets no history of how the code was built (#141, #152).
-    const fresh = told("reviewer", { milestone: m.id, stage: st.id }), context = past ? reviewerPast(fresh, past.title, past.source, past.text) : fresh; const decided = renderContext(context);
-    const prompt = stagePrompt(st.prompt || "review.md", { id: m.id, goal: m.goal, contract: plan!.contract, gate: m.gate, range: changeRange(m, pl) }, root) + (decided ? `\n\n${decided}` : "") + (past ? `\n\n${past.ask}` : "")
-      // One rule, said once both ways: a model that had a NOTE wondered whether it still owed the verdict line (#165).
-      + `\n\nIf your answer has a MUST-FIX or NOTE line, those lines are your verdict: write no VERDICT line. Only when it has neither, end with the line \`${NO_FINDINGS}\`. An answer with neither and without that line counts as no review.`;
-    const r = await slots.run(() => runPi(prompt, { PI_FACTORY_READONLY: "1" }, `${m.id}/${st.id}`, 15, pl.dir, { role: "reviewer", milestone: m.id, stage: st.id, step: label, skills: st.skills, context }));
-    tokensOut += r.tokensOut; sessionBudget(m.id);
-    const v = reviewVerdict(r.text); const must = v.must.length, notes = v.notes.length;
-    const why = r.why || (v.verdict ? "" : "the reviewer ended without a verdict: no findings, and no line that says there are none");
-    r.rec.verdict = why ? (r.end === "stopped" ? "interrupted" : r.end === "self" ? "no verdict" : r.rec.verdict || "failed") : must ? `${must} must-fix` : notes ? `${notes} note${notes > 1 ? "s" : ""}` : "ok"; saveRec(root, r.rec);
-    return { why, text: r.text, must: v.must, notes: v.notes };
-  }
-  /**
-   * A fix is build work, not the human's: a fixer changes the code in its own worktree, the harness runs the gate there,
-   * and only a green result is merged. A red one is thrown away and reported to the next attempt.
-   */
-  async function runFix(m: Milestone, st: StageDef, findings: string, cycle: number, rejected: string, pl: Place = home()): Promise<{ merged: boolean; text: string; why: string }> {
-    const files = [...new Set((m.steps || []).flatMap((x) => x.files))];
-    const context = told("fixer", { milestone: m.id, stage: st.id }); const earlier = renderContext(context);   // the fixes thrown away before (#141)
-    const prompt = stagePrompt("fix.md", { id: m.id, goal: m.goal, contract: plan!.contract, gate: m.gate, stage: st.title, findings,
-      files: (files.length ? `You may write only: ${files.join(", ")} (scratch files go in scratch/).` : "") + commandsLine() }, root)
-      + (earlier ? `\n\n${earlier}` : "") + (!hasPast(context) && rejected ? `\n\nAn earlier fix attempt was thrown away because it turned the gate red:\n\`\`\`\n${rejected}\n\`\`\`\nDo not repeat that.` : "");
-    const wt = await makeWorktree(`${m.id}-fix-${st.id}-${cycle}`.toLowerCase().replace(/[^a-z0-9-]/g, "-"), pl.dir);
-    const r = await slots.run(() => runPi(prompt, files.length ? { PI_FACTORY_WORKER_FILES: JSON.stringify(files) } : {}, `${m.id}/fix-${st.id}`, plan!.budget?.minutes ?? 20, wt?.dir || pl.dir,
-      { role: "fixer", milestone: m.id, stage: st.id, step: `fix ${cycle}`, context, files, worktree: wt?.dir, branch: wt?.branch }));
-    tokensOut += r.tokensOut; sessionBudget(m.id);
-    // A fixer the run's stop ended is treated as a stopped worker (#127): its half-made fix is dropped, not gated and merged.
-    if (wt && r.end === "stopped" && !running) { await dropWorktree(wt); r.rec.verdict = "interrupted"; saveRec(root, r.rec); log("fix", { milestone: m.id, stage: st.id, cycle, merged: false, session: r.rec.id, why: "the run was stopped" }); return { merged: false, text: r.text, why: "the run was stopped" }; }
-    if (wt) await dropOffList(wt, files);   // the gate judges only what can be merged
-    const g = await pi.exec("bash", ["-c", m.gate], { cwd: wt?.dir || pl.dir, timeout: 600_000 });
-    const gateOut = tail(`${g.stdout || ""}${g.stderr || ""}`.trim(), 20);
-    let merged = g.code === 0, why = "";
-    if (wt) {
-      if (merged) { const mr = await mergeWorktree(wt, `${rv()}${m.id}: fix ${st.title} findings (${cycle})`, files.length ? files : [], pl.dir); merged = mr.ok; r.rec.commit = mr.commit; r.rec.changed = mr.ok ? mr.changed : []; r.rec.offPlan = files.length ? mr.offPlan : []; if (!mr.ok) why = "the fix could not be merged"; }
-      else { why = gateOut; await dropWorktree(wt); }
-    } else if (!merged) why = gateOut;
-    r.rec.verdict = r.end === "model-error" ? "model error" : !merged ? "rejected: gate red" : /BLOCKED:/.test(r.text) ? "blocked" : /DEVIATION:/.test(r.text) ? "deviation" : "done"; saveRec(root, r.rec);
-    log("fix", { milestone: m.id, stage: st.id, cycle, merged, session: r.rec.id, ...(merged ? {} : { why: why.slice(0, 3000) }) });
-    return { merged, text: r.text, why };
-  }
-  /**
-   * Run one pipeline stage to the end. For an agent stage: look until a round finds nothing new (so every finding is on the table
-   * before anything is fixed), fix them all, then check the fix; repeat while something is open. Returns what is still open.
-   */
-  async function runStage(m: Milestone, st: StageDef, pl: Place = home()): Promise<{ pass: boolean; text: string; notRun?: string }> {
-    const cycles = st.fixCycles ?? 3; let report = "", open: string[] = [], notes: string[] = [], found = 0;
-    // An agent stage that was cut off, or whose agent gave no verdict, did not run (#122): it is logged as that, never as
-    // passed, its evidence says so, and the next Run starts it again. `notRun` is why.
-    let notRun = "", looks = 0;
-    const cutOff = (attempt: number) => {
-      const status = !running || overCap() ? "interrupted" : "not-run";
-      report += `--- ${status === "interrupted" ? "Interrupted" : "Not run"}: ${notRun}. This stage did not pass. It runs again at the next Run.\n`;
-      log("stage", { milestone: m.id, stage: st.id, title: st.title, pass: false, status, why: notRun, mustFix: open.length, found, notes: notes.length, attempt, blocking: st.blocking !== false });
-      save(); return { pass: false, text: report, notRun };
-    };
-    // The evidence is written where the milestone is built, so it is committed with it.
-    const save = () => { mkdirSync(join(pl.dir, evDir(m)), { recursive: true }); writeFileSync(join(pl.dir, `${evDir(m)}/${st.id}.txt`), report.trim() + "\n"); };
-    const cmd = async () => { const r = await pi.exec("bash", ["-c", String(st.run || "false").split("{milestone}").join(m.id)], { cwd: pl.dir, timeout: 600_000 }); return { pass: r.code === 0, text: tail(`${r.stdout || ""}${r.stderr || ""}`.trim(), 80) || `exit ${r.code}` }; };
-    if (st.kind === "command") {
-      const r = await cmd(); report = `$ ${st.run}\n${r.text}`; open = r.pass ? [] : [r.text];
-      log("stage", { milestone: m.id, stage: st.id, title: st.title, pass: r.pass, attempt: 1, blocking: st.blocking !== false });
-    } else {
-      // An advisory stage only reports: one look by default (#92). A blocking stage looks until a round finds nothing new.
-      const rounds = reviewRounds(st);
-      for (let round = 1; round <= rounds && running && !overCap() && (round === 1 || budgetLeft(m)); round++) {
-        const r = await look(m, st, `round ${round}`, pl, round === 1 ? undefined : { title: "Findings of earlier rounds of this review", source: `this stage · rounds 1-${round - 1}`, text: [...open, ...notes].join("\n") || "(nothing)",
-          ask: `This is review round ${round}. Look for what the earlier rounds missed: other files, other requirements, edge cases. Report ONLY findings that are not in the list above. If you find nothing new, answer with the single line: ${NO_FINDINGS}` });
-        report += `--- Review round ${round}\n${r.text.trim() || "(no answer)"}\n\n`;
-        if (r.why) { notRun = r.why; break; }
-        const must = r.must.filter((l) => !open.includes(l)), nts = r.notes.filter((l) => !notes.includes(l));
-        open.push(...must); notes.push(...nts); looks++;
-        if (round >= 2 && !must.length) break;   // always a second look; after that, a round with nothing new ends the search
-      }
-      found = open.length;
-      // A stop or the cap between two rounds, or before the first, cut the search short: what was seen so far is not a review.
-      if (!notRun && (!running || !looks)) notRun = running ? "the run reached its token cap before the review" : "the run was stopped";
-      if (notRun) return cutOff(1);
-      log("stage", { milestone: m.id, stage: st.id, title: st.title, pass: !open.length, mustFix: open.length, found, notes: notes.length, attempt: 1, blocking: st.blocking !== false });
-    }
-    save();
-    if (st.blocking === false) return { pass: !open.length, text: report };
-    let rejected = "";
-    for (let cycle = 1; open.length && cycle <= cycles && running && !overCap() && budgetLeft(m); cycle++) {
-      const fx = await runFix(m, st, open.join("\n"), cycle, rejected, pl);
-      if (!running) break;
-      report += `--- Fix ${cycle}: ${fx.merged ? "merged, the gate is green" : "thrown away, the gate turned red"}\n${tail(fx.text.trim(), 12)}\n${fx.merged ? "" : fx.why + "\n"}\n`;
-      if (!fx.merged) { rejected = fx.why; save(); continue; }
-      rejected = "";
-      if (st.kind === "command") { const r = await cmd(); open = r.pass ? [] : [r.text]; report += `--- Check after fix ${cycle}\n${r.text}\n\n`; }
-      else {
-        const r = await look(m, st, `check ${cycle}`, pl, { title: "The findings this fix was for, and the fixer's answer", source: `this stage · fix ${cycle}`, text: `${open.join("\n")}\nThe fixer answered:\n${tail(fx.text.trim(), 12)}`,
-          ask: `This is a check after a fix. For each finding, decide: is it fixed now, or did the fixer show it was not a defect? Then look at what the fix changed for anything it broke. Repeat a MUST-FIX line only if it is still true, add one only for a defect the fix introduced. Do not add NOTE lines. If nothing is open, answer: ${NO_FINDINGS}` });
-        report += `--- Check after fix ${cycle}\n${r.text.trim() || "(no answer)"}\n\n`;
-        if (r.why) { notRun = r.why; return cutOff(cycle + 1); }   // the findings stay open: nobody said they are fixed
-        open = r.must;
-      }
-      log("stage", { milestone: m.id, stage: st.id, title: st.title, pass: !open.length, mustFix: open.length, found, notes: notes.length, attempt: cycle + 1, blocking: true });
-      save();
-    }
-    if (!running && open.length) { report += "--- Interrupted: the run was stopped while the findings were being fixed. This stage did not pass. It runs again at the next Run.\n"; save(); }
-    return { pass: !open.length, text: open.length ? `Still open after ${cycles} fix cycle${cycles > 1 ? "s" : ""}:\n${open.join("\n")}` : report };
-  }
+  // In stages.ts (#149).
+  const stagesPart = makeStages({
+    get plan() { return plan; }, get root() { return root; }, get running() { return running; }, get slots() { return slots; },
+    get tokensOut() { return tokensOut; }, set tokensOut(v) { tokensOut = v; }, budgetLeft, changeRange, commandsLine: (...a: any[]) => (commandsLine as any)(...a), dropOffList,
+    dropWorktree, evDir, hasPast: (...a: any[]) => (hasPast as any)(...a), home, log, makeWorktree, mergeWorktree, overCap: (...a: any[]) => (overCap as any)(...a), pi, runPi, rv,
+    sessionBudget, tail, told: (...a: any[]) => (told as any)(...a)
+  });
+  const { look, runFix, runStage } = stagesPart;
   // ---------- sign-offs (#113): a decision the flow asks a person for, recorded by the harness ----------
   /** A sign-off that is asked for now: what the person is shown, and the hashes of it that go into the record. */
   type Due = { key: string; id: string; title: string; role: string; when: Signoff["when"]; fields: SignoffField[]; milestone: string; evidence: Record<string, unknown>; shown: Shown; last: SignoffRecord | null };

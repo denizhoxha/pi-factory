@@ -47,6 +47,11 @@
       "lines": 100,
       "branches": 87,
       "functions": 98
+    },
+    "stages.ts": {
+      "lines": 100,
+      "branches": 84,
+      "functions": 100
     }
   }
 }

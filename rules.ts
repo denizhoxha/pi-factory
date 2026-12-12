@@ -30,7 +30,7 @@ export const RULES: readonly Rule[] = [
     enforcedBy: ["guard.ts: toolCallVerdict", "regulator.ts: bareWait", "regulator.ts: outsideDelete"] },
   { id: "R7", title: "Nothing is committed while red",
     text: "Nothing is committed until the gate and every blocking stage are green.",
-    enforcedBy: ["index.ts: deliver", "index.ts: runStage"] },
+    enforcedBy: ["index.ts: deliver", "stages.ts: runStage"] },
   { id: "R8", title: "A person approves and accepts",
     text: "A person approves before the build, gives the sign-offs the flow asks for, and accepts the result at the end; every pause, skip and waiver is recorded.",
     enforcedBy: ["index.ts: doRun", "index.ts: checkApprovals", "index.ts: stop", "index.ts: answerSignoff"] },
