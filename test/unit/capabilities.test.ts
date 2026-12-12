@@ -48,7 +48,7 @@ test("origin falls back to the path, then to unknown, when pi leaves fields out"
 });
 
 test("inventory of a pi without getAllTools or getCommands and without prompt options is empty", () => {
-  assert.deepEqual(inventory({}, undefined, SELF), { tools: [], skills: [], prompts: [], extensions: [], contextFiles: [], contextChars: [], extra: [] });
+  assert.deepEqual(inventory({}, undefined, SELF), { tools: [], skills: [], prompts: [], extensions: [], contextFiles: [], contextChars: [], extra: [], mcpServers: [], args: [] });
 });
 
 test("inventory names skills from the prompt options and extensions without a path by their source", () => {
@@ -80,6 +80,9 @@ test("what the plan gave a session is not listed as extra; MCP tools are named b
   assert.deepEqual(l.tools.map((t) => t.from), ["mcp:docs", "mcp:mine", "/proj/tools/ext/lint.ts"]);
   assert.deepEqual(l.extensions, ["/proj/tools/ext/lint.ts"]);
   assert.deepEqual(l.extra, ["tool mcp__mine__x (mcp:mine)"]);
+  // #184: the servers the harness registered and the arguments it passed are in the record, even when pi lists no tool of them.
+  const r = inventory(pi, {}, SELF, { mcp: ["docs"], args: ["--mode", "json", "--exclude-tools", "mcp__semble__*"] }, ["docs"]);
+  assert.deepEqual([r.mcpServers, r.args], [["docs"], ["--mode", "json", "--exclude-tools", "mcp__semble__*"]]);
   assert.deepEqual(inventory(pi, {}, SELF).extra.length, 4);
   assert.deepEqual(extra({ tools: [{ name: "mcp__my_docs__a", from: "mcp:my_docs" }], skills: [], prompts: [], extensions: [] }, { mcp: ["my-docs"] }), []);
   assert.deepEqual(extra({ tools: [], skills: [{ name: "s", from: "/proj/skills/s/SKILL.md" }], prompts: [], extensions: [] }, { paths: ["/proj/skills/s/"] }), []);

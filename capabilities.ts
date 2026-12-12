@@ -18,12 +18,19 @@ export type Loaded = {
   contextChars?: number[];
   /** Everything that is neither built into pi, nor part of pi-factory, nor allowed by the approved plan. */
   extra: string[];
+  /**
+   * The MCP servers the harness registered in this session (#184). Their tools may not show among `tools`: a server reached
+   * through codemode or tool search lists only those two.
+   */
+  mcpServers?: string[];
+  /** The arguments the harness started this pi with, without the prompt (#184): pi's own arguments cannot be read from ps. */
+  args?: string[];
 };
 
 const FACTORY = "pi-factory";
 type Source = { path?: string; source?: string } | undefined;
 /** What the plan gave a session on purpose: MCP servers by name, skills, extensions and prompt templates by absolute path. */
-export type Given = { mcp?: string[]; paths?: string[] };
+export type Given = { mcp?: string[]; paths?: string[]; args?: string[] };
 
 /** Where an item came from, named for a person: builtin, pi-factory, or the package or file pi reports. */
 export function origin(info: Source, self: string): string {
@@ -39,7 +46,7 @@ export function origin(info: Source, self: string): string {
  * Take stock of what this pi process has loaded. `pi` is the extension API, `options` the `systemPromptOptions`
  * of a `before_agent_start` event (the skills and context files pi put into the system prompt), `self` this file's path.
  */
-export function inventory(pi: any, options: any, self: string, given: Given = {}): Loaded {
+export function inventory(pi: any, options: any, self: string, given: Given = {}, mcpServers: string[] = []): Loaded {
   const rawTools: any[] = pi.getAllTools?.() || [];
   // An MCP tool is named mcp__<server>__<tool> and comes from pi's built-in MCP support; it is named by its server.
   const tools: Item[] = rawTools.map((t) => ({ name: String(t.name), from: String(t.name).startsWith("mcp__") ? `mcp:${String(t.name).slice(5).split("__")[0]}` : origin(t.sourceInfo, self) }));
@@ -55,7 +62,7 @@ export function inventory(pi: any, options: any, self: string, given: Given = {}
     .filter(([from]) => from !== "builtin").map(([from, path]) => (from === FACTORY ? FACTORY : path || from)))].sort();
   const contextFiles = (options?.contextFiles || []).map((c: any) => String(c.path));
   const contextChars = (options?.contextFiles || []).map((c: any) => String(c.content ?? "").length);
-  return { tools, skills, prompts, extensions, contextFiles, contextChars, extra: extra({ tools, skills, prompts, extensions }, given) };
+  return { tools, skills, prompts, extensions, contextFiles, contextChars, extra: extra({ tools, skills, prompts, extensions }, given), mcpServers, args: given.args || [] };
 }
 
 /** What a session had beyond pi's built-ins, pi-factory and what the plan gave it, one line each, e.g. "tool fake_tool (npm:foo)". */

@@ -140,7 +140,7 @@ const tryCurl = tryCurlFor(TRY_ORIGIN);
 const SPAWNED = !!process.env.PI_FACTORY_LOG;                 // this process is an agent the harness started, not the human's own pi
 // What the harness gave this session on purpose (allowlist.ts): MCP servers by name, files by absolute path, and where the servers are defined.
 // `servers`: MCP servers the harness itself defines for this session, such as code search (codesearch.ts).
-const ALLOWED: { mcp: string[]; paths: string[]; mcpFile: string; servers?: Record<string, any> } = { mcp: [], paths: [], mcpFile: "", ...JSON.parse(process.env.PI_FACTORY_ALLOWED || "{}") };
+const ALLOWED: { mcp: string[]; paths: string[]; mcpFile: string; servers?: Record<string, any>; args?: string[] } = { mcp: [], paths: [], mcpFile: "", ...JSON.parse(process.env.PI_FACTORY_ALLOWED || "{}") };
 /** Runs a program for codesearch.ts: no shell, nothing on stdin, killed at its time limit. */
 const runProgram: Runner = (command, args, { env, timeoutMs }) => new Promise((done) => {
   let out = ""; let p: ReturnType<typeof spawn>;
@@ -1432,7 +1432,7 @@ export default async function (rawPi: any) {
       const args = [...(process.argv[1] ? [process.argv[1]] : []), "--mode", "json", "-p", "--session-dir", abs("factory/.sessions"), "--session-id", id, ...piArgs(allowed, root, userMcpServers(), directOnly(allowed.mcp, search)), "-e", SELF, ...(model ? ["--model", model] : []), prompt];
       // PI_FACTORY_LOADED: where the session writes what it had loaded (capabilities.ts). PI_FACTORY_ALLOWED: what it was given on purpose.
       const loadedFile = abs(`factory/.sessions/${id}.loaded.json`);
-      const given = JSON.stringify({ mcp: allowed.mcp, paths: allowedPaths(allowed, root), mcpFile: abs(MCP_FILE), ...(search ? { servers: { [SEARCH_SERVER]: codeSearch!.server } } : {}) });
+      const given = JSON.stringify({ mcp: allowed.mcp, paths: allowedPaths(allowed, root), mcpFile: abs(MCP_FILE), args: args.slice(process.argv[1] ? 1 : 0, -1), ...(search ? { servers: { [SEARCH_SERVER]: codeSearch!.server } } : {}) });
       const proc = spawn(process.argv[1] ? process.execPath : "pi", args, { cwd, env: { ...process.env, PI_FACTORY_LOG: abs(PROGRESS), PI_FACTORY_LOADED: loadedFile, PI_FACTORY_ALLOWED: given, PI_FACTORY_PROJECT: root, ...env }, stdio: ["ignore", "pipe", "pipe"] });
       procs.add(proc); procOf.set(proc, meta.milestone || ""); procLabel.set(proc, label);
       let buf = "", text = "", err = "";
@@ -1984,8 +1984,9 @@ export default async function (rawPi: any) {
   pi.on("agent_start", async () => { working = true; modelError = null; pushState(); });
   // A session the factory started connects only the MCP servers the plan gave it, as defined in factory/mcp.json.
   // Values such as \${TOKEN} are filled in by pi from the environment when it connects; the factory never reads or logs them.
+  const mcpRegistered: string[] = [];   // what the loaded record names as connected (#184)
   if (SPAWNED && ALLOWED.mcp.length) {
-    try { const defs = { ...ALLOWED.servers, ...(ALLOWED.mcpFile ? mcpServers(dirname(dirname(ALLOWED.mcpFile))) : null) }; for (const name of ALLOWED.mcp) if (defs[name]) pi.registerMcpServer(name, defs[name]); }
+    try { const defs = { ...ALLOWED.servers, ...(ALLOWED.mcpFile ? mcpServers(dirname(dirname(ALLOWED.mcpFile))) : null) }; for (const name of ALLOWED.mcp) if (defs[name]) { pi.registerMcpServer(name, defs[name]); mcpRegistered.push(name); } }
     catch (e: any) { log("mcp-failed", { why: String(e?.message || e).slice(0, 200) }); }
   }
   // A session the factory started takes stock of what pi loaded into it, once, before its first model call (issue #6, step 1).
@@ -1993,7 +1994,7 @@ export default async function (rawPi: any) {
   pi.on("before_agent_start", async (event: any) => {
     const file = process.env.PI_FACTORY_LOADED; if (!SPAWNED || !file || stocked) return; stocked = true;
     try {
-      const loaded = inventory(pi, event?.systemPromptOptions, SELF, ALLOWED);
+      const loaded = inventory(pi, event?.systemPromptOptions, SELF, ALLOWED, mcpRegistered);
       mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, JSON.stringify(loaded));
       log("loaded", { session: relative(dirname(file), file).replace(/\.loaded\.json$/, ""), ...loaded });
     } catch { /* recording must never stop a worker */ }

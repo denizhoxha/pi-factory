@@ -10,7 +10,7 @@ const dir = makeProject(plan({ rules: [...plan().rules, { id: "no-new-issues", t
   "factory/mcp.json": JSON.stringify({ mcpServers: { docs: { url: "https://docs.example/mcp", headers: { Authorization: "Bearer ${DOCS_TOKEN}" } }, other: { command: "x" } } }),
 });
 process.env.PI_FACTORY_LOG = join(dir, "factory/progress.jsonl");
-process.env.PI_FACTORY_ALLOWED = JSON.stringify({ mcp: ["docs"], paths: [], mcpFile: join(dir, "factory/mcp.json") });
+process.env.PI_FACTORY_ALLOWED = JSON.stringify({ mcp: ["docs"], paths: [], mcpFile: join(dir, "factory/mcp.json"), args: ["--mode", "json", "--exclude-tools", "mcp__semble__*"] });
 
 test("a session registers only its allowed MCP servers, may call only them, and every call is logged and judged by the tool rules", async () => {
   const g = await loadHarness();
@@ -27,6 +27,11 @@ test("a session registers only its allowed MCP servers, may call only them, and 
   assert.deepEqual(events(dir, "tool-call").map((e) => e.tool), ["mcp__docs__search", "lint_tool"]);
   assert.deepEqual(events(dir, "regulated").map((e) => `${e.tool}:${e.rule}`), ["mcp__other__run:mcp-not-allowed", "mcp__docs__create_issue:no-new-issues"]);
   assert.equal(events(dir, "tool-call")[0].input, '{"q":"x"}');
+  // #184: the record of what the session had names the servers the harness connected and the arguments pi was started with.
+  process.env.PI_FACTORY_LOADED = join(dir, "factory/.sessions/w1.loaded.json");
+  try { await g.emit("before_agent_start", { systemPromptOptions: {} }, c); } finally { delete process.env.PI_FACTORY_LOADED; }
+  const loaded = events(dir, "loaded")[0];
+  assert.deepEqual([loaded.session, loaded.mcpServers, loaded.args], ["w1", ["docs"], ["--mode", "json", "--exclude-tools", "mcp__semble__*"]]);
 });
 
 test("a broken factory/mcp.json is logged and stops nothing", async () => {
