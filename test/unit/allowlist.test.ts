@@ -114,6 +114,9 @@ test("the tools of the user's own MCP servers that a session was not given are s
   assert.deepEqual(piArgs(docs, "/p", ["semble", "my-tracker", "docs"]).slice(-2), ["--exclude-tools", "mcp__semble__*,mcp__my_tracker__*"]);
   assert.ok(!piArgs(docs, "/p", ["docs", "factory-semble"]).includes("--exclude-tools"), "a server the session was given stays, - and _ alike");
   assert.ok(!piArgs({ ...docs, mcp: [] }, "/p", ["semble"]).includes("--exclude-tools"), "a session without MCP has no MCP tools to switch off");
+  // #185: servers that declare their tools directly need neither codemode nor tool search.
+  assert.deepEqual(piArgs(docs, "/p", [], true).slice(-2), ["-e", "builtin:mcp"]);
+  assert.ok(piArgs(docs, "/p", [], false).includes("builtin:codemode"));
 });
 
 test("the user's own pi servers are read from their pi config folder", async () => {

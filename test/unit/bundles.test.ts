@@ -245,3 +245,16 @@ test("detected: a layered bundle fits only a project that has its layer folders 
   const str = project({ "s/bundle.json": JSON.stringify(good({ id: "s", detect: ["go.mod"], layers: "src/**" })) });
   assert.deepEqual(catalog(bundleDirs({ PI_FACTORY_BUNDLES: str })).find((b) => b.id === "s")!.layerDirs, [], "layers that are not a map (a manifest fault) add nothing");
 });
+
+test("#186: a new project gets a package.json of type module before bundle-tools runs; an existing one is left alone", () => {
+  const root = project({});
+  installBundles(root, { name: "Cube A!", bundles: ["ts-three-tier@1.0.0"] });
+  assert.deepEqual(JSON.parse(readFileSync(join(root, "package.json"), "utf8")), { name: "cube-a", private: true, type: "module" });
+  const own = project({ "package.json": '{"name":"mine"}\n' });
+  installBundles(own, { bundles: ["ts-three-tier@1.0.0"] });
+  assert.equal(readFileSync(join(own, "package.json"), "utf8"), '{"name":"mine"}\n');
+  const none = project({}); installBundles(none, { name: "!!!", bundles: ["js-plain@1.0.0"] });
+  assert.ok(!existsSync(join(none, "package.json")), "a bundle that needs no tools writes no package.json");
+  const odd = project({}); installBundles(odd, { name: "!!!", bundles: ["ts-three-tier@1.0.0"] });
+  assert.equal(JSON.parse(readFileSync(join(odd, "package.json"), "utf8")).name, "project");
+});

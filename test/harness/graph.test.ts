@@ -187,3 +187,19 @@ test("what git ignores but the gate needs is linked into each milestone's worktr
   assert.deepEqual(files.filter((x) => /^(node_modules|\.cache)/.test(x)), [], "neither link reached the branch");
   assert.equal(await git(dir, "status", "--porcelain"), "");
 });
+
+test("#183: a kept milestone branch takes the files approved since, so its workers build against the new tests", async () => {
+  // M2's gate first wants the wrong text: its workers say so, the run pauses because the plan may be wrong, and M2's branch is kept.
+  const dir = makeProject(plan({ parallel: 2, milestones: [ms("M1", "a.js", []), ms("M2", "c.js", ["M1"])] }), gates([["M1", "a.js", "A"], ["M2", "c.js", "WRONG"]]));
+  useFakeWorker([worker("M1", { "a.js": "A\n" }), worker("M2", { "c.js": "C\n" }, { times: 3, text: "BLOCKED: the gate wants WRONG, the contract says C" }), worker("M2", { "c.js": "C\n" })], dir);
+  const f = await loadHarness();
+  await approveAndRun(f, dir);
+  assert.deepEqual(order(dir, "delivered"), ["M1"]);
+  assert.match(await git(dir, "branch", "--list", "factory/ms-m2"), /factory\/ms-m2/, "M2's branch is kept for the next run");
+  // The person fixes the test and approves again; the next run picks the kept branch up.
+  writeFileSync(join(dir, "factory/acceptance/m2.test.mjs"), gate("c.js", "C"));
+  const f2 = await loadHarness(); await approveAndRun(f2, dir);
+  assert.deepEqual(order(dir, "delivered").slice(-1), ["M2"], "M2's gate ran against the fixed test in its kept worktree");
+  assert.match(await git(dir, "log", "--format=%s", "factory/demo-app"), /M2 takes the approved files/);
+  assert.equal(events(dir, "git-fault").length, 0);
+});

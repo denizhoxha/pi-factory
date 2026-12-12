@@ -241,6 +241,18 @@ test("a run never sweeps the human's uncommitted files into its first commit", a
   assert.equal(events(dir, "run").length, 1, "clean: the run starts");
 });
 
+test("#182: what the factory's own bundle-tools wrote (node_modules, package files) does not stop the run", async () => {
+  const dir = makeProject(plan({ bundles: ["js-plain@1.0.0"] }));
+  git(dir, "init", "-q", "-b", "main"); write(dir, { "own.txt": "mine\n" }); git(dir, "add", "own.txt"); git(dir, "commit", "-q", "-m", "mine");
+  write(dir, { "node_modules/x/package.json": "{}\n", "package.json": "{\"type\":\"module\"}\n", "package-lock.json": "{}\n" });
+  useFakeWorker([], scratch());
+  const f = await loadHarness();
+  await approveAndRun(f, dir);
+  assert.equal(events(dir, "dirty").length, 0, lastNote(f));
+  assert.equal(events(dir, "run").length, 1);
+  assert.match(git(dir, "show", "--stat", "--format=", "HEAD~0").toString() + git(dir, "log", "--all", "--stat", "--format=%s").toString(), /package\.json/, "the start-of-run commit takes the package files");
+});
+
 test("a change whose baseline is red before the run does not start; a red full suite at the end stops for the human", async () => {
   const mainPlan = (over: any) => plan({ git: false, mode: "change", milestones: [{ id: "M1", goal: "write a and b", gate: "node factory/acceptance/m1.test.mjs" }], ...over });
   const dir = makeProject(mainPlan({ baseline: { run: "echo old test broken; exit 1" } }));

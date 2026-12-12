@@ -154,6 +154,13 @@ export function installBundles(root: string, plan: any, cat = catalog()): string
   }
   const base = join(root, INSTALLED);
   for (const d of existsSync(base) ? readdirSync(base) : []) if (!keep.has(d)) rmSync(join(base, d), { recursive: true, force: true });
+  // A new project gets its package.json here, before bundle-tools' npm install would write one without "type" (#186): the
+  // bundles' tools and tests are ES modules, and Node warns on every gate about a package.json that does not say so.
+  const pkg = join(root, "package.json");
+  if (!existsSync(pkg) && installedBundles(root, plan).some((b) => Object.keys(b.m.requires?.devDependencies || {}).length)) {
+    const name = String(plan?.name || "project").toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "project";
+    writeFileSync(pkg, JSON.stringify({ name, private: true, type: "module" }, null, 2) + "\n");
+  }
   return p;
 }
 
