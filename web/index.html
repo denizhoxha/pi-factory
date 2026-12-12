@@ -229,6 +229,7 @@
   <h1 id="name">pi-factory</h1>
   <span id="approval" class="pill grey"></span>
   <span id="runstate" class="pill grey"></span>
+  <span id="autopilot" class="pill grey" style="display:none"></span><button id="bTakeOver" style="display:none" title="Turn autopilot off: from here on you decide">Take over</button>
   <span id="spent" class="meter"></span>
   <span class="spacer"></span>
   <button id="bApprove">Approve…</button>
@@ -458,6 +459,14 @@ function renderNow() {
     : S.elsewhere ? ['blue', `▶ building ${S.currentId} in another session`, 'Another pi session is driving a run of this project.']
     : ['grey', '■ pi is idle', 'pi is not doing anything. It waits for you: accept the stage, comment on a document, or write in Chat.'];
   rs.className = 'pill ' + R[0]; rs.textContent = R[1]; rs.title = R[2];
+  // Autopilot (#190): who decides now, how many decisions so far, and how it ended. Take over turns it off.
+  const AP = S.autopilot, apOn = AP && AP.on && !AP.ended;
+  $('autopilot').style.display = AP && (apOn || AP.ended) ? '' : 'none'; $('bTakeOver').style.display = apOn ? '' : 'none';
+  if (AP) { const n = `${AP.decisions} decision${AP.decisions === 1 ? '' : 's'}`;
+    const T = apOn ? ['blue', `✈ autopilot · ${n}`, `A decision model (${AP.model || 'the workers\' model'}) answers wherever the factory would wait for you. Each decision is in Chat and in the log.`]
+      : AP.ended === 'done' ? ['green', `✈ autopilot done · ${n}`, AP.why || ''] : AP.ended === 'gave-up' ? ['amber', `✈ autopilot gave up · ${n}`, AP.why || ''] : ['grey', `✈ autopilot off · ${n}`, AP.why || ''];
+    $('autopilot').className = 'pill ' + T[0]; $('autopilot').textContent = T[1]; $('autopilot').title = T[2]; }
+  $('bTakeOver').onclick = () => send({ type: 'autopilot', on: false });
   // Build controls only make sense once there is a plan.
   for (const id of ['bApprove', 'bRun', 'bStop', 'bScan']) $(id).style.display = S.hasPlan ? '' : 'none';
   // Once every milestone is delivered the next step is to try the product, not to run again (#93).
@@ -895,10 +904,11 @@ function renderPlanning() {
       : `<p class="note" style="margin:0 0 6px">What do you want to build? pi interviews you, then writes the contract, the tests and the plan. You approve each step.</p>
       <textarea id="idea" rows="5" placeholder="e.g. A 3D Rubik's cube in the browser with shuffle and auto solve">${esc(cache.idea ?? S.ideaDraft ?? '')}</textarea>
       ${flowPicker()}
-      <div class="row" style="margin-top:8px"><button class="primary" id="bNew">Start planning</button></div>${refusedBox()}${adaptMini()}`;
+      <div class="row" style="margin-top:8px"><button class="primary" id="bNew">Start planning</button><label class="note" style="margin:0" title="Nobody answers: a decision model chooses wherever pi would ask you, from the interview to the end of the run (Prompts tab: Decision model)"><input type="checkbox" id="apNew" ${cache.autopilot ? 'checked' : ''}> Autopilot</label></div>${refusedBox()}${adaptMini()}`;
     wireAdapt(); wireFlowPick();
     if ($('idea')) $('idea').oninput = () => (cache.idea = $('idea').value);
-    if ($('bNew')) $('bNew').onclick = () => { const idea = $('idea').value.trim(); const fl = idea ? flowToSend() : null; if (fl) { tab = 'chat'; send({ type: 'new', idea, mode: cache.mode, ...fl }); } };
+    if ($('apNew')) $('apNew').onchange = () => (cache.autopilot = $('apNew').checked);
+    if ($('bNew')) $('bNew').onclick = () => { const idea = $('idea').value.trim(); const fl = idea ? flowToSend() : null; if (fl) { tab = 'chat'; send({ type: 'new', idea, mode: cache.mode, ...fl, ...(cache.autopilot ? { autopilot: true } : {}) }); } };
     if ($('bReplan')) $('bReplan').onclick = () => send({ type: 'replan', stage: 'contract' });
     if ($('bPlanTry')) $('bPlanTry').onclick = () => { tab = 'try'; render(); };
     return;
@@ -1116,6 +1126,9 @@ function tcVerdict() {
     long: 'A fresh worker builds the product from the contract alone. Then small bugs are planted in that version, and your tests must notice them. This is the only place where the tests themselves get tested.' + wait, act: 'run', label: 'Run test check', busy };
   if (st && st.at && st.changed > st.at + 2000) return { kind: 'stale', cls: 'you', title: 'This result is out of date', short: `A test or the contract changed at ${hm(st.changed)}. Next: run the check again.`,
     long: `The check was measured at ${hm(st.at)}. <code>${esc(st.file.replace('factory/', ''))}</code> changed at ${hm(st.changed)}, after it. The numbers below describe the old version. <b>Your next step: run the check again</b> to measure the new one.` + wait, act: 'run', label: 'Run again', busy };
+  // #180: a reference that wrote nothing is no product, so it says nothing about the tests.
+  if (tc.notBuilt) return { kind: 'notbuilt', cls: 'you', title: 'The reference was not built', short: 'No test was judged. Next: run the check again, or skip it.',
+    long: `The worker that builds the reference wrote nothing: ${esc(tc.notBuilt)}. Without a product the tests cannot be judged, so this round says nothing about them. <b>Your next step: run the check again</b>; it builds a new reference.` + wait, act: 'run', label: 'Run the check again', busy };
   const n = (tc.failing || []).length;
   if (n) return { kind: 'failing', cls: 'you', title: `${n} test${n === 1 ? '' : 's'} fail${n === 1 ? 's' : ''} on a correct-looking product`, short: 'Probably the test is wrong. Next: let pi look at it.',
     long: (tc.reference && tc.reference.kept ? `This round used the reference of round ${tc.reference.round} again. If you think the reference is wrong and not the test, click <b>New reference</b>. ` : '') + `A worker built the product from the contract alone, and ${n === 1 ? 'this test still fails' : 'these tests still fail'} on it. That almost always means the test is wrong; sometimes the contract can be read two ways. Nothing is broken in your project. <b>Your next step: hand it to pi.</b> pi must say which one is wrong, fix it, and ask you before it changes the contract. Afterwards this page tells you to run the check again.` + wait, act: 'fix', label: n === 1 ? 'Ask pi to fix this test' : 'Ask pi to fix these tests', busy };
@@ -1400,9 +1413,9 @@ function renderViewNow() {
   if (tab === 'prompts') {
     const P = cache.prompts; if (!P) { v.innerHTML = '<p class="note">Loading…</p>'; return; }
     const stageNow = S.planning && S.planning.active ? S.planning.stage : '';
-    const stageFile = stageNow === 'testcheck' ? (S.mode === 'change' ? 'testsanity.md' : 'reference.md') : ((S.stages || []).find((x) => x.id === stageNow) || {}).prompt;
+    const stageFile = stageNow === 'testcheck' ? (S.mode === 'change' ? 'reference-change.md' : 'reference.md') : ((S.stages || []).find((x) => x.id === stageNow) || {}).prompt;
     if (!cache.pfile) cache.pfile = stageFile || P.list[0].file;
-    const ROLE = { 'reference.md': 'reference', 'worker.md': 'worker', 'checker.md': 'checker' };
+    const ROLE = { 'reference.md': 'reference', 'reference-change.md': 'reference', 'worker.md': 'worker', 'checker.md': 'checker', 'decider.md': 'decider' };
     const cur = P.list.find((x) => x.file === cache.pfile) || P.list[0]; const draft = cache['pdraft:' + cur.file] ?? cur.text; const changed = draft !== cur.text;
     v.innerHTML = `<p class="note" style="margin:0 0 8px">Everything the factory says to a model: instructions for your main session, and the tasks of the agents it starts. These are not pi skills. Nothing else is sent, apart from gate output and your chat messages.</p>
       <div style="display:grid;grid-template-columns:250px minmax(0,1fr);gap:12px;flex:1;min-height:0">
@@ -2235,8 +2248,9 @@ ${r.guard ? `<div>Stopped because</div><div style="color:var(--amber,#e0a030)">$
       ${r.files && r.files.length ? `<div>May write</div><div class="m" title="${esc(r.files.join(', '))}">${esc(r.files.join(', '))}</div>` : ''}
       <div>Used</div><div>${fmtTok(r.tokensOut)} tokens out · ${fmtTok(r.tokensIn)} in · ${fmtDur((r.ended || Date.now()) - r.started)} · ${r.turns} turn${r.turns === 1 ? '' : 's'} · <b>${fmtCost(r.cost)}</b></div>
       ${r.offPlan && r.offPlan.length ? `<div>Off plan</div><div class="m" style="color:var(--amber)" title="${esc(r.offPlan.join(', '))}">${esc(r.offPlan.join(', '))}</div>` : ''}
-      ${r.loaded ? `<div>Loaded</div><div class="m" style="white-space:normal" title="${esc(['Tools: ' + r.loaded.tools.map((t) => t.name).join(', '), 'Skills: ' + (r.loaded.skills.map((t) => t.name).join(', ') || 'none'), 'Prompt templates: ' + (r.loaded.prompts.map((t) => t.name).join(', ') || 'none'), 'Extensions: ' + (r.loaded.extensions.join(', ') || 'none'), 'Context files: ' + (r.loaded.contextFiles.join(', ') || 'none')].join('\n'))}">${[[r.loaded.tools, 'tool'], [r.loaded.skills, 'skill'], [r.loaded.prompts, 'prompt template'], [r.loaded.extensions, 'extension']].map(([l, w]) => l.length + ' ' + w + (l.length === 1 ? '' : 's')).join(' · ')}</div>` : ''}
+      ${r.loaded ? `<div>Loaded</div><div class="m" style="white-space:normal" title="${esc(['Tools: ' + r.loaded.tools.map((t) => t.name).join(', '), 'Skills: ' + (r.loaded.skills.map((t) => t.name).join(', ') || 'none'), 'Prompt templates: ' + (r.loaded.prompts.map((t) => t.name).join(', ') || 'none'), 'Extensions: ' + (r.loaded.extensions.join(', ') || 'none'), 'Context files: ' + (r.loaded.contextFiles.join(', ') || 'none'), ...(r.loaded.args ? ['pi was started with: ' + r.loaded.args.join(' ')] : [])].join('\n'))}">${[[r.loaded.tools, 'tool'], [r.loaded.skills, 'skill'], [r.loaded.prompts, 'prompt template'], [r.loaded.extensions, 'extension']].map(([l, w]) => l.length + ' ' + w + (l.length === 1 ? '' : 's')).join(' · ')}</div>` : ''}
       ${r.allowed ? `<div>Allowed</div><div class="m" style="white-space:normal" title="What the approved plan (capabilities) gives this role and stage beyond pi and pi-factory. Everything else you installed in pi is turned off for this session.">${esc([['skills', r.allowed.skills], ['extensions', r.allowed.extensions], ['prompt templates', r.allowed.prompts], ['MCP', r.allowed.mcp]].filter(([, l]) => l.length).map(([k, l]) => k + ': ' + l.map((x) => x.split('/').filter(Boolean).pop()).join(', ')).join(' · ') || 'nothing beyond pi and pi-factory')}</div>` : ''}
+      ${r.loaded && r.loaded.mcpServers && r.loaded.mcpServers.length ? `<div>MCP servers</div><div class="m" style="white-space:normal" title="The MCP servers the harness connected in this session. Their tools can be reached through codemode or tool search, so they may not be listed among the tools.">${esc(r.loaded.mcpServers.join(', '))}</div>` : ''}
       ${r.loaded && r.loaded.extra.length ? `<div>Not in the plan</div><div class="m" style="white-space:normal;color:var(--amber)" title="Neither part of pi or pi-factory nor allowed by the approved plan. Tools of an MCP server the plan does not allow are refused when called.">${esc(r.loaded.extra.join(', '))}</div>` : ''}`;
     const sd = cache['sd:' + r.id];
     const lastSay = [...(S.chat || [])].reverse().find((m) => m.role === 'assistant');

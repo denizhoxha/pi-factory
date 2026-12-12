@@ -155,6 +155,8 @@ sent('51-locked-file-approval', 'stops', 'locked-approval', "tab = 'approval';")
   sent('52-session-context', 'stops', 'gate-context', `${build('M1', 's:' + sd.id)} cache.bt = 'context';`, 'bOut'); }
 // 54. The Context policy on the Approval tab (#141), in the same run as 51: the two numbers the plan changes against the default.
 sent('54-context-policy', 'stops', 'locked-approval', `tab = 'approval'; ${into('h2', 'Context policy')}`);
+// 55. A run on autopilot (#190), the cap run of 48 again: the pill and Take over in the top bar, and each decision as a line in Chat.
+sent('55-autopilot', 'stops', 'autopilot', "tab = 'chat';");
 console.log('pages written to', out);
 if (png) { const { capture, onlyFrom } = await import('./capture.mjs'); await capture(pages, onlyFrom(process.argv)); }
 process.exit(0);

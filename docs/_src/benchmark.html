@@ -1,0 +1,80 @@
+<!-- title: Benchmark -->
+<!-- description: How to measure what the factory does for a model: SWE-bench Verified Mini through the factory on autopilot, graded by the official harness, with one command. -->
+<div class="kicker">Benchmark</div>
+<h1>Benchmark</h1>
+<p class="lead">Does the factory make a model solve more real issues? <code>scripts/swebench/run.mjs</code> answers that with a public benchmark: it runs <b>SWE-bench Verified Mini</b> (50 real issues from open-source Python projects) through the factory on <a href="how-it-works.html#autopilot">autopilot</a>, grades the patches with the official SWE-bench harness, and prints a score you can compare with published ones. Run it again after a change to the factory to see whether the score moved.</p>
+<div class="toc"><b>On this page</b><a href="#before">Before you start</a><a href="#run">Running it</a><a href="#task">What happens per task</a><a href="#result">The result</a><a href="#options">Options</a><a href="#fair">What it measures, and what not</a><a href="#checked">How the script was checked</a></div>
+
+<h2 id="before">Before you start</h2>
+<p>The script checks each of these first and stops with what to do when one is missing:</p>
+<ul>
+  <li><b>Docker</b> running (Docker Desktop on a Mac). Every task runs its Python in the task's own image, and the grader runs the tests there too.</li>
+  <li><b>Disk</b>: about 2 GB per task image, about 120 GB for all 50. Docker Desktop's own disk limit counts.</li>
+  <li><b>Python 3.10 or newer</b> as <code>python3</code>. The script makes its own venv in <code>~/.pi-factory/swebench/venv</code> with the grader, pinned to <code>swebench==5.0.2</code>.</li>
+  <li><b>pi</b> on the PATH, and the model answering. The script asks it for one word before anything else starts.</li>
+</ul>
+<p>The tasks come from the official task repo, <a href="https://github.com/SWE-bench/swe-bench-tasks">SWE-bench/swe-bench-tasks</a>: the issue, the commit, the image, the tests and the grading script of each one. The script fetches only the tasks it runs, and keeps the repo's commit in the run, so a rerun uses the same tasks. The list of the 50 Mini tasks is read once from Hugging Face (<code>MariusHobbhahn/swe-bench-verified-mini</code>) and kept in the run too.</p>
+
+<h2 id="run">Running it</h2>
+<pre><code>node scripts/swebench/run.mjs --model litellm/qwen-35b --run-id qwen-1</code></pre>
+<p>That is the whole run: 50 tasks, one after the other, then grading. It takes long: each task is a full factory change (discovery, interview, contract, tests, test check, plan, build, reviews) with the time limit of <code>--hours-per-task</code> (2 hours by default). Start small to see it work:</p>
+<pre><code>node scripts/swebench/run.mjs --model litellm/qwen-35b --run-id try --limit 2</code></pre>
+<p>Everything goes to <code>~/.pi-factory/swebench/&lt;run-id&gt;/</code>. Stop it with Ctrl-C whenever you like: a task that has a <code>result.json</code> is skipped when you start the same command again, so the run continues where it was. <code>--grade-only</code> grades what is there without running anything.</p>
+
+<h2 id="task">What happens per task</h2>
+<ol>
+  <li><b>The project.</b> The task's image is pulled (or built from the task repo with <code>--build-images</code>, and when a pull fails). Its <code>/testbed</code>, the project at the issue's base commit, is copied out into <code>tasks/&lt;id&gt;/repo</code>, with a new history of <b>one commit</b>: the model never sees the project's later history, where the real fix is.</li>
+  <li><b>The issue.</b> The issue text goes into <code>SWE_ISSUE.md</code>, a second commit. Nothing else from the task reaches the model: not the hints, not the tests that grade it.</li>
+  <li><b>The environment.</b> A container of the task's image starts with the task folder mounted at the same path. <code>python</code>, <code>python3</code>, <code>pip</code> and <code>pytest</code> are small scripts first on pi's PATH that run in that container, in the same folder, with the folder's code first on the import path. So the workers' commands, the gates, the test check's copy and the worktrees all use the project's own Python and dependencies. An <code>AGENTS.md</code> beside the project (pi reads it from parent folders) says how the project runs its tests.</li>
+  <li><b>The factory.</b> <code>pi --mode rpc</code> starts in the project with <code>PI_FACTORY_AUTOPILOT=1</code> and <code>PI_FACTORY_NO_WINDOW=1</code>, and gets <code>/factory new --change --autopilot</code> with the idea "resolve the issue described in SWE_ISSUE.md". From there nobody types anything: the decision model answers every question (<code>--decider</code>, else the workers' model). A dialog that still comes is answered with yes or the first option, and kept in the transcript.</li>
+  <li><b>The end.</b> The task ends when the factory's log says <code>autopilot-done</code> or <code>autopilot-gave-up</code>, when pi ends, or at the time limit, where the run is stopped with <code>/factory stop</code> like a person would.</li>
+  <li><b>The prediction.</b> The diff of the project's files against the setup commit, leaving out what the factory added (<code>factory/</code>, worktrees, <code>scratch/</code>, new files in <code>tools/</code>, the issue file), caches and every test file: the grader applies its own tests. A task that delivered nothing gets an empty patch. It still counts, as unresolved.</li>
+</ol>
+
+<h2 id="result">The result</h2>
+<p><code>summary.md</code> in the run folder, also printed at the end:</p>
+<pre><code># SWE-bench run qwen-1
+
+Model: litellm/qwen-35b. Tasks: 50.
+
+**Resolved: … of 50 (…%).** Graded by swebench==5.0.2; every task counts, an empty patch as unresolved.
+
+| Task | Run ended | Minutes | Tokens in / out | Files in patch | Resolved |
+|---|---|---|---|---|---|
+| django__django-11099 | done | 74 | 2,310,455 / 61,204 | 1 | yes |
+…</code></pre>
+<p>Next to it, per task in <code>tasks/&lt;id&gt;/</code>: the project with the factory's whole record (<code>repo/factory/</code>: the log, the sessions, the plan, the evidence), the transcript of pi's RPC stream (<code>rpc.jsonl</code>), <code>patch.diff</code> and <code>result.json</code>. The grader's own report and logs are in the run folder too (<code>&lt;model&gt;.&lt;run-id&gt;.json</code>, <code>logs/</code>). Tokens are the workers', reviewers' and decider's (<code>factory/agents.jsonl</code>) plus the main session's.</p>
+
+<h2 id="options">Options</h2>
+<table class="wrapfirst">
+  <tr><th>Option</th><th>What it does</th></tr>
+  <tr><td><code>--model &lt;provider/id&gt;</code></td><td>The model of pi and of the workers. Default: pi's own default.</td></tr>
+  <tr><td><code>--decider &lt;provider/id&gt;</code></td><td>The model that answers the factory's questions. Default: the workers' model, so the score is about one model in the factory.</td></tr>
+  <tr><td><code>--limit &lt;n&gt;</code></td><td>Only the first n tasks.</td></tr>
+  <tr><td><code>--instances &lt;a,b&gt;</code></td><td>Only these instance ids; any task of the task repo, and no Hugging Face needed.</td></tr>
+  <tr><td><code>--hours-per-task &lt;h&gt;</code></td><td>The time limit per task. Default 2.</td></tr>
+  <tr><td><code>--run-id &lt;name&gt;</code></td><td>The run folder's name. Default: the date and time. The same id continues a run.</td></tr>
+  <tr><td><code>--grade-only</code></td><td>Grade and summarize what is there.</td></tr>
+  <tr><td><code>--no-grade</code></td><td>Run the tasks, do not grade.</td></tr>
+  <tr><td><code>--gold</code></td><td>Use the tasks' reference patches instead of the factory: checks Docker and grading in minutes. Every task should be resolved.</td></tr>
+  <tr><td><code>--build-images</code></td><td>Build the task images from the task repo instead of pulling them (also for grading).</td></tr>
+  <tr><td><code>--workers &lt;n&gt;</code></td><td>Containers the grader runs at once. Default 2.</td></tr>
+  <tr><td><code>--pi &lt;command&gt;</code>, <code>--home &lt;dir&gt;</code></td><td>Another pi; another folder than <code>~/.pi-factory/swebench</code>.</td></tr>
+</table>
+
+<h2 id="fair">What it measures, and what not</h2>
+<ul>
+  <li>The score is the factory <b>with</b> the model: the same model plans, builds, reviews and decides. There is no run of the model without the factory here; published scores of the model with other harnesses are the reference, and the summary names one. They are not the same experiment: other harnesses, other limits, often the full 500 tasks.</li>
+  <li>The model sees what a person filing the issue wrote, and the project at that commit. It does not see the hints, the tests that grade it, or the later history.</li>
+  <li>Test files the factory writes stay out of the patch. Its tests help it during the run (the test check, the gates); the grade comes only from the benchmark's own tests.</li>
+  <li>The images are amd64. On an Apple Silicon Mac they run under emulation, which makes the project's test runs slower, not different.</li>
+</ul>
+
+<h2 id="checked">How the script was checked</h2>
+<p>Its tests (<code>test/unit/swebench.test.ts</code>) run a whole task without Docker or a model: a stand-in pi in RPC mode (<code>test/fixtures/fake-pi-rpc.mjs</code>) answers <code>/factory new</code>, asks two dialogs, applies a fix, writes factory files and a test file, and ends with <code>autopilot-done</code>; the test checks the one-commit history, the issue file, the answered dialogs, that only the fix is in the prediction, the tokens, a rerun that skips, and the time limit.</p>
+<p>With Docker and the real grader it was run on Linux, on <code>django__django-11099</code> (the image built from the task repo's Dockerfile, because Docker Hub refused anonymous pulls from that machine):</p>
+<ul>
+  <li><code>--gold</code>: resolved 1 of 1. The grading path works.</li>
+  <li>The stand-in pi applying the reference fix, with Docker: the project copied out of the image with one commit, <code>python3</code> called by pi answered from <code>/opt/miniconda3/envs/testbed</code> in the task folder's path, Django's own <code>python tests/runtests.py auth_tests.test_validators</code> through the same shim ran 22 tests against the task folder's code, the prediction held only <code>django/contrib/auth/validators.py</code>, and the grader resolved it. Tokens and the end were read from the factory's files as in a real run.</li>
+</ul>
+<p>What only a real run shows is how well the model does inside the factory on a large project. That is the run this page is for.</p>

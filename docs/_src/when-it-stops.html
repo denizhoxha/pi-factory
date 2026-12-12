@@ -12,6 +12,7 @@
   <li><b>Some refusals have no banner.</b> When <b>Run</b> refuses to start (a download, uncommitted files, a red baseline), the reason is a line in the terminal where pi runs, and a line in the Log tab. The Build tab does not change. The sections below say where to look.</li>
 </ul>
 
+<div class="note"><b>On autopilot</b>These pauses are answered for you, each with a line in Chat (<a href="how-it-works.html#autopilot">Autopilot</a>). It stops for you only when it gives up, with the reason, or when you take over.</div>
 <h2 id="find">Find your case</h2>
 <table class="wrapfirst">
   <tr><th>What you see</th><th>Section</th></tr>
@@ -188,6 +189,8 @@
 <figure><img src="img/37-testcheck-accept.png" alt="The Test check tab with a second box under the verdict: Accept 75% and go on? The tests caught 3 of 4 planted bugs: 75%, and 80% is needed. No test noticed this bug: one line in src/calc.mjs, then five lines marked in code only the slow tests reach. A line says the acceptance is recorded with your user name and the approval shows it. A text box holds a note. Buttons: Accept 75% and go on, Cancel." width="2880" height="1800"><figcaption><b>Accepting a rate.</b> Nothing is recorded before the second click.</figcaption></figure>
 <figure><img src="img/38-approval-accepted.png" alt="The Approval tab. Under the box Last step: approve and lock 6 documents, a card says: Test check: 75% of 4 planted bugs caught, accepted by you on 2026-12-11, with the note and the planted bugs no test noticed. Below it the button Approve and lock 6 documents." width="2880" height="1800"><figcaption><b>The accepted rate at the approval.</b> Whoever approves the plan sees the rate, who accepted it, the note and the bugs. The sample writes the OS user as "you".</figcaption></figure>
 <p>An acceptance is refused, with the reason, when no round has finished, when the reference failed a test in the last round, when the rate is under the floor, or when a test or the contract changed after the last round. In the last case, run the check again first.</p>
+<h3 id="notbuilt">The reference was not built</h3>
+<p>When the worker that builds the reference writes nothing (a guard stopped it while it was thinking, its session failed), there is no product to test the tests on. The Test check tab then says <b>The reference was not built</b>, with how the worker ended, and the terminal <code>factory: the test check could not test the tests: the reference worker wrote nothing (…). No test was judged.</code> No test is blamed, so <b>Skip this check</b> stays open, and <b>Run the check again</b> builds a new reference. Accepting a rate is refused: no rate was measured. In a change, the same holds for a reference change that changed no file.</p>
 <h3 id="noplant">No bug could be planted</h3>
 <p><b>What you see.</b> The box says <b>No bugs could be planted</b>. Every test passed on the reference, and the check found nothing in it to change, so it says nothing about the tests. The box gives the reason in one sentence, for example <b>The reference has no .js file of its own: its code is in HTML (index.html), which the check does not change.</b> The terminal note has the same sentence. The table <b>Rounds so far</b> says <b>no bugs could be planted</b> for the round.</p>
 <p><b>Why.</b> Bugs are planted only in <code>.js</code> and <code>.mjs</code> files of the product, in lines the fast tests run. HTML is not changed, so a script inside a page is not reached. Files the harness fetched (the plan's <code>downloads</code>) and folders such as <code>vendor/</code> are other people's code and are left out. A product that is one page with an inline script and a fetched library has no line left. The other reason the box can give is that the reference has script files, but the fast tests run no line in them that the check can change.</p>
@@ -325,9 +328,9 @@
 
 <h2 id="notice">18. A notice from the harness</h2>
 <p><b>What you see.</b> A bar under the tabs, on every tab, with a text that starts with <code>factory:</code> and a <b>Close</b> button. It is red for a refusal and amber for a warning.</p>
-<p><b>Why.</b> The harness answered something you clicked or typed with a refusal or a warning: a run that cannot start, a stage whose hook refused, limits that were not saved, a test check that did not pass. The same text is in pi's terminal, in Chat and in the Log tab.</p>
+<p><b>Why.</b> The harness answered something you clicked or typed with a refusal or a warning: a run that cannot start, a stage whose hook refused, limits that were not saved, a test check that did not pass. A click the harness could not carry out at all is said here too, as <code>factory: the window's "…" could not be done: …</code>; pi keeps running, and clicking again usually works. The same text is in pi's terminal, in Chat and in the Log tab.</p>
 <p><b>What to do.</b> Read it: it names the file, the hook or the command and the reason. Follow the section of this page that fits the reason, then click <b>Close</b>. The bar stays until you close it or a newer notice takes its place.</p>
-<p><b>In the log.</b> <code>notice</code> with the level and the text.</p>
+<p><b>In the log.</b> <code>notice</code> with the level and the text; for a click that could not be done also <code>window-error</code> with the message type and the reason.</p>
 
 <h2 id="wrongtest">19. An approved test turns out to be wrong</h2>
 <p><b>What you see.</b> The build is running, and a question card appears in Chat: pi says that an acceptance test is wrong, for example that it expects one word where the contract's rule gives two, that the product passes every other test, and that the file is <b>locked</b>. The Log tab has <code>blocked</code> lines for that file.</p>

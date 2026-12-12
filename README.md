@@ -54,6 +54,7 @@ Eight rules hold whatever a flow adds: approved files are locked, every requirem
 | [Adapt](https://denizhoxha.github.io/pi-factory/adapt.html) | One real adapt run step by step, then publish and install. |
 | [Using bundles](https://denizhoxha.github.io/pi-factory/using-bundles.html) | How a plan picks ready-made checks for its kind of project, and what they do in a run. |
 | [Writing a bundle](https://denizhoxha.github.io/pi-factory/writing-bundles.html) | How to write a bundle of ready-made checks for a kind of project. |
+| [Benchmark](https://denizhoxha.github.io/pi-factory/benchmark.html) | SWE-bench Verified Mini through the factory on autopilot, graded by the official harness, in one command. |
 
 ## The window
 

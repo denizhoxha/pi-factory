@@ -1,0 +1,33 @@
+{
+  "id": "py-service",
+  "version": "1.0.0",
+  "title": "Python service in three layers",
+  "description": "A Python service in the package app/: api (app/api) uses service (app/service), service uses domain (app/domain), never the other way. ruff after every edit, the layer check with import-linter at every gate, pytest for the project's own tests.",
+  "detect": ["pyproject.toml", "app"],
+  "layers": { "api": "app/api/**", "service": "app/service/**", "domain": "app/domain/**" },
+  "allow": [["api", "service"], ["service", "domain"]],
+  "lint": [
+    { "files": "**.py", "run": ".venv/bin/ruff check --no-cache --quiet --config tools/bundle/py-service/ruff.toml {file}" }
+  ],
+  "architecture": { "run": "node tools/bundle/py-service/arch.mjs", "after": "milestone" },
+  "rules": [
+    { "id": "no-pip", "match": "(^|[\\s;&|/])(pip3?|python3?\\s+-m\\s+pip|uv\\s+pip|uv)\\s+(install|download|add|sync)\\b", "decision": "deny", "reason": "No new Python packages. The bundle's tools are in .venv already; a package the product needs is a change to the plan." }
+  ],
+  "commands": {
+    "architecture": { "run": "node tools/bundle/py-service/arch.mjs", "description": "Check that every import goes in an allowed direction between the layers" },
+    "pytest": { "run": ".venv/bin/python -m pytest -q {args} 2>&1 | tail -30", "description": "Run the project's own pytest tests (last 30 lines), e.g. args \"tests/test_prices.py\"" },
+    "ruff": { "run": ".venv/bin/ruff check --no-cache --config tools/bundle/py-service/ruff.toml app 2>&1 | head -30", "description": "ruff over the whole package (first 30 lines)" }
+  },
+  "requires": { "pip": { "ruff": "0.17.7", "import-linter": "2.17", "pytest": "9.2.0" } },
+  "tested": { "python": "3.11", "ruff": "0.17.7", "import-linter": "2.17", "pytest": "9.2.0" },
+  "examples": [
+    { "check": "architecture", "rule": "domain-to-api", "bad": "examples/domain-imports-api", "good": "examples/good", "expect": "the domain layer may not use the api layer. Allowed directions: api → service, service → domain." },
+    { "check": "architecture", "rule": "api-to-domain", "bad": "examples/api-imports-domain", "good": "examples/good", "expect": "the api layer may not use the domain layer. Allowed directions: api → service, service → domain. Go through the service layer instead." },
+    { "check": "lint", "rule": "F401", "file": "app/service/prices.py", "bad": "import os\n\n\ndef total(a: int, b: int) -> int:\n    return a + b\n", "good": "def total(a: int, b: int) -> int:\n    return a + b\n" },
+    { "check": "lint", "rule": "E711", "file": "app/domain/item.py", "bad": "def missing(x: object) -> bool:\n    return x == None\n", "good": "def missing(x: object) -> bool:\n    return x is None\n" },
+    { "check": "lint", "rule": "B006", "file": "app/domain/cart.py", "bad": "def add(item: str, items: list[str] = []) -> list[str]:\n    items.append(item)\n    return items\n", "good": "def add(item: str, items: list[str] | None = None) -> list[str]:\n    items = items or []\n    items.append(item)\n    return items\n" },
+    { "check": "lint", "rule": "F821", "file": "app/api/routes.py", "bad": "def price() -> int:\n    return cost\n", "good": "def price() -> int:\n    return 3\n" },
+    { "check": "lint", "rule": "BLE001", "file": "app/service/load.py", "bad": "def load(path: str) -> str:\n    try:\n        return open(path).read()\n    except Exception:\n        return \"\"\n", "good": "def load(path: str) -> str:\n    try:\n        return open(path).read()\n    except OSError:\n        return \"\"\n" },
+    { "check": "command", "rule": "no-pip", "bad": ".venv/bin/python -m pip install requests", "good": ".venv/bin/python -m pytest -q tests" }
+  ]
+}

@@ -11,12 +11,15 @@ import { REPO, project, write } from "../helpers.ts";
 
 const exec = async (cmd: string, cwd: string) => { const r = spawnSync("bash", ["-c", cmd], { cwd, encoding: "utf8" }); return { code: r.status ?? 1, out: `${r.stdout}${r.stderr}` }; };
 const TOOLS = join(REPO, ".cache/bundle-tools/ts-three-tier/node_modules");
+const PY_TOOLS = join(REPO, ".cache/bundle-tools/py-service/venv");
 
 /** A project with the starter linter, and node_modules linked to the tools the ts-three-tier bundle was tested with. */
 function tsProject(files: Record<string, string> = {}) {
   const d = project(files); mkdirSync(join(d, "tools"), { recursive: true }); cpSync(join(BUILTIN, BASE, "lint.mjs"), join(d, "tools/lint.mjs"));
   assert.ok(existsSync(TOOLS), "run `node scripts/bundle-tools.mjs` first: it installs the tools the shipped bundles are tested with");
   symlinkSync(TOOLS, join(d, "node_modules"), "dir");
+  assert.ok(existsSync(PY_TOOLS), "run `node scripts/bundle-tools.mjs` first: it installs the Python tools of py-service (needs python3 with venv)");
+  symlinkSync(PY_TOOLS, join(d, ".venv"), "dir");
   return d;
 }
 
@@ -34,7 +37,7 @@ test("glob patterns: ** crosses folders, * does not", () => {
 
 test("the shipped bundles are well-formed and listed", () => {
   const cat = catalog();
-  assert.deepEqual(cat.map((b) => [b.id, b.source, b.faults]), [["js-plain", "built-in", []], ["ts-three-tier", "built-in", []]]);
+  assert.deepEqual(cat.map((b) => [b.id, b.source, b.faults]), [["js-plain", "built-in", []], ["py-service", "built-in", []], ["ts-three-tier", "built-in", []]]);
   assert.deepEqual(bundleDirs({}), [{ dir: BUILTIN, source: "built-in" }]);
   assert.deepEqual(starterKeys().commands.lint.description, "Lint every source file");
 });
@@ -77,7 +80,7 @@ test("catalog: external folders, built-in ids win, broken manifests are skipped"
     "broken/bundle.json": "{", "loose.txt": "", "noid/bundle.json": JSON.stringify({ version: "x" }) });
   const dirs = bundleDirs({ PI_FACTORY_BUNDLES: [ext, "/no/such/folder"].join(delimiter) });
   const cat = catalog(dirs);
-  assert.deepEqual(cat.map((b) => `${b.id}:${b.source}`), ["js-plain:built-in", "ts-three-tier:built-in", "mine:external", "noid:external"]);
+  assert.deepEqual(cat.map((b) => `${b.id}:${b.source}`), ["js-plain:built-in", "py-service:built-in", "ts-three-tier:built-in", "mine:external", "noid:external"]);
   assert.equal(cat.find((b) => b.id === "noid")!.title, "noid");
   const root = project({ "go.mod": "", "package.json": "{}" });
   assert.deepEqual(detected(root, cat), ["mine"]);
@@ -91,7 +94,7 @@ test("catalog: external folders, built-in ids win, broken manifests are skipped"
 test("install: copies the chosen bundle once, records where it came from, removes what the plan dropped", () => {
   const root = project({ [`${INSTALLED}/old/bundle.json`]: "{}" });
   const plan = { bundles: ["ts-three-tier@1.0.0", "nope@1.0.0", "js-plain@9.9.9", "bad"] };
-  assert.deepEqual(installBundles(root, plan), ['bundle "nope" does not exist. Bundles: js-plain, ts-three-tier', "bundle js-plain is available in version 1.0.0, not 9.9.9"]);
+  assert.deepEqual(installBundles(root, plan), ['bundle "nope" does not exist. Bundles: js-plain, py-service, ts-three-tier', "bundle js-plain is available in version 1.0.0, not 9.9.9"]);
   assert.ok(existsSync(join(root, INSTALLED, "ts-three-tier/arch.mjs")));
   assert.ok(!existsSync(join(root, INSTALLED, "old")));
   assert.deepEqual(JSON.parse(readFileSync(join(root, INSTALLED, "ts-three-tier/.origin.json"), "utf8")), { source: "built-in", from: "pi-factory/bundles/ts-three-tier" });
@@ -129,6 +132,16 @@ test("conflicts name each key two bundles set", () => {
     ["bundles a and b both set rules.r", "bundles a and b both set stages.review.md", "bundles a and b both set pipeline", "bundles a and b both set layers"]);
   assert.equal(toolsCommand([b("a", {})]), "");
   assert.deepEqual(missingTools(project(), [b("a", {})]), []);
+  // #28: Python tools go into .venv, at exact versions; one is installed when its dist-info folder is there.
+  const py = b("p", { requires: { pip: { "import-linter": "2.17", ruff: "0.17.7" }, devDependencies: { t: "1.0.0" } } });
+  assert.equal(toolsCommand([py]), "npm install --save-dev --save-exact --no-audit --no-fund t@1.0.0 && python3 -m venv .venv && .venv/bin/python -m pip install --no-input --disable-pip-version-check -q import-linter==2.17 ruff==0.17.7");
+  const root = project({ ".venv/lib/python3.12/site-packages/import_linter-2.17.dist-info/METADATA": "", ".venv/lib/python3.12/site-packages/ruff-0.17.6.dist-info/METADATA": "", "node_modules/t/package.json": "{}" });
+  assert.deepEqual(missingTools(root, [py]), ["ruff==0.17.7 (pip)"], "the right name, the wrong version");
+  assert.deepEqual(missingTools(project(), [b("q", { requires: { pip: { ruff: "0.17.7" } } })]), ["ruff==0.17.7 (pip)"], "no .venv at all");
+  assert.deepEqual(manifestFaults(good({ requires: { pip: { ruff: "^0.17", "bad name!": "1.0" } } }), project()), [
+    "b: requires: pip package ruff must name an exact version (such as 2.17 or 9.2.0), the one the bundle was tested with",
+    "b: requires: pip package bad name! must name an exact version (such as 2.17 or 9.2.0), the one the bundle was tested with",
+    "b: tested is missing: say which tool versions the bundle was tested with"]);
 });
 
 test("the plan a run uses: the plan's own keys first, then what its bundles add", () => {
@@ -192,7 +205,7 @@ test("self-test: a rule that misses its bad example, or flags its good one, is a
     ['x example "r": no rule with that id', 'x example "l": no lint entry of the bundle covers a.js'], "a bundle with no rules and no lint");
 });
 
-for (const id of ["js-plain", "ts-three-tier"]) {
+for (const id of ["js-plain", "ts-three-tier", "py-service"]) {
   test(`shipped bundle ${id}: every rule is reported on its bad example and quiet on its good one`, async () => {
     const root = tsProject();
     assert.deepEqual(installBundles(root, { bundles: [`${id}@1.0.0`] }), []);
@@ -244,6 +257,10 @@ test("detected: a layered bundle fits only a project that has its layer folders 
   assert.deepEqual(odd.layerDirs, [], "a pattern with no fixed folder, or no pattern at all, adds nothing to detect");
   const str = project({ "s/bundle.json": JSON.stringify(good({ id: "s", detect: ["go.mod"], layers: "src/**" })) });
   assert.deepEqual(catalog(bundleDirs({ PI_FACTORY_BUNDLES: str })).find((b) => b.id === "s")!.layerDirs, [], "layers that are not a map (a manifest fault) add nothing");
+  // #187: the tools a bundle installs are named for the interview; a group that is not a map (a manifest fault) names none.
+  const req = project({ "r/bundle.json": JSON.stringify(good({ id: "r", requires: { pip: { ruff: "1.0" }, npm: "x", none: null } })), "q/bundle.json": JSON.stringify(good({ id: "q", requires: "ruff" })) });
+  const cat2 = catalog(bundleDirs({ PI_FACTORY_BUNDLES: req }));
+  assert.deepEqual([cat2.find((b) => b.id === "r")!.tools, cat2.find((b) => b.id === "q")!.tools], [["ruff 1.0"], []]);
 });
 
 test("#186: a new project gets a package.json of type module before bundle-tools runs; an existing one is left alone", () => {

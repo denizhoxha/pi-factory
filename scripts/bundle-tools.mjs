@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Installs the tools each shipped bundle needs (its "requires"), at the exact versions it was tested with, into
-// .cache/bundle-tools/<id>/node_modules. The bundle tests link a test project's node_modules there.
+// .cache/bundle-tools/<id>/node_modules, and Python tools (requires.pip, #28) into .cache/bundle-tools/<id>/venv. The bundle
+// tests link a test project's node_modules and .venv there.
 // Usage: node scripts/bundle-tools.mjs        (CI runs it before the tests; it does nothing when the tools are there)
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -11,7 +12,9 @@ import { fileURLToPath } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 for (const id of readdirSync(join(root, 'bundles'))) {
   const f = join(root, 'bundles', id, 'bundle.json'); if (!existsSync(f)) continue;
-  const deps = JSON.parse(readFileSync(f, 'utf8')).requires?.devDependencies || {}; if (!Object.keys(deps).length) continue;
+  const req = JSON.parse(readFileSync(f, 'utf8')).requires || {};
+  if (Object.keys(req.pip || {}).length) pipTools(id, req.pip);
+  const deps = req.devDependencies || {}; if (!Object.keys(deps).length) continue;
   // scripts/bundle-locks/<id>.json pins every package under the tools too (#146): a package published later, or broken on the
   // registry, never changes what the tests run with. It is the repository's, not the bundle's: projects never get it.
   const lockFile = join(root, 'scripts/bundle-locks', `${id}.json`); const lock = existsSync(lockFile) ? readFileSync(lockFile, 'utf8') : '';
@@ -28,4 +31,21 @@ for (const id of readdirSync(join(root, 'bundles'))) {
     console.log(`${id}: no scripts/bundle-locks/${id}.json; copy ${join(dir, 'package-lock.json')} there to pin what was resolved`);
   }
   writeFileSync(join(dir, 'installed.json'), want); console.log(`${id}: installed ${Object.keys(deps).join(', ')}`);
+}
+
+/**
+ * The Python tools of a bundle, in a virtual environment of their own. scripts/bundle-locks/<id>.txt pins every package
+ * under them too (pip freeze of a tested install), as the npm lock does (#146).
+ */
+function pipTools(id, pip) {
+  const lockFile = join(root, 'scripts/bundle-locks', `${id}.txt`); const lock = existsSync(lockFile) ? readFileSync(lockFile, 'utf8') : '';
+  const dir = join(root, '.cache/bundle-tools', id); const venv = join(dir, 'venv');
+  const want = JSON.stringify(pip) + (lock ? `\nlock sha256 ${createHash('sha256').update(lock).digest('hex')}` : '');
+  if (existsSync(join(dir, 'installed-pip.json')) && readFileSync(join(dir, 'installed-pip.json'), 'utf8') === want) { console.log(`${id}: Python tools already installed`); return; }
+  mkdirSync(dir, { recursive: true });
+  execFileSync('python3', ['-m', 'venv', '--clear', venv], { stdio: 'inherit' });
+  const args = lock ? ['-r', lockFile] : Object.entries(pip).map(([k, v]) => `${k}==${v}`);
+  execFileSync(join(venv, 'bin/python'), ['-m', 'pip', 'install', '--no-input', '--disable-pip-version-check', '-q', ...args], { stdio: 'inherit' });
+  if (!lock) console.log(`${id}: no scripts/bundle-locks/${id}.txt; write \`${join(venv, 'bin/python')} -m pip freeze\` there to pin what was resolved`);
+  writeFileSync(join(dir, 'installed-pip.json'), want); console.log(`${id}: installed ${Object.keys(pip).join(', ')} (pip)`);
 }

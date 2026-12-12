@@ -362,6 +362,7 @@ if (want('calc')) {
 //   cap       M1 is delivered, and M2's worker takes the run over its token cap
 //   download  two refused starts: an address that answers 503, then a file whose hash is not the pinned one
 //   locked    a person changes an approved test while the main session builds M2
+//   autopilot the cap run again, on autopilot: it starts the run, adds tokens at the cap, and the run is delivered
 // Each run's folder keeps its plan, log, session records, evidence and code; stops/window/ holds what the harness sent the window.
 if (want('stops')) {
   const { fakeWeb } = await import(`${F}/test/helpers.ts`);
@@ -483,6 +484,18 @@ if (want('stops')) {
     await win.msg({ type: 'approval' });
     await shot('locked-approval', [], [{ approval: win.pushed().findLast((m) => m.approval).approval }]);
   } });
+  // Autopilot (#190): the same cap, with nobody at the keyboard. Autopilot is turned on in the window after the approval; it starts
+  // the run, adds tokens when M2's worker takes the run over its cap, and the run ends delivered. Every decision is a line in Chat.
+  await stopRun('autopilot', { plan: planOf({ cap: { runTokens: 6000 } }), rules: [...GOOD.slice(0, 2), worker('M2/top', 'src/top.mjs', TOP, 'DONE: wrote src/top.mjs', { tokens: 2300 }), NO_FINDINGS],
+    play: async ({ dir, win, shot }) => {
+      await win.msg({ type: 'autopilot', on: true });
+      const seen = (test) => readFileSync(join(dir, 'factory/progress.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).some(test);
+      // The picture is taken as the run goes on after the cap, with the pill and Take over in the top bar.
+      for (let i = 0; i < 1200 && !seen((e) => e.event === 'autopilot' && e.point === 'token cap'); i++) await new Promise((r) => setTimeout(r, 20));
+      await new Promise((r) => setTimeout(r, 150));
+      await shot('autopilot');
+      for (let i = 0; i < 1200 && !seen((e) => /^autopilot-(done|gave-up|off)$/.test(e.event)); i++) await new Promise((r) => setTimeout(r, 50));
+    } });
   writeWindows();
 }
 process.exit(0);

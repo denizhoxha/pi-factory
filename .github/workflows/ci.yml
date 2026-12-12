@@ -37,6 +37,10 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: npm
+      # py-service's tools (#28) run on the Python it was tested with; the test check's Python tests need python3 too.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
       - run: npm ci --ignore-scripts
       - name: Tools of the shipped bundles (for their tests)
         run: npm run bundle-tools
@@ -64,6 +68,9 @@ jobs:
         with:
           node-version: "22"
           cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
       - run: npm ci --ignore-scripts
       - run: npm run bundle-tools
       - run: npm run test:mutation

@@ -57,11 +57,11 @@
       "description": "Lint every source file"
     },
     "gates": {
-      "run": "for t in factory/acceptance/*.test.mjs; do head -1 $t | grep -q '@slow' && continue; printf '%s: ' $t; node $t >/dev/null 2>&1 && echo pass || echo FAIL; done",
+      "run": "for t in factory/acceptance/*.test.mjs factory/acceptance/*.test.py; do [ -e \"$t\" ] || continue; head -1 $t | grep -q '@slow' && continue; case $t in *.py) r=python3;; *) r=node;; esac; printf '%s: ' $t; $r $t >/dev/null 2>&1 && echo pass || echo FAIL; done",
       "description": "One line per fast acceptance file: pass or FAIL"
     },
     "failing": {
-      "run": "node factory/acceptance/{args} 2>&1 | grep -iE 'fail|error|✗' | head -15",
+      "run": "f=factory/acceptance/{args}; case $f in *.py) r=python3;; *) r=node;; esac; $r $f 2>&1 | grep -iE 'fail|error|✗' | head -15",
       "description": "Only the failing lines of one acceptance file, e.g. args \"m1-cube-core.test.mjs\""
     }
   },

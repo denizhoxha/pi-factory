@@ -27,4 +27,7 @@ test("every session the factory starts loads nothing installed, and a skill allo
   assert.ok(runs.every((r) => r.load.filter((l: string) => l.startsWith("-e ")).length === 1), "pi-factory is the only extension");
   assert.deepEqual(workers[0].allowed.mcp, []);
   assert.deepEqual(reviewer[0].allowed.paths, [join(dir, "factory/skills/code-review")]);
+  // #184: the session is told the arguments it was started with, without the prompt, so its loaded record can show them.
+  assert.ok(reviewer[0].allowed.args.includes("--no-extensions") && reviewer[0].allowed.args.join(" ").includes(skill), reviewer[0].allowed.args.join(" "));
+  assert.ok(!reviewer[0].allowed.args.some((a: string) => a.startsWith("You are")), "the prompt is left out");
 });

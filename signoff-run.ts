@@ -150,8 +150,8 @@ export function makeSignoffRun(h: SignoffRunHost) {
    * without a person at the keyboard is refused, so a model cannot sign. The harness writes the record itself; then the run
    * continues (approve), the milestone goes back with the reason (reject), or planning stays open. Returns why not, or "".
    */
-  async function answerSignoff(ctx: any, a: { id?: unknown; milestone?: unknown; decision?: unknown; fields?: unknown; note?: unknown; stage?: unknown }): Promise<string> {
-    if (!ctx.hasUI || SPAWNED || WORKER_FILES || READ_ONLY) return "a sign-off is given by a person at the keyboard (interactive pi, or the window). It cannot be given with pi -p, or by a session the factory started";
+  async function answerSignoff(ctx: any, a: { id?: unknown; milestone?: unknown; decision?: unknown; fields?: unknown; note?: unknown; stage?: unknown }, by = "human"): Promise<string> {
+    if ((!ctx.hasUI && by === "human") || SPAWNED || WORKER_FILES || READ_ONLY) return "a sign-off is given by a person at the keyboard (interactive pi, or the window). It cannot be given with pi -p, or by a session the factory started";
     const x = dueSignoff(String(a.id || ""), String(a.milestone || ""));
     const open = [...waiting.values(), ...planningDue()].map((w) => `${w.id}${w.milestone ? `@${w.milestone}` : ""}`);
     if (!x) return open.length ? `no sign-off "${a.id}" is waiting. Waiting now: ${open.join(", ")}` : `no sign-off is waiting. ${flowSignoffs().length ? "A sign-off is asked for when its moment comes: before the approval, before a milestone's commit, or before the run is done" : "This project's flow declares none"}`;
@@ -160,9 +160,9 @@ export function makeSignoffRun(h: SignoffRunHost) {
     const faults = answerFaults(def, a.decision, fields, note);
     if (faults.length) return `the sign-off "${x.title}" is not recorded: ${faults.join("; ")}`;
     const rec: SignoffRecord = { id: x.id, title: x.title, when: x.when, ...(x.role ? { role: x.role } : {}), ...(x.milestone ? { milestone: x.milestone } : {}),
-      decision: a.decision as SignoffRecord["decision"], fields, note, at: new Date().toISOString(), user: osUser(), shown: x.shown };
+      decision: a.decision as SignoffRecord["decision"], fields, note, at: new Date().toISOString(), user: by === "human" ? osUser() : by, shown: x.shown };
     recordSignoff(h.root, rec); h.signoffsSeen = signoffsRaw(); waiting.delete(x.key);
-    log("signoff", { signoff: x.id, title: x.title, milestone: x.milestone || undefined, when: x.when, decision: rec.decision, user: rec.user, note: note.slice(0, 300) || undefined, by: "human" });
+    log("signoff", { signoff: x.id, title: x.title, milestone: x.milestone || undefined, when: x.when, decision: rec.decision, user: rec.user, note: note.slice(0, 300) || undefined, by });
     const said = `factory: the sign-off "${x.title}"${x.milestone ? ` for ${x.milestone}` : ""} is recorded: ${answerLine(rec)}`;
     if (x.when === "planning") {
       const left = planningDue().length;

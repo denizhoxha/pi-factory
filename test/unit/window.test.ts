@@ -11,7 +11,7 @@ import { analyze } from "../../metrics.ts";
 function host(root: string, over: Record<string, any> = {}) {
   const calls: any[] = []; const pushed: any[] = [];
   const spy = (name: string, ret?: (...a: any[]) => any) => (...a: any[]) => { calls.push([name, ...a]); return ret ? ret(...a) : undefined; };
-  const names = ["log", "promptsPayload", "doRun", "say", "savePlanning", "tellPi", "startPlanning", "sessionMetrics", "runTestcheck", "reworkPlan", "recordMetrics", "loadPlanOnly", "gate", "approvalDiff", "adaptWork", "adaptRefusal", "adaptCommand", "stopByHuman", "startLight", "settings", "setLimits", "runTriage", "runCommand", "reopenPlanning", "refreshProblems", "publishFromWindow", "pinCheck", "nextStage", "liveState", "lastEvent", "humanPlanChange", "healthProceed", "hashFile", "evidenceText", "doApprove", "diffFor", "changesText", "autoFix", "approveRefusal", "approveApproach", "approveAdapt", "answerSignoff", "addTokens", "addChat", "adaptVersion", "acceptTestcheck", "acceptFindings", "tryAgent"];
+  const names = ["log", "promptsPayload", "doRun", "say", "savePlanning", "tellPi", "startPlanning", "sessionMetrics", "runTestcheck", "reworkPlan", "recordMetrics", "loadPlanOnly", "gate", "approvalDiff", "adaptWork", "adaptRefusal", "adaptCommand", "stopByHuman", "startLight", "settings", "setLimits", "runTriage", "runCommand", "reopenPlanning", "refreshProblems", "publishFromWindow", "pinCheck", "nextStage", "liveState", "lastEvent", "humanPlanChange", "healthProceed", "hashFile", "evidenceText", "doApprove", "diffFor", "changesText", "autoFix", "approveRefusal", "approveApproach", "approveAdapt", "answerSignoff", "addTokens", "addChat", "adaptVersion", "acceptTestcheck", "acceptFindings", "tryAgent", "rejectApproach"];
   const answers: Record<string, (...a: any[]) => any> = { liveState: () => ({}), sessionMetrics: () => ({ signals: [] }), gate: () => ({ pass: true, ms: 1, output: "ok" }), runCommand: () => ({ text: "ran" }), humanPlanChange: () => [], settings: () => ({}), ...over.answers };
   const ops = Object.fromEntries(names.map((n) => [n, spy(n, answers[n])]));
   const execs: any[] = [];
@@ -95,6 +95,8 @@ test("agent-model sets or clears a role's model; other roles are ignored", async
   await t.send({ type: "agent-model", role: "worker", model: "a/b" }); st = JSON.parse(read(dir, "factory/settings.json")); assert.deepEqual(st.models, { worker: "a/b" });
   await t.send({ type: "agent-model", role: "worker" }); st = JSON.parse(read(dir, "factory/settings.json")); assert.deepEqual(st.models, {});
   assert.deepEqual(t.called("log").at(-1), ["log", "agent-model", { role: "worker", model: "(same as main session)" }]);
+  await t.send({ type: "agent-model", role: "decider", model: "d/e" }); assert.deepEqual(JSON.parse(read(dir, "factory/settings.json")).models, { decider: "d/e" });
+  await t.send({ type: "agent-model", role: "decider" });
   await t.send({ type: "agent-model", role: "boss", model: "x" }); assert.deepEqual(JSON.parse(read(dir, "factory/settings.json")).models, {});
 });
 
@@ -124,8 +126,9 @@ test("chat and the interview's two buttons", async () => {
 test("new, triage, start-light and escalate-full", async () => {
   const dir = project({ "factory/plan.json": "{}", "factory/evidence/M1/x.txt": "e" });
   const t = host(dir, { triage: { x: 1 }, plan: plan({ name: "the plan" }), answers: { lastEvent: (pred: any) => { assert.equal(pred({ event: "escalate" }), true); return { reasons: [{ title: "big", detail: "5 files" }] }; } } });
-  await t.send({ type: "new", idea: "an app", mode: "change", flow: "bmad" }); assert.equal(t.h.triage, null); assert.deepEqual(t.called("startPlanning")[0].slice(1, 2).concat(t.called("startPlanning")[0].slice(3)), ["an app", "change", "bmad"]);
-  await t.send({ type: "new", mode: "odd" }); assert.deepEqual(t.called("startPlanning")[1].slice(3), [undefined, undefined]);
+  await t.send({ type: "new", idea: "an app", mode: "change", flow: "bmad" }); assert.equal(t.h.triage, null); assert.deepEqual(t.called("startPlanning")[0].slice(1, 2).concat(t.called("startPlanning")[0].slice(3)), ["an app", "change", "bmad", false]);
+  await t.send({ type: "new", idea: "on its own", autopilot: true }); assert.equal(t.called("startPlanning")[1][5], true, "Start planning with Autopilot ticked (#190)");
+  await t.send({ type: "new", mode: "odd" }); assert.deepEqual(t.called("startPlanning")[2].slice(3), [undefined, undefined, false]);
   await t.send({ type: "triage", idea: "x" }); await t.send({ type: "triage" }); assert.deepEqual(t.called("runTriage").map((c) => c[1]), ["x", ""]);
   t.h.triage = 1; await t.send({ type: "triage-clear" }); assert.equal(t.h.triage, null);
   await t.send({ type: "start-light", idea: "y" }); await t.send({ type: "start-light" }); assert.deepEqual(t.called("startLight").map((c) => c[1]), ["y", ""]);
@@ -191,14 +194,24 @@ test("limits, tokens, rework, approach notes and commands", async () => {
   const running = host(dir, { plan: plan(), running: true }); await running.send({ type: "rework-plan", milestone: "M1" }); await running.send({ type: "approve-approach", id: "M1" });
   await running.send({ type: "approach-redo", id: "M1", why: "no" }); await running.send({ type: "health-rework", milestone: "M1" });
   assert.equal(running.calls.filter((c) => ["reworkPlan", "approveApproach", "doRun"].includes(c[0])).length, 0);
-  const noPlan = host(dir); await noPlan.send({ type: "rework-plan", milestone: "M1" }); await noPlan.send({ type: "approach-redo", id: "M1", why: "x" }); assert.equal(noPlan.called("reworkPlan").length, 0);
-  await t.send({ type: "approach-redo", id: "M1" }); assert.ok(existsSync(join(dir, "approach/M1.md")));   // no reason given
-  await t.send({ type: "approach-redo", id: "M2", why: "x" }); assert.equal(t.called("doRun").length, 0);   // no such note
-  await t.send({ type: "approach-redo", id: "M1", why: "  too vague  " });
-  assert.deepEqual(t.h.rejected.M1, { why: "too vague", text: "# the note" }); assert.equal(existsSync(join(dir, "approach/M1.md")), false); assert.equal(t.called("doRun").length, 1);
-  await t.send({ type: "approve-approach", id: "M2" }); assert.deepEqual(t.called("approveApproach")[0], ["approveApproach", "M2"]); assert.equal(t.called("doRun").length, 2);
+  const noPlan = host(dir); await noPlan.send({ type: "rework-plan", milestone: "M1" }); assert.equal(noPlan.called("reworkPlan").length, 0);
+  // Sending a note back is the harness's own operation (#190: autopilot sends it back by the same code).
+  await t.send({ type: "approach-redo", id: "M1", why: "  too vague  " }); assert.deepEqual(t.called("rejectApproach")[0].slice(2), ["M1", "  too vague  "]);
+  await t.send({ type: "approach-redo", id: "M1" }); assert.deepEqual(t.called("rejectApproach")[1].slice(2), ["M1", ""]);
+  await t.send({ type: "approve-approach", id: "M2" }); assert.deepEqual(t.called("approveApproach")[0], ["approveApproach", "M2"]); assert.equal(t.called("doRun").length, 1);
   await t.send({ type: "command", name: "test" }); assert.deepEqual(t.pushed.at(-1), { command: { name: "test", args: "", out: "ran" } });
   await t.send({ type: "command", name: "test", args: "x" }); assert.deepEqual(t.called("runCommand").at(-1), ["runCommand", "test", "x", "human"]);
+});
+
+test("autopilot: on for the planning or plan that is here, off when the person takes over (#190)", async () => {
+  const calls: string[] = []; let isOn = false;
+  const autopilot = { on: () => isOn, start: (_c: any, why: string) => { calls.push(`start ${why}`); isOn = true; }, off: (why: string) => { calls.push(`off ${why}`); isOn = false; }, poke: () => calls.push("poke") };
+  const none = host(project(), { autopilot }); await none.send({ type: "autopilot", on: true }); assert.deepEqual(calls, [], "nothing to drive yet");
+  const t = host(project(), { autopilot, plan: plan() });
+  await t.send({ type: "autopilot", on: true }); await t.send({ type: "autopilot", on: true });
+  await t.send({ type: "autopilot", on: false });
+  assert.deepEqual(calls, ["start window", "poke", "off you turned it off"]);
+  const p = host(project(), { autopilot, planning: { active: true, stage: "contract", problems: [] } }); await p.send({ type: "autopilot" }); assert.equal(calls.at(-1), "poke");
 });
 
 test("try it: start, examples, checks, the try-out agent, open and stop", async () => {

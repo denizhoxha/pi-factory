@@ -1,0 +1,110 @@
+// #190: the parts of autopilot that decide without a model, and how the decision model's answer is read.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { AUTOPILOT_DEFAULTS, FORMATS, autopilotSettings, fallback, freshState, parseDecision, pickOption, readState, situation, stopAction, writeState } from "../../autopilot.ts";
+
+test("autopilot settings: true, an object with limits, the environment; bad values are named and the default is kept", () => {
+  assert.deepEqual(autopilotSettings(undefined), { on: false, limits: AUTOPILOT_DEFAULTS, faults: [] });
+  assert.equal(autopilotSettings(true).on, true);
+  assert.equal(autopilotSettings(false).on, false);
+  assert.equal(autopilotSettings(undefined, { PI_FACTORY_AUTOPILOT: "1" }).on, true);
+  assert.equal(autopilotSettings(undefined, { PI_FACTORY_AUTOPILOT: "true" }).on, true);
+  assert.equal(autopilotSettings(undefined, { PI_FACTORY_AUTOPILOT: "0" }).on, false);
+  const s = autopilotSettings({ on: true, decisions: 10, hours: -1, colour: 3, addTokens: "lots" }, { PI_FACTORY_AUTOPILOT_RETRY_MS: "5" });
+  assert.equal(s.on, true); assert.equal(s.limits.decisions, 10); assert.equal(s.limits.hours, AUTOPILOT_DEFAULTS.hours); assert.equal(s.limits.retryMs, 5);
+  assert.deepEqual(s.faults, ["autopilot.hours must be a number of 0 or more", "autopilot.colour is not a setting (use decisions, hours, addTokens, stageChanges, retries, reworks, retryMs)", "autopilot.addTokens must be a number of 0 or more"]);
+  assert.equal(autopilotSettings({ decisions: 3 }).on, false, "limits alone do not turn it on");
+  assert.deepEqual(autopilotSettings("yes").faults, ["autopilot must be true, false or an object"]);
+  assert.equal(autopilotSettings(undefined, { PI_FACTORY_AUTOPILOT_RETRY_MS: "x" }).limits.retryMs, AUTOPILOT_DEFAULTS.retryMs);
+});
+
+test("the decision is the last line in the point's form; markdown around it is ignored; no such line is null", () => {
+  assert.deepEqual(parseDecision("question", "I think B.\n**ANSWER: Plain ES modules**"), { choice: "answer", text: "Plain ES modules" });
+  assert.deepEqual(parseDecision("text-question", "> ANSWER: yes, go on"), { choice: "answer", text: "yes, go on" });
+  assert.deepEqual(parseDecision("rework", "ANSWER: go ahead"), { choice: "answer", text: "go ahead" });
+  assert.deepEqual(parseDecision("stage", "Looks fine.\n`ACCEPT`"), { choice: "accept", text: "" });
+  assert.deepEqual(parseDecision("stage", "ACCEPT\nCHANGE: R3 cannot be met"), { choice: "change", text: "R3 cannot be met" }, "the last line wins");
+  assert.deepEqual(parseDecision("approach", "- APPROVE."), { choice: "approve", text: "" });
+  assert.deepEqual(parseDecision("approach", "REDO: it ignores R2"), { choice: "redo", text: "it ignores R2" });
+  assert.deepEqual(parseDecision("plan-health", "CHOICE: Proceed"), { choice: "proceed", text: "" });
+  assert.deepEqual(parseDecision("plan-health", "CHOICE: rework, because"), { choice: "rework", text: "" });
+  assert.deepEqual(parseDecision("findings", "CHOICE: send back"), { choice: "send back", text: "" });
+  assert.deepEqual(parseDecision("findings", "CHOICE: accept"), { choice: "accept", text: "" });
+  for (const p of Object.keys(FORMATS) as any[]) assert.equal(parseDecision(p, "I am not sure.\n"), null, p);
+  assert.equal(parseDecision("question", ""), null);
+});
+
+test("an answer is matched to an option by its label, else kept as written", () => {
+  const o = [{ label: "Plain ES modules" }, { label: "TypeScript" }, { label: "No" }];
+  assert.equal(pickOption("plain es modules.", o), "Plain ES modules");
+  assert.equal(pickOption("TypeScript, because the repo has it", o), "TypeScript");
+  assert.equal(pickOption("Nothing of these", o), "Nothing of these", "a short label does not match by its start");
+});
+
+test("the fallback is the safe way on", () => {
+  assert.deepEqual(fallback("question", { recommended: "B" }), { choice: "answer", text: "B" });
+  assert.deepEqual(fallback("question"), { choice: "answer", text: "Use your recommendation" });
+  assert.equal(fallback("text-question").choice, "answer");
+  assert.equal(fallback("rework").text, "Go ahead with the change you proposed.");
+  assert.equal(fallback("stage").choice, "accept");
+  assert.equal(fallback("approach").choice, "approve");
+  assert.equal(fallback("plan-health").choice, "rework");
+  assert.equal(fallback("plan-health", { reworked: true }).choice, "proceed");
+  assert.equal(fallback("findings").choice, "accept");
+});
+
+test("each point's situation names what is decided and the files to read", () => {
+  const q = situation("question", { question: "Which modules?", options: [{ label: "ES", description: "plain" }, { label: "CJS" }], recommended: "ES", files: ["factory/CONTRACT.md"] });
+  assert.match(q, /> Which modules\?\nOptions:\n- ES: plain\n- CJS\npi recommends: ES\n\nFiles to read: factory\/CONTRACT.md/);
+  assert.doesNotMatch(situation("question", { question: "x", options: [] }), /recommends|Files/);
+  assert.match(situation("text-question", { stage: "interview", text: "Shall I?" }), /stage: interview[\s\S]*> Shall I\?/);
+  assert.match(situation("rework", { milestone: "M1", text: "change R2" }), /build of M1 went wrong[\s\S]*> change R2/);
+  assert.match(situation("rework", { text: "x" }), /build of a milestone/);
+  assert.match(situation("stage", { stage: "contract", title: "Contract", round: 1 }), /"Contract"[\s\S]*no product could meet[\s\S]*changes 1 time already/);
+  assert.match(situation("stage", { stage: "flowthing", title: "Thing", round: 2 }), /changes 2 times already/);
+  assert.match(situation("approach", { milestone: "M2", file: "approach/M2.md" }), /building M2[\s\S]*approach\/M2.md/);
+  assert.match(situation("plan-health", { milestone: "M1", signals: [{ title: "No gate progress", detail: "same" }] }), /- No gate progress: same/);
+  assert.match(situation("plan-health", { milestone: "M1" }), /rework: planning opens again/);
+  assert.match(situation("findings", { milestone: "M1", title: "Review", findings: ["R2 is wrong"] }), /The Review of M1[\s\S]*- R2 is wrong/);
+  assert.match(situation("findings", { milestone: "M1", stage: "review" }), /The review of M1/);
+});
+
+test("the state is kept in factory/autopilot.json", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pf-ap-"));
+  assert.equal(readState(dir), null);
+  const s = freshState(true); s.decisions = 3; writeState(dir, s);
+  assert.deepEqual(readState(dir), s);
+});
+
+test("what autopilot does after a stop, by kind", () => {
+  const L = AUTOPILOT_DEFAULTS; const x = { reason: "r", milestone: "M1", tries: 0, reworks: 0, added: 0, modelError: false, signoffDue: false, notRun: false };
+  assert.deepEqual(stopAction("finished", x, L), { act: "done" });
+  assert.equal(stopAction("you stopped it", x, L).act, "off");
+  assert.equal(stopAction("pi was closed", x, L).act, "off");
+  assert.match((stopAction("locked file changed", x, L) as any).why, /never overrides a lock/);
+  assert.equal(stopAction("light task escalated", x, L).act, "give-up");
+  assert.deepEqual(stopAction("gate still red", x, L), { act: "run" });
+  assert.deepEqual(stopAction("budget used up", { ...x, tries: 1 }, L), { act: "rework", milestone: "M1" });
+  assert.match((stopAction("gate still red", { ...x, tries: 1, reworks: 2 }, L) as any).why, /still red after one more try, and the plan was reworked 2 times already/);
+  assert.match((stopAction("gate still red", { ...x, tries: 1, reworks: 1, milestone: "" }, { ...L, reworks: 1 }) as any).why, /a milestone is still red[\s\S]*1 time already/);
+  assert.deepEqual(stopAction("token cap", x, L), { act: "add-tokens", tokens: 100_000 });
+  assert.match((stopAction("token cap", { ...x, added: 300_000 }, L) as any).why, /300000 tokens were added already/);
+  assert.deepEqual(stopAction("plan health", x, L), { act: "ask", point: "plan-health" });
+  assert.equal(stopAction("plan health", { ...x, tries: 2 }, L).act, "rework");
+  assert.deepEqual(stopAction("review findings left", x, L), { act: "ask", point: "findings" });
+  assert.equal(stopAction("review findings left", { ...x, tries: 2 }, L).act, "give-up");
+  assert.deepEqual(stopAction("review findings left", { ...x, notRun: true }, L), { act: "run" });
+  assert.equal(stopAction("review findings left", { ...x, notRun: true, tries: 3 }, L).act, "give-up");
+  assert.deepEqual(stopAction("approach approval", x, L), { act: "ask", point: "approach" });
+  assert.equal(stopAction("approach approval", { ...x, tries: 2 }, L).act, "give-up");
+  assert.equal(stopAction("approach too long", x, L).act, "rework");
+  assert.match((stopAction("contract conflict", { ...x, reworks: 2 }, L) as any).why, /conflicts with the contract/);
+  assert.match((stopAction("approach too long", { ...x, reworks: 2 }, L) as any).why, /took too long/);
+  assert.deepEqual(stopAction("other", { ...x, modelError: true }, L), { act: "retry-model" });
+  assert.match((stopAction("other", { ...x, modelError: true, tries: 3 }, L) as any).why, /did not answer 3 times/);
+  assert.deepEqual(stopAction("other", { ...x, signoffDue: true }, L), { act: "signoff" });
+  assert.match((stopAction("other", x, L) as any).why, /no way on: r/);
+});

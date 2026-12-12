@@ -20,6 +20,9 @@ test("planning: stage by stage, checked by code; approval locks the files", asyn
   assert.match(lastNote(f), /describe what to build/);
   await f.factory("new a calculator", c);
   assert.match(f.sent.at(-1)!.text, /^# Planning stage 1 of \d: /);
+  // #187: the interview offers the bundles, with their layers and tools, before it asks about folders and tools.
+  assert.match(f.sent.at(-1)!.text, /The bundle comes before any question about folders[^]*`ts-three-tier@1\.0\.0`: [^]*Tools it installs: typescript 6\.0\.3/);
+  assert.ok(!f.sent.at(-1)!.text.includes("{bundles}"));
   assert.equal(JSON.parse(readFileSync(join(dir, "factory/planning.json"), "utf8")).stage, "interview");
   await f.factory("next", c);
   assert.match(lastNote(f), /this stage is not done:\n- factory\/draft\/DECISIONS\.md does not exist yet/);
