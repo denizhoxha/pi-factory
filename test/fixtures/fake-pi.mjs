@@ -22,11 +22,19 @@ const usesFile = `${scriptFile}.uses`;
 // Workers run in parallel, so reading and counting a use is done under a lock, and the count is replaced by a rename:
 // without both, one fake worker could read the file while another is writing it, or two could take the same last use.
 const lock = `${usesFile}.lock`;
+// The harness ends a session with SIGTERM (Stop, a token cap, a model error in another worker). The default would end this
+// process at once, also between taking the lock and giving it back: the lock then stayed, and every fake worker after it
+// waited 10 s and failed (#213). So the signal is taken here and acted on at the next turn of the event loop, and the lock
+// is held only in code that does not yield. "onTerm" still decides the exit code; without it the process dies of the signal.
+let rule = {};
+process.on("SIGTERM", () => { if (rule.onTerm !== undefined) process.exit(rule.onTerm); process.removeAllListeners("SIGTERM"); process.kill(process.pid, "SIGTERM"); });
 const until = Date.now() + 10_000;
 while (scriptFile) { try { mkdirSync(lock); break; } catch (e) { if (e.code !== "EEXIST" || Date.now() > until) throw e; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5); } }
 const uses = existsSync(usesFile) ? JSON.parse(readFileSync(usesFile, "utf8")) : {};
 const i = rules.findIndex((r, n) => new RegExp(r.match, "m").test(prompt) && (r.times === undefined || (uses[n] || 0) < r.times));
-const rule = i >= 0 ? rules[i] : { text: "DONE" };
+rule = i >= 0 ? rules[i] : { text: "DONE" };
+// FAKE_PI_HOLD_LOCK_MS: only for the test of the lock itself, which ends this process while it holds the lock.
+if (process.env.FAKE_PI_HOLD_LOCK_MS) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(process.env.FAKE_PI_HOLD_LOCK_MS));
 if (i >= 0) { uses[i] = (uses[i] || 0) + 1; writeFileSync(`${usesFile}.${process.pid}`, JSON.stringify(uses)); renameSync(`${usesFile}.${process.pid}`, usesFile); }
 if (scriptFile) rmdirSync(lock);
 if (scriptFile) appendFileSync(`${scriptFile}.log`, JSON.stringify({ rule: i, step: (/^Step (\S+):/m.exec(prompt) || [])[1] || "", first: prompt.split("\n")[0].slice(0, 120), cwd: process.cwd(),
@@ -47,7 +55,6 @@ if (sessionFile) { mkdirSync(dir, { recursive: true }); writeFileSync(sessionFil
 // "log": events this session writes to the run's log as the harness inside a real session does (a refused command, a write
 // outside the step), with the session and role the harness named when it started this process.
 for (const e of rule.log || []) appendFileSync(process.env.PI_FACTORY_LOG, JSON.stringify({ at: new Date().toISOString(), event: e.event, session: process.env.PI_FACTORY_SESSION, role: process.env.PI_FACTORY_ROLE, ...e }) + "\n");
-if (rule.onTerm !== undefined) process.on("SIGTERM", () => process.exit(rule.onTerm));
 out({ type: "agent_start" });
 out({ type: "message_update", assistantMessageEvent: { type: "thinking_start" } });
 if (rule.think) out({ type: "message_update", assistantMessageEvent: { type: "thinking_delta", delta: "x".repeat(rule.think) } });
