@@ -68,6 +68,8 @@ export type Rec = {
   report?: string;
   /** Why this attempt was stopped, as the next attempt at the same step is told (#141). Empty when it ended by itself. */
   retryNote?: string;
+  /** What the worker wrote down for the sessions after it (#199): its notes file, copied when it ended, however it ended. */
+  notes?: string;
   /** What the context layer had for this session (#141): sections, what was left out and why, and whether it was sent. */
   context?: Context;
   /** Where this session lives: its saved pi session log, the folder it ran in, the pi session id (main sessions), and the files its commit changed. */
@@ -198,8 +200,8 @@ export function buildView(root: string, plan: any, live: Live) {
   });
 
   const health = (() => {
-    const h = lastOf((e) => e.event === "plan-health" || e.event === "plan-health-waived" || e.event === "replan");
-    return h && h.event === "plan-health" ? { milestone: h.milestone, signals: h.signals || [] } : null;
+    const h = lastOf((e) => e.event === "plan-health" || e.event === "plan-health-waived" || e.event === "replan" || e.event === "split-approved");
+    return h && h.event === "plan-health" ? { milestone: h.milestone, signals: h.signals || [], ...(h.splits ? { splits: h.splits } : {}) } : null;
   })();
   // A blocking stage still open, until that milestone's stages run again or it is delivered. Other milestones' events do not clear it.
   const blocked = (() => {
@@ -236,7 +238,7 @@ export function buildView(root: string, plan: any, live: Live) {
       : flying.length ? { state: "run", title: `${flying.join(", ")} · the harness is checking`, sub: "Built milestones merge in plan order" }
       : { state: "run", title: curId ? `${curId} · ${live.working ? "the main session is building" : "the harness is checking"}` : "The harness is checking the gates", sub: live.working ? "See Chat for what it writes" : "No model call" };
   } else if (escalate) now = { state: "pause", title: "Paused for you · this is bigger than a light task", sub: "Switch to the full plan, or try once more as it is" };
-  else if (health) now = { state: "pause", title: `Paused for you · ${health.milestone}: the plan may be wrong`, sub: "No worker starts until you decide" };
+  else if (health) now = { state: "pause", title: `Paused for you · ${health.milestone}: ${(health as any).splits ? "a step is too big for one worker session" : "the plan may be wrong"}`, sub: (health as any).splits?.some((x: any) => x.ready) ? "A split into stages is ready for your approval" : "No worker starts until you decide" };
   else if (signoff) now = { state: "pause", title: `Your sign-off is needed · ${signoff.milestone ? `${signoff.milestone}: ` : ""}${signoff.title}`, sub: signoff.milestone ? "Approve to deliver the milestone, or reject to send it back with your reason" : "Approve to finish the run, or reject with your reason" };
   else if (blocked) now = { state: "pause", title: `Paused for you · ${blocked.milestone}: ${blocked.title} did not pass`, sub: blocked.stage === "beforeCommit" ? "Your flow's hook can only be passed: do what its message names, then Run" : blocked.notRun ? "It gave no verdict, so there is nothing to accept: click Run to start it again" : "Send it back, or accept the findings and continue" };
   else if (allDone) now = { state: "done", title: "Every milestone is delivered", sub: "Next: try the product yourself. Nothing is merged yet" };
@@ -259,7 +261,7 @@ export function buildView(root: string, plan: any, live: Live) {
 /** Signs that the plan is wrong rather than the work. Counted by code; two or more pause the run for the human. */
 export function healthSignals(recs: Rec[], passCounts: number[], rounds: number): { title: string; detail: string }[] {
   const out: { title: string; detail: string }[] = [];
-  const stuck = recs.filter((r) => ["deviation", "blocked", "timed out", "no report", "over budget", "thinking loop", "hung"].includes(r.verdict || ""));
+  const stuck = recs.filter((r) => ["deviation", "blocked", "timed out", "no report", "over budget", "thinking loop", "hung", "step too big"].includes(r.verdict || ""));
   if (stuck.length >= 2) {
     // Say what actually happened: a worker that never acted is not a worker that reported a blocker.
     const kinds = new Map<string, number>(); for (const r of stuck) kinds.set(r.verdict!, (kinds.get(r.verdict!) || 0) + 1);

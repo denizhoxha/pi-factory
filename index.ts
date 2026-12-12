@@ -53,11 +53,12 @@ import { type WindowHost, handleWindowMessage } from "./window.ts";
 import { autopilotSettings, makeAutopilot } from "./autopilot.ts";
 import { BASH_WRITES, type Session, WRITE_TOOLS, toolCallVerdict, tryCurlFor, within } from "./guard.ts";
 import { thinkLimits, thinkWatch } from "./thinking.ts";
+import { MAX_STAGES, MIN_STAGES, SPLITS, STAGE_BULLET, type Split, TOO_BIG, applySplits, fileMarks, noProgress, noteStageFaults, noteStages, progressLimits, readSplits, splitFile, splitHash, splitKey, stageFaults, watched, wroteAny } from "./sizing.ts";
 import { type Ready as SearchReady, type Runner, SERVER as SEARCH_SERVER, getsSearch, prepare as prepareSearch } from "./codesearch.ts";
 import { type StageState, blockedBy, limiter, milestoneGraph, nextInLine, readyToStart, stageGraph, stagesReady } from "./graph.ts";
 
 /** `needs`: steps of the same milestone that must finish first. `check`: a command that tells whether this step alone is done. */
-export type Step = { id: string; goal: string; files: string[]; needs?: string[]; check?: string };
+export type Step = { id: string; goal: string; files: string[]; needs?: string[]; check?: string; /** The step this one is a stage of, after a split (sizing.ts, #199). */ of?: string };
 /** Where a milestone is built: the project folder on the integration branch, or its own worktree (graph runs, issue #2). `base`: the commit it started from. */
 export type Place = { dir: string; branch: string; base: string };
 /** A milestone waits for the human: why, and the kind of stop that is (#127). Without a kind it is "other". */
@@ -113,7 +114,7 @@ export type Pending = { id: string; question: string; options: { label: string; 
 export type Notice = { text: string; level: string; at: string; n: number };
 /** How a session ended. Only "self" is an answer: the model ended its work by itself and pi exited with code 0. */
 export type End = "self" | "stopped" | "timeout" | "guard" | "budget" | "exit" | "model-error";
-export type Meta = { role: string; milestone?: string; stage?: string; step?: string; rework?: number; files?: string[]; worktree?: string; branch?: string; tokenCap?: number; skills?: string[]; /** What the context layer had for this session (#141). */ context?: Context };
+export type Meta = { role: string; milestone?: string; stage?: string; step?: string; rework?: number; files?: string[]; worktree?: string; branch?: string; tokenCap?: number; skills?: string[]; /** The entry of the settings' models to use instead of the role's (#199: "escalation"). */ modelRole?: string; /** What the context layer had for this session (#141). */ context?: Context };
 
 const PLAN = "factory/plan.json";
 const APPROVALS = "factory/approvals.json";
@@ -439,7 +440,7 @@ export default async function (rawPi: any) {
     const f = `approach/${m.id}.md`; const exists = existsSync(abs(f));
     const text = exists ? readFileSync(abs(f), "utf8") : "";
     const conflict = (text.match(/^\s*CONTRACT-CONFLICT:\s*(.+)$/m) || [])[1] || "";
-    return { id: m.id, exists, approved: exists && approachApproved(m), text, conflict, faults: exists && !conflict ? approachFaults(text) : [],
+    return { id: m.id, exists, approved: exists && approachApproved(m), text, conflict, faults: exists && !conflict ? approachFaults(text, m) : [], stages: exists && !conflict ? (noteStages(text).stages || []).map((x) => x.id) : [],
       departs: text.split("\n").filter((l) => /DEPARTS:/.test(l)).map((l) => l.replace(/^\s*[-*]\s*/, "").replace(/\*\*/g, "").trim().slice(0, 300)) };
   });
   // ---------- try it: the harness starts the built product for the human, before anything is merged ----------
@@ -483,7 +484,7 @@ export default async function (rawPi: any) {
     agents: agents.filter((a) => a.role !== "main").slice(-12).map((a) => ({ ...a, task: undefined, seconds: Math.round(((a.ended || Date.now()) - a.started) / 1000) })), changed: changedSinceAccepted(), tests: testFiles(root), product: productFiles(),
     exists: Object.fromEntries(["factory/draft/DECISIONS.md", "factory/CONTRACT.md", "factory/plan.json", "factory/IMPROVEMENTS.md", DISCOVERY, TESTS, CHANGE].map((f) => [f, existsSync(abs(f))])), session, sessions: sessionList(), question: pending ? { id: pending.id, question: pending.question, options: pending.options, recommended: pending.recommended } : null, flow: plan ? flowPreview(plan) : null, bundles: plan ? bundleView(root, plan) : [], stages: projectFlow(root, modeNow()).stages.map((st) => ({ id: st.id, title: st.title, prompt: st.prompt })), flowRef: planning?.flow || plan?.flow || MODE_FLOWS[modeNow()], mode: modeNow(), repo: repoInfo ? { ...repoInfo, tracked: repoInfo.tracked.length } : null, chat: chat.slice(-200), working, awaiting,
     autopilot: (() => { const a = autopilot.state(); return a ? { ...a, model: autopilot.deciderModel(lastCtx) } : null; })(),
-    approaches: approachState(), spent: { runTokens: tokensOut, cap: plan?.cap?.runTokens || 0, msTokens: spentNow(), msCap: plan?.budget?.tokens || 0 },
+    approaches: approachState(), splits: healthOpen() ? openSplits(healthOpen()).map((x) => ({ milestone: x.milestone, step: x.step.id, goal: x.step.goal, why: x.why, stages: x.stages })) : [], spent: { runTokens: tokensOut, cap: plan?.cap?.runTokens || 0, msTokens: spentNow(), msCap: plan?.budget?.tokens || 0 },
     commands: Object.entries(plan?.commands || {}).map(([name, c]) => ({ name, description: c.description, takesArgs: c.run.includes("{args}") })) });
   // Metrics are pushed, not polled: whatever changes the numbers (a finished model turn of pi or of a worker, a logged
   // event) calls metricsChanged(), and the window gets fresh numbers if its Metrics tab is open. `var`: log() may run first.
@@ -590,14 +591,41 @@ export default async function (rawPi: any) {
   };
   function approveApproach(id: string, by = "human") {
     const a = readApprovals(); a.approaches = { ...(a.approaches || {}), [id]: hashFile(`approach/${id}.md`) };
+    // Stages the note names become the steps of the milestone with this approval (#199): the note's "## Stages", checked by
+    // code when the note was written, are saved as a split of the milestone's single step and approved with the note.
+    const m = plan?.milestones.find((x) => x.id === id); const note = existsSync(abs(`approach/${id}.md`)) ? readFileSync(abs(`approach/${id}.md`), "utf8") : ""; const st = m?.steps?.length === 1 && !m.steps[0].of ? m.steps[0] : null;
+    const stages = st && !noteStageFaults(note, m!, plan!.rules || []).length ? noteStages(note).stages : null;
+    if (st && stages) {
+      const split: Split = { schema: 1, milestone: id, step: { id: st.id, goal: st.goal, files: st.files, ...(st.needs?.length ? { needs: st.needs } : {}) }, source: "approach", why: `the approved approach note names ${stages.length} stages`, stages, at: new Date().toISOString() };
+      mkdirSync(abs(SPLITS), { recursive: true }); writeFileSync(abs(splitFile(id, st.id)), JSON.stringify(split, null, 1) + "\n");
+      a.splits = { ...(a.splits || {}), [splitKey(id, st.id)]: splitHash(split) };
+    }
     writeFileSync(abs(APPROVALS), JSON.stringify(a, null, 1) + "\n");
-    log("approach-approved", { milestone: id, by });
+    log("approach-approved", { milestone: id, by, ...(stages ? { stages: stages.map((x) => x.id) } : {}) });
+    if (stages) { log("split-approved", { milestone: id, steps: [st!.id], stages: stages.length, source: "approach", by }); loadPlanOnly(); }
+  }
+  /** The splits that wait for a person for milestone `id` (#199): proposed for a step that is still in the plan as it was, passing the checks, not approved yet. */
+  const openSplits = (id: string): Split[] => readSplits(root).filter((s) => {
+    const st = plan?.milestones.find((m) => m.id === id && s.milestone === id)?.steps?.find((x) => x.id === s.step.id && !x.of);
+    return !!st && readApprovals().splits?.[splitKey(id, st.id)] !== splitHash({ ...s, step: { ...s.step, files: st.files } }) && !stageFaults(s.stages, st, plan!.rules || []).length;
+  });
+  /** Approve the splits proposed for a milestone: its too-big steps are replaced by their stages, and the build goes on. Returns why not, or "". */
+  async function approveSplit(ctx: any, id: string, by = "human"): Promise<string> {
+    if (running) return "stop the run first";
+    const open = openSplits(id); if (!open.length) return `no split waits for approval for ${id || "that milestone"}`;
+    const a = readApprovals(); a.splits = { ...(a.splits || {}) };
+    for (const s of open) { const st = plan!.milestones.find((m) => m.id === id)!.steps!.find((x) => x.id === s.step.id)!; a.splits[splitKey(id, st.id)] = splitHash({ ...s, step: { ...s.step, files: st.files } }); }
+    writeFileSync(abs(APPROVALS), JSON.stringify(a, null, 1) + "\n");
+    log("split-approved", { milestone: id, steps: open.map((s) => s.step.id), stages: open.reduce((n, s) => n + s.stages.length, 0), source: "too-big", by });
+    loadPlanOnly(); await doRun(ctx); return "";
   }
   let approachTries = 0, approachOver = 0;
   const rejected: Record<string, { why: string; text: string }> = {};
   /** Shape of an approach note, checked by code: the six headings, short bullets under each, and no prose blocks. Its meaning is the human's to judge. */
-  function approachFaults(md: string): string[] {
-    const p: string[] = []; const lines = md.split("\n");
+  function approachFaults(whole: string, m?: Milestone): string[] {
+    // "## Stages" (#199) is optional and has its own form: it is taken out here and checked by sizing.ts.
+    const md = noteStages(whole).rest;
+    const p: string[] = m ? noteStageFaults(whole, m, plan?.rules || []) : []; const lines = md.split("\n");
     const heads = ["Method", "Contract", "Data", "Cost", "Risks", "Fallback"];
     for (const h of heads) {
       const i = lines.findIndex((l) => new RegExp(`^##\\s+${h}\\s*$`, "i").test(l.trim()));
@@ -620,7 +648,9 @@ export default async function (rawPi: any) {
       const said = lastEvent((e) => e.event === "approach-rejected" && e.milestone === m.id);
       const back = rejected[m.id] || (said ? { why: String(said.why || ""), text: String(said.note || "") } : undefined); delete rejected[m.id];
       log("approach-requested", { milestone: m.id });
-      return stagePrompt("approach.md", { id: m.id, goal: m.goal }, root) + (back ? `\n\nThe human sent your previous note back. Their reason:\n${back.why}\n\nFirst check their reason against the contract. An approach note cannot change what the contract decides or what the acceptance tests check. If doing what they ask would break a contract decision, a requirement or an acceptance test, do NOT write a note that quietly keeps the contract's way: write approach/${m.id}.md with a single line \`CONTRACT-CONFLICT: <what they ask> conflicts with <the decision or requirement, quoted>; it needs a change to the contract and tests\` and stop.\n\nYour previous note, for reference (do not copy what they rejected):\n${back.text.slice(0, 3000)}` : "");
+      const one = m.steps?.length === 1 && !m.steps[0].of ? m.steps[0] : null;
+      const stagesAsk = one ? `\n\nThis milestone is built by one worker in one step (${one.id}; its files: ${one.files.join(", ")}). If that is more than one worker session can do, add a seventh section \`## Stages\` with ${MIN_STAGES} to ${MAX_STAGES} bullets, one per stage in the order they are built, each exactly in this form:\n\`${STAGE_BULLET}\`\nUse only the step's files, name every one of them in some stage, and give each stage a check that fails now and passes when the stage is done. When the human approves the note, the stages become the steps, one worker each.` : "";
+      return stagePrompt("approach.md", { id: m.id, goal: m.goal }, root) + stagesAsk + (back ? `\n\nThe human sent your previous note back. Their reason:\n${back.why}\n\nFirst check their reason against the contract. An approach note cannot change what the contract decides or what the acceptance tests check. If doing what they ask would break a contract decision, a requirement or an acceptance test, do NOT write a note that quietly keeps the contract's way: write approach/${m.id}.md with a single line \`CONTRACT-CONFLICT: <what they ask> conflicts with <the decision or requirement, quoted>; it needs a change to the contract and tests\` and stop.\n\nYour previous note, for reference (do not copy what they rejected):\n${back.text.slice(0, 3000)}` : "");
     }
     const approach = m.approach ? `\n\nThe human approved this approach (approach/${m.id}.md). Follow it. If it cannot work, stop and say why; do not switch methods on your own.\n${readFileSync(abs(`approach/${m.id}.md`), "utf8")}` : "";
     const context = told("main", { milestone: m.id }); mainContext.set(m.id, context);
@@ -659,7 +689,7 @@ export default async function (rawPi: any) {
     // What is approved is what is on disk now, and it is what runs (#123): the plan is read again before it is hashed.
     loadPlanOnly();
     const docs = flowDocs(); const files = approvedHashes(docs); archiveEvidence();
-    writeFileSync(abs(APPROVALS), JSON.stringify({ by, at: new Date().toISOString(), files, ...(docs.length ? { docs } : {}), ...tcAccepted(), approaches: readApprovals().approaches || {} }, null, 1) + "\n");
+    writeFileSync(abs(APPROVALS), JSON.stringify({ by, at: new Date().toISOString(), files, ...(docs.length ? { docs } : {}), ...tcAccepted(), approaches: readApprovals().approaches || {}, ...(readApprovals().splits ? { splits: readApprovals().splits } : {}) }, null, 1) + "\n");
     if (planning?.active) { planning.active = false; planning.stage = "approve"; savePlanning(); }
     rmSync(abs(APPROVED_COPY), { recursive: true, force: true });
     for (const f of Object.keys(files)) { mkdirSync(dirname(abs(join(APPROVED_COPY, f))), { recursive: true }); cpSync(abs(f), abs(join(APPROVED_COPY, f))); }
@@ -766,7 +796,7 @@ export default async function (rawPi: any) {
     const bridge: WindowHost = { get root() { return root; }, get plan() { return plan; }, get planning() { return planning; }, get running() { return running; }, get scanning() { return scanning; }, get working() { return working; }, get tryAgentState() { return tryAgentState; },
       get pending() { return pending; }, set pending(v) { pending = v; }, get notice() { return notice; }, set notice(v) { notice = v; }, get triage() { return triage; }, set triage(v) { triage = v; }, get modelError() { return modelError; }, set modelError(v) { modelError = v; }, get metricsWatch() { return metricsWatch; }, set metricsWatch(v) { metricsWatch = v; },
       pi, agents, rejected, PLAN, APPROVALS, SETTINGS, ACCEPTED, SELF,
-      pushState, abs, log, promptsPayload, doRun, say, savePlanning, tellPi, tail, startPlanning, sessionMetrics, runTestcheck, reworkPlan, recordMetrics, loadPlanOnly, gate, approvalDiff, adaptWork, adaptRefusal, adaptCommand, stopByHuman, startLight, settings, setLimits, runTriage, runCommand, reopenPlanning, refreshProblems, publishFromWindow, pinCheck, nextStage, liveState, lastEvent, humanPlanChange, healthProceed, hashFile, evidenceText, doApprove, diffFor, changesText, autoFix, approveRefusal, approveApproach, approveAdapt, answerSignoff, addTokens, addChat, adaptVersion, acceptTestcheck, acceptFindings, tryAgent, rejectApproach, autopilot };
+      pushState, abs, log, promptsPayload, doRun, say, savePlanning, tellPi, tail, startPlanning, sessionMetrics, runTestcheck, reworkPlan, recordMetrics, loadPlanOnly, gate, approvalDiff, adaptWork, adaptRefusal, adaptCommand, stopByHuman, startLight, settings, setLimits, runTriage, runCommand, reopenPlanning, refreshProblems, publishFromWindow, pinCheck, nextStage, liveState, lastEvent, humanPlanChange, healthProceed, approveSplit, hashFile, evidenceText, doApprove, diffFor, changesText, autoFix, approveRefusal, approveApproach, approveAdapt, answerSignoff, addTokens, addChat, adaptVersion, acceptTestcheck, acceptFindings, tryAgent, rejectApproach, autopilot };
     // A click is answered with the newest context, not the one the window was opened with (#178), and a failure is said in
     // the window instead of ending pi.
     win.on("message", (msg: any) => handleWindowMessage(msg, tap(latestCtx) || ctx, bridge).catch((e: any) => {
@@ -782,9 +812,17 @@ export default async function (rawPi: any) {
 
   /** How many test checks this process is running now: their "running" state on disk is real, not left over (#112). */
   let checking = 0;
+  /** The plan as it runs: plan.json with its bundles, and each step that has an approved split replaced by its stages (#199). */
+  function planOnDisk(): Plan | null {
+    try {
+      if (!existsSync(join(root, PLAN))) return null;
+      const p = wholePlan(withBundles(JSON.parse(readFileSync(join(root, PLAN), "utf8")), root));
+      return applySplits(p, readSplits(root), readApprovals().splits);
+    } catch { return null; }
+  }
   function loadPlan(cwd: string) {
     root = cwd;
-    try { plan = existsSync(join(root, PLAN)) ? wholePlan(withBundles(JSON.parse(readFileSync(join(root, PLAN), "utf8")), root)) : null; } catch { plan = null; }
+    plan = planOnDisk();
     try { planning = existsSync(join(root, PLANNING)) ? JSON.parse(readFileSync(join(root, PLANNING), "utf8")) : null; } catch { planning = null; }
     // A test check that was running when pi ended has no process behind it now: mark it interrupted (#112).
     if (!WORKER_FILES && !READ_ONLY && !checking && clearStaleChecks(planning)) { savePlanning(); log("testcheck", { phase: "interrupted" }); }
@@ -947,7 +985,7 @@ export default async function (rawPi: any) {
     const r = planning!.ran?.stage === st.id ? planning!.ran : undefined;
     return !r ? [`${st.title} has not run yet`] : r.state === "running" ? [`${st.title} is still running`] : r.why ? [`${st.title}: ${r.why} (see factory/evidence/planning/${st.id}.txt)`] : [];
   }
-  const loadPlanOnly = () => { try { plan = existsSync(abs(PLAN)) ? wholePlan(withBundles(JSON.parse(readFileSync(abs(PLAN), "utf8")), root)) : null; } catch { plan = null; } };
+  const loadPlanOnly = () => { plan = planOnDisk(); };
   /**
    * Start planning. In an existing project (a git root with commits and files of its own) planning is a change and starts with Discovery,
    * unless the human chose a new product. A change never starts on a dirty tree: the human's uncommitted work is theirs.
@@ -1410,7 +1448,7 @@ export default async function (rawPi: any) {
   const mainModel = (ctx: any): string => (ctx?.model?.provider && ctx?.model?.id ? `${ctx.model.provider}/${ctx.model.id}` : modelArg);
   // Per-project choice of model for each kind of agent (factory/settings.json). Only the human sets it, in the window.
   const SETTINGS = "factory/settings.json";
-  const settings = (): { models?: Record<string, string>; flow?: string; testcheck?: unknown; thinking?: unknown; autopilot?: unknown } => { try { return JSON.parse(readFileSync(abs(SETTINGS), "utf8")); } catch { return {}; } };
+  const settings = (): { models?: Record<string, string>; flow?: string; testcheck?: unknown; thinking?: unknown; autopilot?: unknown; progress?: unknown } => { try { return JSON.parse(readFileSync(abs(SETTINGS), "utf8")); } catch { return {}; } };
   const roleOf = (label: string) => (label === "reference" || label === "checker" ? label : "worker");
   const modelRole = (role: string) => (role === "fixer" ? "worker" : role);
   /**
@@ -1425,7 +1463,7 @@ export default async function (rawPi: any) {
   function runPi(prompt: string, env: Record<string, string>, label: string, timeoutMin: number, cwd = root, meta: Meta = { role: roleOf(label) }): Promise<{ code: number; text: string; tokensOut: number; turns: number; ms: number; rec: Rec; /** How it ended, and why that is not an answer ("" when it ended by itself). */ end: End; why: string }> {
     return new Promise((done) => {
       const t0 = Date.now(); const id = randomUUID();
-      const ms = settings().models || {}; const model = (meta.role === "decider" ? ms.decider || ms.worker : ms[modelRole(meta.role)]) || modelArg;
+      const ms = settings().models || {}; const model = (meta.role === "decider" ? ms.decider || ms.worker : (meta.modelRole && ms[meta.modelRole]) || ms[modelRole(meta.role)]) || modelArg;
       // Nothing the user installed in pi is loaded: only pi-factory and what the approved plan allows this role and stage (allowlist.ts).
       const allowed = allowedFor(plan, meta.role, meta.stage);
       if (meta.skills?.length) allowed.skills = [...new Set([...allowed.skills, ...meta.skills])];   // a flow's agent stage (#47)
@@ -1441,6 +1479,9 @@ export default async function (rawPi: any) {
       // Guards against a worker that is alive but not working. Each one stops the worker and names the cause.
       // A turn that thinks long is stopped only when it repeats itself or passes the hard limit (thinking.ts, #181).
       const think = thinkWatch(thinkLimits(settings().thinking));
+      // A step's worker that has written none of its files when it reaches the limit is stopped: the step is too big for it (#199).
+      const limits = meta.role === "worker" && meta.step && meta.files?.length ? progressLimits(settings().progress) : null;
+      const marks = limits ? fileMarks(cwd, meta.files!) : {}; let wrote = !limits || !watched(meta.rework || 0, marks);
       let lastEvent = Date.now(), guard = "", lastErr = "";   // lastErr: the provider's error, when the last model call failed
       const stopFor = (verdict: string, why: string) => { if (guard || rec.verdict) return; guard = verdict; rec.verdict = verdict; rec.guard = why; note(`stopped: ${why}`); proc.kill("SIGTERM"); setTimeout(() => { try { proc.kill("SIGKILL"); } catch { /* gone */ } }, 5000); };
       const rec: Rec = { id, run: runNo, label, role: meta.role, milestone: meta.milestone || "", stage: meta.stage || "", step: meta.step, rework: meta.rework, model: model || "", started: t0, parent: session.id, allowed,
@@ -1479,6 +1520,7 @@ export default async function (rawPi: any) {
           rec.turns++; rec.tokensOut += u.output || 0; rec.tokensIn += u.input || 0; rec.cost += u.cost?.total || 0; if (!rec.model && msg.model) rec.model = `${msg.provider ? msg.provider + "/" : ""}${msg.model}`;
           const t = (msg.content || []).filter((c: any) => c.type === "text").map((c: any) => c.text).join("\n").trim();
           if (t) { text = t; note(`says: ${t.split("\n")[0].slice(0, 140)}`); } else pushAgents();
+          if (!wrote) { const why = noProgress(limits!, rec.turns, rec.tokensOut, meta.files!); if (why && !(wrote = wroteAny(cwd, marks))) stopFor(TOO_BIG, why); }
           if (meta.tokenCap && rec.tokensOut > meta.tokenCap && !rec.verdict) { rec.verdict = "over budget"; note(`stopped: over its budget of ${meta.tokenCap} output tokens`); proc.kill("SIGTERM"); }
         }
       };
@@ -1668,7 +1710,7 @@ export default async function (rawPi: any) {
     planning = reopened(stage); savePlanning(); log("replan", { stage }); return "";
   }
   /** The milestone whose plan-health pause waits for the person's decision, or "". The window's card follows the same rule (build.ts). */
-  const healthOpen = (): string => { const h = lastEvent((e) => e.event === "plan-health" || e.event === "plan-health-waived" || e.event === "replan"); return h?.event === "plan-health" ? String(h.milestone) : ""; };
+  const healthOpen = (): string => { const h = lastEvent((e) => e.event === "plan-health" || e.event === "plan-health-waived" || e.event === "replan" || e.event === "split-approved"); return h?.event === "plan-health" ? String(h.milestone) : ""; };
   /** Proceed anyway after "the plan may be wrong": the main session takes the milestone over. Returns why not, or "". */
   async function healthProceed(ctx: any, id: string, by = "human"): Promise<string> {
     if (running) return "stop the run first";
@@ -1838,22 +1880,22 @@ export default async function (rawPi: any) {
   const commandsLine = (): string => { const c = Object.entries(plan?.commands || {}) as [string, any][];
     return c.length ? `\nProject commands (run them with the \`check\` tool instead of writing scripts): ${c.map(([n, x]) => `${n}${x?.description ? ` (${String(x.description).slice(0, 120)})` : ""}`).join("; ")}.` : ""; };
   /** Whether the context holds earlier work, not only knowledge: then it replaces the single piece of evidence a retry used to get. */
-  const hasPast = (c: Context) => c.sections.some((x) => x.id !== "knowledge");
+  const hasPast = (c: Context) => c.sections.some((x) => x.id !== "knowledge" && x.id !== "notes");
   /** What the layer tells this session (#141): worked out from the run record, given to the model, and kept on its record for the window. */
   const told = (role: string, w: Where): Context => contextFor(role, w, runRecord(), policyOf(plan), true);
-  const lastGuard = (key: string): string => {
+  const lastAttempt = (key: string): Rec | undefined => {
     const [ms, step] = [key.slice(0, key.indexOf("/")), key.slice(key.indexOf("/") + 1)];
-    const mine = [...new Map([...readRecs(root), ...agents].map((r) => [r.id, r])).values()]
-      .filter((r) => r.role === "worker" && r.milestone === ms && r.step === step && r.ended && r.verdict !== "interrupted" && r.started >= approvedSince()).sort((a, b) => a.started - b.started);
-    return mine.at(-1)?.retryNote || "";
+    return [...new Map([...readRecs(root), ...agents].map((r) => [r.id, r])).values()]
+      .filter((r) => r.role === "worker" && r.milestone === ms && r.step === step && r.ended && r.verdict !== "interrupted" && r.started >= approvedSince()).sort((a, b) => a.started - b.started).at(-1);
   };
+  const lastGuard = (key: string): string => lastAttempt(key)?.retryNote || "";
   // In workers.ts (#149).
   const workersPart = makeWorkers({
     get codeSearch() { return codeSearch; }, get current() { return current; }, set current(v) { current = v; }, get gateWatch() { return gateWatch; }, set gateWatch(v) { gateWatch = v; },
     get lastCtx() { return lastCtx; }, get msStart() { return msStart; }, set msStart(v) { msStart = v; }, get plan() { return plan; }, get root() { return root; },
     get runNo() { return runNo; }, get running() { return running; }, get slots() { return slots; }, get tokensOut() { return tokensOut; }, set tokensOut(v) { tokensOut = v; },
     BLAME_MAX, PASS_LINE, WORKER_FILES, abs, agents, approachApproved, budgetLeft, budgetStop, capNow, commandsLine, commitAll, dropWorktree, evDir, fanned, gate, gateWatches,
-    graphRun: (...a: any[]) => (graphRun as any)(...a), groupFaults, hasPast, healthWaived, home, kill, lastGuard, lightTriggers, lockBroken, log, makeWorktree, mergeWorktree,
+    graphRun: (...a: any[]) => (graphRun as any)(...a), groupFaults, hasPast, healthWaived, home, kill, lastGuard, escalation: () => settings().models?.escalation || "", lastVerdict: (key) => lastAttempt(key)?.verdict || "", lightTriggers, lockBroken, log, makeWorktree, mergeWorktree,
     nextRed, pi, procLabel, procOf, procs, pushState, runGraph: (...a: any[]) => (runGraph as any)(...a), runPi, rv, sessionBudget, stop, tail, told, verdicts
   });
   const { overCap, runChecker, workerMilestone, buildWithWorkers, advance } = workersPart;
@@ -2184,7 +2226,9 @@ export default async function (rawPi: any) {
       const conflict = (noteNow.match(/^\s*CONTRACT-CONFLICT:\s*(.+)$/m) || [])[1];
       if (conflict) { awaiting = ""; approachTries = 0; log("approach-conflict", { milestone: id, conflict: conflict.slice(0, 400) });
         stop(ctx, `${id}: what you asked for conflicts with the contract, so the plan has to change first: ${conflict.slice(0, 300)}`, "warning", "contract conflict"); return; }
-      const faults = noteNow ? approachFaults(noteNow) : [];
+      const faults = noteNow ? approachFaults(noteNow, plan.milestones.find((x) => x.id === id)) : [];
+      // The stages of a note become steps, each with its check: a check that passes before any work proves nothing (#199).
+      if (noteNow && !faults.length) for (const s of noteStages(noteNow).stages || []) { const c = await pi.exec("bash", ["-c", s.check], { cwd: root, timeout: 120_000 }); if (c.code === 0) faults.push(`"## Stages": the check of ${s.id} passes already, before any work (\`${s.check}\`); it must fail until the stage is built`); }
       if (faults.length && approachTries < 2) {
         approachTries++; log("approach-format", { milestone: id, try: approachTries, faults });
         return { entries: [...event.entries, { type: "custom_message", customType: "factory", display: true,
@@ -2248,7 +2292,7 @@ export default async function (rawPi: any) {
     nextStage: (ctx, skip) => nextStage(ctx, skip), runTestcheck: (ctx, o) => runTestcheck(ctx, o), acceptTestcheck: (ctx, note, by) => acceptTestcheck(ctx, note, false, by),
     testcheckFloor: () => testcheckSettings(settings().testcheck).acceptFloor, approveRefusal: () => approveRefusal(), approvalsOk: () => existsSync(abs(APPROVALS)) && checkApprovals().ok,
     approve: (by) => doApprove(by), run: (ctx) => doRun(ctx), reworkPlan: (ctx, id) => reworkPlan(ctx, id), reopenPlanning: (st) => reopenPlanning(st), healthOpen: () => healthOpen(),
-    healthProceed: (ctx, id, by) => healthProceed(ctx, id, by), acceptFindings: (ctx, id, st, by) => acceptFindings(ctx, id, st, by), addTokens: (ctx, n, by) => addTokens(ctx, n, by),
+    healthProceed: (ctx, id, by) => healthProceed(ctx, id, by), splitsOpen: (id) => openSplits(id).length, approveSplit: (ctx, id, by) => approveSplit(ctx, id, by), acceptFindings: (ctx, id, st, by) => acceptFindings(ctx, id, st, by), addTokens: (ctx, n, by) => addTokens(ctx, n, by),
     approveApproach: (id, by) => approveApproach(id, by), rejectApproach: (ctx, id, why) => rejectApproach(ctx, id, why),
     signoffsDue: () => [...waiting.values(), ...planningDue()].map((x) => ({ id: x.id, milestone: x.milestone || "", title: x.title })),
     answerSignoff: (ctx, a, by) => answerSignoff(ctx, a, by), clearModelError: () => { modelError = null; pushState(); }, clearNotice: () => { notice = null; pushState(); },
@@ -2263,7 +2307,7 @@ export default async function (rawPi: any) {
     get ideaDraft() { return ideaDraft; }, set ideaDraft(v) { ideaDraft = v; }, get plan() { return plan; }, get planning() { return planning; }, set planning(v) { planning = v; },
     get root() { return root; }, get running() { return running; }, get triage() { return triage; }, get win() { return win; }, set win(v) { win = v; },
     get winTimer() { return winTimer; }, APPROVALS, PLAN, abs, acceptFindings, acceptTestcheck, adaptCommand, addTokens, answerSignoff, approveApproach, approveRefusal,
-    approvedHashes, capNow, chat, checkApprovals, doApprove, doRun, dueSignoff, fillChanged, flowSettings, gate, healthOpen, healthProceed, isDelivered, loadPlan, loadPlanOnly, log,
+    approvedHashes, capNow, chat, checkApprovals, doApprove, doRun, dueSignoff, fillChanged, flowSettings, gate, healthOpen, healthProceed, approveSplit, isDelivered, loadPlan, loadPlanOnly, log,
     modeNow, nextStage, openWindow, recordMetrics, reopenPlanning, reworkPlan, runTestcheck, runTriage, savePlanning, setLimits, signoffView, sinceApproved, startLight,
     startPlanning, stopByHuman, autopilot
   });

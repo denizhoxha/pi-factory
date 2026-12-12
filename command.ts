@@ -46,6 +46,7 @@ export type CommandHost = {
   gate: (m: Milestone, dir?: string) => Promise<GateResult>;
   healthOpen: () => string;
   healthProceed: (ctx: any, id: string) => Promise<string>;
+  approveSplit: (ctx: any, id: string) => Promise<string>;
   isDelivered: (m: Milestone) => boolean;
   loadPlan: (cwd: string) => void;
   loadPlanOnly: () => void;
@@ -70,7 +71,7 @@ export type CommandHost = {
 
 /** `/factory <args>`, typed by the person in pi. The model cannot call it. */
 export async function factoryCommand(args: string, ctx: any, h: CommandHost): Promise<unknown> {
-  const { APPROVALS, PLAN, abs, acceptFindings, acceptTestcheck, adaptCommand, addTokens, answerSignoff, approveApproach, approveRefusal, approvedHashes, capNow, chat, checkApprovals, doApprove, doRun, dueSignoff, fillChanged, flowSettings, gate, healthOpen, healthProceed, isDelivered, loadPlan, loadPlanOnly, log, modeNow, nextStage, openWindow, recordMetrics, reopenPlanning, reworkPlan, runTestcheck, runTriage, savePlanning, setLimits, signoffView, sinceApproved, startLight, startPlanning, stopByHuman } = h;
+  const { APPROVALS, PLAN, abs, acceptFindings, acceptTestcheck, adaptCommand, addTokens, answerSignoff, approveApproach, approveRefusal, approvedHashes, capNow, chat, checkApprovals, doApprove, doRun, dueSignoff, fillChanged, flowSettings, gate, healthOpen, healthProceed, approveSplit, isDelivered, loadPlan, loadPlanOnly, log, modeNow, nextStage, openWindow, recordMetrics, reopenPlanning, reworkPlan, runTestcheck, runTriage, savePlanning, setLimits, signoffView, sinceApproved, startLight, startPlanning, stopByHuman } = h;
   loadPlan(ctx.cwd);
   const [cmd, ...restArgs] = (args || "status").trim().split(/\s+/); const rest = restArgs.join(" ");
   if (cmd === "ui") { if (!ctx.hasUI) return ctx.ui.notify("factory: the window needs interactive pi", "error"); h.ideaDraft = rest; return openWindow(ctx); }
@@ -136,7 +137,7 @@ export async function factoryCommand(args: string, ctx: any, h: CommandHost): Pr
   }
   if (cmd === "validate") { const f = validatePlan(h.root); return ctx.ui.notify(f.length ? `factory: plan faults:\n- ${f.join("\n- ")}` : "factory: plan.json: no fault", f.length ? "warning" : "info"); }
   // A subcommand that does not exist is answered with the list of those that do, with or without a plan (#98).
-  if (!["approve-approach", "approve", "signoff", "stop", "run", "status", "accept", "proceed", "rework", "limits", "reopen"].includes(cmd)) return ctx.ui.notify(`factory: unknown command "${cmd}". Use ${FACTORY_HELP.replace(/^factory /, "")}`, "warning");
+  if (!["approve-approach", "approve-split", "approve", "signoff", "stop", "run", "status", "accept", "proceed", "rework", "limits", "reopen"].includes(cmd)) return ctx.ui.notify(`factory: unknown command "${cmd}". Use ${FACTORY_HELP.replace(/^factory /, "")}`, "warning");
   // A sign-off asked for while planning has no plan yet is not a missing project: say when it will be asked (#113).
   if (!h.plan && cmd === "signoff" && h.planning?.active) return ctx.ui.notify("factory: no sign-off is waiting yet. The flow's planning sign-offs are asked once the plan is written, at the Approve stage", "info");
   if (!h.plan) return ctx.ui.notify(`factory: no ${PLAN} here yet. Start with /factory new <idea>, or /factory ui`, "warning");
@@ -180,6 +181,7 @@ export async function factoryCommand(args: string, ctx: any, h: CommandHost): Pr
     return refused(`use /factory accept <milestone> <stage>. It records that you accept the open findings of that stage, and the run goes on${open.length ? `. Stages that stopped with findings: ${open.join(", ")}` : ""}`);
   }
   if (cmd === "proceed") return refused(await healthProceed(ctx, restArgs[0] || healthOpen()));
+  if (cmd === "approve-split") return refused(await approveSplit(ctx, restArgs[0] || healthOpen()));
   if (cmd === "rework") {
     const id = restArgs[0] || healthOpen(); const m = h.plan.milestones.find((x) => x.id === id);
     if (h.running) return refused("stop the run first");

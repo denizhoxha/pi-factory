@@ -4,9 +4,11 @@
  * Also the final checker, and advance(), which finds the next milestone to build. What it needs comes in as a WorkersHost.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { deriveWaves, stagePrompt } from "./planning.ts";
 import { type Rec, checkerVerdict, gatePassCount, healthSignals, saveRec } from "./build.ts";
-import { type Context, type Where, renderContext } from "./context.ts";
+import { type Context, NOTE_MAX, type Where, renderContext } from "./context.ts";
+import { type Split, TOO_BIG, cleanStages, parseStages, splitFile, stageFaults } from "./sizing.ts";
 import { type StopKind } from "./db.ts";
 import { type Ready as SearchReady, searchLine } from "./codesearch.ts";
 import { type Worktree } from "./git.ts";
@@ -34,6 +36,10 @@ export type WorkersHost = {
   budgetStop: (m: Milestone, still: string) => string;
   capNow: () => number;
   commandsLine: () => string;
+  /** The model the person set for steps that stayed too big after a split (#199), or "". */
+  escalation: () => string;
+  /** The verdict of the last attempt at this step under the approval in force ("" when there was none). */
+  lastVerdict: (key: string) => string;
   /** Code search for this run (codesearch.ts, #168), null when there is none. */
   readonly codeSearch: SearchReady | null;
   commitAll: (msg: string, always?: boolean, dir?: string) => Promise<string>;
@@ -71,29 +77,43 @@ export type WorkersHost = {
 };
 
 export function makeWorkers(h: WorkersHost) {
-  const { BLAME_MAX, PASS_LINE, WORKER_FILES, abs, agents, approachApproved, budgetLeft, budgetStop, capNow, commandsLine, commitAll, dropWorktree, evDir, fanned, gate, gateWatches, graphRun, groupFaults, hasPast, healthWaived, home, kill, lastGuard, lightTriggers, lockBroken, log, makeWorktree, mergeWorktree, nextRed, pi, procLabel, procOf, procs, pushState, runGraph, runPi, rv, sessionBudget, stop, tail, told, verdicts } = h;
+  const { BLAME_MAX, PASS_LINE, WORKER_FILES, abs, agents, approachApproved, budgetLeft, budgetStop, capNow, commandsLine, escalation, lastVerdict, commitAll, dropWorktree, evDir, fanned, gate, gateWatches, graphRun, groupFaults, hasPast, healthWaived, home, kill, lastGuard, lightTriggers, lockBroken, log, makeWorktree, mergeWorktree, nextRed, pi, procLabel, procOf, procs, pushState, runGraph, runPi, rv, sessionBudget, stop, tail, told, verdicts } = h;
+  /** The steps whose workers' notes a step's worker gets: every step it waits for, directly or not, and the step it is a stage of. */
+  function before(m: Milestone, st: Step): string[] {
+    const out = new Set<string>(st.of ? [st.of] : []); const todo = [...(st.needs || [])];
+    while (todo.length) { const id = todo.pop()!; if (out.has(id)) continue; out.add(id); todo.push(...(m.steps!.find((x) => x.id === id)?.needs || [])); }
+    return [...out];
+  }
   async function runStep(m: Milestone, st: Step, rework?: string, round = 0, pl: Place = home()): Promise<void> {
     const approach = m.approach && existsSync(abs(`approach/${m.id}.md`)) ? `\nThe human approved this approach for the milestone (approach/${m.id}.md). Follow it; if it cannot work, say so and stop.\n${readFileSync(abs(`approach/${m.id}.md`), "utf8")}` : "";
     // What came before (#141): the context layer's account of the earlier attempts at this step, with the evidence against
     // each. The rework evidence of this round is the newest of them; it is given on its own only when the layer has nothing.
-    const context = told("worker", { milestone: m.id, step: st.id }); const earlier = renderContext(context);
+    const context = told("worker", { milestone: m.id, step: st.id, notesFrom: before(m, st) }); const earlier = renderContext(context);
+    // What the worker finds out it writes down as it goes (#199): the harness copies the file when the session ends, however it
+    // ends, and the next attempt and the stages after it start with it instead of finding the same facts again.
+    const notesFile = `scratch/notes/${`${m.id}-${st.id}`.replace(/[^\w.-]/g, "-")}.md`;
+    // A stage that was too big even after the split is tried once on the stronger model the person named, if any (#199).
+    const stronger = st.of && lastVerdict(`${m.id}/${st.id}`) === TOO_BIG && escalation() ? "escalation" : undefined;
+    if (stronger) log("escalated", { milestone: m.id, step: st.id, model: escalation() });
     const guard = lastGuard(`${m.id}/${st.id}`);
     const prompt = stagePrompt("worker.md", { id: `${m.id}/${st.id}`, goal: st.goal, contract: h.plan!.contract, files: st.files.join(", "),
-      check: (st.check ? `Your step is done when this passes: ${st.check}` : "Check your own files (run them, test them).") + commandsLine() + searchLine(h.codeSearch, "worker"),
+      check: (st.check ? `Your step is done when this passes: ${st.check}` : "Check your own files (run them, test them).") + commandsLine() + searchLine(h.codeSearch, "worker")
+        + `\nKeep ${notesFile} up to date while you work: at most 20 short lines of facts you found that the next session would otherwise have to find again (what works, what does not, what you would do next). The harness hands it to the sessions after you.`,
       rework: (guard ? `The previous attempt at this step was stopped: ${guard}. Do not plan the whole thing in your head. Work in small steps: write a small piece of code to a file, run it, read the result, then the next piece. Your first action must be a tool call within a minute.\n` : "")
         + (rework ? `This is a rework. Your step did not pass.${hasPast(context) ? "" : ` Evidence:\n\`\`\`\n${rework}\n\`\`\`\nDecide first whether your code is wrong, then fix only your files.`}\n` : "") + earlier }, h.root).replace(/\n\n+/g, "\n") + approach;
     const wt = await makeWorktree(`${m.id}-${st.id}${round ? `-r${round}` : ""}`.toLowerCase().replace(/[^a-z0-9-]/g, "-"), pl.dir);
     const r = await runPi(prompt, { PI_FACTORY_WORKER_FILES: JSON.stringify(st.files) }, `${m.id}/${st.id}`, h.plan!.budget?.minutes ?? 20, wt?.dir || pl.dir,
-      { role: "worker", milestone: m.id, stage: "build", step: st.id, rework: round, context, files: st.files, worktree: wt?.dir, branch: wt?.branch, tokenCap: h.plan!.light ? h.plan!.budget?.tokens : undefined });
+      { role: "worker", milestone: m.id, stage: "build", step: st.id, rework: round, context, files: st.files, worktree: wt?.dir, branch: wt?.branch, ...(stronger ? { modelRole: stronger } : {}), tokenCap: h.plan!.light ? h.plan!.budget?.tokens : undefined });
     // A worker that Stop (or pi closing) ended did not finish its step (#127): what it wrote so far is dropped with its worktree
     // and never merged. The steps that finished before the stop are merged already and stay; the next Run builds this step
     // again on them. A worker ended by an early green gate is another case: the run goes on, and its work is merged as before.
+    try { const notes = readFileSync(join(wt?.dir || pl.dir, notesFile), "utf8").trim(); if (notes) r.rec.notes = notes.slice(0, NOTE_MAX); } catch { /* it kept none */ }
     const cut = r.end === "stopped" && !h.running;
     if (cut && wt) await dropWorktree(wt);
     const merged = wt && !cut ? await mergeWorktree(wt, `${rv()}${m.id}/${st.id}: ${st.goal}`.slice(0, 120), st.files, pl.dir) : { ok: true, commit: "", offPlan: [] as string[], changed: [] as string[] };
     const stoppedGreen = r.code !== 0 && !!gateWatches.get(m.id)?.pass;
     // "done" is something the worker has to say or the gate has to show. A worker that ended without a report did not finish.
-    const verdict = r.end === "model-error" ? "model error" : cut ? "interrupted" : r.rec.verdict === "over budget" ? "over budget" : (r.rec.verdict === "thinking loop" || r.rec.verdict === "hung") && !stoppedGreen ? r.rec.verdict : r.rec.verdict === "timed out" && !stoppedGreen ? "timed out" : !merged.ok ? "merge-conflict" : /BLOCKED:/.test(r.text) ? "blocked" : /DEVIATION:/.test(r.text) ? "deviation"
+    const verdict = r.end === "model-error" ? "model error" : cut ? "interrupted" : r.rec.verdict === "over budget" ? "over budget" : (r.rec.verdict === "thinking loop" || r.rec.verdict === "hung" || r.rec.verdict === TOO_BIG) && !stoppedGreen ? r.rec.verdict : r.rec.verdict === "timed out" && !stoppedGreen ? "timed out" : !merged.ok ? "merge-conflict" : /BLOCKED:/.test(r.text) ? "blocked" : /DEVIATION:/.test(r.text) ? "deviation"
       : stoppedGreen || (r.code === 0 && /\bDONE\b/.test(r.text)) ? "done" : r.code === 0 ? "no report" : "failed";
     h.tokensOut += r.tokensOut; sessionBudget(m.id); verdicts.set(`${m.id}/${st.id}`, verdict);
     r.rec.retryNote = r.rec.guard && verdict === r.rec.verdict ? r.rec.guard : verdict === "timed out" || verdict === "no report" ? `it ${verdict === "timed out" ? "ran out of time" : "ended"} without changing its files` : undefined;
@@ -152,6 +172,42 @@ export function makeWorkers(h: WorkersHost) {
     if (h.running) await commitAll("factory: checker report");
     log("checker", { problems: v.problems, ...(why ? { ran: false, why } : {}), turns: r.turns, tokensOut: r.tokensOut, ms: r.ms, summary: r.text.slice(0, 1500) });
   }
+  /**
+   * A step was too big for one session (#199): a read-only planner session words a split into stages, and code decides
+   * whether it may be shown to the person: the stage checks of sizing.ts, then every check run once and found red. It is
+   * asked again once with what was wrong. The proposal is written to factory/splits/ and changes nothing until it is approved.
+   */
+  async function proposeSplit(m: Milestone, st: Step, pl: Place): Promise<{ ready: boolean; stages: number; faults: string[] }> {
+    const last = [...agents].reverse().find((a) => a.milestone === m.id && a.step === st.id && a.verdict === TOO_BIG);
+    const why = last?.guard || "it wrote none of its files";
+    const note = m.approach && existsSync(abs(`approach/${m.id}.md`)) ? `The approach the human approved for this milestone (approach/${m.id}.md); stages it names are a good split:\n${readFileSync(abs(`approach/${m.id}.md`), "utf8")}\n` : "";
+    const known = note + (last?.notes ? `What the worker wrote down before it was stopped (its own words, not checked):\n${last.notes}\n` : "");
+    const vars = { id: `${m.id}/${st.id}`, why, goal: st.goal, files: st.files.join(", "), gate: m.gate, contract: h.plan!.contract, known, commands: commandsLine() };
+    let faults: string[] = []; let session = "";
+    for (let attempt = 1; attempt <= 2 && h.running; attempt++) {
+      const prompt = stagePrompt("split.md", vars, h.root) + (faults.length ? `\n\nYour last answer was refused by the harness. Fix exactly this and answer again in the same form:\n- ${faults.join("\n- ")}` : "");
+      const r = await runPi(prompt, { PI_FACTORY_READONLY: "1" }, `split ${m.id}/${st.id}`, 10, pl.dir, { role: "planner", milestone: m.id, stage: "split", step: st.id });
+      h.tokensOut += r.tokensOut; sessionBudget(m.id); session = r.rec.id;
+      const parsed = parseStages(r.text);
+      faults = r.why ? [`the planner session gave no answer: ${r.why}`] : parsed.fault ? [parsed.fault] : stageFaults(parsed.stages, st, h.plan!.rules || []);
+      if (!faults.length) {
+        // A check that passes before the work proves nothing: each one is run now, in the place the stages will be built.
+        const stages = cleanStages(parsed.stages as any[]);
+        for (const s of stages) { const c = await pi.exec("bash", ["-c", s.check], { cwd: pl.dir, timeout: 120_000 }); if (c.code === 0) faults.push(`${s.id}: its check passes already, before any work (\`${s.check}\`); it must fail until the stage is built`); }
+        if (!faults.length) {
+          const split: Split = { schema: 1, milestone: m.id, step: { id: st.id, goal: st.goal, files: st.files, ...(st.needs?.length ? { needs: st.needs } : {}) }, source: "too-big", why, stages, at: new Date().toISOString() };
+          mkdirSync(dirname(abs(splitFile(m.id, st.id))), { recursive: true }); writeFileSync(abs(splitFile(m.id, st.id)), JSON.stringify(split, null, 1) + "\n");
+          r.rec.verdict = `${stages.length} stages`; saveRec(h.root, r.rec);
+          log("split-proposed", { milestone: m.id, step: st.id, ready: true, stages: stages.map((s) => s.id), attempt, session, file: splitFile(m.id, st.id) });
+          return { ready: true, stages: stages.length, faults: [] };
+        }
+      }
+      r.rec.verdict = "refused"; saveRec(h.root, r.rec);
+      log("split-refused", { milestone: m.id, step: st.id, attempt, session, faults: faults.slice(0, 12) });
+    }
+    log("split-proposed", { milestone: m.id, step: st.id, ready: false, faults: faults.slice(0, 12), session });
+    return { ready: false, stages: 0, faults };
+  }
   /** Whether workers may build this milestone. Otherwise it is the main session's: no steps, an approach not approved yet, or the human went on despite a plan warning. */
   function workerMilestone(m: Milestone): boolean {
     // No worker starts before the human approved the approach, and none restarts after the human chose to go on despite a plan warning.
@@ -170,6 +226,20 @@ export function makeWorkers(h: WorkersHost) {
     fanned.add(m.id);
     await commitAll(`${rv()}${m.id}: before workers`, false, pl.dir);
     await fanOut(m, pl);
+    // A step that was too big for one session is not paid for again as it is (#199): a split is proposed, once per step, and
+    // the person decides. A stage of a split is never split again: it goes to the rework rounds (and the stronger model, if set).
+    const big = m.steps!.filter((st) => !st.of && verdicts.get(`${m.id}/${st.id}`) === TOO_BIG);
+    if (big.length && h.running && !overCap() && !lockBroken()) {
+      const splits: { step: string; ready: boolean; stages: number; faults: string[] }[] = [];
+      for (const st of big) splits.push({ step: st.id, ...(await proposeSplit(m, st, pl)) });
+      if (!h.running) return { state: "halt" };
+      const guard = (st: Step) => [...agents].reverse().find((a) => a.milestone === m.id && a.step === st.id && a.verdict === TOO_BIG)?.guard || "";
+      const signals = big.map((st) => ({ title: `Step ${st.id} is too big for one worker session`, detail: guard(st) }));
+      log("plan-health", { milestone: m.id, signals, splits });
+      const ready = splits.filter((x) => x.ready);
+      pause(`${m.id}: ${big.length === 1 ? `step ${big[0].id} is` : `${big.length} steps are`} too big for one worker session${ready.length === splits.length ? `; a split into stages is ready to approve` : ready.length ? "; a split is ready for some of them" : "; no split could be written that passes the harness's checks"}, so it needs the human`, "plan health");
+      return { state: "halt" };
+    }
     // Rework rounds: only the steps that evidence points at run again.
     const counts: number[] = []; let rounds = 0, green = false; let last: GateResult | undefined;
     for (let round = 1; round <= 3 && h.running && !overCap(); round++) {
