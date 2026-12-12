@@ -31,7 +31,8 @@
     "git.ts",
     "guard.ts",
     "window.ts",
-    "codesearch.ts"
+    "codesearch.ts",
+    "thinking.ts"
   ],
   "ratchet": {
     "index.ts": {

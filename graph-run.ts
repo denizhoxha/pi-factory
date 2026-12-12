@@ -54,6 +54,11 @@ export function makeGraphRun(h: GraphRunHost) {
     const kept = (await git(["rev-parse", "--verify", "-q", `refs/heads/${br}`])).ok;
     const r = await serial(() => git(kept ? ["worktree", "add", "-q", dir, br] : ["worktree", "add", "-q", "-b", br, dir, "HEAD"]));
     if (!r.ok) { log("git-fault", { what: "worktree", name, out: r.out.slice(0, 300) }); return null; }
+    // A kept branch was made before the latest approval: it takes what was approved since (#183), or a worker builds against old tests.
+    if (kept) {
+      const up = await serial(() => git(["-C", dir, ...G.ident, "merge", "--no-edit", "-q", "-m", `factory: ${m.id} takes the approved files`, G.branch]));
+      if (!up.ok) { await git(["-C", dir, "merge", "--abort"]); log("git-fault", { what: "update", name, out: up.out.slice(0, 300) }); await git(["worktree", "remove", "--force", dir]); return null; }
+    }
     linkShared(dir);
     const base = (await git(["merge-base", "HEAD", br])).out.slice(0, 12);
     const pl = { dir, branch: br, base }; placeOf.set(m.id, pl); return pl;

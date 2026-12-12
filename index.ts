@@ -42,7 +42,7 @@ import { addUserSource, flowOrigin, knownSources, readUserConfig, setUserDefault
 import { SIGNOFFS, type Shown, type SignoffRecord, answerFaults, answerLine, cleanFields, diffStat, isSignoffFile, lastAnswer, osUser, parseAnswer, readSignoffs, recordSignoff, sha256, signoffsAt, splitWords, stands, writeJson } from "./signoff.ts";
 import { addLesson, knowledgeItems, knowledgeVersion, knowledgeView } from "./knowledge.ts";
 import { type Context, type RunRecord, type Where, contextFor, policyChanges, policyFaults, policyOf, renderContext, reviewerPast } from "./context.ts";
-import { runGit } from "./git.ts";
+import { IGNORE, runGit } from "./git.ts";
 import { makeStages } from "./stages.ts";
 import { makeSignoffRun } from "./signoff-run.ts";
 import { makeWorkers } from "./workers.ts";
@@ -51,6 +51,7 @@ import { factoryCommand, type CommandHost } from "./command.ts";
 import { makeTestcheckRun } from "./testcheck-run.ts";
 import { type WindowHost, handleWindowMessage } from "./window.ts";
 import { BASH_WRITES, type Session, WRITE_TOOLS, toolCallVerdict, tryCurlFor, within } from "./guard.ts";
+import { thinkLimits, thinkWatch } from "./thinking.ts";
 import { type Ready as SearchReady, type Runner, SERVER as SEARCH_SERVER, getsSearch, prepare as prepareSearch } from "./codesearch.ts";
 import { type StageState, blockedBy, limiter, milestoneGraph, nextInLine, readyToStart, stageGraph, stagesReady } from "./graph.ts";
 
@@ -152,7 +153,6 @@ const runProgram: Runner = (command, args, { env, timeoutMs }) => new Promise((d
 const REPORT_MAX = 4000;
 /** How much of the evidence against one step a `blame` event keeps. */
 const BLAME_MAX = 2000;
-const THINK_LIMIT = Number(process.env.PI_FACTORY_THINK_LIMIT) || 60_000;   // characters of thinking in one turn before a worker is stopped
 const STALL_MS = Number(process.env.PI_FACTORY_STALL_MS) || 240_000;        // silence from a worker before it counts as hung
 const CMD_LIMIT_S = Number(process.env.PI_FACTORY_CMD_LIMIT) || 120;        // longest a spawned agent's shell command may run
 /** What this process is, for the tool guard (guard.ts). */
@@ -677,6 +677,11 @@ export default async function (rawPi: any) {
     for (const f of r.fetched) log("download", { to: f.to, url: f.url, bytes: f.bytes, sha256: f.sha256, ms: f.ms, summary: `${f.to} · ${f.bytes} bytes · sha256 ${f.sha256.slice(0, 12)} · ${f.ms} ms${own ? "" : " · for the test check's reference"}` });
     return "";
   }
+  /**
+   * What the factory itself wrote before the first commit (#182): what git.ts will ignore (node_modules from bundle-tools), and the
+   * package files bundle-tools changed when the plan has bundles. The start-of-run commit takes them; they are not the person's work.
+   */
+  const factoryWrote = () => [...IGNORE.flatMap((p) => [p, `${p}/**`]), ...(Array.isArray(plan?.bundles) && plan!.bundles.length ? ["package.json", "package-lock.json"] : [])];
   async function doRun(ctx: any) {
     if (holdsSelf(root, SELF)) return ctx.ui.notify(SELF_REFUSAL, "error");
     // A run uses the plan that is on disk and approved (#123): it is read again here, and the hashes below refuse a file that
@@ -690,7 +695,7 @@ export default async function (rawPi: any) {
     if (doubt) return ctx.ui.notify(`factory: cannot run. ${doubt} is paused because the plan may be wrong, and that is yours to decide first: /factory rework ${doubt} reopens planning and gives pi the evidence, /factory proceed ${doubt} goes on with the plan as it is (the main session takes ${doubt} over). In the window: Rework the plan, Proceed anyway`, "warning");
     // Never sweep the human's uncommitted work into the factory's first commit. On the factory's own branch, uncommitted work is the factory's.
     if (plan!.git !== false) {
-      const repo = await inspectRepo(root, shell); const odd = repo.commits && repo.branch !== factoryBranch() ? strangers(repo.dirty, [...plan!.approved, ...lockedDocs(), ...downloadPaths()]) : [];
+      const repo = await inspectRepo(root, shell); const odd = repo.commits && repo.branch !== factoryBranch() ? strangers(repo.dirty, [...plan!.approved, ...lockedDocs(), ...downloadPaths(), ...factoryWrote()]) : [];
       if (odd.length) { log("dirty", { files: odd.slice(0, 50) }); return ctx.ui.notify(`factory: cannot run. ${odd.length} file${odd.length === 1 ? " has" : "s have"} uncommitted changes that are not part of the plan. Commit or stash them first, the factory never commits them: ${odd.slice(0, 12).join(", ")}${odd.length > 12 ? ` and ${odd.length - 12} more` : ""}`, "error"); }
     }
     // A change starts from a green baseline: the first run after an approval checks the existing suite before anything is built.
@@ -1390,13 +1395,18 @@ export default async function (rawPi: any) {
   const mainModel = (ctx: any): string => (ctx?.model?.provider && ctx?.model?.id ? `${ctx.model.provider}/${ctx.model.id}` : modelArg);
   // Per-project choice of model for each kind of agent (factory/settings.json). Only the human sets it, in the window.
   const SETTINGS = "factory/settings.json";
-  const settings = (): { models?: Record<string, string>; flow?: string; testcheck?: unknown } => { try { return JSON.parse(readFileSync(abs(SETTINGS), "utf8")); } catch { return {}; } };
+  const settings = (): { models?: Record<string, string>; flow?: string; testcheck?: unknown; thinking?: unknown } => { try { return JSON.parse(readFileSync(abs(SETTINGS), "utf8")); } catch { return {}; } };
   const roleOf = (label: string) => (label === "reference" || label === "checker" ? label : "worker");
   const modelRole = (role: string) => (role === "fixer" ? "worker" : role);
   /**
    * Run one fresh `pi -p` process. Deterministic orchestration: code decides who runs, when, and with which files.
    * Each one is a saved pi session with its own id, recorded with its task, tokens and cost in factory/agents.jsonl.
    */
+  /** Whether every MCP server a session gets has direct exposure (#185): the factory's code search does; factory/mcp.json says for its own. */
+  const directOnly = (names: string[], search: boolean) => {
+    let defs: Record<string, any> = {}; try { defs = mcpServers(root) || {}; } catch { /* the plan check says it */ }
+    return names.every((n) => (search && n === SEARCH_SERVER) || defs[n]?.exposure === "direct");
+  };
   function runPi(prompt: string, env: Record<string, string>, label: string, timeoutMin: number, cwd = root, meta: Meta = { role: roleOf(label) }): Promise<{ code: number; text: string; tokensOut: number; turns: number; ms: number; rec: Rec; /** How it ended, and why that is not an answer ("" when it ended by itself). */ end: End; why: string }> {
     return new Promise((done) => {
       const t0 = Date.now(); const id = randomUUID();
@@ -1406,7 +1416,7 @@ export default async function (rawPi: any) {
       if (meta.skills?.length) allowed.skills = [...new Set([...allowed.skills, ...meta.skills])];   // a flow's agent stage (#47)
       const search = getsSearch(codeSearch, meta.role) && !allowed.mcp.includes(SEARCH_SERVER);   // code search (#168): pi starts and stops the server with this session
       if (search) allowed.mcp = [...allowed.mcp, SEARCH_SERVER];
-      const args = [...(process.argv[1] ? [process.argv[1]] : []), "--mode", "json", "-p", "--session-dir", abs("factory/.sessions"), "--session-id", id, ...piArgs(allowed, root, userMcpServers()), "-e", SELF, ...(model ? ["--model", model] : []), prompt];
+      const args = [...(process.argv[1] ? [process.argv[1]] : []), "--mode", "json", "-p", "--session-dir", abs("factory/.sessions"), "--session-id", id, ...piArgs(allowed, root, userMcpServers(), directOnly(allowed.mcp, search)), "-e", SELF, ...(model ? ["--model", model] : []), prompt];
       // PI_FACTORY_LOADED: where the session writes what it had loaded (capabilities.ts). PI_FACTORY_ALLOWED: what it was given on purpose.
       const loadedFile = abs(`factory/.sessions/${id}.loaded.json`);
       const given = JSON.stringify({ mcp: allowed.mcp, paths: allowedPaths(allowed, root), mcpFile: abs(MCP_FILE), ...(search ? { servers: { [SEARCH_SERVER]: codeSearch!.server } } : {}) });
@@ -1414,7 +1424,9 @@ export default async function (rawPi: any) {
       procs.add(proc); procOf.set(proc, meta.milestone || ""); procLabel.set(proc, label);
       let buf = "", text = "", err = "";
       // Guards against a worker that is alive but not working. Each one stops the worker and names the cause.
-      let thinkChars = 0, lastEvent = Date.now(), guard = "", lastErr = "";   // lastErr: the provider's error, when the last model call failed
+      // A turn that thinks long is stopped only when it repeats itself or passes the hard limit (thinking.ts, #181).
+      const think = thinkWatch(thinkLimits(settings().thinking));
+      let lastEvent = Date.now(), guard = "", lastErr = "";   // lastErr: the provider's error, when the last model call failed
       const stopFor = (verdict: string, why: string) => { if (guard || rec.verdict) return; guard = verdict; rec.verdict = verdict; rec.guard = why; note(`stopped: ${why}`); proc.kill("SIGTERM"); setTimeout(() => { try { proc.kill("SIGKILL"); } catch { /* gone */ } }, 5000); };
       const rec: Rec = { id, run: runNo, label, role: meta.role, milestone: meta.milestone || "", stage: meta.stage || "", step: meta.step, rework: meta.rework, model: model || "", started: t0, parent: session.id, allowed,
         turns: 0, tokensIn: 0, tokensOut: 0, cost: 0, worktree: meta.worktree ? relative(root, meta.worktree) : "", branch: meta.branch || G.branch, files: meta.files, task: prompt, lines: [], now: "starting…", ...(meta.context ? { context: meta.context } : {}) };
@@ -1430,7 +1442,7 @@ export default async function (rawPi: any) {
           if (!kind) return;
           const prev = rec.stream; const fresh = !prev || prev.kind !== kind || /_start$/.test(t);
           const add = String(d.delta || "");
-          if (kind === "thinking") { thinkChars += add.length; if (thinkChars > THINK_LIMIT) stopFor("thinking loop", `it thought for ${thinkChars > 2000 ? Math.round(thinkChars / 1000) + "k" : thinkChars} characters in one turn without doing anything`); }
+          if (kind === "thinking") { const why = think.add(add); if (why) stopFor("thinking loop", why); }
           let detail = fresh ? (kind === "tool" ? String(d.toolName || "tool") : "") : prev!.detail;
           const tailNow = ((fresh ? "" : prev!.tail) + add).slice(-900);
           if (kind === "tool" && !/ /.test(detail)) { const m = /"(?:path|file_path)"\s*:\s*"([^"]+)"/.exec(tailNow); if (m) detail = `${detail} ${m[1].slice(-90)}`; }
@@ -1444,7 +1456,7 @@ export default async function (rawPi: any) {
         if (e.type === "message_end" && msg?.role === "assistant") {
           metricsChanged(); readLoaded();
           const u = msg.usage || {};
-          rec.stream = undefined; thinkChars = 0;
+          rec.stream = undefined; think.reset();
           // Every failed call is logged, so Metrics can count them per model (#119). pi may try again: only the last call decides how the session ended.
           lastErr = msg.stopReason === "error" ? firstLine(msg.errorMessage) : "";
           if (lastErr) log("model-error", { model: rec.model || (msg.model ? `${msg.provider ? msg.provider + "/" : ""}${msg.model}` : ""), role: meta.role, milestone: meta.milestone || undefined, stage: meta.stage || undefined, session: id, error: lastErr });

@@ -148,7 +148,7 @@
 <table class="wrapfirst">
   <tr><th>It ends as</th><th>When</th><th>Set with</th></tr>
   <tr><td><b>hung</b></td><td>Nothing came from it for 240 seconds.</td><td><code>PI_FACTORY_STALL_MS</code>, in milliseconds. Default 240000.</td></tr>
-  <tr><td><b>thinking loop</b></td><td>It thought for more than 60000 characters in one turn without doing anything, or its reply reached the model's output limit before it did anything.</td><td><code>PI_FACTORY_THINK_LIMIT</code>, in characters. Default 60000.</td></tr>
+  <tr><td><b>thinking loop</b></td><td>It thought for more than 60000 characters in one turn without doing anything and at least half of its recent sentences repeated what it had already thought, or it thought for more than 300000 characters, or its reply reached the model's output limit before it did anything. Long thinking that keeps saying new things goes on: a model that reasons needs it for a hard step.</td><td><code>"thinking": { "loopAfter", "stopAt" }</code> in <code>factory/settings.json</code>; <code>PI_FACTORY_THINK_LIMIT</code> sets <code>stopAt</code>. In characters.</td></tr>
   <tr><td><b>timed out</b></td><td>A worker or fixer ran longer than the plan's minutes for one worker (20 if the plan gives none). A reviewer has 15 minutes.</td><td><b>One worker</b> in the Limits form (<a href="#limits">section 6</a>).</td></tr>
 </table>
 <p>Both variables are read when pi starts. Set them in the shell that starts pi, for example <code>PI_FACTORY_STALL_MS=600000 pi</code>. A slow local model that is silent for minutes while it loads or thinks needs a higher value. The main pi session is not watched this way; its limit is the milestone's budget.</p>

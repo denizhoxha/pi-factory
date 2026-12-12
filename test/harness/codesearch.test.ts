@@ -46,6 +46,7 @@ test("workers and fixers get the factory_semble server that pi starts, with pinn
       assert.equal(x.allowed.servers.factory_semble.env.SEMBLE_CACHE_LOCATION, join(dir, "factory/.semble/index"));
       assert.ok(x.load.includes("-e builtin:mcp"), "pi's MCP support is loaded for the session");
       assert.equal(x.hidden, "mcp__semble__*", "the user's own semble is out of the model's sight");
+      assert.ok(!x.load.includes("-e builtin:codemode") && !x.load.includes("-e builtin:tool-search"), "#185: a direct server needs no codemode");
     }
     assert.ok(of(/^You fix findings/).length >= 1, "a fixer ran");
     for (const x of of(/^You are the reviewer/)) { assert.deepEqual(x.allowed.mcp, []); assert.equal(x.allowed.servers, undefined); }
