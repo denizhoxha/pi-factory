@@ -2,7 +2,7 @@
 // gives workers and fixers the "factory_semble" MCP server, which pi starts and stops with their sessions. Reviewers do not get it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { REPO } from "../helpers.ts";
@@ -22,6 +22,9 @@ test("workers and fixers get the factory_semble server that pi starts, with pinn
   const dir = makeProject(plan({ pipeline: [review] }));
   const calls = join(mkdtempSync(join(tmpdir(), "pf-semble-")), "calls.jsonl");
   process.env.PI_FACTORY_SEMBLE = join(REPO, "test/fixtures/fake-semble.mjs"); process.env.FAKE_SEMBLE_LOG = calls;
+  // The user's own pi config has a semble server of its own (#174, #176): its tools are switched off in the factory's sessions.
+  const agentDir = mkdtempSync(join(tmpdir(), "pf-agent-")); writeFileSync(join(agentDir, "mcp.json"), JSON.stringify({ mcpServers: { semble: { command: "uvx" } } }));
+  process.env.PI_CODING_AGENT_DIR = agentDir;
   try {
     const w = useFakeWorker(rules, dir);
     const f = await loadHarness();
@@ -42,6 +45,7 @@ test("workers and fixers get the factory_semble server that pi starts, with pinn
       assert.equal(x.allowed.servers.factory_semble.env.HF_HUB_OFFLINE, "1");
       assert.equal(x.allowed.servers.factory_semble.env.SEMBLE_CACHE_LOCATION, join(dir, "factory/.semble/index"));
       assert.ok(x.load.includes("-e builtin:mcp"), "pi's MCP support is loaded for the session");
+      assert.equal(x.hidden, "mcp__semble__*", "the user's own semble is out of the model's sight");
     }
     assert.ok(of(/^You fix findings/).length >= 1, "a fixer ran");
     for (const x of of(/^You are the reviewer/)) { assert.deepEqual(x.allowed.mcp, []); assert.equal(x.allowed.servers, undefined); }
@@ -55,7 +59,7 @@ test("workers and fixers get the factory_semble server that pi starts, with pinn
     const f2 = await loadHarness(); await f2.factory("run", f2.ctx(dir));
     const again = readFileSync(calls, "utf8").trim().split("\n").map((l) => JSON.parse(l)).slice(3);
     assert.equal(again.some((c) => c.args[0] === "search"), false);
-  } finally { process.env.PI_FACTORY_SEMBLE = "off"; delete process.env.FAKE_SEMBLE_LOG; }
+  } finally { process.env.PI_FACTORY_SEMBLE = "off"; delete process.env.FAKE_SEMBLE_LOG; delete process.env.PI_CODING_AGENT_DIR; }
 });
 
 test("without Semble the run goes on as before, and the log says why there is no code search", async () => {

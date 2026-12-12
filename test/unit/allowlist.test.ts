@@ -108,3 +108,29 @@ test("factory/mcp.json must be valid, approved, define the servers, and keep sec
   ]);
   assert.deepEqual(capabilityFaults({ capabilities: { worker: { mcp: ["docs"] } } }, dir).filter((x) => /approved/.test(x)).length, 1, "no approved list at all");
 });
+
+test("the tools of the user's own MCP servers that a session was not given are switched off (#176)", () => {
+  const docs = { skills: [], extensions: [], prompts: [], mcp: ["docs", "factory_semble"] };
+  assert.deepEqual(piArgs(docs, "/p", ["semble", "my-tracker", "docs"]).slice(-2), ["--exclude-tools", "mcp__semble__*,mcp__my_tracker__*"]);
+  assert.ok(!piArgs(docs, "/p", ["docs", "factory-semble"]).includes("--exclude-tools"), "a server the session was given stays, - and _ alike");
+  assert.ok(!piArgs({ ...docs, mcp: [] }, "/p", ["semble"]).includes("--exclude-tools"), "a session without MCP has no MCP tools to switch off");
+});
+
+test("the user's own pi servers are read from their pi config folder", async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs"); const { tmpdir } = await import("node:os"); const { join } = await import("node:path");
+  const { userMcpServers } = await import("../../allowlist.ts");
+  const home = mkdtempSync(join(tmpdir(), "pf-home-")); assert.deepEqual(userMcpServers({}, home), []);
+  mkdirSync(join(home, ".pi", "agent"), { recursive: true }); writeFileSync(join(home, ".pi", "agent", "mcp.json"), JSON.stringify({ mcpServers: { semble: {}, docs: {} } }));
+  assert.deepEqual(userMcpServers({}, home), ["semble", "docs"]);
+  const other = mkdtempSync(join(tmpdir(), "pf-agent-")); writeFileSync(join(other, "mcp.json"), JSON.stringify({ mcpServers: [] }));
+  assert.deepEqual(userMcpServers({ PI_CODING_AGENT_DIR: other }, home), [], "PI_CODING_AGENT_DIR wins; a list is no servers");
+  assert.ok(Array.isArray(userMcpServers()));
+});
+
+test("a call to a server the session has under another name is pointed there (#176)", () => {
+  const instead = { semble: "factory_semble" };
+  assert.deepEqual(toolVerdict("mcp__semble__search", { query: "x" }, ["factory_semble"], [], instead),
+    { rule: "mcp-not-allowed", reason: "In this session the semble tools are mcp__factory_semble__*: call mcp__factory_semble__search with the same arguments." });
+  assert.match(toolVerdict("mcp__semble__search", {}, ["docs"], [], instead)!.reason, /not allowed for this session/, "without the factory's server, the plain refusal");
+  assert.equal(toolVerdict("mcp__factory_semble__search", {}, ["factory_semble"], [], instead), null);
+});
