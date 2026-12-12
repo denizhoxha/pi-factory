@@ -6,7 +6,7 @@ import { REPO } from "../helpers.ts";
 import { FACTORY_HELP } from "../../commands.ts";
 
 test("the /factory help names every subcommand the handler knows (#81)", () => {
-  const src = readFileSync(join(REPO, "index.ts"), "utf8");
+  const src = ["index.ts", "command.ts"].map((f) => readFileSync(join(REPO, f), "utf8")).join("\n");   // the handler is command.ts (#149)
   const known = [...new Set([...src.matchAll(/cmd === "([a-z-]+)"/g)].map((m) => m[1]))];
   assert.ok(known.length >= 15, "the handler's subcommands are found");
   const words = new Set(FACTORY_HELP.split(/[\s|]+/));

@@ -47,6 +47,7 @@ import { makeStages } from "./stages.ts";
 import { makeSignoffRun } from "./signoff-run.ts";
 import { makeWorkers } from "./workers.ts";
 import { makeGraphRun } from "./graph-run.ts";
+import { factoryCommand, type CommandHost } from "./command.ts";
 import { type WindowHost, handleWindowMessage } from "./window.ts";
 import { BASH_WRITES, type Session, WRITE_TOOLS, toolCallVerdict, tryCurlFor, within } from "./guard.ts";
 import { type StageState, blockedBy, limiter, milestoneGraph, nextInLine, readyToStart, stageGraph, stagesReady } from "./graph.ts";
@@ -2340,136 +2341,17 @@ export default async function (rawPi: any) {
   });
 
   // ---------- commands (human only: the model cannot call these) ----------
+  /** What the /factory command (command.ts) reads, changes and calls: built when it runs, so every operation is defined. */
+  const commandHost = (): CommandHost => ({
+    get ideaDraft() { return ideaDraft; }, set ideaDraft(v) { ideaDraft = v; }, get plan() { return plan; }, get planning() { return planning; }, set planning(v) { planning = v; },
+    get root() { return root; }, get running() { return running; }, get triage() { return triage; }, get win() { return win; }, set win(v) { win = v; },
+    get winTimer() { return winTimer; }, APPROVALS, PLAN, abs, acceptFindings, acceptTestcheck, adaptCommand, addTokens, answerSignoff, approveApproach, approveRefusal,
+    approvedHashes, capNow, chat, checkApprovals, doApprove, doRun, dueSignoff, fillChanged, flowSettings, gate, healthOpen, healthProceed, isDelivered, loadPlan, loadPlanOnly, log,
+    modeNow, nextStage, openWindow, recordMetrics, reopenPlanning, reworkPlan, runTestcheck, runTriage, savePlanning, setLimits, signoffView, sinceApproved, startLight,
+    startPlanning, stopByHuman
+  });
   pi.registerCommand("factory", {
     description: FACTORY_HELP,
-    handler: async (args: string, ctx: any) => {
-      loadPlan(ctx.cwd);
-      const [cmd, ...restArgs] = (args || "status").trim().split(/\s+/); const rest = restArgs.join(" ");
-      if (cmd === "ui") { if (!ctx.hasUI) return ctx.ui.notify("factory: the window needs interactive pi", "error"); ideaDraft = rest; return openWindow(ctx); }
-      if (cmd === "new") {
-        if (ctx.hasUI && !win) { try { await openWindow(ctx); } catch { /* no window: questions fall back to the terminal */ } }
-        // --change / --product override what the folder looks like: a change to this project, or a new product.
-        // --flow <id@version> plans with another flow than the mode's own (#46).
-        // The flags may come in any order (#69); the idea is what follows them.
-        let after = rest; let flowArg: string | undefined; let modeArg: Mode | undefined;
-        for (let m: RegExpExecArray | null; (m = /^--(flow\s+(\S+)|change\b|product\b)\s*/.exec(after)); after = after.slice(m[0].length))
-          if (m[2]) flowArg = m[2]; else modeArg = m[1] === "change" ? "change" : "new";
-        return startPlanning(after, ctx, modeArg, flowArg);
-      }
-      if (cmd === "restart") {
-        if (!planning?.idea) return ctx.ui.notify("factory: nothing to restart (use /factory new <idea>)", "warning");
-        if (existsSync(abs(APPROVALS))) return ctx.ui.notify("factory: this project is approved. Use Reopen planning to change it; restart is for planning that was never approved.", "warning");
-        // Nothing is deleted: the drafts move to factory/.archive/<time>/.
-        const dest = `factory/.archive/${new Date().toISOString().replace(/[:.]/g, "-")}`;
-        for (const f of ["factory/draft", "factory/CONTRACT.md", "factory/acceptance", "factory/plan.json"]) if (existsSync(abs(f))) { mkdirSync(abs(dest), { recursive: true }); renameSync(abs(f), abs(join(dest, f.split("/").pop()!))); }
-        // A flow that left the interview out starts again at its own first stage (#111).
-        const again = projectFlow(root, planning.mode || "new"); const first = again.stages.some((x) => x.id === "interview") ? "interview" : again.stages[0].id;
-        planning = { active: true, idea: planning.idea, stage: first, problems: [`the ${first} has not finished yet`], autostart: true, ...(first === "interview" ? {} : { mode: planning.mode, flow: planning.flow }) };
-        mkdirSync(abs("factory/draft"), { recursive: true }); savePlanning(); log("planning-restart", { archived: dest });
-        chat.length = 0; clearInterval(winTimer); try { win?.close(); } catch { /* closed */ } win = null;
-        await ctx.newSession({});
-        return;
-      }
-      if (cmd === "triage") { await runTriage(rest, ctx); return ctx.ui.notify(triage?.state === "done" ? `factory: suggested path: ${triage.path} (${triage.confidence}% sure${triage.forced ? `; ${triage.forced}` : ""})\n${(triage.reasons || []).map((x: any) => `- ${x.label}: ${x.text}`).join("\n")}\nStart it with /factory ${triage.path === "light" ? "light" : "new"} <idea>` : "factory: no suggestion", "info"); }
-      if (cmd === "light") { if (ctx.hasUI && !win) { try { await openWindow(ctx); } catch { /* no window */ } } return startLight(rest, ctx); }
-      if (cmd === "next" && /^accept(\s|$)/.test(rest)) return acceptTestcheck(ctx, rest.slice(6).trim(), true);
-      if (cmd === "next") return nextStage(ctx, rest === "skip");
-      if (cmd === "adapt") return adaptCommand(rest, ctx);
-      if (cmd === "testcheck" && /^accept(\s|$)/.test(rest)) return acceptTestcheck(ctx, rest.slice(6).trim(), true);
-      if (cmd === "testcheck") return runTestcheck(ctx, { fresh: rest === "new", slow: rest !== "fast" });
-      if (cmd === "flow" && /^(sources|add|default)(\s|$)/.test(rest)) return flowSettings(rest, ctx);
-      if (cmd === "flow") { loadPlanOnly(); if (!plan) return ctx.ui.notify("factory: no plan yet", "warning"); const f = flowPreview(plan, existsSync(abs(RESOLVED)) ? projectFlow(root, modeNow()) : null); return ctx.ui.notify([...f.lines, ...f.faults.map((x) => `FAULT: ${x}`)].join("\n"), f.faults.length ? "warning" : "info"); }
-      if (cmd === "db") {
-        if (rest === "rebuild") { forgetProject(root); await fillChanged(); recordMetrics(ctx); }
-        else recordMetrics(ctx);
-        const st = stats(root);
-        return ctx.ui.notify(st ? `factory: ${rest === "rebuild" ? "rebuilt from this project's logs. " : ""}store ${st.file} (schema ${st.version})\nthis project: ${st.here.sessions} sessions, ${st.here.files} changed-file links, ${st.here.events} events, ${st.here.stops} data points\nmodels here: ${st.models.map((m: any) => `${m.model} (${m.sessions} session${m.sessions === 1 ? "" : "s"})`).join(", ") || "none recorded yet"}\nall projects: ${st.projects} projects, ${st.all.sessions} sessions, ${st.all.events} events` : "factory: the store is not available (this Node has no built-in SQLite)", st ? "info" : "warning");
-      }
-      if (cmd === "where") {
-        recordMetrics(ctx); const rows = whereSession(rest);
-        if (!rows.length) return ctx.ui.notify(`factory: no session starts with "${rest}" (give at least 4 characters of its id)`, "warning");
-        return ctx.ui.notify(rows.map((r: any) => [`${r.id}  ${r.project} · ${[r.milestone, r.stage, r.step].filter(Boolean).join("/")} · ${r.role}${r.verdict ? ` · ${r.verdict}` : ""}`, `  model:  ${r.model || "unknown"}`,
-          `  log:    ${r.log_file ? (isAbsolute(r.log_file) ? r.log_file : join(r.root, r.log_file)) : "not saved"}`, `  folder: ${join(r.root, r.cwd || ".")}${r.worktree ? " (worktree, removed after the merge)" : ""}`,
-          `  branch: ${r.branch || "-"}${r.commit_sha ? `  commit: ${r.commit_sha}` : ""}`, r.parent ? `  started by: pi session ${r.parent}` : "", r.files.length ? `  changed: ${r.files.map((f: any) => f.path + (f.off_plan ? " (off plan)" : "")).join(", ")}` : "",
-          `  open:   cd '${r.root}' && pi ${r.role === "main" ? `--session ${r.pi_session}` : `--session-dir factory/.sessions --${r.worktree ? "fork" : "session"} ${r.id}`}`].filter(Boolean).join("\n")).join("\n\n"), "info");
-      }
-      if (cmd === "validate") { const f = validatePlan(root); return ctx.ui.notify(f.length ? `factory: plan faults:\n- ${f.join("\n- ")}` : "factory: plan.json: no fault", f.length ? "warning" : "info"); }
-      // A subcommand that does not exist is answered with the list of those that do, with or without a plan (#98).
-      if (!["approve-approach", "approve", "signoff", "stop", "run", "status", "accept", "proceed", "rework", "limits", "reopen"].includes(cmd)) return ctx.ui.notify(`factory: unknown command "${cmd}". Use ${FACTORY_HELP.replace(/^factory /, "")}`, "warning");
-      // A sign-off asked for while planning has no plan yet is not a missing project: say when it will be asked (#113).
-      if (!plan && cmd === "signoff" && planning?.active) return ctx.ui.notify("factory: no sign-off is waiting yet. The flow's planning sign-offs are asked once the plan is written, at the Approve stage", "info");
-      if (!plan) return ctx.ui.notify(`factory: no ${PLAN} here yet. Start with /factory new <idea>, or /factory ui`, "warning");
-      if (cmd === "approve-approach") { if (running) return ctx.ui.notify("factory: stop the run first", "warning"); approveApproach(rest); return doRun(ctx); }
-
-      if (cmd === "approve") {
-        const no = approveRefusal(); if (no) return ctx.ui.notify(no, "error");
-        const files = approvedHashes();
-        if (!ctx.hasUI) return ctx.ui.notify("factory: approval needs a human at the keyboard (interactive pi)", "error");
-        // The downloads are part of what is approved: the harness fetches exactly these at the start of a run.
-        const dls = downloadsOf(plan); const dlNote = dls.length ? `${dls.length} download${dls.length === 1 ? "" : "s"} the harness will fetch at the start of a run` : "";
-        const ok = await ctx.ui.confirm("Approve the contract, plan and acceptance tests?", [...Object.keys(files), ...(dlNote ? [`${dlNote}:`, ...dls.map((d) => `  ${d.url} → ${d.to}${d.sha256 ? " (sha256 pinned)" : " (hash recorded at first fetch)"}`)] : [])].join("\n"));
-        if (!ok) return ctx.ui.notify("factory: not approved", "warning");
-        return ctx.ui.notify(`factory: approved ${doApprove()} files${dlNote ? `, and ${dlNote}` : ""}`, "info");
-      }
-
-      if (cmd === "signoff") {
-        // The terminal path of a sign-off (#113), for a session without the window. It needs a person: pi -p is refused.
-        const p = parseAnswer(rest); const x = p ? dueSignoff(p.id, p.milestone) : undefined;
-        if (!p) { const s = signoffView(); return ctx.ui.notify(`factory: use /factory signoff <id>[@<milestone>] approve|reject [field=value …] [note…]. Rejecting a planning sign-off, stage=<id> in front of the note reopens that stage\n${s.due.length ? `Waiting now:\n${s.due.map((d) => `- ${d.id}${d.milestone ? `@${d.milestone}` : ""}: ${d.title}${d.role ? ` (${d.role})` : ""}${d.fields.length ? `, fields: ${d.fields.map((f) => f.id).join(", ")}` : ""}`).join("\n")}` : "No sign-off is waiting."}`, "info"); }
-        const w = x ? splitWords({ id: x.id, title: x.title, when: x.when, fields: x.fields }, p.words) : { fields: {}, note: p.words.join(" ") };
-        // Rejecting a planning sign-off may name the stage to reopen: `stage=contract` in front of the reason.
-        const reopen = x?.when === "planning" && p.decision === "reject" ? (/^stage=(\S+)\s*/.exec(w.note) || [])[1] : undefined;
-        if (reopen) w.note = w.note.replace(/^stage=\S+\s*/, "");
-        if (x && ctx.hasUI) {
-          // Fields that were not typed are asked for, and the decision is confirmed with what it covers in view.
-          for (const f of x.fields) if (!w.fields[f.id] && p.decision === "approve" && ctx.ui.input) w.fields[f.id] = String((await ctx.ui.input(`${f.label || f.id}${f.required ? "" : " (optional)"}`)) || "");
-          const ev: any = x.evidence; const about = [x.milestone ? `Milestone ${x.milestone}` : x.when === "planning" ? `${(ev.documents || []).length} documents to approve` : "The whole run",
-            ...(ev.files || []).slice(0, 30).map((f: any) => `${f.file}  +${f.add} -${f.del}`), ev.gate ? `gate: ${ev.gate.pass ? "green" : "red"}` : "", w.note ? `note: ${w.note}` : ""].filter(Boolean).join("\n");
-          if (!(await ctx.ui.confirm(`${p.decision === "reject" ? "Reject" : "Approve"} the sign-off "${x.title}"${x.role ? ` as ${x.role}` : ""}?`, about))) return ctx.ui.notify("factory: the sign-off was not answered", "warning");
-        }
-        const no = await answerSignoff(ctx, { id: p.id, milestone: p.milestone, decision: p.decision, fields: w.fields, note: w.note, stage: reopen });
-        return no ? ctx.ui.notify(`factory: ${no}`, "error") : undefined;
-      }
-      if (cmd === "stop") return stopByHuman(ctx);
-      // The ways out of a pause, for a session without the window (#127). Each one is the window's button, by the same code.
-      const refused = (no: string) => (no ? ctx.ui.notify(`factory: ${no}`, "warning") : undefined);
-      if (cmd === "accept") {
-        const [id, stage] = restArgs; if (id && stage) return refused(await acceptFindings(ctx, id, stage));
-        const open = [...new Set(sinceApproved().filter((e) => e.event === "stage-blocked" && e.stage !== "beforeCommit" && !e.notRun).map((e) => `${e.milestone} ${e.stage}`))];
-        return refused(`use /factory accept <milestone> <stage>. It records that you accept the open findings of that stage, and the run goes on${open.length ? `. Stages that stopped with findings: ${open.join(", ")}` : ""}`);
-      }
-      if (cmd === "proceed") return refused(await healthProceed(ctx, restArgs[0] || healthOpen()));
-      if (cmd === "rework") {
-        const id = restArgs[0] || healthOpen(); const m = plan.milestones.find((x) => x.id === id);
-        if (running) return refused("stop the run first");
-        if (!m) return refused(`${id ? `${id} is not a milestone of the plan` : "say which milestone's plan to rework"}: /factory rework <${plan.milestones.map((x) => x.id).join("|")}>`);
-        if (isDelivered(m)) return refused(`${id} is delivered. To change what is built, use /factory reopen`);
-        reworkPlan(ctx, id); return ctx.ui.notify(`factory: planning is open again for ${id}. pi has the evidence and proposes the smallest change; you approve the result as a new revision`, "info");
-      }
-      if (cmd === "reopen") {
-        const ids = projectFlow(root, modeNow()).stages.map((x) => x.id); const stage = restArgs[0] || "contract";
-        if (restArgs[0] && !ids.includes(stage)) return refused(`"${stage}" is not a stage of this project's flow. Use /factory reopen [${ids.join("|")}]`);
-        const no = reopenPlanning(stage); if (no) return refused(no);
-        return ctx.ui.notify(`factory: planning is open again at the stage ${stage}${planning!.mode === "change" ? ", as a change to this project" : ""}${planning!.flow ? `, with the flow ${planning!.flow}` : ""}. Tell pi what to change; /factory next moves on, and you approve the result as a new revision`, "info");
-      }
-      if (cmd === "limits") {
-        const usage = "/factory limits [cap=<n>] [tokens=<n>] [minutes=<n>] [turns=<n>], or /factory limits add <tokens>";
-        if (restArgs[0] === "add") return refused(await addTokens(ctx, restArgs[1]));
-        const now = () => `cap ${plan!.cap?.runTokens ? `${plan!.cap.runTokens} output tokens for this revision${capNow() > plan!.cap.runTokens ? ` plus ${capNow() - plan!.cap.runTokens} you added` : ""}` : "none"}; per milestone ${plan!.budget?.tokens ?? "no limit on"} output tokens, ${plan!.budget?.minutes ?? "no limit on"} minutes, ${plan!.budget?.turns ?? "no limit on"} turns`;
-        if (!rest) return ctx.ui.notify(`factory: limits: ${now()}. Change them with ${usage}`, "info");
-        const vals: Record<string, number> = {};
-        for (const w of restArgs) { const x = /^(cap|tokens|minutes|turns)=(\d+)$/.exec(w); if (!x) return refused(`"${w}" is not a limit. Use ${usage}`); vals[x[1]] = Number(x[2]); }
-        const said = setLimits(vals);
-        return ctx.ui.notify(said ? said.text : `factory: limits: ${now()}`, said ? said.level : "info");
-      }
-      if (cmd === "run") return doRun(ctx);
-
-      if (cmd === "status") {
-        const lock = checkApprovals();
-        const lines = [`approvals: ${lock.ok ? "ok" : lock.problems.join("; ")}`];
-        for (const m of plan.milestones) lines.push(`${(await gate(m)).pass ? "✅" : "❌"} ${m.id} ${m.goal}`);
-        return ctx.ui.notify(lines.join("\n"), "info");
-      }
-    },
+      handler: (args: string, ctx: any) => factoryCommand(args, ctx, commandHost()),
   });
 }

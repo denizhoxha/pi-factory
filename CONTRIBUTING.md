@@ -47,6 +47,7 @@ Node 22.18 or newer runs the `.ts` files directly; Node's built-in test runner a
 | `signoff-run.ts` | The flow's sign-offs during a run (#113): what is asked before a milestone's commit, before the run is done and on the approval screen, and what an answer does. The records themselves are `signoff.ts`. `makeSignoffRun(host)`. |
 | `workers.ts` | The workers of a run: a red milestone with steps goes to parallel workers wave by wave, each in its own worktree, with rework from the gate's evidence; then the main session. Also the final checker, and `advance()`, which finds the next milestone to build. `makeWorkers(host)`. |
 | `graph-run.ts` | Graph runs (#2): milestones whose needs are delivered are built at the same time, each in its own worktree, and merged in plan order, with every delivered gate checked again after each merge. `makeGraphRun(host)`. |
+| `command.ts` | The `/factory` command: `factoryCommand(args, ctx, host)` reads what the person typed and calls the harness. The help text is `commands.ts`; `test/unit/help.test.ts` checks that it names every subcommand. |
 
 ## The fake pi
 

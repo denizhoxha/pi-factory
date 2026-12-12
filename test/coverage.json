@@ -67,6 +67,11 @@
       "lines": 100,
       "branches": 80,
       "functions": 93
+    },
+    "command.ts": {
+      "lines": 100,
+      "branches": 93,
+      "functions": 94
     }
   }
 }

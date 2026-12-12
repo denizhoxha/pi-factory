@@ -12,6 +12,8 @@ import { type Mode } from "./brownfield.ts";
 import { type StageDef } from "./build.ts";
 import type { Milestone, Pause, Place, Plan, Planning } from "./index.ts";
 
+/** A sign-off that is asked for now: what the person is shown, and the hashes of it that go into the record. */
+export type Due = { key: string; id: string; title: string; role: string; when: Signoff["when"]; fields: SignoffField[]; milestone: string; evidence: Record<string, unknown>; shown: Shown; last: SignoffRecord | null };
 /** What this part of the run reads, changes and calls in the harness. */
 export type SignoffRunHost = {
   readonly paused: Map<string, string>;
@@ -53,8 +55,6 @@ export type SignoffRunHost = {
 export function makeSignoffRun(h: SignoffRunHost) {
   const { G, READ_ONLY, RUN_SIGNOFFS, SPAWNED, WORKER_FILES, abs, approvedHashes, budgetLeft, budgetStop, changeRange, checkApprovals, commitAll, doRun, evDir, fanned, git, lastEvent, lockBroken, log, modeNow, pi, pushState, runFix, rv, savePlanning, say, signoffsRaw, sinceApproved } = h;
   // ---------- sign-offs (#113): a decision the flow asks a person for, recorded by the harness ----------
-  /** A sign-off that is asked for now: what the person is shown, and the hashes of it that go into the record. */
-  type Due = { key: string; id: string; title: string; role: string; when: Signoff["when"]; fields: SignoffField[]; milestone: string; evidence: Record<string, unknown>; shown: Shown; last: SignoffRecord | null };
   /** The sign-offs a paused run waits for, by `<id>@<milestone>`. A new run asks again for what is still open. */
   const waiting = new Map<string, Due>();
   const flowSignoffs = (): Signoff[] => (existsSync(abs(RESOLVED)) ? projectFlow(h.root, modeNow()).signoffs || [] : []);
