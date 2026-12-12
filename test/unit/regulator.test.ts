@@ -258,3 +258,47 @@ test("#151 redirectTargets: only real shell redirects, never a > inside quotes",
   assert.deepEqual(redirectTargets(`echo x >`), []);
   assert.deepEqual(redirectTargets(`> empty.txt`), ["empty.txt"], "a redirect may start the command");
 });
+
+test("#206 shellParts: empty quotes and backticks, arithmetic, comments, here-documents and || inside a test", () => {
+  const cases: [string, string[] | null][] = [
+    ["echo '' x", ["echo '' x"]],
+    ["echo `` x", ["echo $() x"]],
+    ["echo `ls a` x", ["ls a", "echo $() x"]],
+    ["echo $((1+2)); ls", ["echo $((1+2))", "ls"]],
+    ["echo $((1+2)", null],
+    ["ls # c\npwd", ["ls", "pwd"]],
+    ["# only a comment", []],
+    ["#x\nls", ["ls"]],
+    ["echo a#b", ["echo a#b"]],
+    ["cat <<EOF\nfoo; bar | baz\nEOF\necho x", ["cat <<EOF", "echo x"]],
+    ["cat <<-'END'\n\tone && two\n\tEND\nls", ["cat <<-'END'", "ls"]],
+    ["cat <<EOF\nnever closed", null],
+    ["cat <<< 'a; b'", ["cat <<< 'a; b'"]],
+    ["[[ -f a || -f b ]] && ls", ["[[ -f a || -f b ]]", "ls"]],
+    ["[[ -f a && -f b ]] || ls", ["[[ -f a && -f b ]]", "ls"]],
+    ["a || b", ["a", "b"]],
+    ["a |& b", ["a", "b"]],
+    ["a | b", ["a", "b"]],
+    ["echo x >&2; ls", ["echo x >&2", "ls"]],
+  ];
+  for (const [cmd, want] of cases) assert.deepEqual(shellParts(cmd), want, JSON.stringify(cmd));
+});
+
+test("#206 redirectTargets: escapes, stream copies, process substitution and what follows a quote", () => {
+  assert.deepEqual(redirectTargets(`echo a \\> b > c.txt`), ["c.txt"], "an escaped > is text, the next one is a redirect");
+  assert.deepEqual(redirectTargets(`echo "a" > one.txt; echo 'b' > two.txt`), ["one.txt", "two.txt"], "the scan goes on right after a closing quote");
+  assert.deepEqual(redirectTargets(`echo ">" > q.txt`), ["q.txt"]);
+  assert.deepEqual(redirectTargets(`echo x >&2 > after.txt`), ["after.txt"]);
+  assert.deepEqual(redirectTargets(`echo x >>&2; echo y >> more.txt`), ["more.txt"]);
+  assert.deepEqual(redirectTargets(`tee >(cat) > t.txt`), ["t.txt"]);
+  assert.deepEqual(redirectTargets(`a>b`), ["b"]);
+  assert.deepEqual(redirectTargets(`a 2>&1>b`), ["b"]);
+  assert.deepEqual(redirectTargets(`''>x`), ["x"]);
+});
+
+test("#206 DISK_SCAN: each scanner and each form of the root and the home folder", () => {
+  const yes = ["du /", "rg x ~", "rg x ~/", "grep -R x /", "grep -ir x $HOME/", "ls -R ~", "locate x /Users", "mdfind x /Users/me/", "ls; find /", "a && du ~", "a | rg x /", "find / | head", "find /; ls", "find /&", "sudo du -sh /"];
+  const no = ["grep foo /", "ls -l ~", "finder /", "dux /", "find /usr", "rg x ~other", "echo find /x", "du $HOMEX"];
+  for (const c of yes) assert.ok(DISK_SCAN.test(c), c);
+  for (const c of no) assert.ok(!DISK_SCAN.test(c), c);
+});

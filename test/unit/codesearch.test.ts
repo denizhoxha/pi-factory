@@ -33,7 +33,7 @@ function runner(o: { semble?: number; uvx?: number; search?: number; serve?: num
   };
   r.calls = calls; return r;
 }
-const base = (root: string, run: Runner, over: any = {}) => prepare(root, run, { plan: {}, projectServers: null, env: { PATH: "/bin" }, home: temp("pf-home-"), ...over });
+const base = (root: string, run: Runner, over: any = {}) => prepare(root, run, { plan: {}, projectServers: null, env: { PATH: "/bin" }, home: temp("pf-home-"), userEnv: {}, ...over });
 
 describe("finding Semble", () => {
   test("an installed semble is used as it is; else uvx with the pinned version; else none", async () => {
@@ -61,13 +61,17 @@ describe("the Hugging Face cache", () => {
     rmSync(s.dir, { recursive: true }); assert.equal(snapshotOf(hf, "org/m"), null, "a ref without its snapshot is no model");
   });
   test("user-level pi servers named semble or factory_semble are noticed; a missing or broken file has none", () => {
-    const home = temp(); const none = { clash: false, own: false }; assert.deepEqual(userServers(home), none);
+    const home = temp(); const none = { clash: false, own: false }; assert.deepEqual(userServers(home, {}), none);
     mkdirSync(join(home, ".pi", "agent"), { recursive: true }); writeFileSync(join(home, ".pi", "agent", "mcp.json"), "{");
-    assert.deepEqual(userServers(home), none);
+    assert.deepEqual(userServers(home, {}), none);
     writeFileSync(join(home, ".pi", "agent", "mcp.json"), JSON.stringify({ mcpServers: { semble: { command: "uvx" } } }));
-    assert.deepEqual(userServers(home), { clash: false, own: true });
+    assert.deepEqual(userServers(home, {}), { clash: false, own: true });
     writeFileSync(join(home, ".pi", "agent", "mcp.json"), JSON.stringify({ mcpServers: { factory_semble: { command: "x" } } }));
-    assert.deepEqual(userServers(home), { clash: true, own: false });
+    assert.deepEqual(userServers(home, {}), { clash: true, own: false });
+    // pi told another folder (PI_CODING_AGENT_DIR): that file counts, and ~/.pi/agent/mcp.json does not (#205)
+    const agent = temp(); writeFileSync(join(agent, "mcp.json"), JSON.stringify({ mcpServers: { semble: { command: "uvx" } } }));
+    assert.deepEqual(userServers(home, { PI_CODING_AGENT_DIR: agent }), { clash: false, own: true });
+    assert.deepEqual(userServers(home, { PI_CODING_AGENT_DIR: temp() }), none);
     assert.equal(typeof userServers().clash, "boolean");
   });
 });
@@ -141,6 +145,12 @@ describe("making code search ready for a run", () => {
     const clash = await base(temp(), runner(), { home }); assert.ok(clash.ok);
     assert.equal(clash.ready.warning, '~/.pi/agent/mcp.json defines a "factory_semble" server; pi lets it replace the factory\'s in every session');
     assert.equal((await base(temp(), runner(), { home: temp() })).ok && (await base(temp(), runner(), { home: temp() }) as any).ready.warning, undefined);
+    // #205: the warning is about the file pi reads, and names it
+    const agent = temp(); writeFileSync(join(agent, "mcp.json"), JSON.stringify({ mcpServers: { semble: { command: "uvx" } } }));
+    const told = await base(temp(), runner(), { home, userEnv: { PI_CODING_AGENT_DIR: agent } }); assert.ok(told.ok);
+    assert.equal(told.ready.warning, `${join(agent, "mcp.json")} defines a "semble" server; it also starts in the factory's sessions, with its tools switched off (they get "factory_semble")`);
+    const quiet = await base(temp(), runner(), { home, userEnv: { PI_CODING_AGENT_DIR: temp() } }); assert.ok(quiet.ok);
+    assert.equal(quiet.ready.warning, undefined, "the clash in ~/.pi/agent is not in the folder pi was told");
   });
 });
 
