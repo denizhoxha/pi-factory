@@ -9,9 +9,9 @@ import { join } from "node:path";
 import "./setup.ts";
 import { project, write } from "../helpers.ts";
 import { events, loadHarness, useFakeWorker } from "./fake-pi.ts";
-import { PROJECT_FLOW, RESOLVED } from "../../flow.ts";
-import { stagePrompt } from "../../planning.ts";
-import { catalogText } from "../../bundles.ts";
+import { PROJECT_FLOW, RESOLVED } from "../../src/flow/flow.ts";
+import { stagePrompt } from "../../src/planning/planning.ts";
+import { catalogText } from "../../src/project/bundles.ts";
 
 const SETTINGS = "factory/settings.json";
 const json = (dir: string, f: string) => JSON.parse(readFileSync(join(dir, f), "utf8"));

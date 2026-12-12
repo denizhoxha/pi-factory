@@ -8,7 +8,7 @@ import "./setup.ts";
 import { approveAndRun, makeProject, plan } from "./setup.ts";
 import { project, write } from "../helpers.ts";
 import { events, loadHarness, useFakeWorker } from "./fake-pi.ts";
-import { RESOLVED } from "../../flow.ts";
+import { RESOLVED } from "../../src/flow/flow.ts";
 
 const lastNote = (f: any) => f.notes.at(-1)!.text;
 const flowFile = (id: string, body: any) => ({ [`tools/flow/${id}/flow.json`]: JSON.stringify({ id, version: "1.0.0", title: id, ...body }) });

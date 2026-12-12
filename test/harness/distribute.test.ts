@@ -10,9 +10,9 @@ import { join } from "node:path";
 import "./setup.ts";
 import { project, read, write } from "../helpers.ts";
 import { events, loadHarness, openWindow, useFakeWorker } from "./fake-pi.ts";
-import { draftDir } from "../../adapt.ts";
-import { PROJECT_FLOW, RESOLVED } from "../../flow.ts";
-import { installedPack } from "../../packs.ts";
+import { draftDir } from "../../src/adapt/adapt.ts";
+import { PROJECT_FLOW, RESOLVED } from "../../src/flow/flow.ts";
+import { installedPack } from "../../src/flow/packs.ts";
 import { MAPPING_OK, packFiles, under } from "../fixtures/adapt/sample.ts";
 
 // The commits and tags publishing makes need a name, and must not ask for a signature.

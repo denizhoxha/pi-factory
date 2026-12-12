@@ -34,7 +34,7 @@ test("the main session builds milestone by milestone; a red gate goes back to it
   assert.match(done.entries[0].content, /All gates are green/);
   assert.deepEqual(events(dir, "delivered").map((e) => e.milestone), ["M1", "M2"]);
   assert.match(f.notes.at(-1)!.text, /all 2 gates are green/);
-  const recs = (await import("../../build.ts")).readRecs(dir).filter((r) => r.role === "main");
+  const recs = (await import("../../src/view/build.ts")).readRecs(dir).filter((r) => r.role === "main");
   assert.equal(recs.find((r) => r.milestone === "M1")!.tokensOut, 10);
 });
 

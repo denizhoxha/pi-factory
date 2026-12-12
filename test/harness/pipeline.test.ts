@@ -51,7 +51,7 @@ test("a fix that turns the gate red is thrown away; a fix that settles the findi
   const fixes = events(dir, "fix").map((x) => [x.stage, x.cycle, x.merged]);
   assert.deepEqual(fixes[0], ["review", 1, false]); assert.deepEqual(fixes[1], ["review", 2, true]);
   // The second fixer is told about the first one the gate threw away (#141), from the run record.
-  const { readRecs } = await import("../../build.ts");
+  const { readRecs } = await import("../../src/view/build.ts");
   const fixers = readRecs(dir).filter((r) => r.role === "fixer" && r.stage === "review").sort((a, b) => a.started - b.started);
   assert.deepEqual(fixers[0].context!.sections, []);
   assert.match(fixers[1].task!, /Earlier fixes of these findings \(run record · this approval · this stage\):\nFix 1 was thrown away: the gate turned red\.\n[\s\S]*Do not repeat a fix that was thrown away\./);

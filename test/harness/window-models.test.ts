@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import "./setup.ts";
 import { approveAndRun, makeProject, plan } from "./setup.ts";
-import { RESOLVED } from "../../flow.ts";
+import { RESOLVED } from "../../src/flow/flow.ts";
 import { loadHarness, openWindow, useFakeWorker } from "./fake-pi.ts";
 
 const workersOk = [

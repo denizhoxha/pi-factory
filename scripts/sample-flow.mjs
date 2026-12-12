@@ -28,7 +28,7 @@ process.env.PI_FACTORY_DB = join(mkdtempSync(join(tmpdir(), 'pf-db-')), 'metrics
 process.env.PI_FACTORY_HOME = mkdtempSync(join(tmpdir(), 'pf-home-'));   // nor the person's own settings (#110)
 const { project, write, starter, CONTRACT } = await import(`${F}/test/helpers.ts`);
 const { loadHarness, openWindow, useFakeWorker } = await import(`${F}/test/harness/fake-pi.ts`);
-const { startFlow, RESOLVED } = await import(`${F}/flow.ts`);
+const { startFlow, RESOLVED } = await import(`${F}/src/flow/flow.ts`);
 const OUT = join(F, 'scripts/sample-flow');
 const only = process.argv.slice(2); const want = (name) => !only.length || only.includes(name);
 
@@ -266,7 +266,7 @@ if (want('pinned')) {
 //   review       after Try again: M1 is built, and its reviewer ended without a verdict (#122)
 if (want('calc')) {
   const { tgzOf, fakeWeb } = await import(`${F}/test/helpers.ts`);
-  const { sha256 } = await import(`${F}/downloads.ts`);
+  const { sha256 } = await import(`${F}/src/plan/downloads.ts`);
   const AS = '~/code/calc';
   const IDEA_CALC = 'A calculator in the browser: add, subtract, and keep the result between 0 and 100.';
   const BIG = 'https://registry.npmjs.org/big.js/-/big.js-6.2.1.tgz'; const FONT = 'https://fonts.example.com/digits/1.2.0/digits.woff2';
@@ -370,7 +370,7 @@ if (want('calc')) {
 // Each run's folder keeps its plan, log, session records, evidence and code; stops/window/ holds what the harness sent the window.
 if (want('stops')) {
   const { fakeWeb } = await import(`${F}/test/helpers.ts`);
-  const { sha256 } = await import(`${F}/downloads.ts`);
+  const { sha256 } = await import(`${F}/src/plan/downloads.ts`);
   const AS = '~/code/wordcount';
   rmSync(join(OUT, 'stops'), { recursive: true, force: true });
   const CONTRACT_WC = '# Contract: wordcount\n\n## Problem\nWriters want to know how long a text is and which word they use most.\n\n## Solution\nThree small functions a command line tool can call.\n\n## Requirements\n- R1. words("one two") returns 2. Words are separated by white space; several spaces count once.\n- R2. lines("a\\nb") returns 2. An empty text has 0 lines.\n- R3. top("a b a") returns "a": the most frequent word, upper and lower case counted together.\n\n## Seams\nwords, lines, top.\n\n## Decisions\n1. Plain JavaScript modules, no dependency.\n\n## Out of scope\nReading files.\n';

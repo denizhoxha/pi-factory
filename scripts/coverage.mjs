@@ -14,7 +14,7 @@ const policyFile = join(root, "test/coverage.json");
 const policy = JSON.parse(readFileSync(policyFile, "utf8"));
 const update = process.argv.includes("--update");
 const suites = process.argv.slice(2).filter((a) => !a.startsWith("--"));
-const files = suites.length ? suites : ["test/unit/*.test.ts", "test/unit/*.test.mjs", "test/harness/*.test.ts"];
+const files = suites.length ? suites : ["test/unit/**/*.test.ts", "test/unit/**/*.test.mjs", "test/harness/*.test.ts"];
 
 mkdirSync(join(root, "coverage"), { recursive: true });
 const lcovFile = join(root, "coverage/lcov.info");

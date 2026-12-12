@@ -7,9 +7,9 @@ import { join } from "node:path";
 import "./setup.ts";
 import { project, read } from "../helpers.ts";
 import { events, loadHarness, useFakeWorker } from "./fake-pi.ts";
-import { ADAPT_STATE, MAPPING, adaptView, draftDir } from "../../adapt.ts";
-import { RESOLVED } from "../../flow.ts";
-import { TESTED } from "../../packs.ts";
+import { ADAPT_STATE, MAPPING, adaptView, draftDir } from "../../src/adapt/adapt.ts";
+import { RESOLVED } from "../../src/flow/flow.ts";
+import { TESTED } from "../../src/flow/packs.ts";
 import { MAPPING_BMAD, packFiles, under } from "../fixtures/adapt/sample.ts";
 
 const FIX = join(import.meta.dirname, "../fixtures/adapt");

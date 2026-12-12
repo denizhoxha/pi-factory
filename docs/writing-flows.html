@@ -110,7 +110,7 @@ The flow's file is tools/flow/sdlc/flow.json</code></pre>
 <p>The contract, tests, test check, plan and approval cannot be removed. A flow that removes one is refused with the rule it would break, also when it adds a stage of its own under the same id.</p>
 
 <h2 id="checks">Checks</h2>
-<p>A stage can be left only when its checks pass. The engine's named checks (<code>CHECKS</code> in <code>planning.ts</code>) stay; a flow appends its own as commands: <code>{"run": "…", "about": "…", "timeoutSec": 120}</code>. A command check runs in the project folder after the engine's checks. Exit 0 passes. Anything else keeps the stage open, and the problem list shows the <code>about</code> text and the last lines the command printed:</p>
+<p>A stage can be left only when its checks pass. The engine's named checks (<code>CHECKS</code> in <code>src/planning/planning.ts</code>) stay; a flow appends its own as commands: <code>{"run": "…", "about": "…", "timeoutSec": 120}</code>. A command check runs in the project folder after the engine's checks. Exit 0 passes. Anything else keeps the stage open, and the problem list shows the <code>about</code> text and the last lines the command printed:</p>
 <pre><code>factory: this stage is not done:
 - CONTRACT.md names a data owner failed (exit 1)</code></pre>
 

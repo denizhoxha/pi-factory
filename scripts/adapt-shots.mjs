@@ -19,8 +19,8 @@ const F = join(dirname(fileURLToPath(import.meta.url)), '..');
 // Never the machine's own metrics store or settings folder (~/.pi-factory): both are temporary folders here.
 { const { mkdtempSync } = await import('node:fs'); const { tmpdir } = await import('node:os');
   process.env.PI_FACTORY_DB ||= join(mkdtempSync(join(tmpdir(), 'pf-db-')), 'metrics.db'); process.env.PI_FACTORY_HOME ||= mkdtempSync(join(tmpdir(), 'pf-home-')); }
-const ui = await import(`${F}/ui.ts`), pl = await import(`${F}/planning.ts`), B = await import(`${F}/build.ts`);
-const FL = await import(`${F}/flow.ts`), FV = await import(`${F}/flowview.ts`), AD = await import(`${F}/adapt.ts`);
+const ui = await import(`${F}/src/view/ui.ts`), pl = await import(`${F}/src/planning/planning.ts`), B = await import(`${F}/src/view/build.ts`);
+const FL = await import(`${F}/src/flow/flow.ts`), FV = await import(`${F}/src/view/flowview.ts`), AD = await import(`${F}/src/adapt/adapt.ts`);
 const [out, png] = [process.argv[2], process.argv.includes('--png')]; mkdirSync(out, { recursive: true });
 const dir = join(F, 'scripts/sample-adapt'); const NAME = 't05-adapt';
 const read = (f) => readFileSync(join(dir, f), 'utf8');

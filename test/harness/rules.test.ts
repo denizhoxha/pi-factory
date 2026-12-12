@@ -9,8 +9,8 @@ import "./setup.ts";
 import { approveAndRun, makeProject, plan } from "./setup.ts";
 import { CONTRACT, REPO, project, write } from "../helpers.ts";
 import { events, loadHarness, run, useFakeWorker } from "./fake-pi.ts";
-import { LOCKED_DOWN, piArgs } from "../../allowlist.ts";
-import { RULES } from "../../rules.ts";
+import { LOCKED_DOWN, piArgs } from "../../src/sessions/allowlist.ts";
+import { RULES } from "../../src/core/rules.ts";
 
 /** Milestones without steps: the test plays the main session. */
 const mainPlan = (over: any = {}) => plan({ milestones: [{ id: "M1", goal: "write a and b", gate: "node factory/acceptance/m1.test.mjs" }], ...over });

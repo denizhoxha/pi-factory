@@ -8,7 +8,7 @@ import "./setup.ts";
 import { approveAndRun, makeProject, plan } from "./setup.ts";
 import { CONTRACT, fakeWeb, project, tgzOf, write } from "../helpers.ts";
 import { events, loadHarness, openWindow, run, useFakeWorker } from "./fake-pi.ts";
-import { DOWNLOADS, DRAFT_DOWNLOADS, sha256 } from "../../downloads.ts";
+import { DOWNLOADS, DRAFT_DOWNLOADS, sha256 } from "../../src/plan/downloads.ts";
 
 const URL_TGZ = "https://registry.npmjs.org/lib/-/lib-1.2.3.tgz";
 const LIB = "export const lib = 1 + 1;\n";
@@ -157,7 +157,7 @@ const ok = add && add(1, 2) === 3 && add(2, 2) === 4; console.log(ok ? "PASS [R1
 test("the Approval view lists the downloads the person approves", async () => {
   serve({ [URL_TGZ]: archive() });
   const dir = twoMilestones([DL, { url: "https://cdn.example/font.woff2", to: "fonts/a.woff2", sha256: "A".repeat(64) }]);
-  const { approvalView } = await import("../../ui.ts");
+  const { approvalView } = await import("../../src/view/ui.ts");
   assert.deepEqual(approvalView(dir, []).downloads, [
     { url: URL_TGZ, to: "vendor/lib.js", unpack: "package/build/lib.js", pinned: false, sha256: "", bytes: 0, at: "" },
     { url: "https://cdn.example/font.woff2", to: "fonts/a.woff2", unpack: "", pinned: true, sha256: "a".repeat(64), bytes: 0, at: "" }]);

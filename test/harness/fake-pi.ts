@@ -77,7 +77,7 @@ export function fakePi() {
 export async function loadHarness(): Promise<FakePi> {
   const f = fakePi();
   (globalThis as any).__piFactoryLoaded = false;
-  const mod = await import("../../index.ts");
+  const mod = await import("../../src/index.ts");
   await mod.default(f.pi);
   return f;
 }

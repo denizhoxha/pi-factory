@@ -11,8 +11,8 @@ import "./setup.ts";
 import { approveAndRun, makeProject, plan } from "./setup.ts";
 import { project, write } from "../helpers.ts";
 import { events, loadHarness, useFakeWorker } from "./fake-pi.ts";
-import { PROJECT_FLOW, RESOLVED } from "../../flow.ts";
-import { TESTED } from "../../packs.ts";
+import { PROJECT_FLOW, RESOLVED } from "../../src/flow/flow.ts";
+import { TESTED } from "../../src/flow/packs.ts";
 
 const lastNote = (f: any) => f.notes.at(-1)!.text;
 const notes = (f: any) => f.notes.map((n: any) => n.text).join("\n");

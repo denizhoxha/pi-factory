@@ -8,7 +8,7 @@ import "./setup.ts";
 import { approveAndRun, makeProject, plan } from "./setup.ts";
 import { CONTRACT, project, write } from "../helpers.ts";
 import { events, loadHarness, useFakeWorker } from "./fake-pi.ts";
-import { PROJECT_FLOW, RESOLVED } from "../../flow.ts";
+import { PROJECT_FLOW, RESOLVED } from "../../src/flow/flow.ts";
 
 const lastNote = (f: any) => f.notes.at(-1)!.text;
 const json = (dir: string, p: string) => JSON.parse(readFileSync(join(dir, p), "utf8"));

@@ -54,7 +54,7 @@ const ctx = (over = {}) => ({
 });
 const emit = async (name, event, c) => { const out = []; for (const fn of handlers.get(name) || []) out.push(await fn(event, c)); return out; };
 
-const mod = await import(join(here, "../../index.ts"));
+const mod = await import(join(here, "../../src/index.ts"));
 await mod.default(pi);
 say("host", `pi-factory from ${join(here, "../..")} on ${project}; worker tasks in ${join(queue, "tasks")}`);
 

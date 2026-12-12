@@ -5,7 +5,7 @@ import { join } from "node:path";
 import "./setup.ts";
 import { approveAndRun, makeProject, plan } from "./setup.ts";
 import { loadHarness, useFakeWorker } from "./fake-pi.ts";
-import { byModel, trend } from "../../db.ts";
+import { byModel, trend } from "../../src/store/db.ts";
 
 const lines = (dir: string, p: string) => readFileSync(join(dir, p), "utf8").trim().split("\n").map((l) => JSON.parse(l));
 

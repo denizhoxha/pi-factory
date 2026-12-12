@@ -1,88 +1,89 @@
 {
   "full": [
-    "regulator.ts",
-    "decide.ts",
-    "planning.ts",
-    "metrics.ts",
-    "build.ts",
-    "tryout.ts",
+    "src/core/regulator.ts",
+    "src/sessions/decide.ts",
+    "src/planning/planning.ts",
+    "src/sessions/metrics.ts",
+    "src/view/build.ts",
+    "src/plan/tryout.ts",
     "bundles/js-plain/lint.mjs",
-    "capabilities.ts",
-    "allowlist.ts",
-    "brownfield.ts",
-    "graph.ts",
-    "bundles.ts",
+    "src/sessions/capabilities.ts",
+    "src/sessions/allowlist.ts",
+    "src/project/brownfield.ts",
+    "src/plan/graph.ts",
+    "src/project/bundles.ts",
     "bundles/ts-three-tier/lint-rules.mjs",
-    "commands.ts",
-    "rules.ts",
-    "flow.ts",
-    "flowview.ts",
-    "treeguard.ts",
-    "packs.ts",
+    "src/plan/commands.ts",
+    "src/core/rules.ts",
+    "src/flow/flow.ts",
+    "src/view/flowview.ts",
+    "src/core/treeguard.ts",
+    "src/flow/packs.ts",
     "flows/bmad/import.mjs",
     "flows/bmad/pack-check.mjs",
-    "adapt.ts",
-    "userconfig.ts",
-    "publish.ts",
-    "signoff.ts",
-    "downloads.ts",
-    "context.ts",
-    "knowledge.ts",
-    "git.ts",
-    "guard.ts",
-    "window.ts",
-    "codesearch.ts",
-    "thinking.ts",
-    "sizing.ts",
-    "experience.ts"
+    "src/adapt/adapt.ts",
+    "src/flow/userconfig.ts",
+    "src/adapt/publish.ts",
+    "src/flow/signoff.ts",
+    "src/plan/downloads.ts",
+    "src/context/context.ts",
+    "src/context/knowledge.ts",
+    "src/run/git.ts",
+    "src/run/guard.ts",
+    "src/window/window.ts",
+    "src/sessions/codesearch.ts",
+    "src/sessions/thinking.ts",
+    "src/plan/sizing.ts",
+    "src/context/experience.ts",
+    "src/core/paths.ts"
   ],
   "ratchet": {
-    "index.ts": {
+    "src/index.ts": {
       "lines": 79,
       "branches": 76,
       "functions": 81
     },
-    "ui.ts": {
+    "src/view/ui.ts": {
       "lines": 100,
       "branches": 100,
       "functions": 100
     },
-    "db.ts": {
+    "src/store/db.ts": {
       "lines": 100,
       "branches": 87,
       "functions": 98
     },
-    "stages.ts": {
+    "src/run/stages.ts": {
       "lines": 100,
       "branches": 84,
       "functions": 100
     },
-    "signoff-run.ts": {
+    "src/run/signoff-run.ts": {
       "lines": 100,
       "branches": 83,
       "functions": 100
     },
-    "workers.ts": {
+    "src/run/workers.ts": {
       "lines": 97,
       "branches": 87,
       "functions": 96
     },
-    "graph-run.ts": {
+    "src/run/graph-run.ts": {
       "lines": 100,
       "branches": 80,
       "functions": 93
     },
-    "command.ts": {
+    "src/cli/command.ts": {
       "lines": 100,
       "branches": 92,
       "functions": 94
     },
-    "testcheck-run.ts": {
+    "src/planning/testcheck-run.ts": {
       "lines": 100,
       "branches": 82,
       "functions": 90
     },
-    "autopilot.ts": {
+    "src/run/autopilot.ts": {
       "lines": 93,
       "branches": 83,
       "functions": 95
