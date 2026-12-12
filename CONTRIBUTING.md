@@ -41,6 +41,7 @@ Node 22.18 or newer runs the `.ts` files directly; Node's built-in test runner a
 | Module | What it does |
 |---|---|
 | `git.ts` | The run's git: its own branch, a worktree per worker, merging a worker's work (and dropping files outside its step's list), one git job at a time. `runGit(deps)` keeps whether git is on, the branch and the commit identity. Tested against a real git in a temp folder. |
+| `guard.ts` | What a session may do with a tool. pi's `tool_call` hook asks `toolCallVerdict(event, deps)` before every call: locked files, the human's prompts, flows and settings, the test check's reference, the plan's shell rules, a worker's file list and its MCP servers. What the process is (worker, read-only, spawned, …) comes in as a `Session`, read from its environment once by `index.ts`. |
 
 ## The fake pi
 

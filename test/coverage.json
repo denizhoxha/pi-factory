@@ -28,7 +28,8 @@
     "downloads.ts",
     "context.ts",
     "knowledge.ts",
-    "git.ts"
+    "git.ts",
+    "guard.ts"
   ],
   "ratchet": {
     "index.ts": {

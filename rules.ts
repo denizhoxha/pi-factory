@@ -27,7 +27,7 @@ export const RULES: readonly Rule[] = [
     enforcedBy: ["allowlist.ts: piArgs", "allowlist.ts: allowedFor", "allowlist.ts: toolVerdict"] },
   { id: "R6", title: "A step writes only its files",
     text: "A step writes only its listed files, and the engine's own guards on tool calls always apply.",
-    enforcedBy: ["index.ts: tool_call", "regulator.ts: bareWait", "regulator.ts: outsideDelete"] },
+    enforcedBy: ["guard.ts: toolCallVerdict", "regulator.ts: bareWait", "regulator.ts: outsideDelete"] },
   { id: "R7", title: "Nothing is committed while red",
     text: "Nothing is committed until the gate and every blocking stage are green.",
     enforcedBy: ["index.ts: deliver", "index.ts: runStage"] },
