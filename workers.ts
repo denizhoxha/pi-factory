@@ -88,7 +88,7 @@ export function makeWorkers(h: WorkersHost) {
     const approach = m.approach && existsSync(abs(`approach/${m.id}.md`)) ? `\nThe human approved this approach for the milestone (approach/${m.id}.md). Follow it; if it cannot work, say so and stop.\n${readFileSync(abs(`approach/${m.id}.md`), "utf8")}` : "";
     // What came before (#141): the context layer's account of the earlier attempts at this step, with the evidence against
     // each. The rework evidence of this round is the newest of them; it is given on its own only when the layer has nothing.
-    const context = told("worker", { milestone: m.id, step: st.id, notesFrom: before(m, st) }); const earlier = renderContext(context);
+    const context = told("worker", { milestone: m.id, step: st.id, notesFrom: before(m, st), files: st.files }); const earlier = renderContext(context);
     // What the worker finds out it writes down as it goes (#199): the harness copies the file when the session ends, however it
     // ends, and the next attempt and the stages after it start with it instead of finding the same facts again.
     const notesFile = `scratch/notes/${`${m.id}-${st.id}`.replace(/[^\w.-]/g, "-")}.md`;

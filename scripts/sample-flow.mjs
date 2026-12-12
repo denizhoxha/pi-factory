@@ -358,6 +358,8 @@ if (want('calc')) {
 //   gate      M1 red after two rework rounds of its workers and two attempts of the main session (maxAttempts 2)
 //   review    M1's review still has a finding after its two fix cycles
 //   health    M1's workers report BLOCKED and DEVIATION and the gate does not move: the plan may be wrong
+//   lessons   every gate is green, but the same commands were refused in several sessions (#200): the harness proposes a
+//             lesson for each, and waits for the person's answer
 //   split     M1 has one step for both files; its worker writes nothing in 41,000 tokens and is stopped as too big (#199):
 //             the planner's split into two stages passes the harness's checks and waits for approval
 //   budget    M1 used its token budget twice and is still red
@@ -419,7 +421,7 @@ if (want('stops')) {
     await play({ dir, f, win, c, shot, mainTurn, fake });
     console.log(`stops, ${moment}:`, f.notes.at(-1)?.text.split('\n')[0]);
     win.close();
-    keep(dir, `stops/${moment}`, ['factory/plan.json', 'factory/progress.jsonl', 'factory/agents.jsonl', 'factory/evidence', 'factory/downloads.json', 'src']);
+    keep(dir, `stops/${moment}`, ['factory/plan.json', 'factory/progress.jsonl', 'factory/agents.jsonl', 'factory/evidence', 'factory/downloads.json', 'factory/lessons', 'src']);
     scrubFiles(join(OUT, `stops/${moment}`), dir, AS);
   };
   const M1_ROWS = [['M1', 'build'], ['M1', 'gate'], ['M1', 'review'], ['M1', 'commit']];
@@ -467,6 +469,11 @@ if (want('stops')) {
         { id: 'words', goal: 'Count the words of a text: split on white space, several spaces count once, an empty text has none', files: ['src/words.mjs'], check: stageCheck('src/words.mjs', 'words', "'one  two'", 2) },
         { id: 'lines', goal: 'Count the lines of a text: an empty text has 0 lines', files: ['src/lines.mjs'], check: stageCheck('src/lines.mjs', 'lines', "'a\\nb'", 2) }] }, null, 1) + '\n```' }],
     play: async ({ win, shot }) => { await win.msg({ type: 'run' }); await shot('split', M1_ROWS); } });
+  // Lessons (#200): every gate turns green, but all three workers were refused `python3` and two of them a search of the
+  // whole disk. At the stop the harness proposes a lesson for each, worded by its own reason for the refusal; nobody is told yet.
+  { const PY = (call) => ({ event: 'regulated', rule: 'not-allowed', head: 'python3', command: `python3 -c "print(${call})"` }); const SCAN = { event: 'regulated', rule: 'disk-scan', command: 'find / -name "*.test.mjs"' };
+    await stopRun('lessons', { rules: [{ ...GOOD[0], log: [PY("len('one  two'.split())"), PY("'one  two'.split(' ')"), SCAN] }, { ...GOOD[1], log: [PY("len('a\\nb'.splitlines())"), SCAN] }, { ...GOOD[2], log: [PY("max(set(w), key=w.count)")] }, NO_FINDINGS],
+      play: async ({ win, shot }) => { await win.msg({ type: 'run' }); await shot('lessons', [['M2', 'build'], ['M2', 'gate'], ['M2', 'review'], ['M2', 'commit']]); } }); }
   // A milestone over its budget: 3000 output tokens for all its sessions together, used up twice while the gate stays red.
   await stopRun('budget', { plan: planOf({ budget: { minutes: 15, tokens: 3000, turns: 40, maxOverruns: 2 } }),
     rules: [worker('M1/words', 'src/words.mjs', RED[0], 'DONE: wrote src/words.mjs', { times: 1, tokens: 1700 }), worker('M1/words', 'src/words.mjs', RED[1], 'DONE: the text is trimmed before it is split', { tokens: 1700 }), ...GOOD],

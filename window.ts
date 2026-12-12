@@ -71,6 +71,7 @@ export type WindowHost = {
   humanPlanChange: (what: string, change: (pj: any) => void, detail?: any, renew?: boolean) => string[];
   healthProceed: Fn;
   approveSplit: Fn;
+  lessonAnswer: (id: string, to: string, text?: string) => string;
   hashFile: Fn;
   evidenceText: Fn;
   doApprove: Fn;
@@ -242,6 +243,7 @@ export async function handleWindowMessage(msg: any, ctx: any, h: WindowHost): Pr
     else if (msg.type === "stage-waive") await acceptFindings(ctx, String(msg.milestone), String(msg.stage));
     else if (msg.type === "health-proceed") await healthProceed(ctx, String(msg.milestone));
     else if (msg.type === "approve-split") { const no = await h.approveSplit(ctx, String(msg.milestone)); if (no) ctx.ui.notify(`factory: ${no}`, "warning"); }
+    else if (msg.type === "lesson") { const no = h.lessonAnswer(String(msg.id), String(msg.to), typeof msg.text === "string" ? msg.text : undefined); if (no) ctx.ui.notify(`factory: ${no}`, "warning"); pushState(); }
     else if (msg.type === "health-rework") { if (!h.running) reworkPlan(ctx, msg.milestone); }
     else if (msg.type === "pipeline-set") {
       let fault = "";

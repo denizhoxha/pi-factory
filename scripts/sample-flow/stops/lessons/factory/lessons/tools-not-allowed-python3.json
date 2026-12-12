@@ -1,0 +1,67 @@
+{
+ "schema": 1,
+ "id": "tools-not-allowed-python3",
+ "state": "proposed",
+ "scope": "project",
+ "kind": "tools",
+ "title": "Workers were refused `python3` 4 times in 3 sessions",
+ "text": "`python3` is not a command an agent may run in this project. You may run: reading and searching (ls, cat, head, tail, grep, rg, find, sed, awk, diff, wc, sort, jq); files inside the project (mkdir, touch, cp, mv, rm); git status, diff, log, show; npm test, npm run; this project's own commands (case, node).",
+ "for": [
+  "worker"
+ ],
+ "when": {
+  "bundle": null,
+  "stepKind": null,
+  "files": null,
+  "model": null
+ },
+ "evidence": {
+  "rule": "not-allowed",
+  "head": "python3",
+  "count": 4,
+  "sessions": 3,
+  "events": [
+   {
+    "at": "2026-12-12T19:06:10.866Z",
+    "event": "regulated",
+    "session": "4e676a58",
+    "summary": "python3 -c \"print(len('one  two'.split()))\""
+   },
+   {
+    "at": "2026-12-12T19:06:10.867Z",
+    "event": "regulated",
+    "session": "4e676a58",
+    "summary": "python3 -c \"print('one  two'.split(' '))\""
+   },
+   {
+    "at": "2026-12-12T19:06:10.873Z",
+    "event": "regulated",
+    "session": "edc5cbd9",
+    "summary": "python3 -c \"print(len('a\\nb'.splitlines()))\""
+   },
+   {
+    "at": "2026-12-12T19:06:13.106Z",
+    "event": "regulated",
+    "session": "ec97fd28",
+    "summary": "python3 -c \"print(max(set(w), key=w.count))\""
+   }
+  ]
+ },
+ "learnedOn": {
+  "piFactory": "0.2.0",
+  "model": "example/coder-small",
+  "revision": 1
+ },
+ "history": [
+  {
+   "state": "proposed",
+   "at": "2026-12-12T19:06:15.000Z",
+   "by": "harness"
+  }
+ ],
+ "effect": {
+  "givenTo": 0,
+  "recurredIn": 0,
+  "lastSeen": "2026-12-12T19:06:13.106Z"
+ }
+}

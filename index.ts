@@ -41,6 +41,7 @@ import { adaptedPacks, publish, publishPlan, publishPreview, publishedText } fro
 import { addUserSource, flowOrigin, knownSources, readUserConfig, setUserDefault, sourcesText, userConfigFile, userHome, userOffers } from "./userconfig.ts";
 import { SIGNOFFS, type Shown, type SignoffRecord, answerFaults, answerLine, cleanFields, diffStat, isSignoffFile, lastAnswer, osUser, parseAnswer, readSignoffs, recordSignoff, sha256, signoffsAt, splitWords, stands, writeJson } from "./signoff.ts";
 import { addLesson, knowledgeItems, knowledgeVersion, knowledgeView } from "./knowledge.ts";
+import { lessonsVersion, lessonsView, move, propose, readLessons, recordEffects, sizingTable, writeLesson, lessonsFor, type Lesson } from "./experience.ts";
 import { type Context, type RunRecord, type Where, contextFor, policyChanges, policyFaults, policyOf, renderContext, reviewerPast } from "./context.ts";
 import { IGNORE, runGit } from "./git.ts";
 import { makeStages } from "./stages.ts";
@@ -128,6 +129,7 @@ const PASS_LINE = /^\s*(PASS(ED)?\b|ok\b|✓|✔)/;
 const wholePlan = <T extends Record<string, any>>(p: T): T => { for (const k of ["approved", "locked", "milestones"]) if (!Array.isArray(p[k])) (p as any)[k] = []; return p; };
 const globToRegex = (g: string) => new RegExp("^" + g.split("**").map((x) => x.split("*").map((y) => y.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join("[^/]*")).join(".*") + "$");
 const SELF = fileURLToPath(import.meta.url);
+const FACTORY_VERSION: string = (() => { try { return String(JSON.parse(readFileSync(join(dirname(SELF), "package.json"), "utf8")).version || ""); } catch { return ""; } })();
 /** Worker mode: this process is one step of a parallel group. It may write only its own files. */
 const WORKER_FILES: string[] | null = process.env.PI_FACTORY_WORKER_FILES ? JSON.parse(process.env.PI_FACTORY_WORKER_FILES) : null;
 /** The project's main folder, as the harness that started this worker sees it: a worker in a worktree never writes there (bug #57). */
@@ -139,6 +141,8 @@ const FETCH_HOSTS: string[] | null = process.env.PI_FACTORY_FETCH_HOSTS ? JSON.p
 const TRY_ORIGIN = process.env.PI_FACTORY_TRY_ORIGIN || "";
 const tryCurl = tryCurlFor(TRY_ORIGIN);
 const SPAWNED = !!process.env.PI_FACTORY_LOG;                 // this process is an agent the harness started, not the human's own pi
+/** A spawned agent's own events name its session and role (#200), so the log can tell in how many sessions a refusal showed. */
+const WHO: { session?: string; role?: string } = SPAWNED && process.env.PI_FACTORY_SESSION ? { session: process.env.PI_FACTORY_SESSION, role: process.env.PI_FACTORY_ROLE || "" } : {};
 // What the harness gave this session on purpose (allowlist.ts): MCP servers by name, files by absolute path, and where the servers are defined.
 // `servers`: MCP servers the harness itself defines for this session, such as code search (codesearch.ts).
 const ALLOWED: { mcp: string[]; paths: string[]; mcpFile: string; servers?: Record<string, any>; args?: string[] } = { mcp: [], paths: [], mcpFile: "", ...JSON.parse(process.env.PI_FACTORY_ALLOWED || "{}") };
@@ -355,7 +359,7 @@ export default async function (rawPi: any) {
 
   const log = (event: string, data: Record<string, unknown> = {}) => {
     mkdirSync(abs("factory"), { recursive: true });
-    appendFileSync(process.env.PI_FACTORY_LOG || abs(PROGRESS), JSON.stringify({ at: new Date().toISOString(), event, ...data }) + "\n");
+    appendFileSync(process.env.PI_FACTORY_LOG || abs(PROGRESS), JSON.stringify({ at: new Date().toISOString(), event, ...WHO, ...data }) + "\n");
     pushState(); metricsChanged();
     if ((HOOK_EVENTS as readonly string[]).includes(event) && !SPAWNED) void observe(event, data);
   };
@@ -468,7 +472,7 @@ export default async function (rawPi: any) {
   }
   /** The Documents tab's data (#89), from what the state already holds: the flow's stages, their documents and checks. */
   const withDocs = <T extends { flowView: any; mode: string; approvals: { ok: boolean; problems: string[] }; changed: string[]; product: string[] }>(s: T) =>
-    ({ ...s, knowledge: knowledgeView(root, plan, lastEvent((e) => e.event === "approved")?.knowledge, Object.entries(policyOf(plan)).filter(([, p]) => p.knowledge).map(([r]) => r)), contextPolicy: policyChanges(plan), docs: docsFor(root, { view: s.flowView, planning, plan, mode: s.mode, approvals: s.approvals, changed: s.changed, product: s.product, working, docs: lockedDocs() }) });
+    ({ ...s, lessons: lessonsView(root, allRecs(), readEvents(root)), knowledge: knowledgeView(root, plan, lastEvent((e) => e.event === "approved")?.knowledge, Object.entries(policyOf(plan)).filter(([, p]) => p.knowledge).map(([r]) => r)), contextPolicy: policyChanges(plan), docs: docsFor(root, { view: s.flowView, planning, plan, mode: s.mode, approvals: s.approvals, changed: s.changed, product: s.product, working, docs: lockedDocs() }) });
   const liveState = () => withDocs({
     tryout: tryView(),
     ...buildState(root, plan || EMPTY_PLAN, { running, scanning, current, approvals: plan ? checkApprovals() : { ok: false, problems: ["no plan yet"] } }),
@@ -693,7 +697,7 @@ export default async function (rawPi: any) {
     if (planning?.active) { planning.active = false; planning.stage = "approve"; savePlanning(); }
     rmSync(abs(APPROVED_COPY), { recursive: true, force: true });
     for (const f of Object.keys(files)) { mkdirSync(dirname(abs(join(APPROVED_COPY, f))), { recursive: true }); cpSync(abs(f), abs(join(APPROVED_COPY, f))); }
-    log("approved", { by, files: Object.keys(files).length, ...approvalView(root, Object.keys(files)).counts, ...(downloadsOf(plan).length ? { downloads: downloadsOf(plan).length } : {}), bundles: plan?.bundles || [], knowledge: knowledgeVersion(knowledgeItems(root, plan)), revision: readEvents(root).filter((e) => e.event === "approved").length + 1 });
+    log("approved", { by, files: Object.keys(files).length, ...approvalView(root, Object.keys(files)).counts, ...(downloadsOf(plan).length ? { downloads: downloadsOf(plan).length } : {}), bundles: plan?.bundles || [], knowledge: knowledgeVersion(knowledgeItems(root, plan)), ...(lessonsVersion(readLessons(root).lessons) ? { lessons: lessonsVersion(readLessons(root).lessons) } : {}), revision: readEvents(root).filter((e) => e.event === "approved").length + 1 });
     return Object.keys(files).length;
   }
   /**
@@ -796,7 +800,7 @@ export default async function (rawPi: any) {
     const bridge: WindowHost = { get root() { return root; }, get plan() { return plan; }, get planning() { return planning; }, get running() { return running; }, get scanning() { return scanning; }, get working() { return working; }, get tryAgentState() { return tryAgentState; },
       get pending() { return pending; }, set pending(v) { pending = v; }, get notice() { return notice; }, set notice(v) { notice = v; }, get triage() { return triage; }, set triage(v) { triage = v; }, get modelError() { return modelError; }, set modelError(v) { modelError = v; }, get metricsWatch() { return metricsWatch; }, set metricsWatch(v) { metricsWatch = v; },
       pi, agents, rejected, PLAN, APPROVALS, SETTINGS, ACCEPTED, SELF,
-      pushState, abs, log, promptsPayload, doRun, say, savePlanning, tellPi, tail, startPlanning, sessionMetrics, runTestcheck, reworkPlan, recordMetrics, loadPlanOnly, gate, approvalDiff, adaptWork, adaptRefusal, adaptCommand, stopByHuman, startLight, settings, setLimits, runTriage, runCommand, reopenPlanning, refreshProblems, publishFromWindow, pinCheck, nextStage, liveState, lastEvent, humanPlanChange, healthProceed, approveSplit, hashFile, evidenceText, doApprove, diffFor, changesText, autoFix, approveRefusal, approveApproach, approveAdapt, answerSignoff, addTokens, addChat, adaptVersion, acceptTestcheck, acceptFindings, tryAgent, rejectApproach, autopilot };
+      pushState, abs, log, promptsPayload, doRun, say, savePlanning, tellPi, tail, startPlanning, sessionMetrics, runTestcheck, reworkPlan, recordMetrics, loadPlanOnly, gate, approvalDiff, adaptWork, adaptRefusal, adaptCommand, stopByHuman, startLight, settings, setLimits, runTriage, runCommand, reopenPlanning, refreshProblems, publishFromWindow, pinCheck, nextStage, liveState, lastEvent, humanPlanChange, healthProceed, approveSplit, lessonAnswer, hashFile, evidenceText, doApprove, diffFor, changesText, autoFix, approveRefusal, approveApproach, approveAdapt, answerSignoff, addTokens, addChat, adaptVersion, acceptTestcheck, acceptFindings, tryAgent, rejectApproach, autopilot };
     // A click is answered with the newest context, not the one the window was opened with (#178), and a failure is said in
     // the window instead of ending pi.
     win.on("message", (msg: any) => handleWindowMessage(msg, tap(latestCtx) || ctx, bridge).catch((e: any) => {
@@ -1040,7 +1044,8 @@ export default async function (rawPi: any) {
       planning.ran = { stage: st.id, state: "done", why }; log("flow-stage", { stage: st.id, kind: "agent", ok: !why, why: why || undefined });
       return refreshProblems();
     }
-    if (st.kind === "ask" && st.prompt) say(flowBrief(stagePrompt(st.prompt, vars, root), projectFlow(root, planning.mode || "new"), st.id) + skillText(st), ctx);
+    const known = st.id === "plan" ? plannerExperience() : "";   // #200: the planner sizes steps by what this model managed before
+    if (st.kind === "ask" && st.prompt) say(flowBrief(stagePrompt(st.prompt, vars, root), projectFlow(root, planning.mode || "new"), st.id) + skillText(st) + (known ? `\n\n${known}` : ""), ctx);
     const hint = stageHint(st, planning.mode || "new"); if (hint) ctx.ui.notify(hint, "info");
   }
   /**
@@ -1473,7 +1478,7 @@ export default async function (rawPi: any) {
       // PI_FACTORY_LOADED: where the session writes what it had loaded (capabilities.ts). PI_FACTORY_ALLOWED: what it was given on purpose.
       const loadedFile = abs(`factory/.sessions/${id}.loaded.json`);
       const given = JSON.stringify({ mcp: allowed.mcp, paths: allowedPaths(allowed, root), mcpFile: abs(MCP_FILE), args: args.slice(process.argv[1] ? 1 : 0, -1), ...(search ? { servers: { [SEARCH_SERVER]: codeSearch!.server } } : {}) });
-      const proc = spawn(process.argv[1] ? process.execPath : "pi", args, { cwd, env: { ...process.env, PI_FACTORY_LOG: abs(PROGRESS), PI_FACTORY_LOADED: loadedFile, PI_FACTORY_ALLOWED: given, PI_FACTORY_PROJECT: root, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+      const proc = spawn(process.argv[1] ? process.execPath : "pi", args, { cwd, env: { ...process.env, PI_FACTORY_LOG: abs(PROGRESS), PI_FACTORY_LOADED: loadedFile, PI_FACTORY_ALLOWED: given, PI_FACTORY_PROJECT: root, PI_FACTORY_SESSION: id, PI_FACTORY_ROLE: meta.role, ...env }, stdio: ["ignore", "pipe", "pipe"] });
       procs.add(proc); procOf.set(proc, meta.milestone || ""); procLabel.set(proc, label);
       let buf = "", text = "", err = "";
       // Guards against a worker that is alive but not working. Each one stops the worker and names the cause.
@@ -1769,6 +1774,7 @@ export default async function (rawPi: any) {
       ...(h?.signals || []).map((x: any) => `- ${x.title}: ${x.detail}`),
       ...rejected.map((r) => `- The sign-off "${r.title}" was rejected${r.role ? ` by the ${r.role}` : ""} (${r.user}) with this reason: ${r.note}`),
       g ? `Latest gate output of ${id}:\n\`\`\`\n${tail(g.out || "", 25)}\n\`\`\`` : "",
+      plannerExperience(),
       reports.length ? `What the workers reported:\n${reports.map((r) => `- ${r.step}: ${(r.summary || "").replace(/\n/g, " ").slice(0, 300)}`).join("\n")}` : "",
       "Do not change any file yet. Say in a few lines what in the contract, the acceptance tests or the plan caused this, and propose the smallest change that fixes it. Ask me with ask_human where the decision is mine."].filter(Boolean).join("\n"), ctx);
   }
@@ -1872,7 +1878,7 @@ export default async function (rawPi: any) {
    */
   /** The run record the context layer reads (#141): every session record, the log, and when the approval in force was given. */
   const runRecord = (): RunRecord => { const knowledge = knowledgeItems(root, plan);
-    return { recs: [...new Map([...readRecs(root), ...agents].map((r) => [r.id, r])).values()], events: readEvents(root), since: approvedSince(), knowledge, version: knowledgeVersion(knowledge) }; };
+    return { recs: [...new Map([...readRecs(root), ...agents].map((r) => [r.id, r])).values()], events: readEvents(root), since: approvedSince(), knowledge, version: knowledgeVersion(knowledge), lessons: readLessons(root).lessons, bundles: Array.isArray(plan?.bundles) ? plan!.bundles : [] }; };
   /**
    * The project commands a worker or fixer can run through the `check` tool (#141 step 6), one line each with what it does.
    * Code search itself comes as the factory_semble MCP server (codesearch.ts, #168); a plan command for it still works.
@@ -1880,9 +1886,43 @@ export default async function (rawPi: any) {
   const commandsLine = (): string => { const c = Object.entries(plan?.commands || {}) as [string, any][];
     return c.length ? `\nProject commands (run them with the \`check\` tool instead of writing scripts): ${c.map(([n, x]) => `${n}${x?.description ? ` (${String(x.description).slice(0, 120)})` : ""}`).join("; ")}.` : ""; };
   /** Whether the context holds earlier work, not only knowledge: then it replaces the single piece of evidence a retry used to get. */
-  const hasPast = (c: Context) => c.sections.some((x) => x.id !== "knowledge" && x.id !== "notes");
+  const hasPast = (c: Context) => c.sections.some((x) => x.id !== "knowledge" && x.id !== "notes" && x.id !== "lessons");
+  // ---------- experience (#200): lessons from the run record ----------
+  const allRecs = (): Rec[] => [...new Map([...readRecs(root), ...agents].map((r) => [r.id, r])).values()];
+  /**
+   * At each stop code looks at the log: a refusal or a "step too big" that shows in two or more sessions becomes a proposed
+   * lesson (a file in factory/lessons/, never given to a session until a person accepts it), and the accepted ones are counted.
+   * No model takes part. It never fails a stop.
+   */
+  function learn() {
+    try {
+      if (SPAWNED || !plan) return;
+      const events = readEvents(root), recs = allRecs();
+      const fresh = propose(root, events, { plan, root, piFactory: FACTORY_VERSION, revision: events.filter((e) => e.event === "approved").length, now: new Date().toISOString(), models: Object.fromEntries(recs.map((r) => [r.id, r.model || ""])) });
+      for (const l of fresh) log("lesson-proposed", { id: l.id, kind: l.kind, title: l.title, sessions: l.evidence.sessions, count: l.evidence.count });
+      recordEffects(root, recs, events);
+    } catch (e: any) { log("lesson-failed", { why: String(e?.message || e).slice(0, 300) }); }
+  }
+  /** A person's answer to a lesson: accept it (with other wording, if they give it), not now, or drop it. Returns why it is refused, or "". */
+  function lessonAnswer(id: string, to: string, text?: string): string {
+    const state = ({ accept: "accepted", "not-now": "not-now", drop: "dropped" } as Record<string, Lesson["state"]>)[to];
+    const all = readLessons(root).lessons; const l = all.find((x) => x.id === id);
+    if (!state) return "use accept, not-now or drop";
+    if (!l) return `${id || "that"} is not a lesson of this project${all.length ? `. The lessons: ${all.map((x) => `${x.id} (${x.state})`).join(", ")}` : ": there is none yet"}`;
+    const r = move(l, state, "person", new Date().toISOString(), text !== undefined && text.trim() ? { text } : {});
+    if (!r.lesson) return r.fault!;
+    writeLesson(root, r.lesson);
+    log(`lesson-${state}`, { id, ...(r.lesson.text !== l.text ? { reworded: true } : {}), version: lessonsVersion(readLessons(root).lessons) });
+    return "";
+  }
+  /** What the planner is told when it sizes steps: what one worker session managed in this project so far, by code from the session records, and the lessons a person accepted for planning. */
+  const plannerExperience = (): string => {
+    const table = sizingTable(allRecs()); const mine = lessonsFor(readLessons(root).lessons, { role: "planner", bundles: Array.isArray(plan?.bundles) ? plan!.bundles : [] }).given;
+    return [table ? `What one worker session managed in this project so far (counted by the harness from the session records). Size the steps by it: a step like one that was too big must be smaller.\n${table}` : "",
+      mine.length ? `What earlier planning in this project ran into (lessons a person accepted). Follow them:\n${mine.map((l) => `- ${l.text}`).join("\n")}` : ""].filter(Boolean).join("\n\n");
+  };
   /** What the layer tells this session (#141): worked out from the run record, given to the model, and kept on its record for the window. */
-  const told = (role: string, w: Where): Context => contextFor(role, w, runRecord(), policyOf(plan), true);
+  const told = (role: string, w: Where): Context => contextFor(role, { ...w, model: (settings().models || {})[modelRole(role)] || modelArg }, runRecord(), policyOf(plan), true);
   const lastAttempt = (key: string): Rec | undefined => {
     const [ms, step] = [key.slice(0, key.indexOf("/")), key.slice(key.indexOf("/") + 1)];
     return [...new Map([...readRecs(root), ...agents].map((r) => [r.id, r])).values()]
@@ -1953,6 +1993,7 @@ export default async function (rawPi: any) {
     for (const p of procs) kill(p);
     saveMain(); rmSync(abs("factory/.run.lock"), { force: true });
     log("stop", { reason: why, kind, turns, tokensIn, tokensOut });
+    learn();
     recordMetrics(ctx || lastCtx, why);
     try { (ctx || lastCtx)?.ui.notify(`factory: ${why}`, level); } catch { /* no terminal */ }
     autopilot.poke(ctx || lastCtx, 50);
@@ -2307,7 +2348,7 @@ export default async function (rawPi: any) {
     get ideaDraft() { return ideaDraft; }, set ideaDraft(v) { ideaDraft = v; }, get plan() { return plan; }, get planning() { return planning; }, set planning(v) { planning = v; },
     get root() { return root; }, get running() { return running; }, get triage() { return triage; }, get win() { return win; }, set win(v) { win = v; },
     get winTimer() { return winTimer; }, APPROVALS, PLAN, abs, acceptFindings, acceptTestcheck, adaptCommand, addTokens, answerSignoff, approveApproach, approveRefusal,
-    approvedHashes, capNow, chat, checkApprovals, doApprove, doRun, dueSignoff, fillChanged, flowSettings, gate, healthOpen, healthProceed, approveSplit, isDelivered, loadPlan, loadPlanOnly, log,
+    approvedHashes, capNow, chat, checkApprovals, doApprove, doRun, dueSignoff, fillChanged, flowSettings, gate, healthOpen, healthProceed, approveSplit, lessonAnswer, lessonList: () => readLessons(root).lessons, isDelivered, loadPlan, loadPlanOnly, log,
     modeNow, nextStage, openWindow, recordMetrics, reopenPlanning, reworkPlan, runTestcheck, runTriage, savePlanning, setLimits, signoffView, sinceApproved, startLight,
     startPlanning, stopByHuman, autopilot
   });

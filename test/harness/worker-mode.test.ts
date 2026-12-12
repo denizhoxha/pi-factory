@@ -9,6 +9,7 @@ import { events, loadHarness } from "./fake-pi.ts";
 const dir = makeProject(plan());
 process.env.PI_FACTORY_WORKER_FILES = JSON.stringify(["a.js"]);
 process.env.PI_FACTORY_LOG = join(dir, "factory/progress.jsonl");
+Object.assign(process.env, { PI_FACTORY_SESSION: "sess-1", PI_FACTORY_ROLE: "worker" });
 
 test("a worker may write only its own files and scratch/", async () => {
   const f = await loadHarness();
@@ -20,6 +21,7 @@ test("a worker may write only its own files and scratch/", async () => {
   const no = await call("edit", { path: join(dir, "b.js") });
   assert.equal(no.reason, "Your step may write only: a.js (and scratch/). b.js is not on that list.");
   assert.deepEqual(events(dir, "off-list").map((e) => e.path), ["b.js"]);
+  assert.deepEqual(events(dir, "off-list").map((e) => [e.session, e.role]), [["sess-1", "worker"]], "#200: a spawned session's own events name the session and its role");
   // #151: a `>` inside quotes is code, not a redirect; a real one to another file is still refused.
   const bash = async (command: string) => call("bash", { command });
   assert.equal(await bash(`node -e "import('./a.js').then(m=>{console.log(m.words(\\"one two\\"))})"`), undefined);

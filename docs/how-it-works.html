@@ -272,6 +272,26 @@ Allowed directions: ui → api, api → data. Go through the api layer instead.<
   <li><b>Command rules</b>: something the contract forbids becomes a rule the shell enforces.</li>
 </ul>
 <p>The Metrics tab lists candidates, counted from the logs: commands that were repeated, tool calls that failed the same way, output that was carried along for many turns.</p>
+
+<h3 id="lessons">Lessons: what earlier sessions ran into, told to the next ones</h3>
+<p>Each session starts fresh, so without help the tenth worker tries the command the first nine were refused. A <b>lesson</b> closes that gap. It is a small record in <code>factory/lessons/</code>, and every decision about it is made by code or by you. No model writes one, words one, or chooses who is told.</p>
+<figure><img src="img/57-lessons.png" alt="The Build tab after a run with every gate green. A card titled Lessons from this project's runs with two proposals. The first: Workers were refused python3 4 times in 3 sessions, with the text the sessions would be told, the four refused commands as evidence with their sessions, and the buttons Accept and Not now. The second: Workers were refused a command by the rule disk-scan 2 times in 2 sessions."><figcaption>After a run: the same refusals showed in several sessions. The harness proposes a lesson for each, with the lines of the log as evidence.</figcaption></figure>
+<table>
+  <tr><th>Step</th><th>Who decides</th><th>How</th></tr>
+  <tr><td>Propose</td><td>Code</td><td>When a run stops, the harness counts the log. The same refused command, the same write outside a step, or the stop <a href="when-it-stops.html#toobig">step too big</a> in <b>two or more sessions</b> becomes a proposal. Many times in one session is not a lesson. The text is the reason the harness itself gave for the refusal (the plan's rule, or the command list), or a fixed sentence for a stop. A problem the harness has no reason of its own for gets no lesson.</td></tr>
+  <tr><td>Accept</td><td>You</td><td>The Build tab shows at most three proposals at a time, next to the stop. <b>Accept</b> (you may change the wording first), or <b>Not now</b>, which is not asked again. Nothing reaches a session before your yes. Autopilot never answers a lesson.</td></tr>
+  <tr><td>Give</td><td>Code</td><td>At the start of a session the harness filters the accepted lessons by facts: the session's role, the plan's bundles, the files of its step, its model. Up to 1,200 characters, the problem seen last first. A lesson that does not fit is named on the session's Context tab, never cut. The session's record names the lessons it got.</td></tr>
+  <tr><td>Judge</td><td>Code, then you</td><td>The harness counts in how many of the sessions that were given a lesson its problem came back. From five sessions on, a lesson whose problem came back in half of them or more is marked <b>does not help</b>. You drop it with one click.</td></tr>
+</table>
+<p>Three rules are part of the record's schema, so they do not depend on anyone's care:</p>
+<ul>
+  <li><b>Reviewers and the checker keep their fresh eyes.</b> They may only get lessons of the kind <code>tools</code> (commands that were refused). A record that addresses any other kind to them is refused as a whole.</li>
+  <li><b>The history names who decided.</b> It starts with the harness proposing, and accepting is a person's entry. A file that says otherwise, or that was written by hand without that history, is not a lesson: the window names it with its fault and no session gets it.</li>
+  <li><b>A lesson needs evidence.</b> The record carries the rule, the counts and the log lines it was drawn from.</li>
+</ul>
+<p><b>The planner is told too.</b> When the plan is written or reworked, pi gets a table the harness counts from the session records: for each step workers built in this project, whether one session managed it and with how many tokens, or that it was stopped as too big. A plan for the next milestone is sized by what this model did here, not by a guess.</p>
+<p>Lessons are not the same as <b>knowledge</b>. Knowledge (<code>factory/knowledge/</code>) is what the project decided, written by a person. A lesson is what the harness observed, in its own words, with a count that shows whether telling it helps. An approval records the version of the lessons in force, as it does for the knowledge.</p>
+<p><b>In the log.</b> <code>lesson-proposed</code> with the count; <code>lesson-accepted</code>, <code>lesson-not-now</code> and <code>lesson-dropped</code> for your answers. A line that a session the harness started wrote itself (<code>regulated</code>, <code>off-list</code>) names that <code>session</code> and its <code>role</code>: that is what the count of sessions is made from.</p>
 <div class="next"><a href="getting-started.html">← Getting started</a><a href="window.html">The window →</a></div>
 </main>
 <footer><div class="in"><span>pi-factory · MIT licence</span><a href="https://github.com/denizhoxha/pi-factory">Source on GitHub</a><a href="acknowledgements.html">Built on the work of others</a><a href="https://github.com/denizhoxha/pi-factory/issues">Report a problem</a></div></footer>
