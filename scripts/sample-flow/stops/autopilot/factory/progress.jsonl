@@ -1,0 +1,30 @@
+{"at":"2026-12-12T16:56:00.948Z","event":"approved","by":"human","files":6,"documents":6,"pinned":{},"bundles":[],"knowledge":"","revision":1}
+{"at":"2026-12-12T16:56:00.967Z","event":"autopilot-on","model":"example/coder-small","why":"window"}
+{"at":"2026-12-12T16:56:01.026Z","event":"code-search","on":false,"why":"Semble is not installed: neither semble nor uvx is on the PATH (uv tool install 'semble[mcp]==0.9.0')","summary":"no code search: Semble is not installed: neither semble nor uvx is on the PATH (uv tool install 'semble[mcp]==0.9.0')"}
+{"at":"2026-12-12T16:56:01.027Z","event":"run"}
+{"at":"2026-12-12T16:56:01.142Z","event":"git","on":true,"branch":"factory/wordcount","base":"master","commit":"0a6ded0"}
+{"at":"2026-12-12T16:56:01.168Z","event":"gate","milestone":"M1","pass":false,"ms":25,"by":"harness-scan","out":"FAIL src/words.mjs loads: Cannot find module './src/words.mjs' imported from ./factory/acceptance/m1-count.test.mjs\nFAIL src/lines.mjs loads: Cannot find module './src/lines.mjs' imported from ./factory/acceptance/m1-count.test.mjs"}
+{"at":"2026-12-12T16:56:01.178Z","event":"fanout","milestone":"M1","steps":2,"waves":[["words","lines"]],"derived":[]}
+{"at":"2026-12-12T16:56:02.021Z","event":"worker","milestone":"M1","step":"words","verdict":"done","rework":false,"code":0,"turns":2,"tokensOut":1505,"ms":629,"session":"3ae914e5-9250-4fa8-b122-404ce5333487","summary":"DONE: wrote src/words.mjs"}
+{"at":"2026-12-12T16:56:02.217Z","event":"worker","milestone":"M1","step":"lines","verdict":"done","rework":false,"code":0,"turns":2,"tokensOut":1405,"ms":630,"session":"ce7730f4-57db-4a97-9729-d43eae3ee8bb","summary":"DONE: wrote src/lines.mjs"}
+{"at":"2026-12-12T16:56:02.247Z","event":"gate","milestone":"M1","pass":true,"ms":29,"by":"harness-scan","out":"PASS src/words.mjs: R1 two words\nPASS src/words.mjs: R1 two spaces count once\nPASS src/words.mjs: R1 an empty text has no word\nPASS src/lines.mjs: R2 two lines\nPASS src/lines.mjs: R2 an empty text has no line"}
+{"at":"2026-12-12T16:56:03.119Z","event":"stage","milestone":"M1","stage":"review","title":"Review","pass":true,"mustFix":0,"found":0,"notes":0,"attempt":1,"blocking":true}
+{"at":"2026-12-12T16:56:03.220Z","event":"delivered","milestone":"M1","commit":"b387521","branch":"factory/wordcount"}
+{"at":"2026-12-12T16:56:03.250Z","event":"gate","milestone":"M2","pass":false,"ms":27,"by":"harness-scan","out":"FAIL src/top.mjs loads: Cannot find module './src/top.mjs' imported from ./factory/acceptance/m2-top.test.mjs"}
+{"at":"2026-12-12T16:56:03.263Z","event":"fanout","milestone":"M2","steps":1,"waves":[["top"]],"derived":[]}
+{"at":"2026-12-12T16:56:04.110Z","event":"worker","milestone":"M2","step":"top","verdict":"done","rework":false,"code":0,"turns":2,"tokensOut":2305,"ms":629,"session":"ab649ed6-9403-477b-b18b-422e82310a26","summary":"DONE: wrote src/top.mjs"}
+{"at":"2026-12-12T16:56:04.111Z","event":"cap","tokensOut":6215,"cap":6000}
+{"at":"2026-12-12T16:56:04.113Z","event":"stop","reason":"the run reached its cap of 6000 output tokens, so it needs the human","kind":"token cap","turns":0,"tokensIn":0,"tokensOut":6215}
+{"at":"2026-12-12T16:56:04.116Z","event":"notice","level":"warning","summary":"factory: the run reached its cap of 6000 output tokens, so it needs the human"}
+{"at":"2026-12-12T16:56:04.121Z","event":"autopilot","point":"token cap","choice":"add 100000 tokens","by":"code"}
+{"at":"2026-12-12T16:56:04.124Z","event":"allowance","tokens":100000,"total":100000,"cap":106000,"by":"autopilot"}
+{"at":"2026-12-12T16:56:04.151Z","event":"code-search","on":false,"why":"Semble is not installed: neither semble nor uvx is on the PATH (uv tool install 'semble[mcp]==0.9.0')","summary":"no code search: Semble is not installed: neither semble nor uvx is on the PATH (uv tool install 'semble[mcp]==0.9.0')"}
+{"at":"2026-12-12T16:56:04.152Z","event":"run"}
+{"at":"2026-12-12T16:56:04.271Z","event":"git","on":true,"branch":"factory/wordcount","base":"master","commit":"2800785"}
+{"at":"2026-12-12T16:56:04.300Z","event":"gate","milestone":"M1","pass":true,"ms":27,"by":"harness-scan","out":"PASS src/words.mjs: R1 two words\nPASS src/words.mjs: R1 two spaces count once\nPASS src/words.mjs: R1 an empty text has no word\nPASS src/lines.mjs: R2 two lines\nPASS src/lines.mjs: R2 an empty text has no line"}
+{"at":"2026-12-12T16:56:04.330Z","event":"gate","milestone":"M2","pass":true,"ms":28,"by":"harness-scan","out":"PASS src/top.mjs: R3 the most frequent word\nPASS src/top.mjs: R3 upper and lower case are one word\nPASS src/top.mjs: R3 an empty text has no word"}
+{"at":"2026-12-12T16:56:05.202Z","event":"stage","milestone":"M2","stage":"review","title":"Review","pass":true,"mustFix":0,"found":0,"notes":0,"attempt":1,"blocking":true}
+{"at":"2026-12-12T16:56:05.299Z","event":"delivered","milestone":"M2","commit":"c215b2e","branch":"factory/wordcount"}
+{"at":"2026-12-12T16:56:05.302Z","event":"done","milestones":2}
+{"at":"2026-12-12T16:56:05.303Z","event":"stop","reason":"all 2 gates are green. Human gates left:\n- the counts of a real text look right","kind":"finished","turns":0,"tokensIn":0,"tokensOut":7215}
+{"at":"2026-12-12T16:56:05.358Z","event":"autopilot-done","why":"all 2 gates are green. Human gates left:\n- the counts of a real text look right","decisions":1}

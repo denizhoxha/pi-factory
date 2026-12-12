@@ -79,6 +79,11 @@
       "lines": 100,
       "branches": 80,
       "functions": 90
+    },
+    "autopilot.ts": {
+      "lines": 92,
+      "branches": 82,
+      "functions": 95
     }
   }
 }

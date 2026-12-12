@@ -63,8 +63,9 @@ export type CommandHost = {
   signoffView: () => { due: { shown: undefined; last: { decision: "approve" | "reject"; note: string; user: string; at: string; } | null; key: string; id: string; title: string; role: string; when: Signoff["when"]; fields: SignoffField[]; milestone: string; evidence: Record<string, unknown>; }[]; given: { id: string; title: string; when: "run" | "planning" | "milestone"; milestone: string; decision: "approve" | "reject"; line: string; }[]; };
   sinceApproved: () => Record<string, any>[];
   startLight: (idea: string, ctx: any) => any;
-  startPlanning: (idea: string, ctx: any, chosen?: Mode, flowRef?: string) => Promise<any>;
+  startPlanning: (idea: string, ctx: any, chosen?: Mode, flowRef?: string, auto?: boolean) => Promise<any>;
   stopByHuman: (ctx: any) => void;
+  autopilot: { on: () => boolean; start: (ctx: any, why?: string) => void; off: (why: string) => void; poke: (ctx?: any, ms?: number) => void; state: () => any; deciderModel: (ctx: any) => string };
 };
 
 /** `/factory <args>`, typed by the person in pi. The model cannot call it. */
@@ -76,12 +77,12 @@ export async function factoryCommand(args: string, ctx: any, h: CommandHost): Pr
   if (cmd === "new") {
     if (ctx.hasUI && !h.win) { try { await openWindow(ctx); } catch { /* no window: questions fall back to the terminal */ } }
     // --change / --product override what the folder looks like: a change to this project, or a new product.
-    // --flow <id@version> plans with another flow than the mode's own (#46).
+    // --flow <id@version> plans with another flow than the mode's own (#46). --autopilot: nobody answers, a decision model does (#190).
     // The flags may come in any order (#69); the idea is what follows them.
-    let after = rest; let flowArg: string | undefined; let modeArg: Mode | undefined;
-    for (let m: RegExpExecArray | null; (m = /^--(flow\s+(\S+)|change\b|product\b)\s*/.exec(after)); after = after.slice(m[0].length))
-      if (m[2]) flowArg = m[2]; else modeArg = m[1] === "change" ? "change" : "new";
-    return startPlanning(after, ctx, modeArg, flowArg);
+    let after = rest; let flowArg: string | undefined; let modeArg: Mode | undefined; let auto = false;
+    for (let m: RegExpExecArray | null; (m = /^--(flow\s+(\S+)|change\b|product\b|autopilot\b)\s*/.exec(after)); after = after.slice(m[0].length))
+      if (m[2]) flowArg = m[2]; else if (m[1] === "autopilot") auto = true; else modeArg = m[1] === "change" ? "change" : "new";
+    return startPlanning(after, ctx, modeArg, flowArg, auto);
   }
   if (cmd === "restart") {
     if (!h.planning?.idea) return ctx.ui.notify("factory: nothing to restart (use /factory new <idea>)", "warning");
@@ -102,6 +103,19 @@ export async function factoryCommand(args: string, ctx: any, h: CommandHost): Pr
   if (cmd === "next" && /^accept(\s|$)/.test(rest)) return acceptTestcheck(ctx, rest.slice(6).trim(), true);
   if (cmd === "next") return nextStage(ctx, rest === "skip");
   if (cmd === "adapt") return adaptCommand(rest, ctx);
+  if (cmd === "autopilot") {
+    // Autopilot (#190): on for the planning or plan that is here, off (the person takes over), or what it is doing.
+    const a = h.autopilot;
+    if (rest === "off") { if (!a.on()) return ctx.ui.notify("factory: autopilot is not on", "info"); a.off("you turned it off"); return; }
+    if (rest === "on") {
+      if (a.on()) return ctx.ui.notify("factory: autopilot is already on", "info");
+      if (!h.planning?.active && !h.plan) return ctx.ui.notify("factory: nothing to drive yet. Start with /factory new --autopilot <idea>", "warning");
+      a.start(ctx, "command"); a.poke(ctx, 50); return;
+    }
+    const s = a.state();
+    return ctx.ui.notify(s ? `factory: autopilot ${s.ended ? (s.ended === "done" ? "is done" : s.ended === "gave-up" ? "gave up" : "is off") : "is on"}${s.why ? `: ${s.why}` : ""}. ${s.decisions} decision${s.decisions === 1 ? "" : "s"} by ${a.deciderModel(ctx) || "the workers' model"} since ${s.since}. Use /factory autopilot on|off`
+      : "factory: autopilot has not run in this project. Start with /factory new --autopilot <idea>, or /factory autopilot on", "info");
+  }
   if (cmd === "testcheck" && /^accept(\s|$)/.test(rest)) return acceptTestcheck(ctx, rest.slice(6).trim(), true);
   if (cmd === "testcheck") return runTestcheck(ctx, { fresh: rest === "new", slow: rest !== "fast" });
   if (cmd === "flow" && /^(sources|add|default)(\s|$)/.test(rest)) return flowSettings(rest, ctx);

@@ -1,0 +1,144 @@
+{
+  "name": "Wordcount",
+  "contract": "factory/CONTRACT.md",
+  "approved": [
+    "factory/CONTRACT.md",
+    "factory/plan.json",
+    "factory/acceptance/**",
+    "tools/**"
+  ],
+  "locked": [
+    "factory/**",
+    "tools/**"
+  ],
+  "maxAttempts": 2,
+  "parallel": 2,
+  "budget": {
+    "minutes": 15,
+    "tokens": 30000,
+    "turns": 40,
+    "maxOverruns": 2
+  },
+  "cap": {
+    "runTokens": 6000
+  },
+  "lint": [
+    {
+      "files": "**.js",
+      "run": "node tools/lint.mjs {file}"
+    },
+    {
+      "files": "**.mjs",
+      "run": "node tools/lint.mjs {file}"
+    },
+    {
+      "files": "**.html",
+      "run": "node tools/lint.mjs {file}"
+    },
+    {
+      "files": "**.json",
+      "run": "node tools/lint.mjs {file}"
+    }
+  ],
+  "rules": [
+    {
+      "id": "no-network",
+      "match": "^((curl|wget|git\\s+(clone|pull|fetch|push|ls-remote|submodule)|npm\\s+(i|install|add|pack|view|info|exec|create|ci|update|dlx)|npx|(yarn|pnpm)\\s+(add|install|i|up|update|upgrade|dlx|create|import|link|pack|info|view|fetch|global)|bun\\s+(add|install|x)|bunx|pip3?\\s+(install|download)|brew\\s+install|nc|ncat|ssh|scp|sftp|rsync|ftp)\\b|(yarn|pnpm)\\s*$)",
+      "decision": "deny",
+      "reason": "No network and no new dependencies. A file the project needs from outside is declared in the plan's downloads and fetched by the harness after you approve."
+    },
+    {
+      "id": "no-sudo",
+      "match": "^sudo\\b",
+      "decision": "deny",
+      "reason": "No sudo."
+    },
+    {
+      "id": "inline-script",
+      "match": "^node\\s+(--input-type=module\\s+)?-e\\s[\\s\\S]{400,}",
+      "decision": "deny",
+      "reason": "This inline script is long. Use a project command through the `check` tool. If none fits, save the script as scratch/<name>.mjs and run that, so it can be reused."
+    },
+    {
+      "id": "long-sleep",
+      "match": "^sleep\\s+([3-9]\\d|\\d{3,})",
+      "decision": "deny",
+      "reason": "Do not wait longer than 30 s."
+    }
+  ],
+  "commands": {
+    "lint": {
+      "run": "node tools/lint.mjs $(find . -type f \\( -name '*.js' -o -name '*.mjs' -o -name '*.html' \\) -not -path './factory/*' -not -path './node_modules/*' -not -path './scratch/*' -not -path './tools/*' -not -path './.*')",
+      "description": "Lint every source file"
+    },
+    "gates": {
+      "run": "for t in factory/acceptance/*.test.mjs; do head -1 $t | grep -q '@slow' && continue; printf '%s: ' $t; node $t >/dev/null 2>&1 && echo pass || echo FAIL; done",
+      "description": "One line per fast acceptance file: pass or FAIL"
+    },
+    "failing": {
+      "run": "node factory/acceptance/{args} 2>&1 | grep -iE 'fail|error|✗' | head -15",
+      "description": "Only the failing lines of one acceptance file, e.g. args \"m1-cube-core.test.mjs\""
+    }
+  },
+  "tryout": {
+    "kind": "none"
+  },
+  "pipeline": [
+    {
+      "id": "review",
+      "title": "Review",
+      "kind": "agent",
+      "prompt": "review.md",
+      "blocking": true,
+      "fixCycles": 2
+    }
+  ],
+  "milestones": [
+    {
+      "id": "M1",
+      "goal": "Count words and lines",
+      "gate": "node factory/acceptance/m1-count.test.mjs",
+      "steps": [
+        {
+          "id": "words",
+          "goal": "Count the words of a text",
+          "files": [
+            "src/words.mjs"
+          ]
+        },
+        {
+          "id": "lines",
+          "goal": "Count the lines of a text",
+          "files": [
+            "src/lines.mjs"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "M2",
+      "goal": "Name the most frequent word",
+      "gate": "node factory/acceptance/m2-top.test.mjs",
+      "steps": [
+        {
+          "id": "top",
+          "goal": "Find the most frequent word",
+          "files": [
+            "src/top.mjs"
+          ]
+        }
+      ]
+    }
+  ],
+  "humanGates": [
+    "the counts of a real text look right"
+  ],
+  "context": {
+    "fixer": {
+      "attempts": 2
+    },
+    "main": {
+      "cap": 2000
+    }
+  }
+}

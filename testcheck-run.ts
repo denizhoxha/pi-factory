@@ -208,9 +208,10 @@ export function makeTestcheckRun(h: TestcheckRunHost) {
    * at the keyboard: no tool reaches this, and `pi -p` and the sessions the factory starts are refused. It is recorded
    * in the log and in planning.json, and the approval carries it. Returns why not, or "".
    */
-  async function acceptTestcheck(ctx: any, note: string, terminal = false): Promise<string> {
+  async function acceptTestcheck(ctx: any, note: string, terminal = false, by = "human"): Promise<string> {
     const say = (no: string) => { ctx.ui.notify(`factory: the test check result is not accepted: ${no}`, "warning"); return no; };
-    if (!ctx.hasUI || SPAWNED || WORKER_FILES || READ_ONLY) return say("a person accepts it at the keyboard (interactive pi, or the window). It cannot be done with pi -p, or by a session the factory started");
+    // Autopilot (#190) decides in the person's place: it needs no keyboard, and the record says it was autopilot, not a person.
+    if ((!ctx.hasUI && by === "human") || SPAWNED || WORKER_FILES || READ_ONLY) return say("a person accepts it at the keyboard (interactive pi, or the window). It cannot be done with pi -p, or by a session the factory started");
     if (!h.planning?.active || h.planning.stage !== "testcheck" || h.planning.mode === "change") return say("there is no test check with planted bugs to accept at this stage");
     if (h.working) return say("wait until pi has finished its turn");
     const tc = h.planning.testcheck; const cfg = testcheckSettings(settings().testcheck);
@@ -219,9 +220,9 @@ export function makeTestcheckRun(h: TestcheckRunHost) {
     const slow: SlowPass | undefined = tc.slow;
     if (terminal && !(await ctx.ui.confirm(`Accept ${tc.rate}% and go on?`, [`The tests caught ${tc.killed} of ${tc.mutants} planted bugs (${tc.rate}%; ${cfg.required}% needed).`, "No test noticed these:", ...tc.survivors.map((x: string) => `- ${x}`),
       ...(slow?.survivors.length ? ["In code only the slow tests reach:", ...slow.survivors.map((x) => `- ${x}`)] : []), note ? `note: ${note}` : ""].filter(Boolean).join("\n")))) return say("you did not confirm");
-    const acc: TestcheckAccepted = { rate: tc.rate, mutants: tc.mutants, killed: tc.killed, survivors: tc.survivors, ...(slow ? { slow } : {}), round: tc.round || 0, note: note.trim().slice(0, 4000), user: osUser(), at: new Date().toISOString() };
+    const acc: TestcheckAccepted = { rate: tc.rate, mutants: tc.mutants, killed: tc.killed, survivors: tc.survivors, ...(slow ? { slow } : {}), round: tc.round || 0, note: note.trim().slice(0, 4000), user: by === "human" ? osUser() : by, at: new Date().toISOString() };
     h.planning.testcheck = { ...tc, accepted: acc }; savePlanning();
-    log("testcheck-accepted", { rate: acc.rate, mutants: acc.mutants, survivors: acc.survivors, ...(slow ? { slowSurvivors: slow.survivors } : {}), round: acc.round, note: acc.note || undefined, user: acc.user, by: "human" });
+    log("testcheck-accepted", { rate: acc.rate, mutants: acc.mutants, survivors: acc.survivors, ...(slow ? { slowSurvivors: slow.survivors } : {}), round: acc.round, note: acc.note || undefined, user: acc.user, by });
     ctx.ui.notify(`factory: ${acceptedLine(acc)}. The approval will show it.`, "info");
     await nextStage(ctx);
     return "";

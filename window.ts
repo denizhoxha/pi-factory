@@ -86,6 +86,8 @@ export type WindowHost = {
   acceptTestcheck: Fn;
   acceptFindings: Fn;
   tryAgent: Fn;
+  rejectApproach: Fn;
+  autopilot: { on: () => boolean; start: (ctx: any, why?: string) => void; off: (why: string) => void; poke: (ctx?: any, ms?: number) => void };
 };
 
 /** What the interview's buttons tell pi (#118): while a question waits ("asked") the text is that question's answer. */
@@ -98,7 +100,7 @@ const INTERVIEW_SAYS = {
 
 /** One message from the window. A fault is said in the terminal and the window, never thrown. */
 export async function handleWindowMessage(msg: any, ctx: any, h: WindowHost): Promise<void> {
-  const { pi, agents, rejected, PLAN, APPROVALS, SETTINGS, ACCEPTED, SELF, pushState, abs, log, promptsPayload, doRun, say, savePlanning, tellPi, tail, startPlanning, sessionMetrics, runTestcheck, reworkPlan, recordMetrics, loadPlanOnly, gate, approvalDiff, adaptWork, adaptRefusal, adaptCommand, stopByHuman, startLight, settings, setLimits, runTriage, runCommand, reopenPlanning, refreshProblems, publishFromWindow, pinCheck, nextStage, liveState, lastEvent, humanPlanChange, healthProceed, hashFile, evidenceText, doApprove, diffFor, changesText, autoFix, approveRefusal, approveApproach, approveAdapt, answerSignoff, addTokens, addChat, adaptVersion, acceptTestcheck, acceptFindings, tryAgent } = h;
+  const { pi, agents, PLAN, APPROVALS, SETTINGS, ACCEPTED, SELF, pushState, abs, log, promptsPayload, doRun, say, savePlanning, tellPi, tail, startPlanning, sessionMetrics, runTestcheck, reworkPlan, recordMetrics, loadPlanOnly, gate, approvalDiff, adaptWork, adaptRefusal, adaptCommand, stopByHuman, startLight, settings, setLimits, runTriage, runCommand, reopenPlanning, refreshProblems, publishFromWindow, pinCheck, nextStage, liveState, lastEvent, humanPlanChange, healthProceed, hashFile, evidenceText, doApprove, diffFor, changesText, autoFix, approveRefusal, approveApproach, approveAdapt, answerSignoff, addTokens, addChat, adaptVersion, acceptTestcheck, acceptFindings, tryAgent, rejectApproach } = h;
   try {
     // The plan on disk is the plan (#123): a person may have edited the file since it was read. Every message from the window
     // reads it again first. Not during a run: that plan is the approved one, and its lock stops the run when the file changes.
@@ -137,7 +139,7 @@ export async function handleWindowMessage(msg: any, ctx: any, h: WindowHost): Pr
       pushState({ prompts: promptsPayload(ctx) });
     }
     else if (msg.type === "agent-model") {
-      if (["reference", "worker", "checker", "reviewer"].includes(msg.role)) {
+      if (["reference", "worker", "checker", "reviewer", "decider"].includes(msg.role)) {
         const st = settings(); st.models = { ...(st.models || {}) }; if (msg.model) st.models[msg.role] = String(msg.model); else delete st.models[msg.role];
         mkdirSync(abs("factory"), { recursive: true }); writeFileSync(abs(SETTINGS), JSON.stringify(st, null, 1) + "\n"); log("agent-model", { role: msg.role, model: msg.model || "(same as main session)" });
       }
@@ -158,7 +160,13 @@ export async function handleWindowMessage(msg: any, ctx: any, h: WindowHost): Pr
         tellPi(INTERVIEW_SAYS[redo ? "redo" : "wrap"][h.pending ? "asked" : "idle"], ctx, true);
       }
     }
-    else if (msg.type === "new") { h.triage = null; await startPlanning(String(msg.idea || ""), ctx, msg.mode === "change" || msg.mode === "new" ? msg.mode : undefined, msg.flow ? String(msg.flow) : undefined); }
+    else if (msg.type === "new") { h.triage = null; await startPlanning(String(msg.idea || ""), ctx, msg.mode === "change" || msg.mode === "new" ? msg.mode : undefined, msg.flow ? String(msg.flow) : undefined, msg.autopilot === true); }
+    // Autopilot (#190): on, for the planning or the plan that is here; off, and the person takes over.
+    else if (msg.type === "autopilot") {
+      if (msg.on === false) h.autopilot.off("you turned it off");
+      else if ((h.planning?.active || h.plan) && !h.autopilot.on()) { h.autopilot.start(ctx, "window"); h.autopilot.poke(ctx, 50); }
+      pushState();
+    }
     else if (msg.type === "triage") await runTriage(String(msg.idea || ""), ctx);
     else if (msg.type === "triage-clear") { h.triage = null; pushState(); }
     else if (msg.type === "start-light") startLight(String(msg.idea || ""), ctx);
@@ -201,11 +209,7 @@ export async function handleWindowMessage(msg: any, ctx: any, h: WindowHost): Pr
     else if (msg.type === "rework-plan") { if (!h.running && h.plan) reworkPlan(ctx, msg.milestone); }
     else if (msg.type === "approach-redo") {
       // The human rejects the note: it goes back through the same request and the same format check, with their reason.
-      const f = `approach/${msg.id}.md`;
-      if (!h.running && h.plan && existsSync(abs(f)) && String(msg.why || "").trim()) {
-        rejected[msg.id] = { why: String(msg.why).trim().slice(0, 2000), text: readFileSync(abs(f), "utf8") };
-        rmSync(abs(f), { force: true }); log("approach-rejected", { milestone: msg.id, why: rejected[msg.id].why, note: rejected[msg.id].text.slice(0, 3000) }); await doRun(ctx);
-      }
+      await rejectApproach(ctx, String(msg.id), String(msg.why || ""));
     }
     else if (msg.type === "approve-approach") { if (!h.running) { approveApproach(msg.id); await doRun(ctx); } }
     else if (msg.type === "command") { const r = await runCommand(msg.name, msg.args, "human"); pushState({ command: { name: msg.name, args: msg.args || "", out: r.text } }); }

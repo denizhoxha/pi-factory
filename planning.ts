@@ -84,6 +84,8 @@ export const PROMPTS = [
     origin: "Written for pi-factory." },
   { file: "checker.md", kind: "agent", title: "Checker", agent: "one fresh read-only process", when: "Build: after all gates are green, when the plan sets checker",
     origin: "Written for pi-factory, modelled on the lights-on workflow-check role (tries to refute, writes nothing)." },
+  { file: "decider.md", kind: "agent", title: "Decision model (autopilot)", agent: "one fresh read-only process per decision", when: "Autopilot only: wherever the factory would wait for you (answers, stage reviews, approach notes, pauses)",
+    origin: "Own design (#190), for runs with nobody at the keyboard, such as a benchmark. Code decides the mechanical ways out; this prompt is used only for judgement calls." },
   { file: "tryout.md", kind: "agent", title: "Explorer", agent: "one fresh read-only process", when: "Try it: when you ask an agent to try the running product before you do",
     origin: "Written for pi-factory. It may send requests to the running product only, and answers per human check." },
   { file: "adapt-read.md", kind: "agent", title: "Adapt: read and map", agent: "one fresh read-only process, network only to the hosts you named", when: "/factory adapt: reads a framework and your way of working, answers with the mapping",

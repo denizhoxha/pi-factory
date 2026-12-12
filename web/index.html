@@ -229,6 +229,7 @@
   <h1 id="name">pi-factory</h1>
   <span id="approval" class="pill grey"></span>
   <span id="runstate" class="pill grey"></span>
+  <span id="autopilot" class="pill grey" style="display:none"></span><button id="bTakeOver" style="display:none" title="Turn autopilot off: from here on you decide">Take over</button>
   <span id="spent" class="meter"></span>
   <span class="spacer"></span>
   <button id="bApprove">Approve…</button>
@@ -458,6 +459,14 @@ function renderNow() {
     : S.elsewhere ? ['blue', `▶ building ${S.currentId} in another session`, 'Another pi session is driving a run of this project.']
     : ['grey', '■ pi is idle', 'pi is not doing anything. It waits for you: accept the stage, comment on a document, or write in Chat.'];
   rs.className = 'pill ' + R[0]; rs.textContent = R[1]; rs.title = R[2];
+  // Autopilot (#190): who decides now, how many decisions so far, and how it ended. Take over turns it off.
+  const AP = S.autopilot, apOn = AP && AP.on && !AP.ended;
+  $('autopilot').style.display = AP && (apOn || AP.ended) ? '' : 'none'; $('bTakeOver').style.display = apOn ? '' : 'none';
+  if (AP) { const n = `${AP.decisions} decision${AP.decisions === 1 ? '' : 's'}`;
+    const T = apOn ? ['blue', `✈ autopilot · ${n}`, `A decision model (${AP.model || 'the workers\' model'}) answers wherever the factory would wait for you. Each decision is in Chat and in the log.`]
+      : AP.ended === 'done' ? ['green', `✈ autopilot done · ${n}`, AP.why || ''] : AP.ended === 'gave-up' ? ['amber', `✈ autopilot gave up · ${n}`, AP.why || ''] : ['grey', `✈ autopilot off · ${n}`, AP.why || ''];
+    $('autopilot').className = 'pill ' + T[0]; $('autopilot').textContent = T[1]; $('autopilot').title = T[2]; }
+  $('bTakeOver').onclick = () => send({ type: 'autopilot', on: false });
   // Build controls only make sense once there is a plan.
   for (const id of ['bApprove', 'bRun', 'bStop', 'bScan']) $(id).style.display = S.hasPlan ? '' : 'none';
   // Once every milestone is delivered the next step is to try the product, not to run again (#93).
@@ -895,10 +904,11 @@ function renderPlanning() {
       : `<p class="note" style="margin:0 0 6px">What do you want to build? pi interviews you, then writes the contract, the tests and the plan. You approve each step.</p>
       <textarea id="idea" rows="5" placeholder="e.g. A 3D Rubik's cube in the browser with shuffle and auto solve">${esc(cache.idea ?? S.ideaDraft ?? '')}</textarea>
       ${flowPicker()}
-      <div class="row" style="margin-top:8px"><button class="primary" id="bNew">Start planning</button></div>${refusedBox()}${adaptMini()}`;
+      <div class="row" style="margin-top:8px"><button class="primary" id="bNew">Start planning</button><label class="note" style="margin:0" title="Nobody answers: a decision model chooses wherever pi would ask you, from the interview to the end of the run (Prompts tab: Decision model)"><input type="checkbox" id="apNew" ${cache.autopilot ? 'checked' : ''}> Autopilot</label></div>${refusedBox()}${adaptMini()}`;
     wireAdapt(); wireFlowPick();
     if ($('idea')) $('idea').oninput = () => (cache.idea = $('idea').value);
-    if ($('bNew')) $('bNew').onclick = () => { const idea = $('idea').value.trim(); const fl = idea ? flowToSend() : null; if (fl) { tab = 'chat'; send({ type: 'new', idea, mode: cache.mode, ...fl }); } };
+    if ($('apNew')) $('apNew').onchange = () => (cache.autopilot = $('apNew').checked);
+    if ($('bNew')) $('bNew').onclick = () => { const idea = $('idea').value.trim(); const fl = idea ? flowToSend() : null; if (fl) { tab = 'chat'; send({ type: 'new', idea, mode: cache.mode, ...fl, ...(cache.autopilot ? { autopilot: true } : {}) }); } };
     if ($('bReplan')) $('bReplan').onclick = () => send({ type: 'replan', stage: 'contract' });
     if ($('bPlanTry')) $('bPlanTry').onclick = () => { tab = 'try'; render(); };
     return;
@@ -1402,7 +1412,7 @@ function renderViewNow() {
     const stageNow = S.planning && S.planning.active ? S.planning.stage : '';
     const stageFile = stageNow === 'testcheck' ? (S.mode === 'change' ? 'testsanity.md' : 'reference.md') : ((S.stages || []).find((x) => x.id === stageNow) || {}).prompt;
     if (!cache.pfile) cache.pfile = stageFile || P.list[0].file;
-    const ROLE = { 'reference.md': 'reference', 'worker.md': 'worker', 'checker.md': 'checker' };
+    const ROLE = { 'reference.md': 'reference', 'worker.md': 'worker', 'checker.md': 'checker', 'decider.md': 'decider' };
     const cur = P.list.find((x) => x.file === cache.pfile) || P.list[0]; const draft = cache['pdraft:' + cur.file] ?? cur.text; const changed = draft !== cur.text;
     v.innerHTML = `<p class="note" style="margin:0 0 8px">Everything the factory says to a model: instructions for your main session, and the tasks of the agents it starts. These are not pi skills. Nothing else is sent, apart from gate output and your chat messages.</p>
       <div style="display:grid;grid-template-columns:250px minmax(0,1fr);gap:12px;flex:1;min-height:0">

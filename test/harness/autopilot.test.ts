@@ -1,0 +1,327 @@
+// #190: autopilot drives a project from /factory new to a delivered milestone, and through the pauses of a run, with nobody
+// at the keyboard. The main pi session is played by the test (it writes what each planning stage asks for); every agent the
+// harness starts, the decision model included, is the fake worker.
+// Run: npm test
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { execSync } from "node:child_process";
+import "./setup.ts";
+import { makeProject } from "./setup.ts";
+import { project, write } from "../helpers.ts";
+import { events, loadHarness, openWindow, useFakeWorker, type FakePi } from "./fake-pi.ts";
+
+process.env.PI_FACTORY_AUTOPILOT_RETRY_MS = "10";
+
+const DECISIONS = "## Decisions\n1. ES modules\n2. two files\n3. English\n## Out of scope\nx\n## Anti-goals\ny\n## Open questions\nnone\n";
+const CONTRACT = `# Contract: greet
+
+## Problem
+People want a greeting.
+
+## Solution
+A module with two functions.
+
+## Requirements
+- R1. greet("Ada") returns "Hello, Ada!"
+- R2. shout("hi") returns "HI"
+- R3. greet("") returns "Hello, stranger!"
+
+## Seams
+src/greet.mjs exports greet; src/shout.mjs exports shout.
+
+## Decisions
+1. Plain ES modules.
+
+## Out of scope
+Languages other than English.
+`;
+const TEST = `// [R1] [R2] [R3]
+import assert from "node:assert/strict";
+const { greet } = await import("../../src/greet.mjs");
+const { shout } = await import("../../src/shout.mjs");
+assert.equal(greet("Ada"), "Hello, Ada!"); console.log("PASS R1");
+assert.equal(greet(""), "Hello, stranger!"); console.log("PASS R3");
+assert.equal(shout("hi"), "HI"); console.log("PASS R2");
+`;
+const GREET = 'export const greet = (n) => (n === "" ? "Hello, stranger!" : `Hello, ${n}!`);\n';
+const SHOUT = "export const shout = (s) => s.toUpperCase();\n";
+const DECIDE = "^You decide in place of the person";
+
+type Reply = { write?: Record<string, string>; text?: string; ask?: { question: string; options: { label: string }[]; recommended: string } } | ((text: string) => Promise<Reply | void> | Reply | void);
+/**
+ * The main pi session, played by the test: every message the harness sends it gets the reply of the first rule whose
+ * pattern it matches (files written, an ask_human call, a last line), then its turn ends as pi's does. Stops when
+ * autopilot is done or gave up.
+ */
+async function drive(f: FakePi, dir: string, rules: [RegExp, Reply][], limitMs = 150_000): Promise<{ answers: string[]; seen: string[] }> {
+  const answers: string[] = []; const seen: string[] = []; let done = 0; const t0 = Date.now();
+  const c = f.ctx(dir, { hasUI: true });
+  while (Date.now() - t0 < limitMs) {
+    if (events(dir).some((e) => e.event === "autopilot-done" || e.event === "autopilot-gave-up")) break;
+    if (f.sent.length > done) {
+      const text = f.sent[done++].text; seen.push(text);
+      const hit = rules.find(([re]) => re.test(text)); let r: any = hit ? hit[1] : {};
+      if (typeof r === "function") r = (await r(text)) || {};
+      if (r.write) write(dir, r.write);
+      if (r.ask) { const out = await f.tools.get("ask_human").execute("q" + done, r.ask, undefined, undefined, c); answers.push(out.details.answer); }
+      const said = r.text || "Done.";
+      await f.emit("message_end", { message: { role: "assistant", content: [{ type: "text", text: said }], stopReason: "stop" } }, c);
+      await f.emit("agent_settled", {}, c);
+      continue;
+    }
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  return { answers, seen };
+}
+const ap = (dir: string) => events(dir, "autopilot");
+const ended = (dir: string) => events(dir).filter((e) => /^autopilot-(done|gave-up|off)$/.test(e.event));
+
+test("from /factory new --autopilot to a delivered milestone, with nobody at the keyboard", { timeout: 200_000 }, async () => {
+  const dir = project();
+  useFakeWorker([
+    { match: `${DECIDE}[\\s\\S]*pi asks the person this question`, text: "The first is fine.\nANSWER: Plain ES modules" },
+    { match: `${DECIDE}[\\s\\S]*"Contract" is written`, times: 1, text: "R3 is fine but the seams miss a file.\nCHANGE: name src/shout.mjs in the seams" },
+    { match: `${DECIDE}[\\s\\S]*"Plan" is written`, times: 1, text: "Hmm." },                // no line in the form: asked once more
+    { match: `${DECIDE}[\\s\\S]*"Plan" is written`, times: 1, text: "Still thinking." },     // and again: the fallback accepts
+    { match: DECIDE, text: "ACCEPT" },
+    { match: "^You check|quick test check|CANNOT-PASS", text: "NONE" },
+    { match: "^You are writing a reference implementation", write: { "src/greet.mjs": GREET, "src/shout.mjs": SHOUT }, text: "DONE" },
+    { match: "^Step M1/greet:", write: { "src/greet.mjs": GREET }, text: "DONE" },
+    { match: "^Step M1/shout:", write: { "src/shout.mjs": SHOUT }, text: "DONE" },
+    { match: "^You are the reviewer", text: "NOTE: fine" },
+  ], dir);
+  const f = await loadHarness();
+  const w = await openWindow(f, dir);
+  await f.factory("new --autopilot a greeting module", f.ctx(dir, { hasUI: true }));
+  assert.equal(events(dir, "autopilot-on").length, 1);
+  const out = await drive(f, dir, [
+    [/^# Planning stage 1 of 5: Interview/, { ask: { question: "Which module format?", options: [{ label: "Plain ES modules" }, { label: "CommonJS" }], recommended: "Plain ES modules" }, write: { "factory/draft/DECISIONS.md": DECISIONS } }],
+    [/^# Planning stage 2 of 5: Contract/, { write: { "factory/CONTRACT.md": CONTRACT } }],
+    [/needs a change before I accept it/, { write: { "factory/CONTRACT.md": CONTRACT.replace("src/shout.mjs exports shout.", "src/shout.mjs exports shout (both files).") } }],
+    [/^# Planning stage 3 of 5/, { write: { "factory/acceptance/m1-greet.test.mjs": TEST } }],
+    [/^# Planning stage 5 of 5: Plan/, () => {
+      const pj = JSON.parse(readFileSync(join(dir, "factory/plan.json"), "utf8"));
+      Object.assign(pj, { name: "greet", tryout: { kind: "none" }, milestones: [{ id: "M1", goal: "greet and shout", gate: "node factory/acceptance/m1-greet.test.mjs",
+        steps: [{ id: "greet", goal: "write greet", files: ["src/greet.mjs"] }, { id: "shout", goal: "write shout", files: ["src/shout.mjs"] }] }] });
+      writeFileSync(join(dir, "factory/plan.json"), JSON.stringify(pj, null, 2));
+    }],
+  ]);
+  assert.deepEqual(ended(dir).map((e) => e.event), ["autopilot-done"], JSON.stringify(ended(dir)));
+  assert.deepEqual(out.answers, ["Plain ES modules"], "the interview question was answered by the decision model");
+  const points = ap(dir).map((e) => `${e.point}:${e.choice}`);
+  for (const p of ["question:answer", "stage:change", "stage:accept", "test check:run it", "approve:approve "]) assert.ok(points.some((x) => x.startsWith(p)), `${p} in ${points.join(", ")}`);
+  assert.ok(ap(dir).some((e) => e.point === "test check" && /^accept: \d+% of planted bugs caught/.test(e.choice)));
+  assert.ok(ap(dir).find((e) => e.point === "stage" && e.fallback), "an answer not in the form is asked again, then the fallback is used");
+  assert.equal(JSON.parse(readFileSync(join(dir, "factory/approvals.json"), "utf8")).by, "autopilot", "the approval says it was autopilot");
+  assert.equal(events(dir, "approved").at(-1).by, "autopilot");
+  assert.ok(events(dir, "delivered").some((e) => e.milestone === "M1"));
+  // The decision model ran read-only, on its own role, and Chat says each decision.
+  const recs = readFileSync(join(dir, "factory/agents.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((r) => r.role === "decider");
+  assert.ok(recs.length >= 6); assert.ok(recs.every((r) => r.label === "autopilot"));
+  assert.ok(w.state().autopilot.ended === "done" && w.state().autopilot.decisions >= 6);
+  const st = JSON.parse(readFileSync(join(dir, "factory/autopilot.json"), "utf8")); assert.equal(st.ended, "done");
+  w.close();
+});
+
+const STUCK = [
+  { match: "^Step M1/a:", times: 2, write: { "a.js": "nope\n" }, text: "BLOCKED: the contract is unclear" },
+  { match: "^Step M1/b:", times: 2, write: { "b.js": "nope\n" }, text: "DEVIATION: used another approach" },
+  { match: "^Step M1/a:", write: { "a.js": "A\n" }, text: "DONE" }, { match: "^Step M1/b:", write: { "b.js": "B\n" }, text: "DONE" },
+];
+const review = { id: "review", title: "Review", kind: "agent", prompt: "review.md", blocking: true, fixCycles: 0, rounds: 1 };
+
+test("\"the plan may be wrong\": the decision model chooses rework; pi's proposal is answered, the plan approved again, and the run delivers", { timeout: 200_000 }, async () => {
+  const dir = makeProject();
+  useFakeWorker([
+    ...STUCK,
+    { match: `${DECIDE}[\\s\\S]*the plan may be wrong`, text: "CHOICE: rework" },
+    { match: `${DECIDE}[\\s\\S]*propose the smallest change`, text: "ANSWER: keep the plan, nothing to change" },
+    { match: DECIDE, text: "ACCEPT" },
+    { match: "quick test check|CANNOT-PASS", text: "NONE" },
+  ], dir);
+  const f = await loadHarness(); const c = f.ctx(dir, { hasUI: true });
+  await f.factory("autopilot", c); assert.match(f.notes.at(-1)!.text, /has not run in this project/);
+  await f.factory("autopilot off", c); assert.equal(f.notes.at(-1)!.text, "factory: autopilot is not on");
+  await f.factory("autopilot on", c);
+  await f.factory("autopilot on", c); assert.equal(f.notes.at(-1)!.text, "factory: autopilot is already on");
+  const out = await drive(f, dir, [[/plan looks wrong/, { text: "The steps are fine; the workers misread R1. Shall I keep the plan?" }],
+    [/Make the change now/, () => { rmSync(join(dir, "factory/acceptance/m2.test.mjs")); return { text: "Removed the unused test." }; }]]);
+  assert.deepEqual(ended(dir).map((e) => e.event), ["autopilot-done"], JSON.stringify([ended(dir), ap(dir)]));
+  assert.ok(events(dir, "replan").some((e) => e.milestone === "M1"), "the plan was reworked");
+  assert.ok(out.seen.some((t) => /keep the plan, nothing to change\nMake the change now, then stop\./.test(t)), "pi's proposal was answered");
+  assert.equal(events(dir, "approved").length, 2, "approved again after the rework");
+  assert.ok(events(dir, "delivered").some((e) => e.milestone === "M1"));
+  await f.factory("autopilot", c); assert.match(f.notes.at(-1)!.text, /^factory: autopilot is done: all 1 gates are green\. \d+ decisions? by fake\/main-model since/);
+});
+
+test("review findings are sent back once, then accepted; the plan may be wrong is proceeded past", { timeout: 200_000 }, async () => {
+  const dir = makeProject(JSON.parse(readFileSync(join(makeProject(), "factory/plan.json"), "utf8")));
+  const pj = JSON.parse(readFileSync(join(dir, "factory/plan.json"), "utf8")); pj.pipeline = [review]; writeFileSync(join(dir, "factory/plan.json"), JSON.stringify(pj, null, 2));
+  useFakeWorker([
+    ...STUCK,
+    { match: `${DECIDE}[\\s\\S]*the plan may be wrong`, text: "CHOICE: proceed" },
+    { match: `${DECIDE}[\\s\\S]*open findings`, times: 1, text: "CHOICE: send back" },
+    { match: `${DECIDE}[\\s\\S]*open findings`, text: "CHOICE: accept" },
+    { match: DECIDE, text: "ACCEPT" },
+    { match: "^You are the reviewer", text: "MUST-FIX: a.js has no comment" },
+  ], dir);
+  const f = await loadHarness(); const c = f.ctx(dir, { hasUI: true });
+  await f.factory("autopilot on", c);
+  const settle = async () => { const r = await f.emit("agent_before_settle", { entries: [] }, c); return r; };
+  const out = await drive(f, dir, [
+    [/^Milestone M1 of 1/, async () => { write(dir, { "a.js": "A\n", "b.js": "B\n" }); await settle(); return { text: "Built." }; }],
+    [/findings that are still open/, { text: "Fixed." }],
+  ]);
+  assert.deepEqual(ended(dir).map((e) => e.event), ["autopilot-done"], JSON.stringify([ended(dir), ap(dir).map((e) => `${e.point}:${e.choice}`)]));
+  assert.ok(events(dir, "plan-health-waived").some((e) => e.by === "autopilot"));
+  assert.ok(out.seen.some((t) => /a\.js has no comment/.test(t)), JSON.stringify([out.seen.map((t) => t.slice(0, 200)), events(dir, "stage-blocked")]));
+  assert.ok(events(dir, "stage").some((e) => e.status === "waived" && e.by === "autopilot"));
+});
+
+test("a person who stops the run, or turns autopilot off, takes over; a refused run and a lock end it with the reason", { timeout: 120_000 }, async () => {
+  const dir = makeProject();
+  useFakeWorker([{ match: "^Step M1/a:", sleepMs: 4000, write: { "a.js": "A\n" }, text: "DONE" }, { match: "^Step M1/b:", sleepMs: 4000, write: { "b.js": "B\n" }, text: "DONE" }], dir);
+  const f = await loadHarness(); const c = f.ctx(dir, { hasUI: true });
+  const w = await openWindow(f, dir);
+  await w.msg({ type: "autopilot", on: true });
+  await new Promise((r) => setTimeout(r, 400));
+  assert.ok(events(dir, "run").length, "autopilot approved and started the run");
+  await f.factory("stop", c);
+  assert.deepEqual(ended(dir).map((e) => e.event), ["autopilot-off"]);
+  assert.match(ended(dir)[0].why, /a person pressed Stop/);
+  await w.msg({ type: "autopilot", on: true }); await new Promise((r) => setTimeout(r, 200));
+  await w.msg({ type: "autopilot", on: false });
+  assert.equal(events(dir, "autopilot-off").at(-1).why, "you turned it off", JSON.stringify(events(dir).filter((e) => /autopilot|stop|run/.test(e.event))));
+  await f.factory("stop", c);
+  // A run that does not start: the reason is said, and autopilot gives up.
+  const dir3 = makeProject({ ...JSON.parse(readFileSync(join(makeProject(), "factory/plan.json"), "utf8")) }, { "stray.txt": "mine\n" });
+  execSync("git init -q && git add -A && git -c user.email=t@t -c user.name=t commit -qm base", { cwd: dir3 }); writeFileSync(join(dir3, "stray.txt"), "changed\n");
+  const g = await loadHarness(); const c3 = g.ctx(dir3, { hasUI: true });
+  await g.factory("autopilot on", c3); await new Promise((r) => setTimeout(r, 600));
+  assert.match((events(dir3, "autopilot-gave-up").at(-1) || { why: JSON.stringify(events(dir3).slice(-6)) }).why, /^the run did not start: cannot run\. 1 file has uncommitted changes/);
+  w.close();
+});
+
+test("the token cap gets more tokens; the model that does not answer is tried again; limits end it", { timeout: 120_000 }, async () => {
+  const p = JSON.parse(readFileSync(join(makeProject(), "factory/plan.json"), "utf8")); p.cap = { runTokens: 1000 };
+  const dir = makeProject(p);
+  useFakeWorker([
+    { match: "^Step M1/a:", times: 1, tokens: 5000, write: { "a.js": "x\n" }, text: "DONE" },
+    { match: "^Step M1/a:", times: 1, error: "503 the server is busy" },
+    { match: "^Step M1/a:", write: { "a.js": "A\n" }, text: "DONE" }, { match: "^Step M1/b:", write: { "b.js": "B\n" }, text: "DONE" },
+  ], dir);
+  const f = await loadHarness(); const c = f.ctx(dir, { hasUI: true });
+  writeFileSync(join(dir, "factory/settings.json"), JSON.stringify({ autopilot: { addTokens: 100000 } }));
+  await f.factory("autopilot on", c);
+  await drive(f, dir, [], 60_000);
+  const choices = ap(dir).map((e) => `${e.point}:${e.choice}`);
+  assert.ok(choices.includes("token cap:add 100000 tokens"), choices.join(", "));
+  assert.ok(events(dir, "allowance").some((e) => e.by === "autopilot"));
+  assert.deepEqual(ended(dir).map((e) => e.event), ["autopilot-done"], JSON.stringify([ended(dir), choices]));
+  // Over its limits it gives up at the next look.
+  const dir2 = makeProject();
+  useFakeWorker([], dir2);
+  const g = await loadHarness(); const c2 = g.ctx(dir2, { hasUI: true });
+  writeFileSync(join(dir2, "factory/settings.json"), JSON.stringify({ autopilot: { decisions: 0 } }));
+  await g.factory("autopilot on", c2); await new Promise((r) => setTimeout(r, 300));
+  assert.match(events(dir2, "autopilot-gave-up").at(-1).why, /made 0 decisions, its limit/);
+  assert.ok(existsSync(join(dir2, "factory/autopilot.json")));
+});
+
+// ---------- a change to an existing project: the path a benchmark task takes ----------
+const git = (dir: string, ...args: string[]) => execSync(`git -c user.name=t -c user.email=t@t ${args.join(" ")}`, { cwd: dir, encoding: "utf8" }).trim();
+const NODE_PROJECT = {
+  "package.json": JSON.stringify({ name: "greet", type: "module", scripts: { test: "for f in test/*.test.mjs; do node $f || exit 1; done" } }, null, 2) + "\n",
+  "src/greet.mjs": "export const greet = (name) => `Hello, ${name}!`;\n",
+  "test/greet.test.mjs": 'import assert from "node:assert/strict";\nimport { greet } from "../src/greet.mjs";\nassert.equal(greet("Bob"), "Hello, Bob!"); console.log("ok greets");\n',
+  "README.md": "# greet\n",
+};
+const DISCOVERY = `# Discovery
+## Stack
+Node ESM, no dependencies.
+## Commands
+- install: none
+- build: none
+- test: \`npm test\`
+- lint: none
+## Test suite
+plain scripts in test/.
+## Layout
+src/ holds the module, test/ the tests.
+## Conventions
+One function per module.
+## Change areas
+- src/shout.mjs (new)
+`;
+const CHANGE_DECISIONS = "## Decisions\n1. a shout module\n2. upper case\n3. no dependencies\n## Must not change\n- greet\n## Out of scope\nx\n## Anti-goals\ny\n## Open questions\nnone\n";
+const CHANGE_CONTRACT = `# Contract: shout
+
+## Problem
+People want to shout.
+
+## Change
+- adds src/shout.mjs
+
+## Must not change
+- K1. greet("Ada") still returns "Hello, Ada!"
+
+## Requirements
+- R1. shout("hi") returns "HI"
+- R2. shout("") returns ""
+- R3. shout("a b") returns "A B"
+
+## Seams
+src/shout.mjs exports shout.
+
+## Decisions
+1. Plain ES module.
+
+## Out of scope
+Other languages.
+`;
+const ACCEPT = 'import assert from "node:assert/strict";\nconst { shout } = await import("../src/shout.mjs");\n// [R1] [R2] [R3]\nassert.equal(shout("hi"), "HI"); assert.equal(shout(""), ""); assert.equal(shout("a b"), "A B"); console.log("ok shouts");\n';
+const KEEP = 'import assert from "node:assert/strict";\nimport { greet } from "../src/greet.mjs";\n// [K1] greet stays\nassert.equal(greet("Ada"), "Hello, Ada!"); console.log("ok greet stays");\n';
+
+test("a change on autopilot: Discovery, an interview that never asks, a question in plain words, the quick test check sent back once, and a delivered change", { timeout: 200_000 }, async () => {
+  const dir = project(NODE_PROJECT); git(dir, "init", "-q", "-b", "main"); git(dir, "add", "-A"); git(dir, "commit", "-q", "-m", "start");
+  useFakeWorker([
+    { match: `${DECIDE}[\\s\\S]*pi stopped and wrote this`, text: "ANSWER: no, three requirements are enough" },
+    { match: DECIDE, text: "ACCEPT" },
+    { match: "^- test/shout\\.test\\.mjs$", times: 1, text: "CANNOT-PASS: test/shout.test.mjs:4 - expects \"A B\" and \"A  B\" for the same input" },
+    { match: "^- test/shout\\.test\\.mjs$", text: "NONE" },
+    { match: "^Step M1/shout:", write: { "src/shout.mjs": "export const shout = (s) => s.toUpperCase();\n" }, text: "DONE" },
+  ], join(dir, "..", "scratch"));
+  const f = await loadHarness(); const c = f.ctx(dir, { hasUI: true });
+  await f.emit("session_start", { reason: "startup" }, c);
+  process.env.PI_FACTORY_AUTOPILOT = "1";   // the benchmark's way: on for every new planning in this process
+  process.env.PI_FACTORY_NO_WINDOW = "1";   // and no window, so none is left open to keep this process alive
+  delete (globalThis as any).__fakeWindow;
+  try { await f.factory("new --change add a shout function", c); } finally { delete process.env.PI_FACTORY_AUTOPILOT; }
+  let interview = 0;
+  const out = await drive(f, dir, [
+    [/^# Planning stage 1 of 6: Discovery/, { write: { "factory/DISCOVERY.md": DISCOVERY } }],
+    [/^# Planning stage 2 of 6: Interview/, () => (interview++ ? {} : { text: "I read the code." })],
+    [/That is enough questions/, { write: { "factory/draft/DECISIONS.md": CHANGE_DECISIONS } }],
+    [/^# Planning stage 3 of 6/, { write: { "factory/CONTRACT.md": CHANGE_CONTRACT }, text: "The contract is written. Should I add a requirement for unicode?" }],
+    [/^# Planning stage 4 of 6/, { write: { "test/shout.test.mjs": ACCEPT, "test/keep.test.mjs": KEEP, "factory/tests.json": JSON.stringify({ run: "node {file}", acceptance: ["test/shout.test.mjs"], characterisation: ["test/keep.test.mjs"] }) } }],
+    [/quick test check found tests that no correct product could pass/, { write: { "test/shout.test.mjs": ACCEPT.replace("// [R1]", "// checked again: [R1]") }, text: "Checked the test." }],
+    [/^# Planning stage 6 of 6/, () => {
+      const pj = JSON.parse(readFileSync(join(dir, "factory/plan.json"), "utf8"));
+      Object.assign(pj, { name: "shout", tryout: { kind: "none" }, pipeline: [], checker: false, baseline: { run: "node test/greet.test.mjs && node test/keep.test.mjs", full: "npm test" },
+        milestones: [{ id: "M1", goal: "add shout", gate: "node test/shout.test.mjs && node test/keep.test.mjs", steps: [{ id: "shout", goal: "write shout", files: ["src/shout.mjs"] }] }] });
+      writeFileSync(join(dir, "factory/plan.json"), JSON.stringify(pj, null, 2));
+    }],
+  ]);
+  const choices = ap(dir).map((e) => `${e.point}:${e.choice}`);
+  assert.deepEqual(ended(dir).map((e) => e.event), ["autopilot-done"], JSON.stringify([ended(dir), choices, ap(dir).filter((e) => e.problems)]));
+  assert.ok(choices.includes("interview:use the recommendations and write the decisions"), choices.join(", "));
+  assert.ok(out.seen.includes("no, three requirements are enough"), "the question in plain words was answered");
+  assert.ok(choices.includes("test check:ask pi to fix the tests the quick check found"));
+  assert.ok(choices.includes("test check:accept: the quick check found no test that cannot pass"));
+  assert.equal(events(dir, "autopilot-on")[0].why, "settings");
+  assert.ok(existsSync(join(dir, "factory/CHANGE.md")), "a change ends with CHANGE.md");
+  assert.equal((globalThis as any).__fakeWindow, undefined, "no window with PI_FACTORY_NO_WINDOW");
+  delete process.env.PI_FACTORY_NO_WINDOW;
+});

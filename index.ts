@@ -50,6 +50,7 @@ import { makeGraphRun } from "./graph-run.ts";
 import { factoryCommand, type CommandHost } from "./command.ts";
 import { makeTestcheckRun } from "./testcheck-run.ts";
 import { type WindowHost, handleWindowMessage } from "./window.ts";
+import { autopilotSettings, makeAutopilot } from "./autopilot.ts";
 import { BASH_WRITES, type Session, WRITE_TOOLS, toolCallVerdict, tryCurlFor, within } from "./guard.ts";
 import { thinkLimits, thinkWatch } from "./thinking.ts";
 import { type Ready as SearchReady, type Runner, SERVER as SEARCH_SERVER, getsSearch, prepare as prepareSearch } from "./codesearch.ts";
@@ -236,6 +237,8 @@ export default async function (rawPi: any) {
   let triage: any = null;   // the suggestion for the idea the human typed: light plan, full plan, or keep talking
   const chat: { role: string; text: string; at: string }[] = [];
   let working = false;
+  let settling = false;      // the harness is still checking what the last turn wrote
+  let turnPending = false;   // a message went to the main session and its turn has not settled yet (#190)
   let ideaDraft = "";
   let session = { id: "", file: "" };   // the pi session driving this project, so the human can find and resume it
   // A question the model asked with the ask_human tool, waiting for a click or a typed answer in the window.
@@ -476,6 +479,7 @@ export default async function (rawPi: any) {
     pipelineEditable: !running, stageTemplates: Object.values(STAGE_TEMPLATES).map((t) => { const sc = t.kind === "command" ? (String(t.run || "").match(/\btools\/[\w./-]+/) || [])[0] : ""; return sc && !existsSync(abs(sc)) ? { ...t, missing: sc } : t; }), pipeline: plan ? pipelineNow() : [],
     agents: agents.filter((a) => a.role !== "main").slice(-12).map((a) => ({ ...a, task: undefined, seconds: Math.round(((a.ended || Date.now()) - a.started) / 1000) })), changed: changedSinceAccepted(), tests: testFiles(root), product: productFiles(),
     exists: Object.fromEntries(["factory/draft/DECISIONS.md", "factory/CONTRACT.md", "factory/plan.json", "factory/IMPROVEMENTS.md", DISCOVERY, TESTS, CHANGE].map((f) => [f, existsSync(abs(f))])), session, sessions: sessionList(), question: pending ? { id: pending.id, question: pending.question, options: pending.options, recommended: pending.recommended } : null, flow: plan ? flowPreview(plan) : null, bundles: plan ? bundleView(root, plan) : [], stages: projectFlow(root, modeNow()).stages.map((st) => ({ id: st.id, title: st.title, prompt: st.prompt })), flowRef: planning?.flow || plan?.flow || MODE_FLOWS[modeNow()], mode: modeNow(), repo: repoInfo ? { ...repoInfo, tracked: repoInfo.tracked.length } : null, chat: chat.slice(-200), working, awaiting,
+    autopilot: (() => { const a = autopilot.state(); return a ? { ...a, model: autopilot.deciderModel(lastCtx) } : null; })(),
     approaches: approachState(), spent: { runTokens: tokensOut, cap: plan?.cap?.runTokens || 0, msTokens: spentNow(), msCap: plan?.budget?.tokens || 0 },
     commands: Object.entries(plan?.commands || {}).map(([name, c]) => ({ name, description: c.description, takesArgs: c.run.includes("{args}") })) });
   // Metrics are pushed, not polled: whatever changes the numbers (a finished model turn of pi or of a worker, a logged
@@ -581,10 +585,10 @@ export default async function (rawPi: any) {
     const f = `approach/${m.id}.md`;
     return existsSync(abs(f)) && readApprovals().approaches?.[m.id] === hashFile(f);
   };
-  function approveApproach(id: string) {
+  function approveApproach(id: string, by = "human") {
     const a = readApprovals(); a.approaches = { ...(a.approaches || {}), [id]: hashFile(`approach/${id}.md`) };
     writeFileSync(abs(APPROVALS), JSON.stringify(a, null, 1) + "\n");
-    log("approach-approved", { milestone: id });
+    log("approach-approved", { milestone: id, by });
   }
   let approachTries = 0, approachOver = 0;
   const rejected: Record<string, { why: string; text: string }> = {};
@@ -648,15 +652,15 @@ export default async function (rawPi: any) {
   }
   /** A test check rate a person accepted (#121) goes into the approval, with the bugs no test noticed. */
   const tcAccepted = (): { testcheck?: TestcheckAccepted & { text: string } } => { const a = planning?.testcheck?.accepted as TestcheckAccepted | undefined; return a ? { testcheck: { text: acceptedLine(a), ...a } } : {}; };
-  function doApprove(): number {
+  function doApprove(by = "human"): number {
     // What is approved is what is on disk now, and it is what runs (#123): the plan is read again before it is hashed.
     loadPlanOnly();
     const docs = flowDocs(); const files = approvedHashes(docs); archiveEvidence();
-    writeFileSync(abs(APPROVALS), JSON.stringify({ by: "human", at: new Date().toISOString(), files, ...(docs.length ? { docs } : {}), ...tcAccepted(), approaches: readApprovals().approaches || {} }, null, 1) + "\n");
+    writeFileSync(abs(APPROVALS), JSON.stringify({ by, at: new Date().toISOString(), files, ...(docs.length ? { docs } : {}), ...tcAccepted(), approaches: readApprovals().approaches || {} }, null, 1) + "\n");
     if (planning?.active) { planning.active = false; planning.stage = "approve"; savePlanning(); }
     rmSync(abs(APPROVED_COPY), { recursive: true, force: true });
     for (const f of Object.keys(files)) { mkdirSync(dirname(abs(join(APPROVED_COPY, f))), { recursive: true }); cpSync(abs(f), abs(join(APPROVED_COPY, f))); }
-    log("approved", { files: Object.keys(files).length, ...approvalView(root, Object.keys(files)).counts, ...(downloadsOf(plan).length ? { downloads: downloadsOf(plan).length } : {}), bundles: plan?.bundles || [], knowledge: knowledgeVersion(knowledgeItems(root, plan)), revision: readEvents(root).filter((e) => e.event === "approved").length + 1 });
+    log("approved", { by, files: Object.keys(files).length, ...approvalView(root, Object.keys(files)).counts, ...(downloadsOf(plan).length ? { downloads: downloadsOf(plan).length } : {}), bundles: plan?.bundles || [], knowledge: knowledgeVersion(knowledgeItems(root, plan)), revision: readEvents(root).filter((e) => e.event === "approved").length + 1 });
     return Object.keys(files).length;
   }
   /**
@@ -734,6 +738,7 @@ export default async function (rawPi: any) {
     pi.sendUserMessage(enter(plan!.milestones[current], next.result!));
   }
   async function openWindow(ctx: any) {
+    if (process.env.PI_FACTORY_NO_WINDOW === "1") return;   // headless runs (#190): the benchmark script starts pi with no window
     if (win) { pushState(); return ctx.ui.notify("factory: the window is already open", "info"); }
     noteSession(ctx, "window"); refreshRepo().catch(() => {});
     const g = await loadGlimpse(); const { open } = g.mod;
@@ -758,7 +763,7 @@ export default async function (rawPi: any) {
     const bridge: WindowHost = { get root() { return root; }, get plan() { return plan; }, get planning() { return planning; }, get running() { return running; }, get scanning() { return scanning; }, get working() { return working; }, get tryAgentState() { return tryAgentState; },
       get pending() { return pending; }, set pending(v) { pending = v; }, get notice() { return notice; }, set notice(v) { notice = v; }, get triage() { return triage; }, set triage(v) { triage = v; }, get modelError() { return modelError; }, set modelError(v) { modelError = v; }, get metricsWatch() { return metricsWatch; }, set metricsWatch(v) { metricsWatch = v; },
       pi, agents, rejected, PLAN, APPROVALS, SETTINGS, ACCEPTED, SELF,
-      pushState, abs, log, promptsPayload, doRun, say, savePlanning, tellPi, tail, startPlanning, sessionMetrics, runTestcheck, reworkPlan, recordMetrics, loadPlanOnly, gate, approvalDiff, adaptWork, adaptRefusal, adaptCommand, stopByHuman, startLight, settings, setLimits, runTriage, runCommand, reopenPlanning, refreshProblems, publishFromWindow, pinCheck, nextStage, liveState, lastEvent, humanPlanChange, healthProceed, hashFile, evidenceText, doApprove, diffFor, changesText, autoFix, approveRefusal, approveApproach, approveAdapt, answerSignoff, addTokens, addChat, adaptVersion, acceptTestcheck, acceptFindings, tryAgent };
+      pushState, abs, log, promptsPayload, doRun, say, savePlanning, tellPi, tail, startPlanning, sessionMetrics, runTestcheck, reworkPlan, recordMetrics, loadPlanOnly, gate, approvalDiff, adaptWork, adaptRefusal, adaptCommand, stopByHuman, startLight, settings, setLimits, runTriage, runCommand, reopenPlanning, refreshProblems, publishFromWindow, pinCheck, nextStage, liveState, lastEvent, humanPlanChange, healthProceed, hashFile, evidenceText, doApprove, diffFor, changesText, autoFix, approveRefusal, approveApproach, approveAdapt, answerSignoff, addTokens, addChat, adaptVersion, acceptTestcheck, acceptFindings, tryAgent, rejectApproach, autopilot };
     win.on("message", (msg: any) => handleWindowMessage(msg, ctx, bridge));
     ctx.ui.notify("factory: window opened", "info");
   }
@@ -870,6 +875,7 @@ export default async function (rawPi: any) {
   // ---------- chat and planning ----------
   function say(text: string, ctx: any) {
     if (!text.trim()) return;
+    turnPending = true;   // autopilot waits for the turn this message starts (#190)
     if (ctx.isIdle?.() === false) pi.sendUserMessage(text, { deliverAs: "steer" }); else pi.sendUserMessage(text);
   }
   /** What the person writes in the window: the answer to the question that waits, else a message to pi. `quiet`: not an answer of their own. */
@@ -1190,7 +1196,7 @@ export default async function (rawPi: any) {
     ctx.ui.notify(standard ? `factory: this project now plans with the standard flow (${SETTINGS} says "flow": "standard"), so the next idea does not ask. Remove that line to choose again`
       : `factory: ${named} is now this project's flow (${PROJECT_FLOW} says "extends": "${named}"), so the next idea does not ask. Delete that file to choose again`, "info");
   }
-  async function startPlanning(idea: string, ctx: any, chosen?: Mode, flowRef?: string) {
+  async function startPlanning(idea: string, ctx: any, chosen?: Mode, flowRef?: string, auto = false) {
     if (holdsSelf(root, SELF)) return ctx.ui.notify(SELF_REFUSAL, "error");
     if (!idea.trim()) return ctx.ui.notify("factory: describe what to build, e.g. /factory new a 3D Rubik's cube with shuffle and solve", "warning");
     if (running) return ctx.ui.notify("factory: a run is active", "warning");
@@ -1247,7 +1253,9 @@ export default async function (rawPi: any) {
     const first = flow.stages[0];
     planning = { active: true, idea: idea.trim(), mode, flow: ref, stage: first.id, problems: [`the ${first.id} has not finished yet`] };
     savePlanning(); noteSession(ctx, "planning"); log("planning", { stage: first.id, mode, flow: ref, session: session.id });
+    if (autopilotWanted(auto)) autopilot.start(ctx, auto ? "--autopilot" : "settings");
     await enterStage(first, ctx, { idea: planning.idea, summary: repoSummary(repo.tracked) });
+    if (autopilot.on()) autopilot.poke(ctx, 50);   // a first stage that sends pi nothing (a command or agent stage) is looked at now
   }
   /** What this folder is (an existing project, a new one, dirty or not): shown on the Start tab, refreshed when planning starts or the window opens. */
   let repoInfo: Repo | null = null;
@@ -1395,7 +1403,7 @@ export default async function (rawPi: any) {
   const mainModel = (ctx: any): string => (ctx?.model?.provider && ctx?.model?.id ? `${ctx.model.provider}/${ctx.model.id}` : modelArg);
   // Per-project choice of model for each kind of agent (factory/settings.json). Only the human sets it, in the window.
   const SETTINGS = "factory/settings.json";
-  const settings = (): { models?: Record<string, string>; flow?: string; testcheck?: unknown; thinking?: unknown } => { try { return JSON.parse(readFileSync(abs(SETTINGS), "utf8")); } catch { return {}; } };
+  const settings = (): { models?: Record<string, string>; flow?: string; testcheck?: unknown; thinking?: unknown; autopilot?: unknown } => { try { return JSON.parse(readFileSync(abs(SETTINGS), "utf8")); } catch { return {}; } };
   const roleOf = (label: string) => (label === "reference" || label === "checker" ? label : "worker");
   const modelRole = (role: string) => (role === "fixer" ? "worker" : role);
   /**
@@ -1410,7 +1418,7 @@ export default async function (rawPi: any) {
   function runPi(prompt: string, env: Record<string, string>, label: string, timeoutMin: number, cwd = root, meta: Meta = { role: roleOf(label) }): Promise<{ code: number; text: string; tokensOut: number; turns: number; ms: number; rec: Rec; /** How it ended, and why that is not an answer ("" when it ended by itself). */ end: End; why: string }> {
     return new Promise((done) => {
       const t0 = Date.now(); const id = randomUUID();
-      const model = settings().models?.[modelRole(meta.role)] || modelArg;
+      const ms = settings().models || {}; const model = (meta.role === "decider" ? ms.decider || ms.worker : ms[modelRole(meta.role)]) || modelArg;
       // Nothing the user installed in pi is loaded: only pi-factory and what the approved plan allows this role and stage (allowlist.ts).
       const allowed = allowedFor(plan, meta.role, meta.stage);
       if (meta.skills?.length) allowed.skills = [...new Set([...allowed.skills, ...meta.skills])];   // a flow's agent stage (#47)
@@ -1655,13 +1663,13 @@ export default async function (rawPi: any) {
   /** The milestone whose plan-health pause waits for the person's decision, or "". The window's card follows the same rule (build.ts). */
   const healthOpen = (): string => { const h = lastEvent((e) => e.event === "plan-health" || e.event === "plan-health-waived" || e.event === "replan"); return h?.event === "plan-health" ? String(h.milestone) : ""; };
   /** Proceed anyway after "the plan may be wrong": the main session takes the milestone over. Returns why not, or "". */
-  async function healthProceed(ctx: any, id: string): Promise<string> {
+  async function healthProceed(ctx: any, id: string, by = "human"): Promise<string> {
     if (running) return "stop the run first";
     if (healthOpen() !== id) return `${id || "that milestone"} does not wait for a decision about its plan${healthOpen() ? ` (${healthOpen()} does)` : ""}`;
-    log("plan-health-waived", { milestone: id }); await doRun(ctx); return "";
+    log("plan-health-waived", { milestone: id, by }); await doRun(ctx); return "";
   }
   /** Accept the findings of a stage that is still open after its fix cycles, and go on. Returns why not, or "". */
-  async function acceptFindings(ctx: any, id: string, stage: string): Promise<string> {
+  async function acceptFindings(ctx: any, id: string, stage: string, by = "human"): Promise<string> {
     if (running) return "stop the run first";
     // The stage waits when the last thing the log says about it is that it blocked: a later result, or the delivery, ended the wait.
     const last = lastEvent((e) => e.milestone === id && (e.event === "delivered" || ((e.event === "stage-blocked" || e.event === "stage") && e.stage === stage)));
@@ -1669,16 +1677,16 @@ export default async function (rawPi: any) {
     if (stage === "beforeCommit") return "a hook can only be passed, not accepted away. Do what its message names, then Run";
     // A stage that gave no verdict has no findings a person could accept (#122).
     if (neverRan(id, stage)) return `${last.title || stage} of ${id} gave no verdict (${last.notRun}), so there is nothing to accept. Run starts it again`;
-    log("stage", { milestone: id, stage, status: "waived", pass: false, by: "human" }); await doRun(ctx); return "";
+    log("stage", { milestone: id, stage, status: "waived", pass: false, by }); await doRun(ctx); return "";
   }
   /** More tokens for this revision, granted by the person and recorded with the approval; the plan is not changed. Then the run goes on. Returns why not, or "". */
-  async function addTokens(ctx: any, tokens: unknown): Promise<string> {
+  async function addTokens(ctx: any, tokens: unknown, by = "human"): Promise<string> {
     const add = Math.max(0, Math.min(2_000_000, Math.round(Number(tokens) || 0)));
     if (running) return "stop the run first";
     if (!plan || !add) return "say how many output tokens to add, as a number above 0: /factory limits add 100000";
     if (!plan.cap?.runTokens) return "the plan has no token cap, so there is nothing to add to";
     const a = readApprovals(); a.allowance = (a.allowance || 0) + add; writeFileSync(abs(APPROVALS), JSON.stringify(a, null, 1) + "\n");
-    log("allowance", { tokens: add, total: a.allowance, cap: capNow(), by: "human" }); await doRun(ctx); return "";
+    log("allowance", { tokens: add, total: a.allowance, cap: capNow(), by }); await doRun(ctx); return "";
   }
   /**
    * The limits, set by the person (#123): only these numbers change in the plan. The harness writes the file; the approval is
@@ -1898,9 +1906,11 @@ export default async function (rawPi: any) {
     log("stop", { reason: why, kind, turns, tokensIn, tokensOut });
     recordMetrics(ctx || lastCtx, why);
     try { (ctx || lastCtx)?.ui.notify(`factory: ${why}`, level); } catch { /* no terminal */ }
+    autopilot.poke(ctx || lastCtx, 50);
   }
   /** Stop, from the window or the terminal: the workers end, and pi's own turn is interrupted too, as the cap and the budget do (#127). */
   function stopByHuman(ctx: any) {
+    autopilot.off("a person pressed Stop");   // the person takes over: autopilot decides nothing after this (#190)
     stop(ctx, "stopped by the human", "info", "you stopped it");
     try { ctx.abort?.(); } catch { /* idle: there is no turn to interrupt */ }
   }
@@ -1984,7 +1994,11 @@ export default async function (rawPi: any) {
     } catch { /* recording must never stop a worker */ }
   });
   pi.on("agent_settled", async (event: any, ctx: any) => {
-    working = false; clearLive();
+    working = false; turnPending = false; clearLive();
+    // Autopilot looks once the harness has done its part: the stage checked, an automatic fix round sent (#190).
+    settling = true; try { await settled(event, ctx); } finally { settling = false; if (!SPAWNED && !WORKER_FILES && !READ_ONLY) autopilot.poke(ctx, 50); }
+  });
+  async function settled(event: any, ctx: any) {
     const fixRound = autoFixOpen; autoFixOpen = false;
     if (mainErr && !event?.aborted) {
       // The model never ran, so this was no try of pi's (#119): the round is not counted, and no further round is sent.
@@ -1997,7 +2011,7 @@ export default async function (rawPi: any) {
     if (!planning?.active) return pushState();
     await refreshProblems();
     if (!event?.aborted) autoFix(ctx);
-  });
+  }
   /**
    * A failed stage check is not the human's problem: send it straight back to pi, up to 3 times per stage.
    * The human is only asked when pi is waiting for a decision, or when pi could not fix it.
@@ -2058,7 +2072,8 @@ export default async function (rawPi: any) {
     async execute(id: string, params: any, signal: any, _onUpdate: any, ctx: any) {
       const options = (params.options || []).slice(0, 6);
       let answer: string;
-      if (win) {
+      if (autopilot.on()) { answer = await autopilot.answerQuestion({ question: String(params.question), options, recommended: params.recommended }, ctx); addChat("question", params.question); uncounted = id; }
+      else if (win) {
         answer = await new Promise<string>((resolve) => {
           pending = { id, question: params.question, options, recommended: params.recommended, resolve };
           addChat("question", params.question); pushState();
@@ -2201,6 +2216,39 @@ export default async function (rawPi: any) {
     return { entries: [...event.entries, { type: "custom_message", customType: "factory", content: message, display: true }], continue: true };
   });
 
+  // ---------- autopilot (#190): a decision model answers where the factory waits for a person ----------
+  /** Send an approach note back with a reason: the same request and format check as the window's button. */
+  async function rejectApproach(ctx: any, id: string, why: string) {
+    const f = `approach/${id}.md`;
+    if (running || !plan || !existsSync(abs(f)) || !why.trim()) return;
+    rejected[id] = { why: why.trim().slice(0, 2000), text: readFileSync(abs(f), "utf8") };
+    rmSync(abs(f), { force: true }); log("approach-rejected", { milestone: id, why: rejected[id].why, note: rejected[id].text.slice(0, 3000) }); await doRun(ctx);
+  }
+  const autopilot = makeAutopilot({
+    get root() { return root; }, get plan() { return plan; }, get planning() { return planning; },
+    get busy() { return running || scanning || working || settling || checking > 0 || leaving || !!planning?.quick && planning.quick.state === "running"; },
+    get turnPending() { return turnPending; }, get modelError() { return modelError; }, get lastAssistant() { return lastAssistant; },
+    env: process.env, settings: () => settings() as Record<string, any>, log: (e, d) => log(e, d), chat: (t) => addChat("tool", t), say: (t, ctx) => say(t, ctx),
+    decide: async (prompt, ctx) => {
+      modelArg = mainModel(ctx) || modelArg;
+      const r = await runPi(prompt, { PI_FACTORY_READONLY: "1" }, "autopilot", 10, root, { role: "decider", stage: "autopilot" });
+      return { text: r.text, why: r.why, session: r.rec.id, model: r.rec.model };
+    },
+    prompt: (vars) => stagePrompt("decider.md", vars, root),
+    stageTitle: (id) => projectFlow(root, modeNow()).stages.find((x) => x.id === id)?.title || id,
+    stageFiles: (id) => stageFiles(id), piAsks: () => piAsksHuman(), interviewOpen: () => interviewOpen(planning?.problems || []), events: () => readEvents(root),
+    nextStage: (ctx, skip) => nextStage(ctx, skip), runTestcheck: (ctx, o) => runTestcheck(ctx, o), acceptTestcheck: (ctx, note, by) => acceptTestcheck(ctx, note, false, by),
+    testcheckFloor: () => testcheckSettings(settings().testcheck).acceptFloor, approveRefusal: () => approveRefusal(), approvalsOk: () => existsSync(abs(APPROVALS)) && checkApprovals().ok,
+    approve: (by) => doApprove(by), run: (ctx) => doRun(ctx), reworkPlan: (ctx, id) => reworkPlan(ctx, id), reopenPlanning: (st) => reopenPlanning(st), healthOpen: () => healthOpen(),
+    healthProceed: (ctx, id, by) => healthProceed(ctx, id, by), acceptFindings: (ctx, id, st, by) => acceptFindings(ctx, id, st, by), addTokens: (ctx, n, by) => addTokens(ctx, n, by),
+    approveApproach: (id, by) => approveApproach(id, by), rejectApproach: (ctx, id, why) => rejectApproach(ctx, id, why),
+    signoffsDue: () => [...waiting.values(), ...planningDue()].map((x) => ({ id: x.id, milestone: x.milestone || "", title: x.title })),
+    answerSignoff: (ctx, a, by) => answerSignoff(ctx, a, by), clearModelError: () => { modelError = null; pushState(); }, clearNotice: () => { notice = null; pushState(); },
+    firstOpenMilestone: () => plan?.milestones.find((m) => !isDelivered(m))?.id || "",
+  });
+  /** Whether a new planning starts on autopilot: asked for with --autopilot, or on in factory/settings.json or the environment. */
+  const autopilotWanted = (asked: boolean) => asked || autopilotSettings(settings().autopilot, process.env).on;
+
   // ---------- commands (human only: the model cannot call these) ----------
   /** What the /factory command (command.ts) reads, changes and calls: built when it runs, so every operation is defined. */
   const commandHost = (): CommandHost => ({
@@ -2209,7 +2257,7 @@ export default async function (rawPi: any) {
     get winTimer() { return winTimer; }, APPROVALS, PLAN, abs, acceptFindings, acceptTestcheck, adaptCommand, addTokens, answerSignoff, approveApproach, approveRefusal,
     approvedHashes, capNow, chat, checkApprovals, doApprove, doRun, dueSignoff, fillChanged, flowSettings, gate, healthOpen, healthProceed, isDelivered, loadPlan, loadPlanOnly, log,
     modeNow, nextStage, openWindow, recordMetrics, reopenPlanning, reworkPlan, runTestcheck, runTriage, savePlanning, setLimits, signoffView, sinceApproved, startLight,
-    startPlanning, stopByHuman
+    startPlanning, stopByHuman, autopilot
   });
   pi.registerCommand("factory", {
     description: FACTORY_HELP,
