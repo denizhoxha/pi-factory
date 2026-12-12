@@ -29,12 +29,16 @@ test("a Python change: the reference change is tested with python3, bugs go only
     "factory/planning.json": JSON.stringify({ active: true, idea: "add clamp", mode: "change", stage: "testcheck", problems: [] }) });
   // The first reference never comes: the model does not answer. No test is judged on a copy nobody changed (#119).
   useFakeWorker([{ match: "^You are making a reference change", times: 1, error: "HTTP 503: no model" },
+    { match: "^You are making a reference change", times: 1, text: "BLOCKED: I could not decide" },
     { match: "^You are making a reference change", write: { "src/calc.py": CLAMP }, text: "DONE" }], join(dir, "..", "scratch-py"));
   const f = await loadHarness(); const c = f.ctx(dir, { hasUI: true });
   const tc = () => JSON.parse(readFileSync(join(dir, "factory/planning.json"), "utf8")).testcheck;
   await f.factory("testcheck", c);
   assert.match(f.notes.at(-1)!.text, /^factory: the test check did not run: .*HTTP 503: no model.*No test was judged/);
   assert.equal(tc(), undefined);
+  // #180: the next reference changes nothing: no test is judged on the unchanged copy.
+  await f.factory("testcheck", c);
+  assert.equal(tc().notBuilt, "BLOCKED: I could not decide"); assert.deepEqual(tc().failing, []);
 
   await f.factory("testcheck", c);
   const r = tc();
@@ -53,7 +57,7 @@ test("a Python change: the reference change is tested with python3, bugs go only
   assert.equal(tc().reference.kept, true);
   assert.equal(tc().rate, 100, JSON.stringify(tc().survivors));
   assert.equal(tc().ok, true);
-  assert.deepEqual(events(dir, "testcheck").filter((e) => e.ok !== undefined).map((e) => [e.reach, e.reference]), [["changed", "new"], ["changed", "same"]]);
+  assert.deepEqual(events(dir, "testcheck").filter((e) => e.ok !== undefined && !e.notBuilt).map((e) => [e.reach, e.reference]), [["changed", "new"], ["changed", "same"]]);
 
   // A test the reference cannot pass is named, and that reference is not kept.
   write(dir, { "tests/test_clamp.py": SHARPER.replace("clamp(5) == 5", "clamp(5) == 6") });
@@ -90,4 +94,25 @@ test("a new Python product: m1-*.test.py fails first, the gates run it with pyth
   const { starterKeys } = await import("../../bundles.ts");
   const gates = await exec(starterKeys().commands.gates.run, dir);
   assert.equal(gates.out.trim(), "factory/acceptance/m1-clamp.test.py: pass");
+});
+
+// #180: a reference worker that wrote nothing (stopped by a guard, an error) built no product. The tests are not judged on
+// an empty folder, the skip stays open, and a new round builds a new reference.
+test("#180: a reference that wrote nothing judges no test, keeps the skip open, and the next round builds a new one", async () => {
+  const { GATE_M1 } = await import("./setup.ts"); const { CONTRACT } = await import("../helpers.ts");
+  const dir = project({ "factory/CONTRACT.md": CONTRACT, "factory/acceptance/m1.test.mjs": "// [R1] [R2] [R3]\n" + GATE_M1,
+    "factory/planning.json": JSON.stringify({ active: true, idea: "a calculator", mode: "new", stage: "testcheck", problems: [] }) });
+  useFakeWorker([{ match: "reference implementation", times: 2, text: "I keep thinking about the edge cases and" }, { match: "^You check|CANNOT-PASS|quick", text: "NONE" }], join(dir, "..", "scratch-180"));
+  const f = await loadHarness(); const c = f.ctx(dir, { hasUI: true });
+  const tc = () => JSON.parse(readFileSync(join(dir, "factory/planning.json"), "utf8")).testcheck;
+  await f.factory("testcheck", c);
+  assert.equal(f.notes.at(-1)!.text, "factory: the test check could not test the tests: the reference worker wrote nothing (I keep thinking about the edge cases and). No test was judged. Run it again (/factory testcheck builds a new reference), or /factory next skip.");
+  assert.deepEqual([tc().failing, tc().mutants, tc().ok], [[], 0, false]);
+  assert.deepEqual(events(dir, "testcheck").filter((e) => e.ok !== undefined).map((e) => e.notBuilt), ["I keep thinking about the edge cases and"]);
+  await f.factory("testcheck accept", c);
+  assert.match(f.notes.at(-1)!.text, /the reference was not built in the last round, so no rate was measured/);
+  await f.factory("testcheck", c);
+  assert.equal(events(dir, "testcheck").filter((e) => e.phase === "reference").length, 2, "a new reference is built, not the empty one used again");
+  await f.factory("next skip", c);
+  assert.equal(JSON.parse(readFileSync(join(dir, "factory/planning.json"), "utf8")).stage, "plan", "the skip is not refused: no test was seen failing");
 });

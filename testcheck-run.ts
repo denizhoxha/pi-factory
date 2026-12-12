@@ -102,6 +102,15 @@ export function makeTestcheckRun(h: TestcheckRunHost) {
       return reachedLines(real, src, reports);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   }
+  /** The reference worker ended without writing anything (#180): say how it ended, judge no test, and drop that reference. */
+  async function notBuilt(ctx: any, res: any, r: { text: string; why: string; end: End }, round: number, required: number) {
+    const said = (r.why || tail(String(r.text || "").trim(), 3) || `it ended (${r.end}) with no answer`).slice(0, 400);
+    Object.assign(res, { notBuilt: said, rate: 0, ok: false, at: Date.now() });
+    dropReference(); h.checking--; if (h.planning) h.planning.testcheck = res;
+    log("testcheck", { ok: false, rate: 0, mutants: 0, failing: 0, tokensOut: res.tokensOut, round, required, reference: "new", notBuilt: said });
+    await refreshProblems();
+    const note = testcheckNote(h.planning?.mode || "new", null, res); ctx.ui.notify(note.text, note.level);
+  }
   /**
    * Test the tests without trusting anyone: a fresh worker builds a reference outside the project, then mechanical mutants
    * must make the tests fail. The bugs that count are planted in lines the fast tests run; the slow tests get a few of
@@ -132,6 +141,7 @@ export function makeTestcheckRun(h: TestcheckRunHost) {
     if (noFile) { if (!kept) dropReference(); return ctx.ui.notify(`factory: the test check cannot start. ${noFile}`, "error"); }
     const given = declaredDownloads(h.plan, h.root).map((d) => d.to);
     const before = files.map((f) => createHash("sha256").update(readFileSync(join(tmp, f))).digest("hex")).join();
+    const ownFiles = () => [...sourceFiles(tmp), ...htmlFiles(tmp)].filter((f) => !given.includes(f));
     const tcStart = Date.now(); const tcLimit = h.plan?.budget?.minutes ?? 20; h.checking++;
     const res: any = { tokensOut: 0, minutes: 0, verdict: kept?.verdict || "", failing: [], survivors: [], mutants: 0, killed: 0, round, required: cfg.required, acceptFloor: cfg.acceptFloor, reference: { kept: !!kept, round: kept ? kept.round : round } };
     if (!kept) {
@@ -146,6 +156,8 @@ export function makeTestcheckRun(h: TestcheckRunHost) {
       }
       Object.assign(res, { tokensOut: r.tokensOut, minutes: Math.round(r.ms / 6000) / 10, verdict: tail(r.text.trim(), 14).slice(0, 2000) });
       if (before !== files.map((f) => createHash("sha256").update(readFileSync(join(tmp, f))).digest("hex")).join()) res.failing.push("The reference worker changed the tests");
+      // #180: a reference that wrote no file of its own is no product: the tests are not judged on it, and the skip stays open.
+      else if (!ownFiles().length) return notBuilt(ctx, res, r, round, cfg.required);
     } else log("testcheck", { phase: "same-reference", round: kept.round });
     h.planning.testcheck = { state: "running the tests on the reference", startedAt: tcStart, done: 0, total: files.length, kept: !!kept }; savePlanning();
     for (const f of files) { const t = await shell(runFile(f), tmp, 120_000); h.planning.testcheck.done++; pushState(); if (t.code !== 0) res.failing.push(`${f}: ${(t.out.split("\n").filter((l) => /^\s*(FAIL|not ok|✗)/.test(l)).slice(0, 3).join(" | ") || tail(t.out.trim(), 2)).slice(0, 400)}`); }
@@ -262,6 +274,7 @@ export function makeTestcheckRun(h: TestcheckRunHost) {
       }
       Object.assign(res, { tokensOut: r.tokensOut, minutes: Math.round(r.ms / 6000) / 10, verdict: tail(r.text.trim(), 14).slice(0, 2000) });
       if (before !== sums()) res.failing.push("The reference worker changed the tests");
+      else if (!(await shell("git status --porcelain=v1 -uall", tmp, 120_000)).out.split("\n").some((l) => l.length > 3 && !/^(factory|tools)\//.test(l.slice(3)))) return notBuilt(ctx, res, r, round, cfg.required);
     } else log("testcheck", { phase: "same-reference", round: kept.round });
     const TEST_MS = 300_000;
     p.testcheck = { state: "running the tests on the reference", startedAt: tcStart, done: 0, total: tests.length, kept: !!kept }; savePlanning();

@@ -137,7 +137,8 @@ export function stageHint(st: { id: string; title: string; kind: string; prompt?
 /** A test check result as the notes read it: the fast round, the slow pass (#120) and an acceptance (#121). */
 export type TestcheckResult = { ok?: boolean; rate?: number; mutants?: number; killed?: number; failing?: string[]; survivors?: string[]; skipped?: string[]; interrupted?: boolean; state?: string;
   required?: number; acceptFloor?: number; reach?: "coverage" | "all" | "changed"; unreached?: Unreached[]; slow?: SlowPass; reference?: { kept: boolean; round: number }; accepted?: unknown;
-  /** Set when every test passed on the reference and no bug could be planted (#126): why, in one sentence. */ noPlant?: string };
+  /** Set when every test passed on the reference and no bug could be planted (#126): why, in one sentence. */ noPlant?: string;
+  /** Set when the reference worker wrote nothing (#180): how it ended. No test was judged. */ notBuilt?: string };
 export type SlowPass = { tests: number; mutants: number; killed: number; survivors: string[]; note?: string };
 /** The slow pass in one line: "slow tests: caught 4 of 6 …", or why it did not run. */
 export const slowLine = (slow: SlowPass) => slow.note && !slow.mutants ? `slow tests: ${slow.note}`
@@ -164,6 +165,7 @@ export function testcheckNote(mode: string, quick: { findings?: string[]; state?
     return { text: "factory: the quick test check found no test that cannot pass. Continue with /factory next.", level: "info" };
   }
   if (full.interrupted) return { text: "factory: the test check was interrupted: pi ended while it ran. Run /factory testcheck again.", level: "warning" };
+  if (full.notBuilt) return { text: `factory: the test check could not test the tests: the reference worker wrote nothing (${full.notBuilt}). No test was judged. Run it again (/factory testcheck builds a new reference), or /factory next skip.`, level: "warning" };
   const need = full.required ?? TESTCHECK_DEFAULTS.required;
   // What the required rate does not cover is said apart from it (#120): the slow pass, and the code no fast test runs.
   const notRead = full.skipped?.length ? `\nNot read for bugs to plant:\n- ${full.skipped.join("\n- ")}` : "";
@@ -212,6 +214,7 @@ export function testcheckSettings(raw: unknown): TestcheckSettings {
 export function acceptRefusal(tc: TestcheckResult | null | undefined, floor: number): string {
   if (!tc || tc.state || tc.interrupted || tc.mutants === undefined) return "no round of the test check has finished yet. Run /factory testcheck first";
   if (tc.failing?.length) return "the reference failed a test in the last round, so no rate was measured. Fix the tests and run the check again";
+  if (tc.notBuilt) return "the reference was not built in the last round, so no rate was measured. Run the check again";
   if (!tc.mutants) return "no bug could be planted in the last round, so there is no rate to accept";
   if (tc.ok) return "the test check passed. Continue with /factory next";
   if ((tc.rate ?? 0) < floor) return `the tests caught ${tc.rate ?? 0}% of the planted bugs, and under ${floor}% the result cannot be accepted ("testcheck.acceptFloor" in factory/settings.json). Sharpen the tests, or /factory next skip`;

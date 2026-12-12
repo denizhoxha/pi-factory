@@ -352,6 +352,8 @@ export function makeAutopilot(h: AutopilotHost) {
     const fixes = count("tc-fixed");
     const sendBack = (choice: string, text: string) => { count("tc-fixed", 1); count("tc-need", 1); did("test check", choice); h.say(text, ctx); };
     if (tc.ok) { did("test check", `accept: ${tc.rate}% of planted bugs caught`); await h.nextStage(ctx); return skipped(ctx); }
+    // The reference was not built (#180): another one, twice; then the check is skipped past (the quick look still runs).
+    if (tc.notBuilt) { if (count("tc-notbuilt", 1) <= 2) { count("tc-need", 1); return poke(ctx); } did("test check", "skip: the reference could not be built", { why: tc.notBuilt }); await h.nextStage(ctx, true); return skipped(ctx); }
     // Nothing could be planted (a stack the mutants do not cover, #134): the check proves nothing either way, so it is skipped past.
     if (!tc.failing.length && !tc.mutants) { did("test check", "skip: no bug could be planted", { why: tc.noPlant }); await h.nextStage(ctx, true); return skipped(ctx); }
     if (tc.failing.length) {
