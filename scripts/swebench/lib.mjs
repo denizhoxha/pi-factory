@@ -1,0 +1,175 @@
+// The parts of the SWE-bench script (#191) that need no Docker, no model and no network: options, what goes into a
+// prediction, the files a task folder gets, reading pi's RPC stream, and the summary. run.mjs does the rest.
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+/** The grading harness, pinned: a newer one may grade differently, and runs are compared with each other. */
+export const SWEBENCH = "swebench==5.0.2";
+/** The dataset of the 50 tasks, on Hugging Face; only its instance ids are read. The tasks themselves come from the task repo. */
+export const MINI = "MariusHobbhahn/swe-bench-verified-mini";
+export const TASK_REPO = "https://github.com/SWE-bench/swe-bench-tasks";
+/** What the summary compares with. Published by others, with other harnesses: a reference point, not the same experiment. */
+export const PUBLISHED = [
+  "Qwen3.6-35B-A3B: 73.4% on the full SWE-bench Verified (500 tasks), as published by Qwen with their own agent harness.",
+  "SWE-bench Verified Mini is a 50-task subset chosen to keep the score distribution of the full set; see the HAL leaderboard for scores on it.",
+];
+
+const HELP = `Usage: node scripts/swebench/run.mjs [options]
+
+Runs SWE-bench Verified Mini (or the tasks you name) through the factory on autopilot, grades the patches with the
+official harness and prints a summary. Results: ~/.pi-factory/swebench/<run-id>/. A rerun skips finished tasks.
+
+  --model <provider/id>    the model of pi and of the workers (default: pi's own default)
+  --decider <provider/id>  the model that answers the factory's questions (default: the workers' model)
+  --limit <n>              only the first n tasks
+  --instances <a,b>        only these instance ids (no Hugging Face needed)
+  --hours-per-task <h>     time limit per task (default 2)
+  --run-id <name>          the run's folder name (default: the date and time)
+  --grade-only             grade and summarize what is there, run nothing
+  --gold                   use the reference patches instead of the factory (checks Docker and grading)
+  --no-grade               run the tasks, do not grade
+  --build-images           build the task images from the task repo instead of pulling them
+  --workers <n>            containers the grading runs at once (default 2)
+  --pi <command>           the pi to start (default: pi)
+  --home <dir>             where runs, the venv and the task repo live (default: ~/.pi-factory/swebench)
+`;
+
+/** The options, with defaults. Throws with a message for a wrong one; `help` is set for -h. */
+export function parseArgs(argv, now = new Date()) {
+  const o = { model: "", decider: "", limit: 0, instances: [], hours: 2, runId: now.toISOString().slice(0, 16).replace(/[-:]/g, "").replace("T", "-"),
+    gradeOnly: false, gold: false, grade: true, buildImages: false, workers: 2, pi: "pi", home: join(homedir(), ".pi-factory", "swebench"), dataset: "", noDocker: false, help: false };
+  const val = (i, name) => { const v = argv[i + 1]; if (v === undefined || v.startsWith("--")) throw new Error(`${name} needs a value`); return v; };
+  const num = (v, name) => { const n = Number(v); if (!Number.isFinite(n) || n <= 0) throw new Error(`${name} must be a number above 0, not ${v}`); return n; };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === "-h" || a === "--help") o.help = true;
+    else if (a === "--model") o.model = val(i++, a);
+    else if (a === "--decider") o.decider = val(i++, a);
+    else if (a === "--limit") o.limit = Math.floor(num(val(i++, a), a));
+    else if (a === "--instances") o.instances = val(i++, a).split(",").map((s) => s.trim()).filter(Boolean);
+    else if (a === "--hours-per-task") o.hours = num(val(i++, a), a);
+    else if (a === "--run-id") { o.runId = val(i++, a); if (!/^[\w.-]+$/.test(o.runId)) throw new Error("--run-id may hold only letters, digits, dot, dash and underscore"); }
+    else if (a === "--grade-only") o.gradeOnly = true;
+    else if (a === "--gold") o.gold = true;
+    else if (a === "--no-grade") o.grade = false;
+    else if (a === "--build-images") o.buildImages = true;
+    else if (a === "--workers") o.workers = Math.floor(num(val(i++, a), a));
+    else if (a === "--pi") o.pi = val(i++, a);
+    else if (a === "--home") o.home = val(i++, a);
+    // For the script's own tests: tasks from a JSONL file, each with a `repo_dir` that stands in for the task's image.
+    else if (a === "--dataset") o.dataset = val(i++, a);
+    else if (a === "--no-docker") o.noDocker = true;
+    else throw new Error(`unknown option ${a}`);
+  }
+  return o;
+}
+export const helpText = () => HELP;
+
+/** A test file: the grader applies its own tests over them, so a change to one would only get in its way. */
+export function isTestFile(path) {
+  const parts = path.split("/"); const base = parts.at(-1);
+  return parts.slice(0, -1).some((p) => p === "tests" || p === "test" || p === "testing") || /^test_.*\.py$/.test(base) || /_tests?\.py$/.test(base) || base === "conftest.py";
+}
+/**
+ * Whether a changed file belongs in the prediction. Left out: what the factory and this script add (factory/, worktrees,
+ * scratch, the issue file, tools/ files that were not in the project), caches, and test files.
+ */
+export function keepInPatch(path, baseFiles) {
+  if (/^(factory|\.worktrees|scratch|node_modules|\.venv|\.cache)\//.test(path) || path === "SWE_ISSUE.md") return false;
+  if (!baseFiles.has(path) && (path.startsWith("tools/") || path === "AGENTS.md")) return false;
+  if (/(^|\/)__pycache__\//.test(path) || /\.py[co]$/.test(path)) return false;
+  return !isTestFile(path);
+}
+
+/** The file with the issue, the only text from the task the model sees. */
+export const issueText = (row) => `# The issue to resolve (${row.repo})\n\n${String(row.problem_statement).trim()}\n`;
+/** The idea the factory plans from. The issue is in a file: a command line keeps no line breaks, and code in an issue needs them. */
+export const IDEA = "Resolve the issue described in SWE_ISSUE.md: change the project's code so the problem it reports is fixed, and keep everything else working as it does today.";
+
+/** How tests are run in this project, for AGENTS.md. */
+export function testHint(row) {
+  if (row.repo === "django/django") return "Run Django's tests with `python tests/runtests.py <module>`, for example `python tests/runtests.py auth_tests.test_validators` (no settings needed).";
+  if (row.repo === "sphinx-doc/sphinx") return "Run tests with `python -m pytest -q tests/<file>.py`, for example `python -m pytest -q tests/test_build.py`.";
+  return "Run tests with `python -m pytest -q <file>`.";
+}
+/** AGENTS.md beside the project (pi reads it from the parent folders too): the project's Python and how to test. */
+export function agentsText(row, docker) {
+  return `# Working in this project
+
+This is ${row.repo}, a Python project. ${docker
+    ? "`python`, `python3`, `pip` and `pytest` run inside the project's prepared environment (a Docker container with every dependency installed), in the same folder you call them from. Use them as usual."
+    : "`python` runs with this machine's Python."}
+
+- ${testHint(row)}
+- Do not install, upgrade or remove packages: the environment is fixed.
+- The issue is in SWE_ISSUE.md. Fix it in the library's code; tests you add are for your own checking.
+`;
+}
+/** A command shim that runs a Python tool inside the task's container, in the same folder, with the worktree's code first. */
+export function shimText(container, tool) {
+  return `#!/bin/sh
+# Written by scripts/swebench/run.mjs: ${tool} runs in the task's environment (container ${container}), in this folder.
+top=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+exec docker exec -i -w "$PWD" -e PYTHONPATH="$top" -e PYTHONDONTWRITEBYTECODE=1 ${container} bash -c 'source /opt/miniconda3/bin/activate testbed && exec "$@"' ${tool} ${tool} "$@"
+`;
+}
+
+/** Splits pi's RPC output into records on LF only (a JSON string may hold U+2028, which readline would split on). */
+export function lineSplitter(onRecord) {
+  let buf = "";
+  return (chunk) => {
+    buf += chunk; let i;
+    while ((i = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, i).replace(/\r$/, ""); buf = buf.slice(i + 1);
+      if (!line.trim()) continue;
+      try { onRecord(JSON.parse(line)); } catch { onRecord({ type: "unparsed", line: line.slice(0, 500) }); }
+    }
+  };
+}
+/** The answer to a dialog pi shows (autopilot should leave none): yes to a confirmation, the first option, nothing typed. */
+export function uiAnswer(req) {
+  if (req.method === "confirm") return { type: "extension_ui_response", id: req.id, confirmed: true };
+  if (req.method === "select") return Array.isArray(req.options) && req.options.length ? { type: "extension_ui_response", id: req.id, value: req.options[0] } : { type: "extension_ui_response", id: req.id, cancelled: true };
+  if (req.method === "input" || req.method === "editor") return { type: "extension_ui_response", id: req.id, cancelled: true };
+  return null;   // notify, setStatus and the like expect no answer
+}
+
+/** How the factory's run ended, from its log: done, gave up, or turned off; null while it goes on. */
+export function endOf(events) {
+  for (const e of events) {
+    if (e.event === "autopilot-done") return { ended: "done", why: e.why || "" };
+    if (e.event === "autopilot-gave-up") return { ended: "gave-up", why: e.why || "" };
+    if (e.event === "autopilot-off") return { ended: "off", why: e.why || "" };
+  }
+  return null;
+}
+/** Tokens of the workers, reviewers and the decider (factory/agents.jsonl, last record per session) and of the main session. */
+export function tokensOf(recs, main = { in: 0, out: 0 }) {
+  const last = new Map(); for (const r of recs) if (r && r.id) last.set(r.id, r);
+  let tin = main.in, tout = main.out; for (const r of last.values()) { tin += Number(r.tokensIn) || 0; tout += Number(r.tokensOut) || 0; }
+  return { in: tin, out: tout, sessions: last.size };
+}
+export const readJsonlText = (text) => String(text || "").split("\n").filter((l) => l.trim()).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
+
+/** One line of the predictions file, as the grader reads it. */
+export const predLine = (id, model, patch) => JSON.stringify({ instance_id: id, model_name_or_path: model, model_patch: patch }) + "\n";
+export const modelName = (o) => (o.gold ? "gold" : `pi-factory_${(o.model || "default").replace(/[^\w.-]+/g, "_")}`);
+
+/** The instance ids in a datasets-server answer (`/rows?dataset=…`). */
+export const idsFromRows = (json) => (Array.isArray(json?.rows) ? json.rows.map((r) => r?.row?.instance_id).filter((x) => typeof x === "string") : []);
+
+/** The summary: score, how each task went, and what it is compared with. `report` is the grader's JSON, or null. */
+export function summary(o, results, report) {
+  const resolved = new Set(report?.resolved_ids || []);
+  const total = results.length;
+  const mins = (s) => (s / 60).toFixed(0);
+  const lines = [`# SWE-bench run ${o.runId}`, "",
+    `Model: ${o.gold ? "the reference patches (gold)" : o.model || "pi's default"}${o.decider ? `, decisions by ${o.decider}` : ""}. Tasks: ${total}.`, ""];
+  if (report) lines.push(`**Resolved: ${resolved.size} of ${total} (${total ? ((100 * resolved.size) / total).toFixed(1) : "0.0"}%).** Graded by ${SWEBENCH}; every task counts, an empty patch as unresolved.`, "");
+  else lines.push("Not graded yet: run again with --grade-only.", "");
+  lines.push("| Task | Run ended | Minutes | Tokens in / out | Files in patch | Resolved |", "|---|---|---|---|---|---|");
+  for (const r of results) lines.push(`| ${r.instance_id} | ${r.ended}${r.why ? `: ${String(r.why).replace(/\|/g, "/").slice(0, 80)}` : ""} | ${mins(r.seconds || 0)} | ${(r.tokens?.in || 0).toLocaleString("en")} / ${(r.tokens?.out || 0).toLocaleString("en")} | ${r.files?.length || 0} | ${report ? (resolved.has(r.instance_id) ? "yes" : "no") : "-"} |`);
+  const ends = {}; for (const r of results) ends[r.ended] = (ends[r.ended] || 0) + 1;
+  lines.push("", `Runs: ${Object.entries(ends).map(([k, n]) => `${n} ${k}`).join(", ") || "none"}. Time: ${mins(results.reduce((s, r) => s + (r.seconds || 0), 0))} minutes.`, "", "Compare with:", ...PUBLISHED.map((p) => `- ${p}`), "");
+  return lines.join("\n");
+}

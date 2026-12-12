@@ -1,0 +1,153 @@
+// The SWE-bench script (#191): its pure parts, and one whole run with a stand-in pi in RPC mode and a made-up task, without
+// Docker, a model or the network. The run with Docker and the real grader is in docs/benchmark.html (how it was checked).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+// @ts-expect-error plain JavaScript without types
+import * as L from "../../scripts/swebench/lib.mjs";
+
+const REPO = join(import.meta.dirname, "../..");
+const FAKE = join(REPO, "test/fixtures/fake-pi-rpc.mjs");
+
+test("options: defaults, values, numbers and refusals", () => {
+  const o = L.parseArgs([], new Date("2026-12-12T18:05:00Z"));
+  assert.deepEqual([o.runId, o.hours, o.workers, o.grade, o.pi, o.instances], ["20261212-1805", 2, 2, true, "pi", []]);
+  const p = L.parseArgs(["--model", "litellm/qwen", "--decider", "x/y", "--limit", "3", "--instances", "a, b", "--hours-per-task", "0.5", "--run-id", "r1", "--grade-only", "--gold", "--no-grade", "--build-images", "--workers", "4", "--pi", "node fake.mjs", "--home", "/h", "--dataset", "d.jsonl", "--no-docker", "-h"]);
+  assert.deepEqual([p.model, p.decider, p.limit, p.instances, p.hours, p.runId, p.gradeOnly, p.gold, p.grade, p.buildImages, p.workers, p.pi, p.home, p.dataset, p.noDocker, p.help],
+    ["litellm/qwen", "x/y", 3, ["a", "b"], 0.5, "r1", true, true, false, true, 4, "node fake.mjs", "/h", "d.jsonl", true, true]);
+  assert.throws(() => L.parseArgs(["--limit", "0"]), /--limit must be a number above 0/);
+  assert.throws(() => L.parseArgs(["--model"]), /--model needs a value/);
+  assert.throws(() => L.parseArgs(["--model", "--gold"]), /--model needs a value/);
+  assert.throws(() => L.parseArgs(["--run-id", "a/b"]), /--run-id may hold only/);
+  assert.throws(() => L.parseArgs(["--fast"]), /unknown option --fast/);
+  assert.match(L.helpText(), /--hours-per-task/);
+});
+
+test("the prediction keeps the project's code and leaves out factory files, caches and tests", () => {
+  const base = new Set(["django/forms.py", "tools/release.py", "AGENTS.md"]);
+  const kept = ["django/forms.py", "django/new.py", "tools/release.py", "AGENTS.md", "docs/ref.txt"];
+  const dropped = ["factory/plan.json", ".worktrees/m1/x.py", "scratch/a", "SWE_ISSUE.md", "tools/lint-rules.mjs", "node_modules/a/b.js", ".venv/x", "django/__pycache__/f.pyc", "a.pyc",
+    "tests/auth/test_x.py", "pkg/test/helper.py", "pkg/testing/util.py", "test_top.py", "pkg/forms_test.py", "pkg/forms_tests.py", "conftest.py"];
+  for (const p of kept) assert.equal(L.keepInPatch(p, base), true, p);
+  for (const p of dropped) assert.equal(L.keepInPatch(p, base), false, p);
+  assert.equal(L.keepInPatch("AGENTS.md", new Set()), false, "an AGENTS.md the project did not have is not part of the fix");
+});
+
+test("the files a task folder gets: the issue, AGENTS.md per project, the shims", () => {
+  const row = { repo: "django/django", problem_statement: "  Broken\nvalidator  \n" };
+  assert.equal(L.issueText(row), "# The issue to resolve (django/django)\n\nBroken\nvalidator\n");
+  assert.match(L.agentsText(row, true), /Docker container[^]*python tests\/runtests\.py/);
+  assert.match(L.agentsText({ repo: "sphinx-doc/sphinx" }, false), /this machine.s Python[^]*python -m pytest -q tests\/<file>\.py/);
+  assert.match(L.testHint({ repo: "x/y" }), /python -m pytest -q <file>/);
+  const shim = L.shimText("pf-swe-c1", "python3");
+  assert.match(shim, /docker exec -i -w "\$PWD" -e PYTHONPATH="\$top"/);
+  assert.match(shim, /activate testbed && exec "\$@"' python3 python3 "\$@"/);
+  assert.match(L.IDEA, /SWE_ISSUE\.md/);
+});
+
+test("pi's RPC stream: records split on LF only, dialogs answered, the end read from the factory's log, tokens counted", () => {
+  const got: any[] = []; const feed = L.lineSplitter((r: any) => got.push(r));
+  feed('{"a":"x y"}\r\n{"b"'); feed(":1}\n\nnot json\n");
+  assert.deepEqual(got, [{ a: "x y" }, { b: 1 }, { type: "unparsed", line: "not json" }]);
+  assert.deepEqual(L.uiAnswer({ id: "1", method: "confirm" }), { type: "extension_ui_response", id: "1", confirmed: true });
+  assert.deepEqual(L.uiAnswer({ id: "2", method: "select", options: ["a", "b"] }), { type: "extension_ui_response", id: "2", value: "a" });
+  assert.deepEqual(L.uiAnswer({ id: "3", method: "select", options: [] }), { type: "extension_ui_response", id: "3", cancelled: true });
+  assert.deepEqual(L.uiAnswer({ id: "4", method: "input" }), { type: "extension_ui_response", id: "4", cancelled: true });
+  assert.equal(L.uiAnswer({ id: "5", method: "notify" }), null);
+  assert.equal(L.endOf([{ event: "planning" }]), null);
+  assert.deepEqual(L.endOf([{ event: "autopilot-done", why: "all" }]), { ended: "done", why: "all" });
+  assert.deepEqual(L.endOf([{ event: "autopilot-gave-up" }]), { ended: "gave-up", why: "" });
+  assert.deepEqual(L.endOf([{ event: "autopilot-off", why: "stopped" }]), { ended: "off", why: "stopped" });
+  assert.deepEqual(L.tokensOf([{ id: "a", tokensIn: 1, tokensOut: 1 }, { id: "a", tokensIn: 10, tokensOut: 2 }, { id: "b", tokensIn: "x" }, null], { in: 5, out: 1 }), { in: 15, out: 3, sessions: 2 });
+  assert.deepEqual(L.tokensOf([]), { in: 0, out: 0, sessions: 0 });
+  assert.deepEqual(L.readJsonlText('{"a":1}\nbad\n\n'), [{ a: 1 }]);
+  assert.deepEqual(L.readJsonlText(undefined), []);
+});
+
+test("predictions, the task list from Hugging Face and the summary", () => {
+  assert.equal(L.predLine("i1", "m", "diff"), '{"instance_id":"i1","model_name_or_path":"m","model_patch":"diff"}\n');
+  assert.equal(L.modelName({ gold: true }), "gold");
+  assert.equal(L.modelName({ model: "litellm/qwen 3" }), "pi-factory_litellm_qwen_3");
+  assert.equal(L.modelName({}), "pi-factory_default");
+  assert.deepEqual(L.idsFromRows({ rows: [{ row: { instance_id: "a" } }, { row: {} }, {}] }), ["a"]);
+  assert.deepEqual(L.idsFromRows({ error: "x" }), []);
+  const results = [
+    { instance_id: "a", ended: "done", why: "", seconds: 600, tokens: { in: 1200, out: 30 }, files: ["x.py"] },
+    { instance_id: "b", ended: "gave-up", why: "the | plan", seconds: 120, files: [] },
+  ];
+  const graded = L.summary({ runId: "r", model: "q", decider: "d" }, results, { resolved_ids: ["a"] });
+  assert.match(graded, /Model: q, decisions by d\. Tasks: 2\./);
+  assert.match(graded, /\*\*Resolved: 1 of 2 \(50\.0%\)\.\*\*/);
+  assert.match(graded, /\| a \| done \| 10 \| 1,200 \/ 30 \| 1 \| yes \|/);
+  assert.match(graded, /\| b \| gave-up: the \/ plan \| 2 \| 0 \/ 0 \| 0 \| no \|/);
+  assert.match(graded, /Runs: 1 done, 1 gave-up\. Time: 12 minutes\./);
+  assert.match(graded, /73\.4%/);
+  const open = L.summary({ runId: "r", gold: true }, [], null);
+  assert.match(open, /the reference patches \(gold\)[^]*Not graded yet[^]*Runs: none/);
+  assert.match(L.summary({ runId: "r" }, [], { resolved_ids: [] }), /Resolved: 0 of 0 \(0\.0%\)/);
+});
+
+/** A made-up task: a tiny git-free project and its row, as the task repo would give it (repo_dir stands in for the image). */
+function fakeTask(root: string) {
+  const src = join(root, "src-a"); mkdirSync(join(src, "pkg"), { recursive: true });
+  writeFileSync(join(src, "pkg/calc.py"), "def add(a, b):\n    return a - b\n");
+  const patch = "diff --git a/pkg/calc.py b/pkg/calc.py\n--- a/pkg/calc.py\n+++ b/pkg/calc.py\n@@ -1,2 +1,2 @@\n def add(a, b):\n-    return a - b\n+    return a + b\n";
+  writeFileSync(join(root, "fix.patch"), patch);
+  const row = { instance_id: "demo__calc-1", repo: "demo/calc", base_commit: "0123456789abcdef", problem_statement: "add() subtracts.\n\n```\nadd(1, 2) == -1\n```", patch, repo_dir: src };
+  writeFileSync(join(root, "tasks.jsonl"), JSON.stringify(row) + "\n" + JSON.stringify({ ...row, instance_id: "other" }) + "\n");
+  return { patch };
+}
+const runScript = (args: string[], env: Record<string, string> = {}) => spawnSync(process.execPath, [join(REPO, "scripts/swebench/run.mjs"), ...args], { encoding: "utf8", env: { ...process.env, ...env }, timeout: 120_000 });
+
+test("a whole run without Docker: the task folder, pi on autopilot, the prediction, a rerun that skips, the time limit", () => {
+  const root = mkdtempSync(join(tmpdir(), "pf-swe-")); const { patch } = fakeTask(root);
+  const common = ["--home", join(root, "home"), "--dataset", join(root, "tasks.jsonl"), "--instances", "demo__calc-1", "--no-docker", "--no-grade", "--pi", `${process.execPath} ${FAKE}`, "--decider", "local/decider"];
+  const r = runScript([...common, "--run-id", "t1"], { FAKE_PI_PATCH: join(root, "fix.patch") });
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  const tdir = join(root, "home/t1/tasks/demo__calc-1"); const src = join(tdir, "repo");
+  assert.match(r.stdout, /\[1\/1\] demo__calc-1 …\n {2}done \(the run delivered every milestone\), 0 min, 1 file\(s\) in the patch/);
+  assert.match(readFileSync(join(tdir, "patch.diff"), "utf8"), /^diff --git a\/pkg\/calc\.py b\/pkg\/calc\.py\nindex \w+\.\.\w+ 100644\n--- a\/pkg\/calc\.py\n\+\+\+ b\/pkg\/calc\.py\n@@ -1,2 \+1,2 @@\n def add\(a, b\):\n- {4}return a - b\n\+ {4}return a \+ b\n$/, "only the fix: no factory files, no tools, no test, no issue file");
+  const result = JSON.parse(readFileSync(join(tdir, "result.json"), "utf8"));
+  assert.deepEqual([result.ended, result.files, result.tokens], ["done", ["pkg/calc.py"], { in: 1000 + 7 + 200, out: 100 + 3 + 20, sessions: 2 }], "workers by their last record, plus the main session");
+  // The model saw one commit of the project and one with the issue, nothing of its history.
+  assert.deepEqual(execFileSync("git", ["log", "--format=%s"], { cwd: src, encoding: "utf8" }).trim().split("\n"), ["The issue to resolve", "demo/calc at 0123456789ab"]);
+  assert.match(readFileSync(join(src, "SWE_ISSUE.md"), "utf8"), /```\nadd\(1, 2\) == -1\n```/);
+  assert.match(readFileSync(join(tdir, "AGENTS.md"), "utf8"), /demo\/calc, a Python project/);
+  assert.deepEqual(JSON.parse(readFileSync(join(src, "factory/answers.json"), "utf8")), { confirm: true, select: "first" }, "the dialogs were answered");
+  assert.deepEqual(JSON.parse(readFileSync(join(src, "factory/settings.json"), "utf8")).models, { decider: "local/decider" });
+  const rpc = readFileSync(join(tdir, "rpc.jsonl"), "utf8");
+  assert.match(rpc, /"disposition":"handled"/);
+  assert.ok(existsSync(join(root, "home/t1/summary.md")) && /Not graded yet/.test(readFileSync(join(root, "home/t1/summary.md"), "utf8")));
+  assert.equal(JSON.parse(readFileSync(join(root, "home/t1/run.json"), "utf8")).decider, "local/decider");
+
+  const again = runScript([...common, "--run-id", "t1"]);
+  assert.match(again.stdout, /demo__calc-1: done before, skipped/);
+
+  const hang = runScript([...common, "--run-id", "t2", "--hours-per-task", "0.001"], { FAKE_PI_HANG: "1" });
+  assert.equal(hang.status, 0, hang.stderr);
+  const h = JSON.parse(readFileSync(join(root, "home/t2/tasks/demo__calc-1/result.json"), "utf8"));
+  assert.deepEqual([h.ended, h.files, h.patchBytes], ["time-limit", [], 0]);
+  assert.match(readFileSync(join(root, "home/t2/tasks/demo__calc-1/rpc.jsonl"), "utf8"), /"id":"stop"/);
+  assert.match(readFileSync(join(root, "home/t2/tasks/demo__calc-1/repo/factory/progress.jsonl"), "utf8"), /"event":"stop"/, "the run was stopped the way a person stops it");
+
+  const gold = runScript([...common, "--run-id", "t3", "--gold"]);
+  assert.equal(gold.status, 0, gold.stderr);
+  assert.equal(readFileSync(join(root, "home/t3/tasks/demo__calc-1/patch.diff"), "utf8"), patch);
+});
+
+test("refusals: a wrong option, a pi that does not start, a task that cannot be prepared", () => {
+  const root = mkdtempSync(join(tmpdir(), "pf-swe-")); fakeTask(root);
+  const bad = runScript(["--limit", "x"]);
+  assert.equal(bad.status, 1); assert.match(bad.stderr, /--limit must be a number above 0[^]*Usage:/);
+  assert.match(runScript(["--help"]).stdout, /^Usage:/);
+  const common = ["--home", join(root, "home"), "--dataset", join(root, "tasks.jsonl"), "--instances", "demo__calc-1", "--no-docker", "--no-grade"];
+  const nopi = runScript([...common, "--pi", "/no/such/pi"]);
+  assert.equal(nopi.status, 1); assert.match(nopi.stderr, /not ready:\n- pi does not start/);
+  writeFileSync(join(root, "tasks.jsonl"), JSON.stringify({ instance_id: "demo__calc-1", repo: "demo/calc", base_commit: "0", problem_statement: "x", repo_dir: join(root, "missing") }) + "\n");
+  const r = runScript([...common, "--pi", `${process.execPath} ${FAKE}`, "--run-id", "s1"]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /setup-failed \(ENOENT/);
+});

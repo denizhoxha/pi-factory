@@ -11,7 +11,7 @@
 <body>
 <header class="top"><div class="in">
   <a class="brand" href="index.html"><img src="img/icon.png" alt="">pi-factory</a>
-  <nav aria-label="Pages"><a href="getting-started.html">Getting started</a><a href="how-it-works.html">How it works</a><a href="window.html">The window</a><a href="when-it-stops.html">When it stops</a><a href="reference.html" aria-current="page">Reference</a><a href="using-bundles.html">Using bundles</a><a href="writing-bundles.html">Writing a bundle</a><a href="writing-flows.html">Writing a flow</a><a href="adapt.html">Adapt</a><a href="acknowledgements.html">Acknowledgements</a><a href="https://github.com/denizhoxha/pi-factory">GitHub</a></nav>
+  <nav aria-label="Pages"><a href="getting-started.html">Getting started</a><a href="how-it-works.html">How it works</a><a href="window.html">The window</a><a href="when-it-stops.html">When it stops</a><a href="reference.html" aria-current="page">Reference</a><a href="using-bundles.html">Using bundles</a><a href="writing-bundles.html">Writing a bundle</a><a href="writing-flows.html">Writing a flow</a><a href="adapt.html">Adapt</a><a href="benchmark.html">Benchmark</a><a href="acknowledgements.html">Acknowledgements</a><a href="https://github.com/denizhoxha/pi-factory">GitHub</a></nav>
 </div></header>
 <main>
 <div class="kicker">Reference</div>
@@ -314,7 +314,7 @@
   <tr><td><code>PI_FACTORY_CMD_LIMIT</code></td><td>Longest a worker's shell command may run, in seconds. Default 120.</td></tr>
   <tr><td><code>PI_FACTORY_AUTOPILOT</code></td><td><code>1</code> starts every new planning in this pi process on autopilot, as <code>"autopilot": true</code> does.</td></tr>
   <tr><td><code>PI_FACTORY_AUTOPILOT_RETRY_MS</code></td><td>Wait before autopilot tries a model again that did not answer. Default 30000.</td></tr>
-  <tr><td><code>PI_FACTORY_NO_WINDOW</code></td><td><code>1</code> never opens the Factory window, for headless runs such as <code>pi --mode rpc</code>.</td></tr>
+  <tr><td><code>PI_FACTORY_NO_WINDOW</code></td><td><code>1</code> never opens the Factory window, for headless runs such as <code>pi --mode rpc</code> (the <a href="benchmark.html">benchmark</a> sets both).</td></tr>
   <tr><td><code>PI_FACTORY_GLIMPSE</code></td><td>The <code>package.json</code> of another installed copy of Glimpse, used when pi-factory's own copy cannot be loaded.</td></tr>
   <tr><td><code>GLIMPSE_CHROME_PATH</code></td><td>Glimpse's own setting: the Chromium or Chrome the window uses on Linux, when it is not on the <code>PATH</code>.</td></tr>
   <tr><td><code>PI_FACTORY_BUNDLES</code></td><td>Folders with more bundles, separated like <code>PATH</code>. Bundles from there are marked <b>external</b>; their examples run at the plan check.</td></tr>
