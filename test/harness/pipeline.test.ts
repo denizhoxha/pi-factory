@@ -70,7 +70,7 @@ test("a fix that turns the gate red is thrown away; a fix that settles the findi
   assert.ok(stages.includes("sec:true")); assert.ok(stages.includes("cmd:true"));
   const checker = events(dir, "checker"); assert.equal(checker[0].problems, 1);
   assert.ok(existsSync(join(dir, "factory/evidence/M1/checker.txt")));
-  assert.match(f.notes.at(-1)!.text, /all 1 gates are green/);
+  assert.match(f.notes.at(-1)!.text, /all 1 gates are green\. Human gates left:\n- looks right$/);
 });
 
 test("the token cap stops a run between pipeline stages", async () => {

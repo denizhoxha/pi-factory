@@ -162,6 +162,7 @@ test("the check tool runs a named project command; ask_human answers without a w
   assert.match((await check.execute("2", { name: "list" }, null, null, c)).content[0].text, /^lint: Lint every source file\n/);
   assert.match((await check.execute("3", { name: "zzz" }, null, null, c)).content[0].text, /^Unknown command "zzz"\. Available:/);
   const ask = f.tools.get("ask_human");
+  assert.ok(ask.parameters.required.includes("recommended"), "#166: a question always names its recommended answer");
   const noUi = await ask.execute("q", { question: "Which?", options: [{ label: "A" }], recommended: "A" }, null, null, c);
   assert.equal(noUi.details.answer, "No human is available. Go with your recommendation: A, and record it as an assumption.");
   const ui = await ask.execute("q", { question: "Which?", options: [{ label: "B" }] }, null, null, f.ctx(dir, { hasUI: true }));

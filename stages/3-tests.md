@@ -5,6 +5,7 @@ Write the acceptance tests for `factory/CONTRACT.md` in `factory/acceptance/`, a
 Rules:
 - Test only through the seams in the contract. Never reach into internals.
 - Every requirement needs at least one test, and the test name must carry its id: `[R3] solve on an empty history changes nothing`.
+- A failing test prints a line that names the file it exercises (the module it imports, or the script it runs): `FAIL src/solver.mjs: [R3] solve on an empty history changes nothing — got 2 moves`. The harness sends a failure back to the step that owns that file; a line without a file name can only go to the main session.
 - Expected values must come from an independent source: a literal from the contract, a worked example, or a property (applying the output gives the wanted state). Never recompute the expected value the way the code would. If a value needs computing, write a tiny independent oracle and commit its output as a fixture.
 - Prefer properties and many seeded random cases over a few hand-picked examples.
 - A test that needs a real browser goes in its own file whose first line is `// @slow`.

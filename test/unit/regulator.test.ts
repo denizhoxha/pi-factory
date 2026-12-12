@@ -194,6 +194,8 @@ test("notAllowed: commands that must be denied, including wrapped forms", () => 
   assert.match(notAllowed("git push", plan, "")!.reason, /^Agents only read from git/);
   assert.match(notAllowed("npm ci", plan, "")!.reason, /^Of npm, agents may run only test and run/);
   assert.deepEqual(notAllowed("check gates 2>/dev/null", plan, ""), { head: "check", reason: "`check` is a tool, not a shell command. Call the check tool with the project command's name as `name` and its arguments as `args`; name \"list\" lists the commands." }, "#155");
+  assert.match(notAllowed("node x.mjs; check:lint", plan, "")!.reason, /^`check` is a tool, not a shell command/, "#164");
+  for (const c of ["for f in tools/b*; do cat $f; done 2>/dev/null", "while read l; do echo $l; done < f", "if true; then echo; fi >/dev/null", "for f in a; do cat $f; done &"]) assert.equal(notAllowed(c, plan, ""), null, `#160 ${c}`);
   assert.match(notAllowed("ssh x", plan, "")!.reason, /`ssh` is not a command an agent may run in this project\. You may run: .*eslint/);
 });
 
