@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { reviewRounds, stagePrompt } from "./planning.ts";
 import { NO_FINDINGS, type Rec, type StageDef, reviewVerdict, saveRec } from "./build.ts";
 import { type Context, type Where, renderContext, reviewerPast } from "./context.ts";
+import { type Ready as SearchReady, searchLine } from "./codesearch.ts";
 import { type Worktree } from "./git.ts";
 import type { End, Meta, Milestone, Place, Plan } from "./index.ts";
 
@@ -21,6 +22,8 @@ export type StagesHost = {
   budgetLeft: (m: Milestone) => boolean;
   changeRange: (m: Milestone, pl?: Place, whole?: boolean) => string;
   commandsLine: () => string;
+  /** Code search for this run (codesearch.ts, #168), null when there is none. */
+  readonly codeSearch: SearchReady | null;
   dropOffList: (wt: Worktree, allowed: string[], staged?: string[]) => Promise<string[]>;
   dropWorktree: (wt: Worktree) => Promise<void>;
   evDir: (m: Milestone) => string;
@@ -66,7 +69,7 @@ export function makeStages(h: StagesHost) {
     const files = [...new Set((m.steps || []).flatMap((x) => x.files))];
     const context = told("fixer", { milestone: m.id, stage: st.id }); const earlier = renderContext(context);   // the fixes thrown away before (#141)
     const prompt = stagePrompt("fix.md", { id: m.id, goal: m.goal, contract: h.plan!.contract, gate: m.gate, stage: st.title, findings,
-      files: (files.length ? `You may write only: ${files.join(", ")} (scratch files go in scratch/).` : "") + commandsLine() }, h.root)
+      files: (files.length ? `You may write only: ${files.join(", ")} (scratch files go in scratch/).` : "") + commandsLine() + searchLine(h.codeSearch, "fixer") }, h.root)
       + (earlier ? `\n\n${earlier}` : "") + (!hasPast(context) && rejected ? `\n\nAn earlier fix attempt was thrown away because it turned the gate red:\n\`\`\`\n${rejected}\n\`\`\`\nDo not repeat that.` : "");
     const wt = await makeWorktree(`${m.id}-fix-${st.id}-${cycle}`.toLowerCase().replace(/[^a-z0-9-]/g, "-"), pl.dir);
     const r = await h.slots.run(() => runPi(prompt, files.length ? { PI_FACTORY_WORKER_FILES: JSON.stringify(files) } : {}, `${m.id}/fix-${st.id}`, h.plan!.budget?.minutes ?? 20, wt?.dir || pl.dir,

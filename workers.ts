@@ -8,6 +8,7 @@ import { deriveWaves, stagePrompt } from "./planning.ts";
 import { type Rec, checkerVerdict, gatePassCount, healthSignals, saveRec } from "./build.ts";
 import { type Context, type Where, renderContext } from "./context.ts";
 import { type StopKind } from "./db.ts";
+import { type Ready as SearchReady, searchLine } from "./codesearch.ts";
 import { type Worktree } from "./git.ts";
 import type { End, GateResult, Meta, Milestone, Pause, Place, Plan, Step } from "./index.ts";
 
@@ -33,6 +34,8 @@ export type WorkersHost = {
   budgetStop: (m: Milestone, still: string) => string;
   capNow: () => number;
   commandsLine: () => string;
+  /** Code search for this run (codesearch.ts, #168), null when there is none. */
+  readonly codeSearch: SearchReady | null;
   commitAll: (msg: string, always?: boolean, dir?: string) => Promise<string>;
   dropWorktree: (wt: Worktree) => Promise<void>;
   evDir: (m: Milestone) => string;
@@ -76,7 +79,7 @@ export function makeWorkers(h: WorkersHost) {
     const context = told("worker", { milestone: m.id, step: st.id }); const earlier = renderContext(context);
     const guard = lastGuard(`${m.id}/${st.id}`);
     const prompt = stagePrompt("worker.md", { id: `${m.id}/${st.id}`, goal: st.goal, contract: h.plan!.contract, files: st.files.join(", "),
-      check: (st.check ? `Your step is done when this passes: ${st.check}` : "Check your own files (run them, test them).") + commandsLine(),
+      check: (st.check ? `Your step is done when this passes: ${st.check}` : "Check your own files (run them, test them).") + commandsLine() + searchLine(h.codeSearch, "worker"),
       rework: (guard ? `The previous attempt at this step was stopped: ${guard}. Do not plan the whole thing in your head. Work in small steps: write a small piece of code to a file, run it, read the result, then the next piece. Your first action must be a tool call within a minute.\n` : "")
         + (rework ? `This is a rework. Your step did not pass.${hasPast(context) ? "" : ` Evidence:\n\`\`\`\n${rework}\n\`\`\`\nDecide first whether your code is wrong, then fix only your files.`}\n` : "") + earlier }, h.root).replace(/\n\n+/g, "\n") + approach;
     const wt = await makeWorktree(`${m.id}-${st.id}${round ? `-r${round}` : ""}`.toLowerCase().replace(/[^a-z0-9-]/g, "-"), pl.dir);

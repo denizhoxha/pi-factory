@@ -51,6 +51,7 @@ import { factoryCommand, type CommandHost } from "./command.ts";
 import { makeTestcheckRun } from "./testcheck-run.ts";
 import { type WindowHost, handleWindowMessage } from "./window.ts";
 import { BASH_WRITES, type Session, WRITE_TOOLS, toolCallVerdict, tryCurlFor, within } from "./guard.ts";
+import { type Ready as SearchReady, type Runner, SERVER as SEARCH_SERVER, getsSearch, prepare as prepareSearch } from "./codesearch.ts";
 import { type StageState, blockedBy, limiter, milestoneGraph, nextInLine, readyToStart, stageGraph, stagesReady } from "./graph.ts";
 
 /** `needs`: steps of the same milestone that must finish first. `check`: a command that tells whether this step alone is done. */
@@ -136,7 +137,17 @@ const TRY_ORIGIN = process.env.PI_FACTORY_TRY_ORIGIN || "";
 const tryCurl = tryCurlFor(TRY_ORIGIN);
 const SPAWNED = !!process.env.PI_FACTORY_LOG;                 // this process is an agent the harness started, not the human's own pi
 // What the harness gave this session on purpose (allowlist.ts): MCP servers by name, files by absolute path, and where the servers are defined.
-const ALLOWED: { mcp: string[]; paths: string[]; mcpFile: string } = { mcp: [], paths: [], mcpFile: "", ...JSON.parse(process.env.PI_FACTORY_ALLOWED || "{}") };
+// `servers`: MCP servers the harness itself defines for this session, such as code search (codesearch.ts).
+const ALLOWED: { mcp: string[]; paths: string[]; mcpFile: string; servers?: Record<string, any> } = { mcp: [], paths: [], mcpFile: "", ...JSON.parse(process.env.PI_FACTORY_ALLOWED || "{}") };
+/** Runs a program for codesearch.ts: no shell, nothing on stdin, killed at its time limit. */
+const runProgram: Runner = (command, args, { env, timeoutMs }) => new Promise((done) => {
+  let out = ""; let p: ReturnType<typeof spawn>;
+  try { p = spawn(command, args, { env, stdio: ["ignore", "pipe", "pipe"] }); } catch (e: any) { return done({ code: null, out: String(e?.message || e) }); }
+  const t = setTimeout(() => { try { p.kill("SIGKILL"); } catch { /* gone */ } }, timeoutMs);
+  p.stdout!.on("data", (d) => { out = (out + d).slice(-20_000); }); p.stderr!.on("data", (d) => { out = (out + d).slice(-20_000); });
+  p.on("error", (e) => { clearTimeout(t); done({ code: null, out: String(e.message) }); });
+  p.on("close", (code) => { clearTimeout(t); done({ code, out }); });
+});
 /** How much of a session's last answer the record keeps (#141): the summary is for a glance, the report for the next attempt. */
 const REPORT_MAX = 4000;
 /** How much of the evidence against one step a `blame` event keeps. */
@@ -173,6 +184,8 @@ export default async function (rawPi: any) {
   let root = "";
   let plan: Plan | null = null;
   let running = false;
+  /** Code search for this run (codesearch.ts, #168): the Semble server workers and fixers get, null when there is none. */
+  let codeSearch: SearchReady | null = null;
   let current = -1;
   let attempts = 0;
   let turns = 0;
@@ -690,6 +703,12 @@ export default async function (rawPi: any) {
     // What the plan declares under `downloads` is fetched by the harness now: before the first commit of the run, so every worktree has it, and before any worker.
     const noFile = await placeDownloads(root);
     if (noFile) { scanning = false; pushState(); return ctx.ui.notify(`factory: cannot run. ${noFile}`, "error"); }
+    // Code search is a help, never a condition: whatever fails, the run goes on without it, and the log says why.
+    let projectServers: Record<string, any> | null = null; try { projectServers = mcpServers(root); } catch { /* the plan check says it */ }
+    const cs = await prepareSearch(root, runProgram, { plan, projectServers, env: process.env });
+    codeSearch = cs.ok ? cs.ready : null;
+    log("code-search", cs.ok ? { on: true, via: cs.ready.launch.via, version: cs.ready.launch.version, fetched: cs.ready.fetched, models: Object.values(cs.ready.lock.models).map((m) => `${m.name}@${m.commit.slice(0, 10)}`), ...(cs.ready.warning ? { warning: cs.ready.warning } : {}), summary: `Semble ${cs.ready.launch.version} for workers and fixers${cs.ready.warning ? `. ${cs.ready.warning}` : ""}` }
+      : { on: false, why: cs.why, summary: `no code search: ${cs.why}` });
     approvalsAtStart = readFileSync(abs(APPROVALS), "utf8"); signoffsSeen = signoffsRaw(); waiting.clear();
     // The cap covers all work under the plan as it is approved now, not one click of Run: stopping and running again does not refill it.
     // Approving a new revision does, because that is the human deciding to spend more.
@@ -1385,10 +1404,12 @@ export default async function (rawPi: any) {
       // Nothing the user installed in pi is loaded: only pi-factory and what the approved plan allows this role and stage (allowlist.ts).
       const allowed = allowedFor(plan, meta.role, meta.stage);
       if (meta.skills?.length) allowed.skills = [...new Set([...allowed.skills, ...meta.skills])];   // a flow's agent stage (#47)
+      const search = getsSearch(codeSearch, meta.role) && !allowed.mcp.includes(SEARCH_SERVER);   // code search (#168): pi starts and stops the server with this session
+      if (search) allowed.mcp = [...allowed.mcp, SEARCH_SERVER];
       const args = [...(process.argv[1] ? [process.argv[1]] : []), "--mode", "json", "-p", "--session-dir", abs("factory/.sessions"), "--session-id", id, ...piArgs(allowed, root), "-e", SELF, ...(model ? ["--model", model] : []), prompt];
       // PI_FACTORY_LOADED: where the session writes what it had loaded (capabilities.ts). PI_FACTORY_ALLOWED: what it was given on purpose.
       const loadedFile = abs(`factory/.sessions/${id}.loaded.json`);
-      const given = JSON.stringify({ mcp: allowed.mcp, paths: allowedPaths(allowed, root), mcpFile: abs(MCP_FILE) });
+      const given = JSON.stringify({ mcp: allowed.mcp, paths: allowedPaths(allowed, root), mcpFile: abs(MCP_FILE), ...(search ? { servers: { [SEARCH_SERVER]: codeSearch!.server } } : {}) });
       const proc = spawn(process.argv[1] ? process.execPath : "pi", args, { cwd, env: { ...process.env, PI_FACTORY_LOG: abs(PROGRESS), PI_FACTORY_LOADED: loadedFile, PI_FACTORY_ALLOWED: given, PI_FACTORY_PROJECT: root, ...env }, stdio: ["ignore", "pipe", "pipe"] });
       procs.add(proc); procOf.set(proc, meta.milestone || ""); procLabel.set(proc, label);
       let buf = "", text = "", err = "";
@@ -1501,7 +1522,7 @@ export default async function (rawPi: any) {
   }
   // In stages.ts (#149).
   const stagesPart = makeStages({
-    get plan() { return plan; }, get root() { return root; }, get running() { return running; }, get slots() { return slots; },
+    get codeSearch() { return codeSearch; }, get plan() { return plan; }, get root() { return root; }, get running() { return running; }, get slots() { return slots; },
     get tokensOut() { return tokensOut; }, set tokensOut(v) { tokensOut = v; }, budgetLeft, changeRange, commandsLine: (...a: any[]) => (commandsLine as any)(...a), dropOffList,
     dropWorktree, evDir, hasPast: (...a: any[]) => (hasPast as any)(...a), home, log, makeWorktree, mergeWorktree, overCap: (...a: any[]) => (overCap as any)(...a), pi, runPi, rv,
     sessionBudget, tail, told: (...a: any[]) => (told as any)(...a)
@@ -1785,7 +1806,7 @@ export default async function (rawPi: any) {
     return { recs: [...new Map([...readRecs(root), ...agents].map((r) => [r.id, r])).values()], events: readEvents(root), since: approvedSince(), knowledge, version: knowledgeVersion(knowledge) }; };
   /**
    * The project commands a worker or fixer can run through the `check` tool (#141 step 6), one line each with what it does.
-   * Code search such as Semble comes in this way: a plan command, run by the harness, never a tool the model installs.
+   * Code search itself comes as the semble MCP server (codesearch.ts, #168); a plan command for it still works.
    */
   const commandsLine = (): string => { const c = Object.entries(plan?.commands || {}) as [string, any][];
     return c.length ? `\nProject commands (run them with the \`check\` tool instead of writing scripts): ${c.map(([n, x]) => `${n}${x?.description ? ` (${String(x.description).slice(0, 120)})` : ""}`).join("; ")}.` : ""; };
@@ -1801,7 +1822,7 @@ export default async function (rawPi: any) {
   };
   // In workers.ts (#149).
   const workersPart = makeWorkers({
-    get current() { return current; }, set current(v) { current = v; }, get gateWatch() { return gateWatch; }, set gateWatch(v) { gateWatch = v; },
+    get codeSearch() { return codeSearch; }, get current() { return current; }, set current(v) { current = v; }, get gateWatch() { return gateWatch; }, set gateWatch(v) { gateWatch = v; },
     get lastCtx() { return lastCtx; }, get msStart() { return msStart; }, set msStart(v) { msStart = v; }, get plan() { return plan; }, get root() { return root; },
     get runNo() { return runNo; }, get running() { return running; }, get slots() { return slots; }, get tokensOut() { return tokensOut; }, set tokensOut(v) { tokensOut = v; },
     BLAME_MAX, PASS_LINE, WORKER_FILES, abs, agents, approachApproved, budgetLeft, budgetStop, capNow, commandsLine, commitAll, dropWorktree, evDir, fanned, gate, gateWatches,
@@ -1937,7 +1958,7 @@ export default async function (rawPi: any) {
   // A session the factory started connects only the MCP servers the plan gave it, as defined in factory/mcp.json.
   // Values such as \${TOKEN} are filled in by pi from the environment when it connects; the factory never reads or logs them.
   if (SPAWNED && ALLOWED.mcp.length) {
-    try { const defs = mcpServers(dirname(dirname(ALLOWED.mcpFile))) || {}; for (const name of ALLOWED.mcp) if (defs[name]) pi.registerMcpServer(name, defs[name]); }
+    try { const defs = { ...ALLOWED.servers, ...(ALLOWED.mcpFile ? mcpServers(dirname(dirname(ALLOWED.mcpFile))) : null) }; for (const name of ALLOWED.mcp) if (defs[name]) pi.registerMcpServer(name, defs[name]); }
     catch (e: any) { log("mcp-failed", { why: String(e?.message || e).slice(0, 200) }); }
   }
   // A session the factory started takes stock of what pi loaded into it, once, before its first model call (issue #6, step 1).
