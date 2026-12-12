@@ -39,7 +39,9 @@ export type Manifest = {
   examples?: Example[];
 };
 export type Source = "built-in" | "external";
-export type Entry = { id: string; version: string; title: string; description: string; detect: string[]; dir: string; source: Source; faults: string[]; layerDirs: string[] };
+export type Entry = { id: string; version: string; title: string; description: string; detect: string[]; dir: string; source: Source; faults: string[]; layerDirs: string[];
+  /** The tools the bundle installs, "name version" each, for the interview to recommend (#187). */
+  tools?: string[] };
 /** The folder a layer's file pattern lives in: its path up to the first wildcard ("src/ui/**" → "src/ui"). */
 export const layerDir = (glob: string) => { const parts = glob.split("/"); const i = parts.findIndex((x) => /[*?[{]/.test(x)); return (i < 0 ? parts : parts.slice(0, i)).join("/"); };
 export type Installed = { id: string; version: string; dir: string; m: Manifest; source: Source; from: string };
@@ -107,7 +109,8 @@ export function catalog(dirs = bundleDirs()): Entry[] {
       const bdir = join(dir, name); const m = readJson(join(bdir, "bundle.json")); if (!m) continue;
       const id = String(m.id || name); if (out.has(id)) continue;
       out.set(id, { id, version: String(m.version), title: String(m.title || id), description: String(m.description || ""), detect: Array.isArray(m.detect) ? m.detect : [], dir: bdir, source, faults: manifestFaults(m, bdir),
-        layerDirs: m.layers && typeof m.layers === "object" ? Object.values(m.layers).filter((g): g is string => typeof g === "string").map(layerDir).filter(Boolean) : [] });
+        layerDirs: m.layers && typeof m.layers === "object" ? Object.values(m.layers).filter((g): g is string => typeof g === "string").map(layerDir).filter(Boolean) : [],
+        tools: Object.values(m.requires && typeof m.requires === "object" ? m.requires : {}).flatMap((g: any) => (g && typeof g === "object" ? Object.entries(g).map(([n, v]) => `${n} ${v}`) : [])) });
     }
   }
   return [...out.values()];
@@ -121,7 +124,7 @@ export const detected = (root: string, cat: Entry[]) => cat.filter((b) => b.dete
 /** The list the plan stage shows the model: what can be chosen, and what the files suggest. */
 export function catalogText(root: string, cat = catalog()): string {
   const fits = detected(root, cat);
-  return cat.filter((b) => b.id !== BASE && !b.faults.length).map((b) => `- \`${b.id}@${b.version}\`${b.source === "external" ? " (external)" : ""}: ${b.title}. ${b.description}${fits.includes(b.id) ? " **The project's files fit this bundle.**" : ""}`).join("\n") || "- (no bundle besides the starter)";
+  return cat.filter((b) => b.id !== BASE && !b.faults.length).map((b) => `- \`${b.id}@${b.version}\`${b.source === "external" ? " (external)" : ""}: ${b.title}. ${b.description}${b.tools?.length ? ` Tools it installs: ${b.tools.join(", ")}.` : ""}${fits.includes(b.id) ? " **The project's files fit this bundle.**" : ""}`).join("\n") || "- (no bundle besides the starter)";
 }
 
 /** The bundles a plan lists, as installed in the project. */

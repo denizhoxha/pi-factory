@@ -257,6 +257,10 @@ test("detected: a layered bundle fits only a project that has its layer folders 
   assert.deepEqual(odd.layerDirs, [], "a pattern with no fixed folder, or no pattern at all, adds nothing to detect");
   const str = project({ "s/bundle.json": JSON.stringify(good({ id: "s", detect: ["go.mod"], layers: "src/**" })) });
   assert.deepEqual(catalog(bundleDirs({ PI_FACTORY_BUNDLES: str })).find((b) => b.id === "s")!.layerDirs, [], "layers that are not a map (a manifest fault) add nothing");
+  // #187: the tools a bundle installs are named for the interview; a group that is not a map (a manifest fault) names none.
+  const req = project({ "r/bundle.json": JSON.stringify(good({ id: "r", requires: { pip: { ruff: "1.0" }, npm: "x", none: null } })), "q/bundle.json": JSON.stringify(good({ id: "q", requires: "ruff" })) });
+  const cat2 = catalog(bundleDirs({ PI_FACTORY_BUNDLES: req }));
+  assert.deepEqual([cat2.find((b) => b.id === "r")!.tools, cat2.find((b) => b.id === "q")!.tools], [["ruff 1.0"], []]);
 });
 
 test("#186: a new project gets a package.json of type module before bundle-tools runs; an existing one is left alone", () => {

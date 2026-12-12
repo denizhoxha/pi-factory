@@ -975,8 +975,10 @@ export default async function (rawPi: any) {
    * Start a stage of the flow (#47). An ask stage sends its prompt to this session. A command stage runs its command, an
    * agent stage its own session; either way the stage's checks then decide, as for any stage. testcheck and human stages wait for the human.
    */
-  async function enterStage(st: FlowStage, ctx: any, vars: Record<string, string>) {
+  async function enterStage(st: FlowStage, ctx: any, given: Record<string, string>) {
     if (!planning) return;
+    // Every stage can name the bundles: the interview offers one before it asks about folders and tools (#187).
+    const vars = { bundles: catalogText(root), ...given };
     if (st.kind === "command" && st.run) {
       planning.ran = { stage: st.id, state: "running" }; savePlanning(); log("flow-stage", { stage: st.id, kind: "command", phase: "start" });
       const no = await runHooks([{ run: st.run }], root, { FACTORY_STAGE: st.id, FACTORY_IDEA: planning.idea }, abs(`factory/evidence/planning/${st.id}.txt`));
@@ -1330,7 +1332,7 @@ export default async function (rawPi: any) {
     const order = projectFlow(root, planning.mode || "new").stages; const i = order.findIndex((st) => st.id === planning!.stage); const next = order[Math.min(i + 1, order.length - 1)];
     planning.stage = next.id; planning.autoFix = undefined; planning.ran = undefined; planning.problems = next.prompt || (next.kind === "command" && next.run) ? ["pi has not finished this stage yet"] : []; savePlanning(); log("planning", { stage: next.id });
     if (next.id === "plan") installStarter();
-    await enterStage(next, ctx, { idea: planning.idea, bundles: catalogText(root) });
+    await enterStage(next, ctx, { idea: planning.idea });
   }
   /**
    * Every project starts with deterministic checks in place: a linter that runs after each edit, command rules,
@@ -1940,7 +1942,7 @@ export default async function (rawPi: any) {
       planning.autostart = false; savePlanning();
       if (ctx.hasUI) { try { await openWindow(ctx); } catch { /* no window */ } }
       const st = projectFlow(root, planning.mode || "new").stages.find((x) => x.id === planning!.stage);
-      if (planning.stage === "interview" || !st) say(stagePrompt("1-interview.md", { idea: planning.idea }, root), ctx);
+      if (planning.stage === "interview" || !st) say(stagePrompt("1-interview.md", { idea: planning.idea, bundles: catalogText(root) }, root), ctx);
       else await enterStage(st, ctx, { idea: planning.idea, summary: "" });
     }
   });

@@ -15,10 +15,10 @@
 <p>So a project without a bundle in its plan is not unchecked: it has the starter. A bundle adds to it. The <a href="reference.html#bundles">reference</a> lists exactly what each one brings.</p>
 
 <h2 id="choose">How a bundle is chosen</h2>
-<p>You do not pick a bundle by hand. At the <b>Plan</b> stage the planner gets a list of every bundle it may choose: each one's id, version, title and description. Bundles with a fault in their manifest are left off the list.</p>
+<p>You do not type a bundle by hand. Every planning stage gets a list of every bundle it may choose: each one's id, version, title, description and the tools it installs. Bundles with a fault in their manifest are left off the list.</p>
 <ul>
   <li><b>In an existing project</b> a bundle is marked <b>"The project's files fit this bundle"</b> when every file in its <code>detect</code> list exists and so does the folder of each of its layers. For <code>ts-three-tier</code> that is <code>package.json</code>, <code>tsconfig.json</code>, <code>src/ui</code>, <code>src/api</code> and <code>src/data</code>. A TypeScript project without those three folders is not marked.</li>
-  <li><b>In a new project</b> there are no files yet, so nothing is marked. The planner decides from the contract: its language and its structure.</li>
+  <li><b>In a new project</b> there are no files yet, so nothing is marked. The <b>Interview</b> asks you, once the language and the kind of product are clear and before any question about folders, files or tools, whether to use the bundle that fits, with "No bundle" as an option. Your answer is a line of <code>factory/draft/DECISIONS.md</code>, <code>Bundle: ts-three-tier@1.0.0</code> or <code>Bundle: none</code>, and the interview's later recommendations follow it: files in the bundle's layer folders, the bundle's tools as the dev tools. The Plan stage takes exactly that choice. Without such a line the planner decides from the contract: its language and its structure.</li>
 </ul>
 <p>The planner's instructions are to add a bundle only when it fits the contract, never one the contract contradicts (another language, other folders), and to ask you with a question when the choice is not clear, its recommendation first. If none fits, it leaves the key out and the starter is enough. A chosen bundle is one line in <code>factory/plan.json</code>, always with its version:</p>
 <pre><code>"bundles": ["ts-three-tier@1.0.0"]</code></pre>

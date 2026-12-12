@@ -29,7 +29,7 @@ The harness has written the starter into `factory/plan.json` (keys `lint`, `rule
 A bundle brings lint, an architecture check at every gate, commands and prompts that fit a kind of project, already tested. Available:
 {bundles}
 
-If one fits the contract (its language and its structure), add it to plan.json with its version: `"bundles": ["ts-three-tier@1.0.0"]`. If none fits, leave `bundles` out: the starter is enough. Never pick a bundle the contract contradicts (another language, other folders). When the choice is not clear, ask with `ask_human`, your recommendation first.
+If `factory/draft/DECISIONS.md` names a bundle (`Bundle: <id>@<version>` or `Bundle: none`), the human already chose: use exactly that. Otherwise, if one fits the contract (its language and its structure), add it to plan.json with its version: `"bundles": ["ts-three-tier@1.0.0"]`. If none fits, leave `bundles` out: the starter is enough. Never pick a bundle the contract contradicts (another language, other folders). When the choice is not clear, ask with `ask_human`, your recommendation first.
 - The plan check copies the bundle into `tools/bundle/<id>/` and checks it; the human approves it with the plan. Read its `bundle.json`: its layers (the folders each layer owns, and which layer may use which) bind your step files. Put each file in the layer the bundle says.
 - If the bundle needs tools (`requires`), run the project command `bundle-tools` once through the `check` tool: it installs exactly the versions the bundle was tested with. That is the only install allowed.
 - Your own `tools/lint-rules.mjs` still comes on top: the bundle's rules are general, yours come from this contract. Do not copy the bundle's rules into it.

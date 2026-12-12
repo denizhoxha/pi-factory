@@ -11,6 +11,7 @@ import { project, write } from "../helpers.ts";
 import { events, loadHarness, useFakeWorker } from "./fake-pi.ts";
 import { PROJECT_FLOW, RESOLVED } from "../../flow.ts";
 import { stagePrompt } from "../../planning.ts";
+import { catalogText } from "../../bundles.ts";
 
 const SETTINGS = "factory/settings.json";
 const json = (dir: string, f: string) => JSON.parse(readFileSync(join(dir, f), "utf8"));
@@ -113,7 +114,7 @@ test("the standard flow, chosen although a pack is installed, is remembered too,
   assert.match(notes(f), /factory: this project now plans with the standard flow \(factory\/settings\.json says "flow": "standard"\), so the next idea does not ask\. Remove that line to choose again/);
   assert.equal(existsSync(join(dir, PROJECT_FLOW)), false, "the standard flow is not pinned in a flow file: a later change keeps the change flow");
   assert.deepEqual([json(dir, "factory/planning.json").stage, json(dir, "factory/planning.json").flow], ["interview", "standard@1.0.0"]);
-  assert.equal(f.sent.at(-1)!.text, stagePrompt("1-interview.md", { idea: "a tip calculator" }), "the standard brief, as it is");
+  assert.equal(f.sent.at(-1)!.text, stagePrompt("1-interview.md", { idea: "a tip calculator", bundles: catalogText(dir) }), "the standard brief, as it is");
   const before = f.notes.length;
   await f.factory("new another idea", c);
   assert.equal(f.notes.length, before, "not asked, and nothing more to say");
@@ -155,7 +156,7 @@ test("no pack installed and nothing named: the standard flow as before, nothing 
   await f.factory("new a tip calculator", c);
   assert.deepEqual(f.notes, []);
   assert.deepEqual([json(dir, "factory/planning.json").stage, json(dir, "factory/planning.json").flow, json(dir, RESOLVED).chain], ["interview", "standard@1.0.0", ["standard@1.0.0"]]);
-  assert.equal(f.sent.at(-1)!.text, stagePrompt("1-interview.md", { idea: "a tip calculator" }));
+  assert.equal(f.sent.at(-1)!.text, stagePrompt("1-interview.md", { idea: "a tip calculator", bundles: catalogText(dir) }));
   assert.deepEqual([existsSync(join(dir, PROJECT_FLOW)), existsSync(join(dir, SETTINGS)), existsSync(join(dir, "tools/flow"))], [false, false, false]);
   // Naming the standard flow where there is nothing to choose from remembers nothing either.
   await f.factory("new --flow standard@1.0.0 a tip calculator", c);
