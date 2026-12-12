@@ -8,7 +8,7 @@
   "checker": true,
   "budget": { "minutes": 20, "turns": 40, "tokens": 40000, "maxOverruns": 2 },
   "cap": { "runTokens": 300000 },
-  "bundles": ["ts-three-tier@1.0.0"],
+  "bundles": ["ts-three-tier@1.1.0"],
   "milestones": [
     { "id": "M1", "goal": "Store notes and list them through the api (R1-R3).", "gate": "node factory/acceptance/m1-notes.test.mjs",
       "steps": [

@@ -1,6 +1,6 @@
 {
   "id": "ts-three-tier",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "title": "Three-tier web app in TypeScript",
   "description": "TypeScript in three layers: ui (src/ui) uses api (src/api), api uses data (src/data), never the other way. ESLint after every edit, the layer check at every gate, a reviewer that also judges which layer code belongs in.",
   "detect": ["package.json", "tsconfig.json"],
@@ -17,6 +17,12 @@
     "typecheck": { "run": "node_modules/.bin/tsc --noEmit -p . 2>&1 | head -30", "description": "Type-check the whole project (first 30 lines)" }
   },
   "stages": { "review.md": "prompts/review.md" },
+  "scaffold": {
+    "dir": "scaffold",
+    "vars": { "name": "a short lower-case name of the product, like orders" },
+    "prove": ["node_modules/.bin/tsc --noEmit -p . 2>&1 | head -30", "node --experimental-strip-types --no-warnings --test test/scaffold.test.ts 2>&1 | tail -20"],
+    "probe": { "file": "probe.ts", "target": "export const probe = 1;\n", "source": "import { probe } from \"{rel}.ts\";\nexport const seen: number = probe;\n" }
+  },
   "requires": { "devDependencies": { "typescript": "6.0.3", "eslint": "10.16.0", "typescript-eslint": "8.75.0", "dependency-cruiser": "18.9.1" } },
   "tested": { "node": "22.18", "typescript": "6.0.3", "eslint": "10.16.0", "typescript-eslint": "8.75.0", "dependency-cruiser": "18.9.1" },
   "examples": [

@@ -12,6 +12,7 @@ import { downloadFaults, draftFaults } from "../plan/downloads.ts";
 import { pipelineOf } from "../view/build.ts";
 import { milestoneGraph, stageGraph } from "../plan/graph.ts";
 import { type Flow, INSTALLED_FLOWS, RESOLVED, cmd, flowFor, flowPipeline, projectFlow } from "../flow/flow.ts";
+import { deriveBundle, deriveFaults, scaffoldFaults } from "../project/scaffold.ts";
 import { TOOLS_DIR, VENV, bundleFaults, bundlePrompt, catalog, installBundles, installedBundles, offlineOf, selfTest, toolchainFaults } from "../project/bundles.ts";
 import { type Mode, baselineFaults, changeContractFaults, changePlanFaults, changeTestFiles, checkChangeTests, checkDiscovery, projectMode, readTests, runTest } from "../project/brownfield.ts";
 
@@ -349,6 +350,7 @@ export const CHECKS: Record<string, Check> = {
   // The plan's bundles are copied into tools/bundle/ now, so what the human approves is what the run will use.
   // A toolchain a bundle asks for (Go, a JDK) is checked here, never installed (#134 A): the fault says where to get it.
   "plan-bundles": { about: "The plan's bundles exist and are copied into tools/bundle/, and the toolchains they need are installed", run: async ({ root, exec }) => {
+    deriveBundle(root, planJson(root), catalog());   // the project's own layer table on a shipped bundle's tools (#135)
     const p = installBundles(root, planJson(root), catalog());
     return p.length ? p : toolchainFaults(installedBundles(root, planJson(root)), exec, root);
   } },
@@ -356,7 +358,7 @@ export const CHECKS: Record<string, Check> = {
   // A built-in bundle is tested in pi-factory's CI; a bundle from elsewhere proves its examples here, before approval.
   "bundle-self-test": { about: "Every bundle from outside pi-factory passes its own examples", ifClean: true, run: async ({ root, exec }) => {
     const p: string[] = [];
-    for (const b of installedBundles(root, planJson(root)).filter((x) => x.source === "external")) p.push(...await selfTest(root, b, exec));
+    for (const b of installedBundles(root, planJson(root)).filter((x) => x.source !== "built-in")) p.push(...await selfTest(root, b, exec));
     return p;
   } },
   // New plans say how a person tries the result; older approved plans without it still run (the harness then goes by the files).
@@ -462,7 +464,7 @@ export function validatePlan(root: string): string[] {
     if (st.kind === "command") { if (!st.run) p.push(`Pipeline stage "${st.id}" needs a "run" command`); const f = String(st.run || "").match(/(tools\/[\w.\-/]+)/); if (f && !existsSync(join(root, f[1]))) p.push(`Pipeline stage "${st.id}" runs ${f[1]}, which does not exist. Write it, or remove the stage`); }
   }
   if (plan.mode === "change") p.push(...changePlanFaults(plan, root));
-  p.push(...bundleFaults(root, plan));
+  p.push(...deriveFaults(plan, catalog()), ...bundleFaults(root, plan), ...scaffoldFaults(root, plan));
   const listed = changeTestFiles(root);
   const used = new Set<string>(); const ids = new Set<string>();
   for (const m of plan.milestones) {

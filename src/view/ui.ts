@@ -153,7 +153,7 @@ export function pins(root: string): Pin[] {
 }
 /** What is known of a pin's own test: a pack's last self-test is on record with the hash of the folder it ran on; a bundle's examples run in pi-factory's suite or at the Plan stage. */
 function pinTested(root: string, p: Pin, hash: string): string {
-  if (p.kind === "bundle") return json(join(root, p.dir, ".origin.json"))?.source === "external" ? "its examples ran at the Plan stage" : "built-in, tested with pi-factory";
+  if (p.kind === "bundle") return ["external", "derived"].includes(json(join(root, p.dir, ".origin.json"))?.source) ? "its examples ran at the Plan stage" : "built-in, tested with pi-factory";
   const rec = (json(join(root, TESTED)) || {})[p.ref];
   return !rec ? "no self-test on record" : rec.sha256 === hash ? "self-test passed" : "changed since its self-test";
 }

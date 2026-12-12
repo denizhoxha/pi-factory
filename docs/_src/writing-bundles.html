@@ -47,6 +47,23 @@ Allowed directions: ui → api, api → data. Go through the api layer instead.<
   <li><b>command</b>: the rule's regular expression must match the bad command and not the good one.</li>
 </ul>
 
+<h2 id="scaffold">A scaffold for empty projects</h2>
+<p>A bundle can bring the starting files of a new product (<a href="using-bundles.html#scaffold">what the person sees</a>). Put them into a folder of the bundle and name it:</p>
+<pre><code>"scaffold": {
+  "dir": "scaffold",
+  "vars": { "name": "a short lower-case name of the product, like orders" },
+  "prove": ["node_modules/.bin/tsc --noEmit -p .", "node --test test/scaffold.test.ts"],
+  "probe": { "file": "probe.ts", "target": "export const probe = 1;\n",
+             "source": "import { probe } from \"{rel}.ts\";\nexport const seen: number = probe;\n" }
+}</code></pre>
+<ul>
+  <li><b>Templates</b> are plain files. <code>{{name}}</code> in a file or in its path is replaced by the plan's value; there are no conditions and no loops. A template that uses a value <code>vars</code> does not name is a manifest fault. The same bundle version with the same values gives the same files.</li>
+  <li><b>Layer folders</b> get a <code>README.md</code> generated from <code>layers</code> and <code>allow</code>, unless the scaffold brings its own.</li>
+  <li><b><code>prove</code></b> lists commands that must pass on the written files, besides the bundle's lint and architecture check, which always run. With an <code>e2e</code> stage, a spec whose name starts with <code>m0</code> is run as the smoke test: the product starts and answers.</li>
+  <li><b><code>probe</code></b> says how a file of one layer imports a file of another: <code>{rel}</code> is the relative path without the extension, <code>{dotted}</code> the path with dots. With it a plan can <a href="using-bundles.html#derive">derive its own layer table</a> from your bundle, and the harness generates the examples for it.</li>
+  <li>Do not call generators (<code>create-vite</code>, <code>go mod init</code>, Maven archetypes). They need the network and change between versions. Pin what they would write.</li>
+</ul>
+
 <h2 id="bar">The quality bar</h2>
 <ul>
   <li>Every rule has a bad and a good example. A rule, a lint or an architecture check without one is a fault in the manifest, so the bundle cannot be chosen.</li>
@@ -56,4 +73,4 @@ Allowed directions: ui → api, api → data. Go through the api layer instead.<
 </ul>
 
 <h2 id="use">Using it</h2>
-<p>The plan stage lists every bundle whose manifest is sound, and marks the ones whose <code>detect</code> files exist in the project. The planner proposes one in <code>plan.json</code>, <code>"bundles": ["ts-three-tier@1.0.0"]</code>; the plan check copies it into <code>tools/bundle/</code> and checks it; you see it in the <a href="window.html">Flow tab</a> and approve it with the plan. Bundles combine, as long as no two set the same command, rule, prompt, <code>tryout</code>, <code>pipeline</code> or <code>layers</code>. The whole path through a run is on <a href="using-bundles.html">Using bundles</a>; what a bundle for a language other than JavaScript or TypeScript still needs from the harness is in <a href="using-bundles.html#language">its last section</a>.</p>
+<p>The plan stage lists every bundle whose manifest is sound, and marks the ones whose <code>detect</code> files exist in the project. The planner proposes one in <code>plan.json</code>, <code>"bundles": ["ts-three-tier@1.1.0"]</code>; the plan check copies it into <code>tools/bundle/</code> and checks it; you see it in the <a href="window.html">Flow tab</a> and approve it with the plan. Bundles combine, as long as no two set the same command, rule, prompt, <code>tryout</code>, <code>pipeline</code> or <code>layers</code>. The whole path through a run is on <a href="using-bundles.html">Using bundles</a>; what a bundle for a language other than JavaScript or TypeScript still needs from the harness is in <a href="using-bundles.html#language">its last section</a>.</p>

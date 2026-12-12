@@ -1,6 +1,6 @@
 /**
  * Bundles: ready-made checks for a kind of project (lint after each edit, an architecture check at each gate, rules,
- * commands, prompts), chosen in the plan as `"bundles": ["ts-three-tier@1.0.0"]`. Pure code, no model calls.
+ * commands, prompts), chosen in the plan as `"bundles": ["ts-three-tier@1.1.0"]`. Pure code, no model calls.
  *
  * A bundle is a folder with a `bundle.json`. The plan check copies each chosen bundle into tools/bundle/<id>/, where
  * it is approved and locked with the rest of tools/**; from then on the run reads only that copy, so a later update of
@@ -8,7 +8,7 @@
  */
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join } from "node:path";
+import { delimiter, dirname, join, sep } from "node:path";
 import { ROOT } from "../core/paths.ts";
 import { tryoutFaults } from "../plan/tryout.ts";
 
@@ -55,14 +55,22 @@ export type Manifest = {
    * build cannot download anything.
    */
   offline?: { fetch?: string; env?: Record<string, string>; manifests?: string[] };
+  /**
+   * The starting files of an empty project (#135): templates in the folder `dir` ({{name}} is replaced by the plan's
+   * value), the values the plan must give, commands that prove the written files, and how a file of one layer imports
+   * a file of another, from which the examples of a derived layer table are generated.
+   */
+  scaffold?: { dir: string; vars?: Record<string, string>; prove?: string[]; probe?: { file: string; target: string; source: string } };
   examples?: Example[];
 };
-export type Source = "built-in" | "external";
+export type Source = "built-in" | "external" | "derived";
 export type Entry = { id: string; version: string; title: string; description: string; detect: string[]; dir: string; source: Source; faults: string[]; layerDirs: string[];
   /** The tools the bundle installs, "name version" each, for the interview to recommend (#187). */
   tools?: string[];
   /** How a product of this kind writes its tests, for the tests stage (#134). */
-  tests?: string };
+  tests?: string;
+  /** The values the bundle's scaffold takes (#135), when it has one, and whether a plan can derive its own layers from it. */
+  scaffold?: string[]; derivable?: boolean };
 /** The folder a layer's file pattern lives in: its path up to the first wildcard ("src/ui/**" → "src/ui"). */
 export const layerDir = (glob: string) => { const parts = glob.split("/"); const i = parts.findIndex((x) => /[*?[{]/.test(x)); return (i < 0 ? parts : parts.slice(0, i)).join("/"); };
 export type Installed = { id: string; version: string; dir: string; m: Manifest; source: Source; from: string };
@@ -70,7 +78,13 @@ export type Installed = { id: string; version: string; dir: string; m: Manifest;
 const readJson = (f: string): any => { try { return JSON.parse(readFileSync(f, "utf8")); } catch { return null; } };
 export const globToRegex = (g: string) => new RegExp("^" + g.split("**").map((x) => x.split("*").map((y) => y.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join("[^/]*")).join(".*") + "$");
 
-/** "ts-three-tier@1.0.0" → its id and version; anything else → null. */
+/** Every file under a folder, as paths with forward slashes, sorted. */
+export const filesUnder = (dir: string, sub = ""): string[] => readdirSync(join(dir, sub), { withFileTypes: true })
+  .flatMap((e) => (e.isDirectory() ? filesUnder(dir, join(sub, e.name)) : [join(sub, e.name).split(sep).join("/")])).sort();
+/** A value a scaffold template takes: {{name}}. */
+export const SCAFFOLD_VAR = /\{\{([a-z]\w*)\}\}/g;
+
+/** "ts-three-tier@1.1.0" → its id and version; anything else → null. */
 export function parseRef(ref: unknown): { id: string; version: string } | null {
   const m = /^([^@\s]+)@([^@\s]+)$/.exec(String(ref));
   return m && ID.test(m[1]) && VERSION.test(m[2]) ? { id: m[1], version: m[2] } : null;
@@ -113,6 +127,17 @@ export function manifestFaults(m: any, dir: string): string[] {
   if (off !== undefined && (!off || typeof off !== "object" || (off.fetch !== undefined && typeof off.fetch !== "string") || (off.env !== undefined && (!off.env || typeof off.env !== "object" || Array.isArray(off.env) || Object.entries(off.env).some(([k, v]) => !/^[A-Z_][A-Z0-9_]*$/.test(k) || typeof v !== "string")))
     || (off.manifests !== undefined && !(Array.isArray(off.manifests) && off.manifests.every((x: unknown) => typeof x === "string")))))
     p.push(`${at("offline")} may have "fetch" (a command), "env" (variables in capitals, with text values) and "manifests" (file names)`);
+  const sc = m.scaffold;
+  if (sc !== undefined) {
+    const vars = sc?.vars === undefined ? {} : sc.vars;
+    if (!sc || typeof sc.dir !== "string" || !sc.dir || !existsSync(join(dir, sc.dir))) p.push(`${at("scaffold")} needs "dir", a folder of the bundle that holds the starting files`);
+    else if (!vars || typeof vars !== "object" || Array.isArray(vars) || Object.entries(vars).some(([k, v]) => !/^[a-z]\w*$/.test(k) || typeof v !== "string" || !v)) p.push(`${at("scaffold")}: "vars" must map a lower-case name to a sentence that says what the value is`);
+    else for (const f of filesUnder(join(dir, sc.dir))) for (const [, k] of `${f}\n${readFileSync(join(dir, sc.dir, f), "utf8")}`.matchAll(SCAFFOLD_VAR)) if (!(k in vars)) p.push(`${at("scaffold")}: ${sc.dir}/${f} uses {{${k}}}, which "vars" does not name`);
+    if (sc?.prove !== undefined && !(Array.isArray(sc.prove) && sc.prove.every((x: unknown) => typeof x === "string" && x))) p.push(`${at("scaffold")}: "prove" must be a list of commands that pass on the starting files`);
+    const pr = sc?.probe;
+    if (pr !== undefined && !(pr && typeof pr.file === "string" && /^[\w.-]+\.\w+$/.test(pr.file) && typeof pr.target === "string" && typeof pr.source === "string" && /\{(rel|dotted)\}/.test(pr.source)))
+      p.push(`${at("scaffold")}: "probe" needs "file" (a file name), "target" (its text) and "source" (the text of a file that imports it, with {rel} or {dotted} for where it is)`);
+  }
   if ((m.requires?.devDependencies || m.requires?.pip || m.requires?.go || m.requires?.files || m.requires?.toolchain) && !m.tested) p.push(`${at("tested")} is missing: say which tool versions the bundle was tested with`);
   // The quality bar: every rule the bundle brings is proven on a bad and a good example.
   const ex: Example[] = Array.isArray(m.examples) ? m.examples : [];
@@ -179,7 +204,8 @@ export function catalog(dirs = bundleDirs()): Entry[] {
       out.set(id, { id, version: String(m.version), title: String(m.title || id), description: String(m.description || ""), detect: Array.isArray(m.detect) ? m.detect : [], dir: bdir, source, faults: manifestFaults(m, bdir),
         layerDirs: m.layers && typeof m.layers === "object" ? Object.values(m.layers).filter((g): g is string => typeof g === "string").map(layerDir).filter(Boolean) : [],
         tools: Object.entries(m.requires && typeof m.requires === "object" ? m.requires : {}).flatMap(([kind, g]: [string, any]) => (g && typeof g === "object" ? Object.entries(g).map(([n, v]) => (kind === "files" ? n : `${kind === "go" ? n.split("/").filter((x) => !/^v\d+$/.test(x)).pop() : n} ${v}${kind === "toolchain" ? " or newer (not installed by the harness)" : ""}`)) : [])),
-        ...(typeof m.tests === "string" && m.tests ? { tests: m.tests } : {}) });
+        ...(typeof m.tests === "string" && m.tests ? { tests: m.tests } : {}),
+        ...(m.scaffold && typeof m.scaffold === "object" ? { scaffold: Object.keys(m.scaffold.vars || {}), derivable: !!m.scaffold.probe } : {}) });
     }
   }
   return [...out.values()];
@@ -193,7 +219,7 @@ export const detected = (root: string, cat: Entry[]) => cat.filter((b) => b.dete
 /** The list the plan stage shows the model: what can be chosen, and what the files suggest. */
 export function catalogText(root: string, cat = catalog()): string {
   const fits = detected(root, cat);
-  return cat.filter((b) => b.id !== BASE && !b.faults.length).map((b) => `- \`${b.id}@${b.version}\`${b.source === "external" ? " (external)" : ""}: ${b.title}. ${b.description}${b.tools?.length ? ` Tools it installs: ${b.tools.join(", ")}.` : ""}${b.tests ? ` How its tests are written: ${b.tests}` : ""}${fits.includes(b.id) ? " **The project's files fit this bundle.**" : ""}`).join("\n") || "- (no bundle besides the starter)";
+  return cat.filter((b) => b.id !== BASE && !b.faults.length).map((b) => `- \`${b.id}@${b.version}\`${b.source === "external" ? " (external)" : ""}: ${b.title}. ${b.description}${b.tools?.length ? ` Tools it installs: ${b.tools.join(", ")}.` : ""}${b.tests ? ` How its tests are written: ${b.tests}` : ""}${b.scaffold ? ` In an empty folder it writes the starting files${b.scaffold.length ? `; the plan gives "scaffold": { ${b.scaffold.map((k) => `"${k}": "…"`).join(", ")} }` : ""}.` : ""}${b.derivable ? ' Its tools can carry the contract\'s own layers ("derive").' : ""}${fits.includes(b.id) ? " **The project's files fit this bundle.**" : ""}`).join("\n") || "- (no bundle besides the starter)";
 }
 
 /** The bundles a plan lists, as installed in the project. */
@@ -204,7 +230,7 @@ export function installedBundles(root: string, plan: any): Installed[] {
     const dir = join(root, INSTALLED, r.id); const m = readJson(join(dir, "bundle.json"));
     if (!m || m.version !== r.version) continue;
     const o = readJson(join(dir, ORIGIN)) || {};
-    out.push({ id: r.id, version: r.version, dir, m, source: o.source === "external" ? "external" : "built-in", from: String(o.from || "") });
+    out.push({ id: r.id, version: r.version, dir, m, source: o.source === "external" || o.source === "derived" ? o.source : "built-in", from: String(o.from || "") });
   }
   return out;
 }
@@ -292,11 +318,11 @@ export function conflicts(bundles: Installed[]): string[] {
 /** Faults of the plan's `bundles` (the plan check reports them; nothing is approved while there is one). */
 export function bundleFaults(root: string, plan: any): string[] {
   if (plan?.bundles === undefined) return [];
-  if (!Array.isArray(plan.bundles)) return ['"bundles" must be a list like ["ts-three-tier@1.0.0"]'];
+  if (!Array.isArray(plan.bundles)) return ['"bundles" must be a list like ["ts-three-tier@1.1.0"]'];
   const p: string[] = []; const ids = new Set<string>();
   for (const ref of plan.bundles) {
     const r = parseRef(ref);
-    if (!r) { p.push(`bundle "${ref}" must be written id@x.y.z, with the version, for example "ts-three-tier@1.0.0"`); continue; }
+    if (!r) { p.push(`bundle "${ref}" must be written id@x.y.z, with the version, for example "ts-three-tier@1.1.0"`); continue; }
     if (ids.has(r.id)) p.push(`bundle ${r.id} is listed twice`); ids.add(r.id);
     const m = readJson(join(root, INSTALLED, r.id, "bundle.json"));
     if (!m) p.push(`bundle ${r.id} is not installed in ${INSTALLED}/${r.id} (the plan check installs it)`);

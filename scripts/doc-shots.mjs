@@ -18,7 +18,7 @@ const flowPick = (dir) => ({ new: FL.flowPick(dir, 'new'), change: FL.flowPick(d
 const at = (t, fn) => { const now = Date.now; Date.now = () => t; try { return fn(); } finally { Date.now = now; } };
 const [root, out] = process.argv.slice(2); mkdirSync(out, { recursive: true });
 // The pictures a sample project makes (CONTRIBUTING.md). Every other page this script writes is a stand-in for a picture of the real run.
-const FROM_SAMPLE = ['05-flow', '05b-flow-running', '06c-session', '10-pipeline', '11-change-start', '12-discovery', '13-bundle', '14-bundle-gate', '53-knowledge', '11-flow-graph', '12-build-parallel', '13-flow-graph-running', '14-pipeline-graph'];
+const FROM_SAMPLE = ['05-flow', '05b-flow-running', '06c-session', '10-pipeline', '11-change-start', '12-discovery', '13-bundle', '14-bundle-gate', '53-knowledge', '59-scaffold', '60-scaffold-approval', '11-flow-graph', '12-build-parallel', '13-flow-graph-running', '14-pipeline-graph'];
 const shoot = async () => { if (!process.argv.includes('--png')) return; const { capture, onlyFrom } = await import('./capture.mjs');
   await capture(FROM_SAMPLE.map((n) => join(out, `${n}.html`)).filter((f) => existsSync(f)), onlyFrom(process.argv.slice(4))); };
 const read = (f) => readFileSync(join(root, f), 'utf8');
@@ -172,6 +172,17 @@ const metrics = { ...M.analyze(entries, events, 0), scope: 'project', sessions: 
     pipeline: B.pipelineOf(bplan), commands: Object.entries(bplan.commands || {}).map(([name, c]) => ({ name, description: c.description, takesArgs: c.run.includes('{args}') })), build: null };
   page('13-bundle', st, "cache.flowSel = { t: 'bundle', s: 'ts-three-tier' }; tab = 'flow';");
   page('14-bundle-gate', st, "cache.flowSel = { t: 'gate', m: 'M1' }; tab = 'flow';");
+  // 59 and 60. The scaffold (#135): the same plan in an empty folder (no tsconfig.json yet), with the name the plan gives.
+  // The Flow graph shows the scaffold node before the first milestone, the Approval tab the line with the starting files.
+  {
+    const sc = await import(`${F}/src/project/scaffold.ts`); const { rmSync } = await import('node:fs');
+    const edir = join(mkdtempSync(join(tmpdir(), 'pf-shots-')), 'notes'); cpSync(dir, edir, { recursive: true, verbatimSymlinks: true }); rmSync(join(edir, 'tsconfig.json'));
+    const eplan = { ...bplan, scaffold: { name: 'notes' } };
+    const est = { ...st, scaffold: sc.scaffoldView(edir, eplan) }; if (!est.scaffold) throw new Error('the sample folder is not empty: ' + sc.leftovers(edir, eplan).join(', '));
+    page('59-scaffold', est, "cache.flowSel = { t: 'scaffold' }; tab = 'flow';");
+    const afiles = [...bu.filesUnder(join(edir, 'factory')).map((f) => `factory/${f}`).filter((f) => !f.startsWith('factory/knowledge/') && !f.endsWith('IMPROVEMENTS.md')), ...bu.filesUnder(join(edir, 'tools')).map((f) => `tools/${f}`)];
+    page('60-scaffold-approval', est, `cache.approval = ${safe({ files: afiles, text: '', view: ui.approvalView(edir, afiles, []) })}; tab = 'approval'; setTimeout(() => { const h = [...document.querySelectorAll('h2')].find((x) => x.textContent === 'Starting files'); if (h) { h.nextElementSibling.nextElementSibling.open = true; h.scrollIntoView({ block: 'start' }); } }, 0);`);
+  }
   // 53. Knowledge on the Documents tab (#141): the bundle's layers, a file of the person's, and a lesson added from the first
   // proposal of IMPROVEMENTS.md with the harness's own code; the second waits with its button. The plan is approved here.
   const K = await import(`${F}/src/context/knowledge.ts`);
