@@ -9,6 +9,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { type Mutant, type SlowPass, type TestcheckAccepted, type V8Report, acceptRefusal, acceptedLine, changedCodeLines, sinceRestart, htmlFiles, isSlow, listMutants, mutationLanguage, runFile, syntaxCheck, noPlantWhy, reachedLines, sourceFiles, stagePrompt, testFiles, testList, testcheckNote, testcheckSettings, unreachedCode } from "./planning.ts";
+import { referenceTooBig } from "../plan/sizing.ts";
 import { declaredDownloads } from "../plan/downloads.ts";
 import { readEvents } from "../view/ui.ts";
 import { tmpdir } from "node:os";
@@ -108,7 +109,7 @@ export function makeTestcheckRun(h: TestcheckRunHost) {
     Object.assign(res, { notBuilt: said, rate: 0, ok: false, at: Date.now() });
     dropReference(); h.checking--; p.testcheck = res;
     if (h.planning !== p) { log("testcheck", { phase: "dropped", round, why: "planning was started over while it ran" }); return; }
-    log("testcheck", { ok: false, rate: 0, mutants: 0, failing: 0, tokensOut: res.tokensOut, round, required, reference: "new", notBuilt: said });
+    log("testcheck", { ok: false, rate: 0, mutants: 0, failing: 0, tokensOut: res.tokensOut, round, required, reference: "new", notBuilt: said, ...(res.tooBig ? { tooBig: res.tooBig } : {}) });
     savePlanning(); await refreshProblems();
     const note = testcheckNote(h.planning?.mode || "new", null, res); ctx.ui.notify(note.text, note.level);
   }
@@ -158,6 +159,8 @@ export function makeTestcheckRun(h: TestcheckRunHost) {
         return ctx.ui.notify(`factory: the test check did not run: ${r.why}. No test was judged. Run it again when the model answers`, "warning");
       }
       Object.assign(res, { tokensOut: r.tokensOut, minutes: Math.round(r.ms / 6000) / 10, verdict: tail(r.text.trim(), 14).slice(0, 2000) });
+      // #199, point 7: a reference that was stopped at a limit is the early warning that the work is too big for one session.
+      const big = referenceTooBig(r); if (big) { res.tooBig = big; log("testcheck", { phase: "too-big", why: big, round }); }
       if (before !== files.map((f) => createHash("sha256").update(readFileSync(join(tmp, f))).digest("hex")).join()) res.failing.push("The reference worker changed the tests");
       // #180: a reference that wrote no file of its own is no product: the tests are not judged on it, and the skip stays open.
       else if (!ownFiles().length) return notBuilt(ctx, res, r, round, cfg.required, p!);
@@ -277,6 +280,8 @@ export function makeTestcheckRun(h: TestcheckRunHost) {
         return ctx.ui.notify(`factory: the test check did not run: ${r.why}. No test was judged. Run it again when the model answers`, "warning");
       }
       Object.assign(res, { tokensOut: r.tokensOut, minutes: Math.round(r.ms / 6000) / 10, verdict: tail(r.text.trim(), 14).slice(0, 2000) });
+      // #199, point 7: a reference that was stopped at a limit is the early warning that the work is too big for one session.
+      const big = referenceTooBig(r); if (big) { res.tooBig = big; log("testcheck", { phase: "too-big", why: big, round }); }
       if (before !== sums()) res.failing.push("The reference worker changed the tests");
       else if (!(await shell("git status --porcelain=v1 -uall", tmp, 120_000)).out.split("\n").some((l) => l.length > 3 && !/^(factory|tools)\//.test(l.slice(3)))) return notBuilt(ctx, res, r, round, cfg.required, p!);
     } else log("testcheck", { phase: "same-reference", round: kept.round });

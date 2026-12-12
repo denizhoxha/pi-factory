@@ -40,7 +40,7 @@
      "gate": "node factory/acceptance/m1-count.test.mjs",
      "status": "red",
      "attempts": 0,
-     "minutes": 0.00065,
+     "minutes": 0.0006833333333333333,
      "tokensOut": 41005,
      "turns": 0,
      "blocked": 0,
@@ -69,28 +69,28 @@
    ],
    "events": [
     {
-     "at": "2026-12-12T18:47:45.866Z",
+     "at": "2026-12-12T21:34:13.993Z",
      "event": "approved",
      "by": "human",
      "text": ""
     },
     {
-     "at": "2026-12-12T18:47:45.905Z",
+     "at": "2026-12-12T21:34:14.033Z",
      "event": "code-search",
      "text": "no code search: Semble is not installed: neither semble nor uvx is on the PATH (uv tool install 'semble[mcp]==0.9.0')"
     },
     {
-     "at": "2026-12-12T18:47:45.906Z",
+     "at": "2026-12-12T21:34:14.035Z",
      "event": "run",
      "text": ""
     },
     {
-     "at": "2026-12-12T18:47:46.035Z",
+     "at": "2026-12-12T21:34:14.182Z",
      "event": "git",
      "text": ""
     },
     {
-     "at": "2026-12-12T18:47:46.072Z",
+     "at": "2026-12-12T21:34:14.224Z",
      "event": "gate",
      "milestone": "M1",
      "pass": false,
@@ -98,13 +98,13 @@
      "text": ""
     },
     {
-     "at": "2026-12-12T18:47:46.087Z",
+     "at": "2026-12-12T21:34:14.244Z",
      "event": "fanout",
      "milestone": "M1",
      "text": ""
     },
     {
-     "at": "2026-12-12T18:47:46.173Z",
+     "at": "2026-12-12T21:34:14.332Z",
      "event": "worker",
      "milestone": "M1",
      "step": "count",
@@ -112,7 +112,7 @@
      "text": "I compared four ways to split a text in scratch/ and have not chosen one yet."
     },
     {
-     "at": "2026-12-12T18:47:46.690Z",
+     "at": "2026-12-12T21:34:14.841Z",
      "event": "split-proposed",
      "milestone": "M1",
      "attempt": 1,
@@ -120,23 +120,23 @@
      "text": "factory/splits/M1.count.json"
     },
     {
-     "at": "2026-12-12T18:47:46.692Z",
+     "at": "2026-12-12T21:34:14.844Z",
      "event": "plan-health",
      "milestone": "M1",
      "text": ""
     },
     {
-     "at": "2026-12-12T18:47:46.694Z",
+     "at": "2026-12-12T21:34:14.846Z",
      "event": "stop",
      "text": "M1: step count is too big for one worker session; a split into stages is ready to approve, so it needs the human"
     },
     {
-     "at": "2026-12-12T18:47:46.697Z",
+     "at": "2026-12-12T21:34:14.850Z",
      "event": "notice",
      "text": "factory: M1: step count is too big for one worker session; a split into stages is ready to approve, so it needs the human"
     }
    ],
-   "at": "2026-12-12T18:47:46.699Z",
+   "at": "2026-12-12T21:34:14.851Z",
    "hasPlan": true,
    "planning": null,
    "tcStamp": null,
@@ -190,7 +190,7 @@
        "gate": {
         "status": "fail",
         "note": "0 of 2 pass",
-        "at": "2026-12-12T18:47:46.072Z"
+        "at": "2026-12-12T21:34:14.224Z"
        },
        "build": {
         "status": "fail",
@@ -213,7 +213,7 @@
       "tokensOut": 41905,
       "tokensIn": 210,
       "cost": 0.02,
-      "ms": 479,
+      "ms": 477,
       "budget": 120000,
       "gateOut": "FAIL src/words.mjs loads: Cannot find module '~/code/wordcount/src/words.mjs' imported from ~/code/wordcount/factory/acceptance/m1-count.test.mjs\nFAIL src/lines.mjs loads: Cannot find module '~/code/wordcount/src/lines.mjs' imported from ~/code/wordcount/factory/acceptance/m1-count.test.mjs",
       "earlier": null
@@ -294,7 +294,7 @@
     "light": false,
     "sessions": [
      {
-      "id": "754134f5-1210-4190-9d89-46508737000e",
+      "id": "7d1203e5-1012-4b87-ac6b-a1dcf7b4ec36",
       "run": 1,
       "label": "M1/count",
       "role": "worker",
@@ -303,7 +303,7 @@
       "step": "count",
       "rework": 0,
       "model": "example/coder-small",
-      "started": 1797101266112,
+      "started": 1797111254268,
       "parent": "main-session",
       "allowed": {
        "skills": [],
@@ -322,16 +322,16 @@
        "src/lines.mjs"
       ],
       "lines": [
-       "18:47:46  write scratch/notes/M1-count.md",
-       "18:47:46  says: I compared four ways to split a text in scratch/ and have not chosen one yet.",
-       "18:47:46  stopped: after 41k output tokens it had written none of its step's files (src/words.mjs, src/lines.mjs); the limit is 12 turns or 40k tokens"
+       "21:34:14  write scratch/notes/M1-count.md",
+       "21:34:14  says: I compared four ways to split a text in scratch/ and have not chosen one yet.",
+       "21:34:14  stopped: after 41k output tokens it had written none of its step's files (src/words.mjs, src/lines.mjs); the limit is 12 turns or 40k tokens"
       ],
       "now": "stopped: after 41k output tokens it had written none of its step's files (src/words.mjs, src/lines.mjs); the limit is 12 turns or 40k tokens",
       "cwd": ".worktrees/m1-count",
       "verdict": "step too big",
       "guard": "after 41k output tokens it had written none of its step's files (src/words.mjs, src/lines.mjs); the limit is 12 turns or 40k tokens",
-      "ended": 1797101266151,
-      "logFile": "factory/.sessions/2026-01-01_754134f5-1210-4190-9d89-46508737000e.jsonl",
+      "ended": 1797111254309,
+      "logFile": "factory/.sessions/2026-01-01_7d1203e5-1012-4b87-ac6b-a1dcf7b4ec36.jsonl",
       "summary": "I compared four ways to split a text in scratch/ and have not chosen one yet.",
       "notes": "- R1: several spaces count once, so split on /\\s+/ and drop empty parts.\n- R2: an empty text has 0 lines, not 1.\n- Not decided yet: whether a line break at the end starts a new line.",
       "retryNote": "after 41k output tokens it had written none of its step's files (src/words.mjs, src/lines.mjs); the limit is 12 turns or 40k tokens",
@@ -342,7 +342,7 @@
       "knewSent": true
      },
      {
-      "id": "48013583-6627-448e-8714-7a2b32bd76ab",
+      "id": "1b550f0a-fd64-4c3f-98a9-1019b6b94f55",
       "run": 1,
       "label": "split M1/count",
       "role": "planner",
@@ -350,7 +350,7 @@
       "stage": "split",
       "step": "count",
       "model": "example/planner-large",
-      "started": 1797101266175,
+      "started": 1797111254334,
       "parent": "main-session",
       "allowed": {
        "skills": [],
@@ -365,12 +365,12 @@
       "worktree": "",
       "branch": "factory/wordcount",
       "lines": [
-       "18:47:46  says: The step has two parts that do not depend on each other's code. Words first: it is the part the worker was stuck on."
+       "21:34:14  says: The step has two parts that do not depend on each other's code. Words first: it is the part the worker was stuck on."
       ],
       "now": "finished",
       "cwd": ".",
-      "ended": 1797101266615,
-      "logFile": "factory/.sessions/2026-01-01_48013583-6627-448e-8714-7a2b32bd76ab.jsonl",
+      "ended": 1797111254770,
+      "logFile": "factory/.sessions/2026-01-01_1b550f0a-fd64-4c3f-98a9-1019b6b94f55.jsonl",
       "summary": "  }\n ]\n}\n```",
       "verdict": "2 stages"
      }
@@ -381,7 +381,7 @@
      "cap": 300000,
      "planCap": 300000,
      "capUsed": 41905,
-     "ms": 479,
+     "ms": 477,
      "sessions": 2,
      "earlier": null
     },
@@ -396,7 +396,7 @@
    "notice": {
     "text": "factory: M1: step count is too big for one worker session; a split into stages is ready to approve, so it needs the human",
     "level": "warning",
-    "at": "2026-12-12T18:47:46.697Z",
+    "at": "2026-12-12T21:34:14.850Z",
     "n": 1
    },
    "flowView": {
@@ -649,7 +649,7 @@
    ],
    "agents": [
     {
-     "id": "754134f5-1210-4190-9d89-46508737000e",
+     "id": "7d1203e5-1012-4b87-ac6b-a1dcf7b4ec36",
      "run": 1,
      "label": "M1/count",
      "role": "worker",
@@ -658,7 +658,7 @@
      "step": "count",
      "rework": 0,
      "model": "example/coder-small",
-     "started": 1797101266112,
+     "started": 1797111254268,
      "parent": "main-session",
      "allowed": {
       "skills": [],
@@ -677,9 +677,9 @@
       "src/lines.mjs"
      ],
      "lines": [
-      "18:47:46  write scratch/notes/M1-count.md",
-      "18:47:46  says: I compared four ways to split a text in scratch/ and have not chosen one yet.",
-      "18:47:46  stopped: after 41k output tokens it had written none of its step's files (src/words.mjs, src/lines.mjs); the limit is 12 turns or 40k tokens"
+      "21:34:14  write scratch/notes/M1-count.md",
+      "21:34:14  says: I compared four ways to split a text in scratch/ and have not chosen one yet.",
+      "21:34:14  stopped: after 41k output tokens it had written none of its step's files (src/words.mjs, src/lines.mjs); the limit is 12 turns or 40k tokens"
      ],
      "now": "stopped: after 41k output tokens it had written none of its step's files (src/words.mjs, src/lines.mjs); the limit is 12 turns or 40k tokens",
      "context": {
@@ -695,8 +695,8 @@
      "cwd": ".worktrees/m1-count",
      "verdict": "step too big",
      "guard": "after 41k output tokens it had written none of its step's files (src/words.mjs, src/lines.mjs); the limit is 12 turns or 40k tokens",
-     "ended": 1797101266151,
-     "logFile": "factory/.sessions/2026-01-01_754134f5-1210-4190-9d89-46508737000e.jsonl",
+     "ended": 1797111254309,
+     "logFile": "factory/.sessions/2026-01-01_7d1203e5-1012-4b87-ac6b-a1dcf7b4ec36.jsonl",
      "summary": "I compared four ways to split a text in scratch/ and have not chosen one yet.",
      "report": "I compared four ways to split a text in scratch/ and have not chosen one yet.",
      "notes": "- R1: several spaces count once, so split on /\\s+/ and drop empty parts.\n- R2: an empty text has 0 lines, not 1.\n- Not decided yet: whether a line break at the end starts a new line.",
@@ -707,7 +707,7 @@
      "seconds": 0
     },
     {
-     "id": "48013583-6627-448e-8714-7a2b32bd76ab",
+     "id": "1b550f0a-fd64-4c3f-98a9-1019b6b94f55",
      "run": 1,
      "label": "split M1/count",
      "role": "planner",
@@ -715,7 +715,7 @@
      "stage": "split",
      "step": "count",
      "model": "example/planner-large",
-     "started": 1797101266175,
+     "started": 1797111254334,
      "parent": "main-session",
      "allowed": {
       "skills": [],
@@ -730,14 +730,14 @@
      "worktree": "",
      "branch": "factory/wordcount",
      "lines": [
-      "18:47:46  says: The step has two parts that do not depend on each other's code. Words first: it is the part the worker was stuck on."
+      "21:34:14  says: The step has two parts that do not depend on each other's code. Words first: it is the part the worker was stuck on."
      ],
      "now": "finished",
      "cwd": ".",
-     "ended": 1797101266615,
-     "logFile": "factory/.sessions/2026-01-01_48013583-6627-448e-8714-7a2b32bd76ab.jsonl",
+     "ended": 1797111254770,
+     "logFile": "factory/.sessions/2026-01-01_1b550f0a-fd64-4c3f-98a9-1019b6b94f55.jsonl",
      "summary": "  }\n ]\n}\n```",
-     "report": "The step has two parts that do not depend on each other's code. Words first: it is the part the worker was stuck on.\n```json\n{\n \"stages\": [\n  {\n   \"id\": \"words\",\n   \"goal\": \"Count the words of a text: split on white space, several spaces count once, an empty text has none\",\n   \"files\": [\n    \"src/words.mjs\"\n   ],\n   \"check\": \"node -e \\\"import('./src/words.mjs').then((m) => process.exit(m.words('one  two') === 2 ? 0 : 1))\\\"\"\n  },\n  {\n   \"id\": \"lines\",\n   \"goal\": \"Count the lines of a text: an empty text has 0 lines\",\n   \"files\": [\n    \"src/lines.mjs\"\n   ],\n   \"check\": \"node -e \\\"import('./src/lines.mjs').then((m) => process.exit(m.lines('a\\\\nb') === 2 ? 0 : 1))\\\"\"\n  }\n ]\n}\n```",
+     "report": "The step has two parts that do not depend on each other's code. Words first: it is the part the worker was stuck on.\n```json\n{\n \"stages\": [\n  {\n   \"id\": \"words\",\n   \"goal\": \"Count the words of a text: split on white space, several spaces count once, an empty text has none\",\n   \"files\": [\n    \"src/words.mjs\"\n   ],\n   \"check\": \"node -e \\\"import('./src/words.mjs').then((m) => process.exit(m.words('one  two') === 2 ? 0 : 1))\\\"\"\n  },\n  {\n   \"id\": \"lines\",\n   \"goal\": \"Count the lines of a text: an empty text has 0 lines\",\n   \"files\": [\n    \"src/lines.mjs\"\n   ],\n   \"check\": \"node factory/splits/M1.count/lines.test.mjs\",\n   \"test\": {\n    \"file\": \"lines.test.mjs\",\n    \"code\": \"const { lines } = await import(\\\"../../../src/lines.mjs\\\").catch(() => ({ lines: () => -1 }));\\nlet bad = 0; const ok = (name, c) => { console.log((c ? \\\"PASS \\\" : \\\"FAIL \\\") + name); if (!c) bad++; };\\nok(\\\"R2 two lines\\\", lines(\\\"a\\\\nb\\\") === 2);\\nok(\\\"R2 an empty text has no line\\\", lines(\\\"\\\") === 0);\\nprocess.exit(bad ? 1 : 0);\"\n   }\n  }\n ]\n}\n```",
      "verdict": "2 stages",
      "seconds": 0
     }
@@ -765,7 +765,7 @@
    },
    "sessions": [
     {
-     "at": "2026-12-12T18:47:45.853Z",
+     "at": "2026-12-12T21:34:13.983Z",
      "id": "main-session",
      "file": "~/code/wordcount/.main-session.jsonl",
      "reason": "window",
@@ -776,7 +776,7 @@
    "question": null,
    "flow": {
     "lines": [
-     "RUN  cap: 300000 output tokens · per milestone: 15 min / 40 turns / 120000 tokens · 2 attempts · up to 2 workers at once",
+     "RUN  cap: 300000 output tokens · a run stops after 120 min · per milestone: 15 min / 40 turns / 120000 tokens · 2 attempts · up to 2 workers at once",
      "     every gate is run first: a green milestone is skipped with no model call",
      "     after a green gate every milestone passes these, then it is committed:",
      "       1. Review: agent, 3 looks at most; blocking: up to 2 fix cycles, then it stops for you",
@@ -800,6 +800,7 @@
     "data": {
      "run": {
       "cap": 300000,
+      "runMinutes": 120,
       "budget": {
        "minutes": 15,
        "tokens": 120000,
@@ -932,7 +933,7 @@
     {
      "role": "tool",
      "text": "factory: M1: step count is too big for one worker session; a split into stages is ready to approve, so it needs the human",
-     "at": "2026-12-12T18:47:46.697Z"
+     "at": "2026-12-12T21:34:14.850Z"
     }
    ],
    "working": false,
@@ -960,7 +961,11 @@
        "files": [
         "src/lines.mjs"
        ],
-       "check": "node -e \"import('./src/lines.mjs').then((m) => process.exit(m.lines('a\\nb') === 2 ? 0 : 1))\""
+       "check": "node factory/splits/M1.count/lines.test.mjs",
+       "test": {
+        "file": "lines.test.mjs",
+        "code": "const { lines } = await import(\"../../../src/lines.mjs\").catch(() => ({ lines: () => -1 }));\nlet bad = 0; const ok = (name, c) => { console.log((c ? \"PASS \" : \"FAIL \") + name); if (!c) bad++; };\nok(\"R2 two lines\", lines(\"a\\nb\") === 2);\nok(\"R2 an empty text has no line\", lines(\"\") === 0);\nprocess.exit(bad ? 1 : 0);"
+       }
       }
      ]
     }
@@ -968,6 +973,8 @@
    "spent": {
     "runTokens": 41905,
     "cap": 300000,
+    "runMinutes": 120,
+    "runSince": 0,
     "msTokens": 0,
     "msCap": 120000
    },
@@ -988,6 +995,13 @@
      "takesArgs": true
     }
    ],
+   "lessons": {
+    "proposed": [],
+    "more": 0,
+    "accepted": [],
+    "version": "",
+    "refused": []
+   },
    "knowledge": {
     "items": [],
     "roles": [
@@ -1233,7 +1247,7 @@
  {
   "evidence": {
    "key": "M1/gate",
-   "text": "$ node factory/acceptance/m1-count.test.mjs\nFAIL src/words.mjs loads: Cannot find module '~/code/wordcount/src/words.mjs' imported from ~/code/wordcount/factory/acceptance/m1-count.test.mjs\nFAIL src/lines.mjs loads: Cannot find module '~/code/wordcount/src/lines.mjs' imported from ~/code/wordcount/factory/acceptance/m1-count.test.mjs\n\nfailed · last checked 18:47:46 UTC"
+   "text": "$ node factory/acceptance/m1-count.test.mjs\nFAIL src/words.mjs loads: Cannot find module '~/code/wordcount/src/words.mjs' imported from ~/code/wordcount/factory/acceptance/m1-count.test.mjs\nFAIL src/lines.mjs loads: Cannot find module '~/code/wordcount/src/lines.mjs' imported from ~/code/wordcount/factory/acceptance/m1-count.test.mjs\n\nfailed · last checked 21:34:14 UTC"
   }
  },
  {

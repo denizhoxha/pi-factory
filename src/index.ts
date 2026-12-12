@@ -56,6 +56,7 @@ import { autopilotSettings, makeAutopilot } from "./run/autopilot.ts";
 import { BASH_WRITES, type Session, WRITE_TOOLS, toolCallVerdict, tryCurlFor, within } from "./run/guard.ts";
 import { thinkLimits, thinkWatch } from "./sessions/thinking.ts";
 import { lateNote, mainStallText, runMinutes, stallLimits, timeCapText, timeUp, wasLate, whereTimeWent } from "./plan/clock.ts";
+import { tooBigLine } from "./plan/sizing.ts";
 import { MAX_STAGES, MIN_STAGES, SPLITS, STAGE_BULLET, type Split, TOO_BIG, applySplits, fileMarks, noProgress, noteStageFaults, noteStages, progressLimits, readSplits, splitFile, splitHash, splitKey, stageFaults, watched, wroteAny } from "./plan/sizing.ts";
 import { type Ready as SearchReady, type Runner, SERVER as SEARCH_SERVER, getsSearch, prepare as prepareSearch } from "./sessions/codesearch.ts";
 import { type StageState, blockedBy, limiter, milestoneGraph, nextInLine, readyToStart, stageGraph, stagesReady } from "./plan/graph.ts";
@@ -623,7 +624,7 @@ export default async function (rawPi: any) {
   /** The splits that wait for a person for milestone `id` (#199): proposed for a step that is still in the plan as it was, passing the checks, not approved yet. */
   const openSplits = (id: string): Split[] => readSplits(root).filter((s) => {
     const st = plan?.milestones.find((m) => m.id === id && s.milestone === id)?.steps?.find((x) => x.id === s.step.id && !x.of);
-    return !!st && readApprovals().splits?.[splitKey(id, st.id)] !== splitHash({ ...s, step: { ...s.step, files: st.files } }) && !stageFaults(s.stages, st, plan!.rules || []).length;
+    return !!st && readApprovals().splits?.[splitKey(id, st.id)] !== splitHash({ ...s, step: { ...s.step, files: st.files } }) && !stageFaults(s.stages, st, plan!.rules || [], id).length;
   });
   /** Approve the splits proposed for a milestone: its too-big steps are replaced by their stages, and the build goes on. Returns why not, or "". */
   async function approveSplit(ctx: any, id: string, by = "human"): Promise<string> {
@@ -1930,7 +1931,9 @@ export default async function (rawPi: any) {
   }
   /** What the planner is told when it sizes steps: what one worker session managed in this project so far, by code from the session records, and the lessons a person accepted for planning. */
   const plannerExperience = (): string => {
-    const table = sizingTable(allRecs()); const mine = lessonsFor(readLessons(root).lessons, { role: "planner", bundles: Array.isArray(plan?.bundles) ? plan!.bundles : [] }).given;
+    // The test check's reference that was stopped at a limit is the first line of the table (#199, point 7).
+    const big = planning?.testcheck?.tooBig ? tooBigLine(planning.testcheck.tooBig, planning.mode || "new") : "";
+    const table = [big, sizingTable(allRecs())].filter(Boolean).join("\n"); const mine = lessonsFor(readLessons(root).lessons, { role: "planner", bundles: Array.isArray(plan?.bundles) ? plan!.bundles : [] }).given;
     return [table ? `What one worker session managed in this project so far (counted by the harness from the session records). Size the steps by it: a step like one that was too big must be smaller.\n${table}` : "",
       mine.length ? `What earlier planning in this project ran into (lessons a person accepted). Follow them:\n${mine.map((l) => `- ${l.text}`).join("\n")}` : ""].filter(Boolean).join("\n\n");
   };

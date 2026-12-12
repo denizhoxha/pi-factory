@@ -9,7 +9,7 @@
  * - **Stages in an approach note.** The same data, written as bullets under "## Stages", checked by the same code.
  */
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { judged } from "../core/regulator.ts";
 import { mayWrite } from "../core/treeguard.ts";
@@ -62,8 +62,29 @@ export function noProgress(l: ProgressLimits, turns: number, tokensOut: number, 
   return over ? `after ${over} it had written none of its step's files (${files.join(", ")}); the limit is ${l.turns} turns or ${k(l.tokens)} tokens` : "";
 }
 
+// ---------- the test check as the early warning (#199, point 7) ----------
+/** How a session ended that was stopped at a limit instead of finishing: the same ends that make a step "too much". */
+export const CUT_ENDS = ["timeout", "guard", "budget"];
+/**
+ * The reference of the test check is one session that builds the whole product (or the whole change). When it is stopped
+ * at a limit, that is the build's problem seen early: the work is too big for one session of this model. Returns what to
+ * say, or "" when the session ended by itself (or for a reason that says nothing about size: a stop, a model error).
+ */
+export function referenceTooBig(r: { end: string; why: string; turns: number; tokensOut: number; ms: number }): string {
+  if (!CUT_ENDS.includes(r.end)) return "";
+  const k = (n: number) => (n >= 2000 ? `${Math.round(n / 1000)}k` : String(n));
+  return `${r.why || "it was stopped at a limit"}, after ${r.turns} turn${r.turns === 1 ? "" : "s"}, ${k(r.tokensOut)} output tokens and ${Math.max(1, Math.round(r.ms / 60_000))} min`;
+}
+/** What the test check says to a person about it, after its own result. */
+export const tooBigNote = (why: string) => `Early warning about size: the reference worker did not finish in one session (${why}). The build will meet the same work, so plan it in small milestones and steps; the plan stage is told this.`;
+/** The line the planner gets in its sizing table. */
+export const tooBigLine = (why: string, mode: string) => `- the whole ${mode === "change" ? "change" : "product"} in one session (the test check's reference): too big (${why})`;
+
 // ---------- a split ----------
-export type Stage = { id: string; goal: string; files: string[]; check: string };
+/** `test`: a test file the planner wrote for this stage (#199, point 5). The harness writes it; the stage's check runs it. */
+export type StageTest = { file: string; code: string };
+export type Stage = { id: string; goal: string; files: string[]; check: string; test?: StageTest };
+export const STAGE_TEST_MAX = 12_000;
 /** `source`: a worker was stopped ("too-big"), or the stages of an approved approach note ("approach"). `step`: the step it replaces, as it was. */
 export type Split = { schema: 1; milestone: string; step: { id: string; goal: string; files: string[]; needs?: string[] }; source: "too-big" | "approach"; why: string; stages: Stage[]; at: string };
 export type PlanStepLike = { id: string; goal: string; files: string[]; needs?: string[]; check?: string; /** The step this stage is a part of (a split). */ of?: string };
@@ -89,7 +110,7 @@ export function parseStages(answer: string): { stages: unknown; fault: string } 
  * that a stage fits one session shows when it is built. What can be checked is that the split changes nothing but the
  * order and size of the work: the same files, a chain, and for every stage a check that the plan's rules let a worker run.
  */
-export function stageFaults(stages: unknown, step: { id: string; files: string[] }, rules: { id?: string; match?: string; decision?: string }[] = []): string[] {
+export function stageFaults(stages: unknown, step: { id: string; files: string[] }, rules: { id?: string; match?: string; decision?: string }[] = [], milestone = ""): string[] {
   if (!Array.isArray(stages)) return ['"stages" must be a list'];
   const p: string[] = [];
   if (stages.length < MIN_STAGES || stages.length > MAX_STAGES) p.push(`a split has ${MIN_STAGES} to ${MAX_STAGES} stages, this one has ${stages.length}`);
@@ -105,10 +126,41 @@ export function stageFaults(stages: unknown, step: { id: string; files: string[]
     for (const f of files || []) { if (!mayWrite(f, step.files)) p.push(`${name}: ${f} is not a file of step ${step.id} (${step.files.join(", ")}); a split may not widen what is written`); else covered.add(f); }
     if (typeof s.check !== "string" || !s.check.trim() || s.check.length > 400 || /\n/.test(s.check)) p.push(`${name}: "check" must be one command line (at most 400 characters) that fails now and passes when the stage is done`);
     else { const no = refusedBy(s.check, rules); if (no) p.push(`${name}: its check is refused by the plan's rule "${no}"; use a command a worker may run`); }
+    if (s.test !== undefined) p.push(...stageTestFaults(s.test, name, typeof s.check === "string" ? s.check : "", milestone, step.id));
   });
+  const tests = stages.map((raw) => (raw as any)?.test?.file).filter((f) => typeof f === "string");
+  if (new Set(tests).size !== tests.length) p.push("two stages name the same test file; each stage's test has its own file");
   for (const f of step.files) if (!f.endsWith("/") && !covered.has(f)) p.push(`no stage writes ${f}, a file of step ${step.id}`);
   return p;
 }
+/** Where the harness puts the test files of a split's stages: next to the split's record, under factory/, so no worker can change them. */
+export const stageTestDir = (milestone: string, step: string) => `${SPLITS}/${safe(splitKey(milestone, step))}`;
+export const stageTestPath = (milestone: string, step: string, file: string) => `${stageTestDir(milestone, step)}/${file}`;
+/**
+ * What is wrong with a stage's test file (#199, point 5), by code: a bare file name, some code, not too long, and the
+ * stage's check must run it. A test nobody runs proves nothing. Whether the test is a good one shows when the check is
+ * run before the work: it must fail then, like every check.
+ */
+export function stageTestFaults(test: unknown, name: string, check: string, milestone: string, step: string): string[] {
+  const t = (test && typeof test === "object" ? test : {}) as Record<string, unknown>; const p: string[] = [];
+  if (!milestone) return [`${name}: a stage of an approach note cannot carry a test file`];
+  if (typeof t.file !== "string" || !/^[A-Za-z0-9_][\w.-]{0,60}$/.test(t.file) || t.file.endsWith(".json")) p.push(`${name}: "test.file" must be a bare file name (letters, digits, ".", "-", "_"; not .json), the harness chooses the folder`);
+  if (typeof t.code !== "string" || !t.code.trim() || t.code.length > STAGE_TEST_MAX) p.push(`${name}: "test.code" must be the test's code, at most ${STAGE_TEST_MAX} characters`);
+  if (!p.length && !check.includes(stageTestPath(milestone, step, t.file as string))) p.push(`${name}: its check does not run its test file; the check must name ${stageTestPath(milestone, step, t.file as string)}`);
+  return p;
+}
+/** Write the test files of a split's stages into `dir` (the project, or the worktree the stages are built in). Returns the paths written. */
+export function writeStageTests(dir: string, milestone: string, step: string, stages: Stage[]): string[] {
+  const out: string[] = [];
+  for (const s of stages) {
+    if (!s.test) continue;
+    const rel = stageTestPath(milestone, step, s.test.file); mkdirSync(join(dir, stageTestDir(milestone, step)), { recursive: true });
+    writeFileSync(join(dir, rel), s.test.code.endsWith("\n") ? s.test.code : s.test.code + "\n"); out.push(rel);
+  }
+  return out;
+}
+/** Take away the test files of a proposal that was refused. */
+export function dropStageTests(dir: string, milestone: string, step: string) { rmSync(join(dir, stageTestDir(milestone, step)), { recursive: true, force: true }); }
 /** The id of the plan's deny rule that refuses this command, or "". The same forms of the command are judged as for a worker (guard.ts). */
 export function refusedBy(cmd: string, rules: { id?: string; match?: string; decision?: string }[]): string {
   for (const seg of judged(cmd)) {
@@ -118,11 +170,12 @@ export function refusedBy(cmd: string, rules: { id?: string; match?: string; dec
   return "";
 }
 /** The stages as the checks passed them: only the four keys, trimmed. */
-export const cleanStages = (stages: any[]): Stage[] => stages.map((s) => ({ id: s.id, goal: String(s.goal).trim(), files: [...s.files], check: String(s.check).trim() }));
+export const cleanStages = (stages: any[]): Stage[] => stages.map((s) => ({ id: s.id, goal: String(s.goal).trim(), files: [...s.files], check: String(s.check).trim(),
+  ...(s.test ? { test: { file: String(s.test.file), code: String(s.test.code) } } : {}) }));
 
 /** What a person approves: the stages, and the step they replace. A change to either needs a new approval. */
 export const splitHash = (s: Pick<Split, "milestone" | "step" | "stages">): string =>
-  createHash("sha256").update(JSON.stringify([s.milestone, s.step.id, s.step.files, s.stages.map((x) => [x.id, x.goal, x.files, x.check])])).digest("hex");
+  createHash("sha256").update(JSON.stringify([s.milestone, s.step.id, s.step.files, s.stages.map((x) => [x.id, x.goal, x.files, x.check, ...(x.test ? [x.test.file, x.test.code] : [])])])).digest("hex");
 
 /** Every split file of the project that can be read. */
 export function readSplits(root: string): Split[] {
@@ -144,7 +197,7 @@ export function stageSteps(step: { id: string; needs?: string[] }, stages: Stage
  */
 export function inForce(s: Split, plan: { milestones?: { id: string; steps?: PlanStepLike[] }[]; rules?: any[] }, approved: Record<string, string> | undefined): boolean {
   const step = plan.milestones?.find((m) => m.id === s.milestone)?.steps?.find((x) => x.id === s.step.id);
-  return !!step && approved?.[splitKey(s.milestone, s.step.id)] === splitHash({ ...s, step: { ...s.step, files: step.files } }) && !stageFaults(s.stages, step, plan.rules || []).length;
+  return !!step && approved?.[splitKey(s.milestone, s.step.id)] === splitHash({ ...s, step: { ...s.step, files: step.files } }) && !stageFaults(s.stages, step, plan.rules || [], s.milestone).length;
 }
 /**
  * The plan with its approved splits applied: each split step is replaced by its stages, and a step that waited for it

@@ -1,6 +1,7 @@
 /** Planning: stage checks, the plan validator and the mutation engine. Pure code, no model calls. */
 import { capabilityFaults } from "../sessions/allowlist.ts";
 import { runMinutes, runMinutesFaults } from "../plan/clock.ts";
+import { tooBigNote } from "../plan/sizing.ts";
 import { policyFaults } from "../context/context.ts";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
@@ -142,7 +143,8 @@ export function stageHint(st: { id: string; title: string; kind: string; prompt?
 export type TestcheckResult = { ok?: boolean; rate?: number; mutants?: number; killed?: number; failing?: string[]; survivors?: string[]; skipped?: string[]; interrupted?: boolean; state?: string;
   required?: number; acceptFloor?: number; reach?: "coverage" | "all" | "changed"; unreached?: Unreached[]; slow?: SlowPass; reference?: { kept: boolean; round: number }; accepted?: unknown;
   /** Set when every test passed on the reference and no bug could be planted (#126): why, in one sentence. */ noPlant?: string;
-  /** Set when the reference worker wrote nothing (#180): how it ended. No test was judged. */ notBuilt?: string };
+  /** Set when the reference worker wrote nothing (#180): how it ended. No test was judged. */ notBuilt?: string;
+  /** Set when the reference worker was stopped at a limit (#199, point 7): how. The work is too big for one session of this model. */ tooBig?: string };
 export type SlowPass = { tests: number; mutants: number; killed: number; survivors: string[]; note?: string };
 /** The slow pass in one line: "slow tests: caught 4 of 6 …", or why it did not run. */
 export const slowLine = (slow: SlowPass) => slow.note && !slow.mutants ? `slow tests: ${slow.note}`
@@ -163,6 +165,10 @@ export const NO_PLANT_CHOICES = ["ask pi to move the behaviour into a .js file t
   "build a new reference, which another worker may write with such a file", "skip this check, which is recorded and shown with the approval"] as const;
 /** The result of a test check, said to the human (#32): the window shows it, a terminal-only pi would not learn it otherwise. */
 export function testcheckNote(mode: string, quick: { findings?: string[]; state?: string } | null | undefined, full?: TestcheckResult): { text: string; level: "info" | "warning" } {
+  const n = testcheckNoteOf(mode, quick, full);
+  return full?.tooBig && !full.interrupted ? { level: "warning", text: `${n.text}\n${tooBigNote(full.tooBig)}` } : n;
+}
+function testcheckNoteOf(mode: string, quick: { findings?: string[]; state?: string } | null | undefined, full?: TestcheckResult): { text: string; level: "info" | "warning" } {
   if (!full) {
     if (!quick || quick.state !== "done") return { text: "factory: the quick test check gave no clear answer. Run /factory testcheck again.", level: "warning" };
     if (quick.findings?.length) return { text: `factory: the quick test check found tests that cannot pass:\n- ${quick.findings.join("\n- ")}\nFix the tests, then run /factory testcheck again.`, level: "warning" };
