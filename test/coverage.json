@@ -27,7 +27,8 @@
     "signoff.ts",
     "downloads.ts",
     "context.ts",
-    "knowledge.ts"
+    "knowledge.ts",
+    "codesearch.ts"
   ],
   "ratchet": {
     "index.ts": {

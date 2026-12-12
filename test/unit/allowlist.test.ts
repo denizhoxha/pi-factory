@@ -63,6 +63,8 @@ test("an allow-list of approved files inside the project, with servers from fact
   const dir = project({ ...files, [MCP_FILE]: JSON.stringify({ mcpServers: { docs: { url: "https://x/mcp", headers: { Authorization: "Bearer ${DOCS_TOKEN}", Accept: "json" } } } }) });
   assert.deepEqual(capabilityFaults({ approved, capabilities: { reviewer: { skills: ["factory/skills/code-review"], mcp: ["docs"] }, worker: { extensions: ["tools/ext.ts"] } } }, dir), []);
   assert.deepEqual(capabilityFaults({}, dir), [], "no capabilities: nothing to check");
+  assert.deepEqual(capabilityFaults({ codeSearch: false }, dir), [], "code search may be turned off (#168)");
+  assert.deepEqual(capabilityFaults({ codeSearch: "no" }, dir), ['"codeSearch" must be true or false (false turns off code search for workers and fixers)']);
   assert.deepEqual(mcpServers(dir), { docs: { url: "https://x/mcp", headers: { Authorization: "Bearer ${DOCS_TOKEN}", Accept: "json" } } });
   assert.equal(mcpServers(project()), null);
 });
