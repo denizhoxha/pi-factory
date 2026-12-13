@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AUTOPILOT_DEFAULTS, FORMATS, autopilotNote, autopilotSettings, fallback, freshState, parseDecision, pickOption, readState, situation, stopAction, writeState } from "../../../src/run/autopilot.ts";
+import { STOP_KINDS } from "../../../src/store/db.ts";
+import { AUTOPILOT_DEFAULTS, NO_VERDICT_RUNS, FORMATS, autopilotNote, autopilotSettings, fallback, freshState, parseDecision, pickOption, readState, situation, stopAction, writeState } from "../../../src/run/autopilot.ts";
 
 test("autopilot settings: true, an object with limits, the environment; bad values are named and the default is kept", () => {
   assert.deepEqual(autopilotSettings(undefined), { on: false, limits: AUTOPILOT_DEFAULTS, faults: [] });
@@ -109,6 +110,9 @@ test("what autopilot does after a stop, by kind", () => {
   assert.equal(stopAction("review findings left", { ...x, tries: 2 }, L).act, "give-up");
   assert.deepEqual(stopAction("review findings left", { ...x, notRun: true }, L), { act: "run" });
   assert.equal(stopAction("review findings left", { ...x, notRun: true, tries: 3 }, L).act, "give-up");
+  // #259: the stop says "Run starts it again", and autopilot does that, twice.
+  assert.deepEqual([stopAction("review gave no verdict", x, L), stopAction("review gave no verdict", { ...x, tries: 1 }, L)], [{ act: "run" }, { act: "run" }]);
+  assert.deepEqual(stopAction("review gave no verdict", { ...x, tries: NO_VERDICT_RUNS, reason: "M1: Review did not run to a verdict" }, L), { act: "give-up", why: "the run was started again 2 times and the review still gave no verdict: M1: Review did not run to a verdict" });
   assert.deepEqual(stopAction("approach approval", x, L), { act: "ask", point: "approach" });
   assert.equal(stopAction("approach approval", { ...x, tries: 2 }, L).act, "give-up");
   assert.equal(stopAction("approach too long", x, L).act, "rework");
@@ -127,4 +131,25 @@ test("what a stage is told on autopilot: the question limit in the interview, th
   assert.match(autopilotNote("light", { questions: 3 }), /move such a requirement to Not doing\./);
   assert.match(autopilotNote("fix", { questions: 3 }), /^## Nobody is at the keyboard\nThe bug that is fixed must be the one that was reported\. End the note's `## Bug` with a line `From the request: "<the sentence of the report that describes the bug, word for word>"`/);
   assert.equal(autopilotNote("plan", { questions: 3 }), "");
+});
+
+// #259: a stop whose text tells the person what to do had no step on autopilot, and the task was given up with the fix built.
+// Every kind of stop is listed here with what autopilot does first, so a new kind cannot be added without deciding it.
+test("every kind of stop has a step on autopilot, and the kinds that end the task are these", () => {
+  const L = AUTOPILOT_DEFAULTS; const x = { reason: "r", milestone: "M1", tries: 0, reworks: 0, added: 0, modelError: false, signoffDue: false, notRun: false };
+  const first: Record<string, string> = {
+    "contract conflict": "rework", "approach approval": "ask", "approach too long": "rework", "plan health": "ask", "review findings left": "ask", "review gave no verdict": "run",
+    "light task escalated": "full", "budget used up": "run", "token cap": "add-tokens", "gate still red": "run", "finished": "done",
+    // These end the task or hand it over, on purpose: a limit nobody may extend unattended, a lock, a person, and a stop no rule knows.
+    "time cap": "give-up", "locked file changed": "give-up", "you stopped it": "off", "pi was closed": "off", "other": "give-up",
+  };
+  assert.deepEqual(Object.keys(first).sort(), [...STOP_KINDS].sort(), "a new kind of stop needs its line here and its step in stopAction");
+  for (const kind of STOP_KINDS) assert.equal(stopAction(kind, x, L).act, first[kind], kind);
+});
+
+test("#258: the decider is told what code measured about the tests of a change, and only there", () => {
+  const fact = /Code has run every test on the project as it is today: each characterisation test passes, and each acceptance test fails because the change is not built yet\. So do not say that a characterisation test cannot pass: it does\./;
+  assert.match(situation("stage", { stage: "tests", mode: "change", title: "Acceptance tests", round: 0 }), fact);
+  assert.doesNotMatch(situation("stage", { stage: "tests", mode: "new", title: "Acceptance tests", round: 0 }), fact);
+  assert.doesNotMatch(situation("stage", { stage: "contract", mode: "change", title: "Contract", round: 0 }), fact);
 });

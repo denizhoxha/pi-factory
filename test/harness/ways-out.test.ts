@@ -85,7 +85,7 @@ test("/factory rework without a milestone that waits, and for a delivered one", 
 
 test("/factory accept: refused for a stage that gave no verdict, as in the window; findings are accepted and the run goes on", async () => {
   const dir = makeProject(plan({ pipeline: [review] }));
-  useFakeWorker([...OK, { match: "^You are the reviewer", times: 1, text: "" }, { match: "^You are the reviewer", text: "MUST-FIX: a.js:1 — wrong" }, { match: "", text: "DONE" }], dir);
+  useFakeWorker([...OK, { match: "^You are the reviewer", times: 2, text: "" }, { match: "^You are the reviewer", text: "MUST-FIX: a.js:1 — wrong" }, { match: "", text: "DONE" }], dir);
   const f = await loadHarness(); const c = f.ctx(dir);
   await approveAndRun(f, dir);
   const waived = () => events(dir, "stage").filter((e) => e.status === "waived").length;

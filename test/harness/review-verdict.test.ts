@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { makeProject, plan } from "./setup.ts";
 import { read } from "../helpers.ts";
 import { events, loadHarness, openWindow, useFakeWorker } from "./fake-pi.ts";
+import { NO_VERDICT_AGAIN } from "../../src/run/stages.ts";
 
 const review = { id: "review", title: "Review", kind: "agent", prompt: "review.md", blocking: true };
 const workersOk = [
@@ -43,7 +44,7 @@ test("R7 #122: Stop during a review logs it as interrupted, and the next Run rev
 
 test("R7 #122: a reviewer that prints nothing has not reviewed: the stage is not passed and the milestone waits", async () => {
   const dir = makeProject(plan({ pipeline: [review] }));
-  const w = useFakeWorker([...workersOk, { match: "^You are the reviewer", times: 1, text: "" }, { match: "^You are the reviewer", times: 1, text: "I looked at the files." },
+  const w = useFakeWorker([...workersOk, { match: "^You are the reviewer", times: 2, text: "" }, { match: "^You are the reviewer", times: 2, text: "I looked at the files." },
     { match: "^You are the reviewer", times: 1, text: "DONE", exit: 3 }, { match: "^You are the reviewer", text: "NOTE: a.js:1 — short, and that is fine\nVERDICT: no findings" }], dir);
   const f = await loadHarness(); const c = f.ctx(dir);
   await f.factory("approve", f.ctx(dir, { hasUI: true }));
@@ -70,7 +71,7 @@ test("R7 #122: a reviewer that prints nothing has not reviewed: the stage is not
 test("R7 #122: the check after a fix needs a verdict too, and an advisory stage without one is recorded as not run", async () => {
   const dir = makeProject(plan({ pipeline: [review, { id: "sec", title: "Security", kind: "agent", prompt: "security.md", blocking: false }] }));
   useFakeWorker([...workersOk, { match: "^You are the security reviewer", text: "" },
-    { match: "This is a check after a fix", times: 1, text: "" }, { match: "This is a check after a fix", text: "VERDICT: no findings" },
+    { match: "This is a check after a fix", times: 2, text: "" }, { match: "This is a check after a fix", text: "VERDICT: no findings" },
     { match: "^You are the reviewer", text: "MUST-FIX: a.js:1 — no newline handling" }, { match: "^You fix findings", text: "DONE" }], dir);
   const f = await loadHarness(); const c = f.ctx(dir);
   await f.factory("approve", f.ctx(dir, { hasUI: true }));
@@ -112,7 +113,7 @@ test("#122: a checker that was stopped or gave no verdict did not check, and a s
 
 test("R7 #122: a review that gave no verdict cannot be accepted from the window; findings can", async () => {
   const dir = makeProject(plan({ pipeline: [review] }));
-  useFakeWorker([...workersOk, { match: "^You are the reviewer", times: 1, text: "" }, { match: "^You are the reviewer", text: "MUST-FIX: a.js:1 — wrong" }, { match: "", text: "DONE" }], dir);
+  useFakeWorker([...workersOk, { match: "^You are the reviewer", times: 2, text: "" }, { match: "^You are the reviewer", text: "MUST-FIX: a.js:1 — wrong" }, { match: "", text: "DONE" }], dir);
   const f = await loadHarness(); const c = f.ctx(dir);
   await f.factory("approve", f.ctx(dir, { hasUI: true }));
   await f.factory("run", c);
@@ -127,4 +128,24 @@ test("R7 #122: a review that gave no verdict cannot be accepted from the window;
     await win.msg({ type: "stage-waive", milestone: "M1", stage: "review" });
     assert.deepEqual([stages(dir).at(-1)![2], events(dir, "delivered").length], ["waived", 1]);
   } finally { win.close?.(); }
+});
+
+test("#259: a reviewer that ends without a verdict is asked once more in the same run, with what was missing and the shape of an answer", async () => {
+  const dir = makeProject(plan({ pipeline: [review] }));
+  // A local model's slip: words, and no line the harness reads. The second answer has the line, and the stage passes.
+  const w = useFakeWorker([...workersOk, { match: "You answered this once already", text: "VERDICT: no findings" },
+    { match: "^You are the reviewer", times: 1, text: "The change looks fine to me." }, { match: "^You are the reviewer", text: "VERDICT: no findings" }], dir);
+  const f = await loadHarness(); const c = f.ctx(dir);
+  await f.factory("approve", f.ctx(dir, { hasUI: true }));
+  await f.factory("run", c);
+  assert.deepEqual(stages(dir), [["review", true, undefined, 1]]);
+  assert.equal(events(dir, "delivered").length, 1, "nobody had to press Run again");
+  assert.deepEqual(events(dir, "review-again").map((e) => [e.milestone, e.stage, e.step]), [["M1", "review", "round 1"]]);
+  // The look without a verdict (rule 3), the same look again with what was missing (rule 2), and round 2 (rule 4).
+  assert.deepEqual(w.log().filter((x) => x.readonly).map((x) => x.rule), [3, 2, 4]);
+  assert.equal(NO_VERDICT_AGAIN, "You answered this once already, and your answer was not a review: it had no MUST-FIX line, no NOTE line, and it did not end with the line `VERDICT: no findings`. Answer again. The harness reads only these shapes:\nMUST-FIX: <file>:<line> — <what is wrong and why>\nNOTE: <file>:<line> — <what you saw>\nor, when you have neither, the single last line:\nVERDICT: no findings");
+  // The session without a verdict is on the record as that, and it is not the stage's result.
+  const last = new Map<string, string>();
+  for (const r of read(dir, "factory/agents.jsonl").trim().split("\n").map((l) => JSON.parse(l))) if (r.role === "reviewer") last.set(r.id, r.verdict);
+  assert.deepEqual([...last.values()], ["no verdict", "ok", "ok"]);
 });

@@ -138,3 +138,63 @@ test("#179: a test check that ends after Start over leaves the new planning alon
   assert.deepEqual(sinceRestart(events(dir)).filter((e) => e.event === "testcheck" && e.ok !== undefined), [], "the Test check tab lists no round of the earlier attempt");
   assert.deepEqual(events(dir, "testcheck").filter((e) => e.ok !== undefined || e.phase === "dropped").map((e) => e.phase || "done"), ["done", "dropped"], "the late round is logged as dropped");
 });
+
+// #258: found on SWE-bench task django__django-11885. The reference wrote 37 lines of real code with no ==, no and, no number
+// in them: the check planted nothing, said "changed no line of code", and the task was lost at the quick check that followed.
+const NAMES = CALC + '\n\ndef names(xs):\n    # the names, in capitals\n    out = []\n    for x in xs:\n        out.append(x.upper())\n    return out\n';
+const NAMES_TEST = 'import sys\nsys.path.insert(0, ".")\nfrom src.calc import names\nassert names(["a", "b"]) == ["A", "B"]\nprint("ok")\n';
+const NAMES_CONTRACT = CONTRACT.replace("clamp to src/calc.py", "names to src/calc.py").replace("clamp keeps x between low and high", "names(xs) returns the names in capitals");
+const changeProject = (reference: string) => {
+  const dir = project({ "src/__init__.py": "", "src/calc.py": CALC, "tests/test_double.py": KEEP, ".gitignore": "factory/\n" });
+  git(dir, "init", "-q", "-b", "main"); git(dir, "add", "-A"); git(dir, "commit", "-q", "-m", "start");
+  write(dir, { "factory/CONTRACT.md": NAMES_CONTRACT, "tests/test_names.py": NAMES_TEST,
+    "factory/tests.json": JSON.stringify({ run: "python3 {file}", acceptance: ["tests/test_names.py"], characterisation: ["tests/test_double.py"] }),
+    "factory/planning.json": JSON.stringify({ active: true, idea: "add names", mode: "change", stage: "testcheck", problems: [] }) });
+  const w = useFakeWorker([{ match: "^You are making a reference change", write: { "src/calc.py": reference }, text: "DONE" },
+    { match: "^You check acceptance tests", times: 1, text: "CANNOT-PASS: tests/test_double.py:4 - double(2) is asserted as 4 and the function returns 5\nCANNOT-PASS: tests/test_names.py:4 - the list has two names and one is expected" }], join(dir, "..", `scratch-${reference.length}`));
+  return { dir, w };
+};
+
+test("#258: a reference change without ==, and, or a number still gets bugs planted: statements left out and a loop that makes no round", async (t) => {
+  try { execFileSync("python3", ["--version"], { stdio: "pipe" }); } catch { return t.skip("python3 is not installed"); }
+  const { dir } = changeProject(NAMES);
+  const f = await loadHarness(); const c = f.ctx(dir, { hasUI: true });
+  await f.factory("testcheck", c);
+  const r = JSON.parse(readFileSync(join(dir, "factory/planning.json"), "utf8")).testcheck;
+  assert.deepEqual([r.failing, r.reach, r.planted, r.noPlant], [[], "changed", "structure", undefined], JSON.stringify(r));
+  // out = [] (a NameError follows), the loop without rounds, the append left out, the return left out. Not the comment, not the def.
+  assert.deepEqual([r.mutants, r.killed, r.rate, r.ok], [4, 4, 100, true], JSON.stringify(r));
+  assert.equal(events(dir, "testcheck").at(-1).planted, "structure");
+  assert.match(f.notes.at(-1)!.text, /^factory: the test check passed: the reference passes every test, and the tests caught 100% of 4 mutants\.[^]*Those lines hold no comparison, no and\/or and no number, so the bugs are of the code's shape/);
+  assert.equal(readFileSync(join(dir, "src/calc.py"), "utf8"), CALC, "the project's code is untouched");
+});
+
+test("#258: nothing to plant says what the reference changed, and the skip needs no model: tests that passed on the reference can be passed", async (t) => {
+  try { execFileSync("python3", ["--version"], { stdio: "pipe" }); } catch { return t.skip("python3 is not installed"); }
+  // A reference that only words a docstring anew, and a test that passes on it.
+  const { dir, w } = changeProject(CALC.replace('"""Twice x."""', '"""Two times x."""'));
+  write(dir, { "tests/test_names.py": KEEP });
+  const f = await loadHarness(); const c = f.ctx(dir, { hasUI: true });
+  const planning = () => JSON.parse(readFileSync(join(dir, "factory/planning.json"), "utf8"));
+  const sanity = () => w.log().filter((x) => /^You check acceptance tests/.test(x.first)).length;
+  await f.factory("testcheck", c);
+  const r = planning().testcheck;
+  assert.deepEqual([r.failing, r.mutants, r.ok], [[], 0, false]);
+  assert.equal(r.noPlant, "The reference changed 1 line of code in src/calc.py, and none of them holds a pattern the check can plant a bug in: no comparison, no and/or, no number, no statement, loop or condition of one line.");
+  assert.deepEqual(Object.keys(r.green.files), ["tests/test_names.py", "tests/test_double.py"]);
+
+  // A test changed after it passed: it is not proven any more, so a model reads the tests. Its finding about the test that
+  // is proven is dropped with the reason; the one about the changed test stands and the skip is refused.
+  write(dir, { "tests/test_names.py": KEEP + "# changed\n" });
+  await f.factory("next skip", c);
+  assert.equal(f.notes.at(-1)!.text, "factory: the skip is refused, the quick check found tests that cannot pass:\n- tests/test_names.py:4 - the list has two names and one is expected");
+  assert.deepEqual(events(dir, "quickcheck-overruled").map((e) => [e.finding, e.why]), [["tests/test_double.py:4 - double(2) is asserted as 4 and the function returns 5", "tests/test_double.py passed on the reference of the test check, unchanged since"]]);
+  assert.deepEqual([sanity(), planning().stage, planning().quick.dropped.length], [1, "testcheck", 1]);
+
+  // The test as it passed on the reference: code has the proof, and no model is asked.
+  write(dir, { "tests/test_names.py": KEEP });
+  await f.factory("next skip", c);
+  assert.deepEqual([sanity(), planning().stage], [1, "plan"], f.notes.at(-1)!.text);
+  assert.deepEqual(events(dir, "quickcheck").at(-1), { ...events(dir, "quickcheck").at(-1), ok: true, findings: 0, by: "reference", tests: 2 });
+  assert.equal(events(dir, "testcheck-skipped").length, 1);
+});

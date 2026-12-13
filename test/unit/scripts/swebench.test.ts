@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 // @ts-expect-error plain JavaScript without types
@@ -29,6 +29,10 @@ test("options: defaults, values, numbers and refusals", () => {
   // #243: the factory chooses the path unless one is named.
   assert.deepEqual([o.path, o.compare, L.parseArgs(["--path", "fix"]).path, L.parseArgs(["--compare", "a, b"]).compare], ["", [], "fix", ["a", "b"]]);
   assert.throws(() => L.parseArgs(["--path", "quick"]), /--path must be one of fix, light, full, not quick/);
+  assert.deepEqual([o.redo, L.parseArgs(["--redo", "a__b-1, gave-up"]).redo], [[], ["a__b-1", "gave-up"]]);
+  const res = { instance_id: "a__b-1", ended: "gave-up", factory: "485d06e" };
+  assert.deepEqual([L.redoTask(["a__b-1"], res, "1111111"), L.redoTask(["gave-up"], res, "1111111"), L.redoTask(["gave-up"], res, "485d06e"), L.redoTask(["gave-up"], { ...res, factory: undefined }, "1111111"),
+    L.redoTask(["stalled", "x__y-2"], res, "1111111"), L.redoTask([], res, "1111111"), L.redoTask(["gave-up"], null, "1111111")], [true, true, false, true, false, false, false]);
   assert.equal(L.startCommand({ path: "" }), `/factory new --autopilot ${L.IDEA}`);
   assert.deepEqual(["fix", "light", "full"].map((path) => L.startCommand({ path }).slice(0, 34)), ["/factory new --fix --autopilot Res", "/factory new --light --autopilot R", "/factory new --change --autopilot "]);
   assert.match(L.helpText(), /--path <fix\|light\|full>[^]*--compare <a,b,c>/);
@@ -274,6 +278,16 @@ test("a whole run without Docker: the task folder, pi on autopilot, the predicti
 
   const again = runScript([...common, "--run-id", "t1"]);
   assert.match(again.stdout, /demo__calc-1: done before, skipped/);
+
+  // --redo runs a finished task again when its result was made by another pi-factory commit, and keeps the old folder.
+  assert.match(String(result.factory), /^[0-9a-f]{7,}$/, "each result names the commit that made it");
+  const same = runScript([...common, "--run-id", "t1", "--redo", "demo__calc-1"]);
+  assert.match(same.stdout, /demo__calc-1: done before, skipped/, "made by this commit: starting the same command again does not redo it once more");
+  writeFileSync(join(tdir, "result.json"), JSON.stringify({ ...result, ended: "gave-up", factory: "0000000" }));
+  const redo = runScript([...common, "--run-id", "t1", "--redo", "gave-up"], { FAKE_PI_PATCH: join(root, "fix.patch") });
+  assert.match(redo.stdout, /\[1\/1\] demo__calc-1: ended gave-up before \(pi-factory 0000000\); run again, the old folder is redone\/demo__calc-1-1\n\[1\/1\] demo__calc-1 …\n {2}done /, redo.stderr + redo.stdout);
+  assert.equal(JSON.parse(readFileSync(join(root, "home/t1/redone/demo__calc-1-1/result.json"), "utf8")).ended, "gave-up");
+  assert.deepEqual([JSON.parse(readFileSync(join(tdir, "result.json"), "utf8")).ended, readdirSync(join(root, "home/t1/tasks"))], ["done", ["demo__calc-1"]]);
 
   const hang = runScript([...common, "--run-id", "t2", "--hours-per-task", "0.001"], { FAKE_PI_HANG: "1" });
   assert.equal(hang.status, 0, hang.stderr);

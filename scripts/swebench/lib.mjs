@@ -25,6 +25,9 @@ official harness and prints a summary. Results: ~/.pi-factory/swebench/<run-id>/
   --decider <provider/id>  the model that answers the factory's questions (default: the workers' model)
   --limit <n>              only the first n tasks
   --instances <a,b>        only these instance ids (no Hugging Face needed)
+  --redo <a,b>             run these finished tasks of the run again: instance ids, or how a task ended (gave-up, stalled,
+                           time-limit, pi-exited, setup-failed). Only a result made by another pi-factory commit is redone,
+                           so the same command can be started again; the old task folder is kept under redone/
   --hours-per-task <h>     time limit per task (default 1)
   --stall-minutes <m>      a task whose pi and factory log wrote nothing for this long is ended as stalled (default 15)
   --hours <h>              time limit for the whole run; tasks that did not start are reported, the rest is graded (default 12)
@@ -41,7 +44,7 @@ official harness and prints a summary. Results: ~/.pi-factory/swebench/<run-id>/
 /** The options, with defaults. Throws with a message for a wrong one; `help` is set for -h. */
 export function parseArgs(argv, now = new Date()) {
   const o = { model: "", decider: "", limit: 0, instances: [], hours: 1, stallMinutes: 15, runHours: 12, runId: now.toISOString().slice(0, 16).replace(/[-:]/g, "").replace("T", "-"),
-    path: "", compare: [], gradeOnly: false, gold: false, grade: true, buildImages: false, workers: 2, pi: "pi", home: join(homedir(), ".pi-factory", "swebench"), dataset: "", noDocker: false, help: false };
+    path: "", compare: [], redo: [], gradeOnly: false, gold: false, grade: true, buildImages: false, workers: 2, pi: "pi", home: join(homedir(), ".pi-factory", "swebench"), dataset: "", noDocker: false, help: false };
   const val = (i, name) => { const v = argv[i + 1]; if (v === undefined || v.startsWith("--")) throw new Error(`${name} needs a value`); return v; };
   const num = (v, name) => { const n = Number(v); if (!Number.isFinite(n) || n <= 0) throw new Error(`${name} must be a number above 0, not ${v}`); return n; };
   for (let i = 0; i < argv.length; i++) {
@@ -53,6 +56,7 @@ export function parseArgs(argv, now = new Date()) {
     else if (a === "--compare") o.compare = val(i++, a).split(",").map((s) => s.trim()).filter(Boolean);
     else if (a === "--limit") o.limit = Math.floor(num(val(i++, a), a));
     else if (a === "--instances") o.instances = val(i++, a).split(",").map((s) => s.trim()).filter(Boolean);
+    else if (a === "--redo") o.redo = val(i++, a).split(",").map((s) => s.trim()).filter(Boolean);
     else if (a === "--hours-per-task") o.hours = num(val(i++, a), a);
     else if (a === "--stall-minutes") o.stallMinutes = num(val(i++, a), a);
     else if (a === "--hours") o.runHours = num(val(i++, a), a);
@@ -72,6 +76,12 @@ export function parseArgs(argv, now = new Date()) {
   return o;
 }
 export const helpText = () => HELP;
+/**
+ * Whether a finished task is run again (--redo): it is named by its id or by how it ended, and its result was made by
+ * another pi-factory commit than the one that runs now (a result that names no commit is an older one). So starting the
+ * same command again after a redo does not redo it once more.
+ */
+export const redoTask = (redo, result, factory) => !!result && (redo.includes(result.instance_id) || redo.includes(result.ended)) && (!result.factory || result.factory !== factory);
 /** The factory's paths (#241, #242): a bug fix, a small change, the full plan. */
 export const PATHS = ["fix", "light", "full"];
 
