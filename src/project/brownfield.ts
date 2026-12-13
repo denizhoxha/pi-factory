@@ -186,11 +186,13 @@ export function knownFailuresFault(known: string | null, failures: string[] | un
  * Problems that block leaving Discovery. The commands Discovery names are run by code (install, build, then test),
  * and their result is recorded in factory/discovery.json. A result is reused while the commands stay the same.
  */
+/** The sections of factory/DISCOVERY.md: what its check asks for, and what its example shows (#246). */
+export const DISCOVERY_HEADS = ["Stack", "Commands", "Test suite", "Layout", "Conventions", "Change areas"] as const;
 export async function checkDiscovery(root: string, exec: Exec, now = Date.now): Promise<string[]> {
   const md = read(root, DISCOVERY);
   if (!md) return [`${DISCOVERY} does not exist yet`];
   const p: string[] = [];
-  for (const h of ["Stack", "Commands", "Test suite", "Layout", "Conventions", "Change areas"]) if (section(md, h) === null) p.push(`DISCOVERY.md has no "## ${h}" section`);
+  for (const h of DISCOVERY_HEADS) if (section(md, h) === null) p.push(`DISCOVERY.md has no "## ${h}" section`);
   const cmds = discoveryCommands(md);
   for (const k of COMMAND_KEYS) if (cmds[k] === undefined) p.push(`DISCOVERY.md "## Commands" has no "${k}:" line (write \`the command\`, or none)`);
   if (cmds.test === "") p.push("DISCOVERY.md names no test command. A change needs the existing suite as its baseline: find how the tests run, or ask the human");

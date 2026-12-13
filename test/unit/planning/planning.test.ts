@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
 import { CONTRACT, REPO, fakeExec, project, read, validPlan, validProject, write } from "../../helpers.ts";
-import { inRequest, requirementBlocks, requirementSourceFaults, withNotDoing, CHECKS, PROMPTS, planningOwn, STAGES, checkLight, promptFor, stagesFor, checkStage, deriveWaves, flowPreview, isSlow, listMutants, maskStrings, clearStaleChecks, MAX_MUTANT_LINE, MAX_MUTANT_FILE, promptList, promptPath, nextRequirement, requirementDefs, requirementIds, reviewRounds, sourceFiles, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinkFaults, worktreeLinks } from "../../../src/planning/planning.ts";
+import { CONTRACT_HEADS, LIGHT_HEADS, SHAPE_FILE, contractExample, discoveryExample, planExample, shapeOf, shapeText, testsExample, inRequest, requirementBlocks, requirementSourceFaults, withNotDoing, CHECKS, PROMPTS, planningOwn, STAGES, checkLight, promptFor, stagesFor, checkStage, deriveWaves, flowPreview, isSlow, listMutants, maskStrings, clearStaleChecks, MAX_MUTANT_LINE, MAX_MUTANT_FILE, promptList, promptPath, nextRequirement, requirementDefs, requirementIds, reviewRounds, sourceFiles, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinkFaults, worktreeLinks } from "../../../src/planning/planning.ts";
 
 const step = (id: string, files: string[], needs?: string[]) => ({ id, goal: `do ${id}`, files, ...(needs ? { needs } : {}) });
 const ids = (w: ReturnType<typeof deriveWaves>) => w.waves.map((wave) => wave.map((s) => s.id));
@@ -621,6 +621,7 @@ describe("on autopilot a requirement quotes the request (#244)", () => {
     assert.equal(inRequest(request, "… that returns its text ..."), true);
     assert.equal(inRequest(request, "in capitals. It must keep"), true, "a line break is a space");
     assert.equal(inRequest(request, "returns the text in capitals"), false, "another word");
+    assert.equal(inRequest('Add a "shout" function now', "add a 'shout' function"), true, "a quote inside the quote is often written with the other mark");
     assert.equal(inRequest(request, "capitals"), false, "one word proves nothing");
     assert.equal(inRequest(request, ""), false); assert.equal(inRequest("", "x y z"), false);
     assert.equal(inRequest("Fix it", "fix it"), true, "a request shorter than three words is quoted whole");
@@ -646,5 +647,60 @@ describe("on autopilot a requirement quotes the request (#244)", () => {
     assert.equal(withNotDoing("## Task\nt\n### Not doing\n- a\n", ["b?"]), "## Task\nt\n### Not doing\n- a\n- Not in the request, left out: b?\n");
     assert.equal(withNotDoing("## Task\nt", ["b?"]), "## Task\nt\n\n## Not doing\n- Not in the request, left out: b?\n");
     assert.equal(withNotDoing("## Not doing\n\n## Requirements\n- R1. x\n", ["b?"]), "## Not doing\n- Not in the request, left out: b?\n\n## Requirements\n- R1. x\n");
+  });
+});
+
+describe("the expected shape as a filled example (#246)", () => {
+  const ex = fakeExec({ npm: { code: 0, out: "" }, "greet-keeps": { code: 0, out: "" } });   // every other command fails: the new test is red
+  const tests = { "test/shout.test.mjs": "// [R1] [R2] [R3]\n", "test/greet-keeps.test.mjs": "// [K1]\n" };
+  const base = () => { const p = validPlan(); delete p.milestones; delete p.tryout; return p; };
+  test("every example passes the check of its file, so the example and the check cannot drift apart", async () => {
+    // A new product: the contract, and the part of the plan that planning writes on top of the starter.
+    const n = project({ "factory/CONTRACT.md": contractExample("new"), "tools/lint.mjs": "", "factory/acceptance/m1-shout.test.mjs": "// [R1] [R2] [R3]\n",
+      "factory/plan.json": JSON.stringify({ ...base(), ...planExample("new") }) });
+    assert.deepEqual(await checkStage(n, "contract", ex), []);
+    assert.deepEqual(validatePlan(n), []);
+    // A change: Discovery, the contract, tests.json and the plan.
+    const change = { ...base(), mode: "change", approved: [...validPlan().approved, "factory/tests.json", "factory/DISCOVERY.md", "test/**"], locked: [...validPlan().locked, "test/**"], ...planExample("change") };
+    const c = project({ "factory/planning.json": '{"mode":"change"}', "factory/DISCOVERY.md": discoveryExample(), "factory/CONTRACT.md": contractExample("change"), "factory/tests.json": testsExample(), "tools/lint.mjs": "", ...tests });
+    assert.deepEqual(await checkStage(c, "discovery", ex), []);
+    assert.deepEqual(await checkStage(c, "contract", ex), []);
+    assert.deepEqual(await checkStage(c, "tests", ex), []);
+    write(c, { "factory/plan.json": JSON.stringify(change) });
+    assert.deepEqual(validatePlan(c), []);
+    // The light path's short contract, and a contract on autopilot, where each requirement quotes the request (#244).
+    const l = project({ "factory/CONTRACT.md": contractExample("new", { light: true }), "tools/lint.mjs": "", "factory/acceptance/m1-shout.test.mjs": "x", "factory/plan.json": JSON.stringify({ ...base(), ...planExample("new"), light: true }) });
+    assert.deepEqual(await checkLight(l, ex), []);
+    const request = 'Add a "shout" function to the text helpers.\nIt returns its text in capitals and leaves digits alone, whatever the length of the text is.';
+    assert.deepEqual(requirementSourceFaults(contractExample("change", { request }), request), []);
+    assert.match(contractExample("new", { request }), /- R1\. .* From the request: "Add a 'shout' function to the text helpers\. It returns its text"\n/, "the first twelve words");
+    assert.doesNotMatch(contractExample("new", { request: "  " }), /From the request/);
+  });
+  test("the examples are built from the lists the checks read", () => {
+    for (const h of CONTRACT_HEADS.change) assert.ok(contractExample("change").includes(`\n## ${h}\n`), h);
+    for (const h of CONTRACT_HEADS.new) assert.ok(contractExample("new").includes(`\n## ${h}\n`), h);
+    assert.deepEqual([...contractExample("new", { light: true }).matchAll(/^## (.+)$/gm)].map((m) => m[1]), LIGHT_HEADS);
+    assert.deepEqual([...discoveryExample().matchAll(/^- (\w+): /gm)].map((m) => m[1]).slice(0, 4), ["install", "build", "test", "lint"]);
+  });
+  test("shapeOf: the file a problem is about, by its wording", () => {
+    const cases: [string, string | null][] = [
+      ["plan.json has no milestones", "plan"], ['"approved" must include factory/tests.json', "plan"], ["M1: the gate runs no file from factory/acceptance/", "plan"], ["A milestone lacks id, goal or gate: {}", "plan"], ["M1: a step lacks id, goal or files", "plan"],
+      ['factory/tests.json "run" must contain {file}', "tests"], ["The contract has 2 must-not-change items, but factory/tests.json lists no characterisation tests", "tests"],
+      ['CONTRACT.md has no "## Seams" section', "contract"], ["Only 2 numbered requirements (R1., R2., …)", "contract"], ["Requirement numbering jumps at R4 (expected R3)", "contract"], ["R2 has no concrete example (input → output)", "contract"],
+      ["R6 quotes nothing from the request. Quote the sentence it comes from, or move it to Not doing.", "contract"], ["Must-not-change numbering jumps at K3 (expected K2)", "contract"],
+      ['DISCOVERY.md "## Commands" has no "lint:" line (write `the command`, or none)', "discovery"],
+      ["t/a.mjs passes although nothing is changed yet, so it tests nothing new", null], ["pi has not finished this stage yet", null],
+    ];
+    for (const [text, shape] of cases) assert.equal(shapeOf(text), shape, text);
+  });
+  test("shapeText: one example per file the problems name, none for a problem that is not about a file's form", () => {
+    assert.equal(shapeText(["t/a.mjs passes although nothing is changed yet, so it tests nothing new"], "change"), "");
+    const one = shapeText(['CONTRACT.md has no "## Seams" section', "R2 has no concrete example (input → output)"], "change");
+    assert.equal(one, `This is the shape the check expects of factory/CONTRACT.md, filled with an example of another task. Keep the shape; the content is this task's:\n\`\`\`\n${contractExample("change").trimEnd()}\n\`\`\``);
+    const two = shapeText(["plan.json has no milestones", 'factory/tests.json lists no acceptance test files', 'DISCOVERY.md has no "## Stack" section'], "change");
+    assert.deepEqual([...two.matchAll(/expects of (\S+),/g)].map((m) => m[1]), [SHAPE_FILE.plan, SHAPE_FILE.tests, SHAPE_FILE.discovery]);
+    assert.match(two, /"baseline": \{\n\s+"run": "node --test test\/greet-keeps\.test\.mjs"[\s\S]*Keep every other key that is in factory\/plan\.json now/);
+    assert.match(shapeText(["plan.json has no milestones"], "new"), /"gate": "node factory\/acceptance\/m1-shout\.test\.mjs"/);
+    assert.match(shapeText(['CONTRACT.md has no "Task" section'], "new", { light: true, request: "add a shout function" }), /## Not doing\n[\s\S]*From the request: "add a shout function"/);
   });
 });
