@@ -7,7 +7,8 @@
  * - The plan of a change: a baseline (the existing suite), allow rules for installing from the lock file, and no new dependency unless the contract says so.
  * - factory/CHANGE.md: a summary fit for a pull request, written from facts at the end of a run.
  */
-import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { headsOf, partsOf } from "../core/regulator.ts";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 
@@ -217,6 +218,20 @@ export async function checkDiscovery(root: string, exec: Exec, now = Date.now): 
     p.push(`The existing suite is red now (\`${results.test.cmd}\`, exit ${results.test.code})${known ? `, and "## Known failures" does not account for it: ${unnamed}` : ""}. Ask the human which failures are known and list each under "## Known failures" by the name of its test, as the run printed it; the baseline must leave them out.${seen.length ? ` Failing now: ${seen.slice(0, 8).join(" | ").slice(0, 600)}` : ""}`);
   }
   return p;
+}
+
+/**
+ * The project's own commands, for pi's session on autopilot (#245): what Discovery found (also as written, so `npm ci` is
+ * allowed where Discovery names it), the runner of factory/tests.json, and the runner of the tests in factory/acceptance/.
+ * python and python3 count as one command.
+ */
+export function ownCommands(root: string): { heads: string[]; parts: string[] } {
+  const found = Object.values(discoveryCommands(read(root, DISCOVERY))).filter((c): c is string => !!c);
+  const t = readTests(root); const runner = t?.run ? [t.run.split("{file}").join("x").split("{module}").join("x")] : [];
+  let own: string[] = []; try { own = readdirSync(join(root, "factory/acceptance")); } catch { /* a change has no such folder */ }
+  const heads = new Set([...headsOf([...found, ...runner]), ...(own.some((f) => /\.[cm]?js$/.test(f)) ? ["node"] : []), ...(own.some((f) => f.endsWith(".py")) ? ["python3"] : [])]);
+  if (heads.has("python") || heads.has("python3")) { heads.add("python"); heads.add("python3"); }
+  return { heads: [...heads].sort(), parts: found.flatMap(partsOf) };
 }
 
 // ---------- the contract and the tests of a change ----------

@@ -62,6 +62,8 @@ export type CommandHost = {
   reworkPlan: (ctx: any, id: string) => void;
   runTestcheck: (ctx: any, opts?: { fresh?: boolean; slow?: boolean; }) => Promise<any>;
   runTriage: (idea: string, ctx: any) => Promise<any>;
+  /** How a shell command is judged (#245). */
+  why: (text: string) => string;
   savePlanning: () => void;
   setLimits: (msg: { cap?: unknown; tokens?: unknown; minutes?: unknown; turns?: unknown; runMinutes?: unknown; }) => { text: string; level: string; } | null;
   signoffView: () => { due: { shown: undefined; last: { decision: "approve" | "reject"; note: string; user: string; at: string; } | null; key: string; id: string; title: string; role: string; when: Signoff["when"]; fields: SignoffField[]; milestone: string; evidence: Record<string, unknown>; }[]; given: { id: string; title: string; when: "run" | "planning" | "milestone"; milestone: string; decision: "approve" | "reject"; line: string; }[]; };
@@ -138,6 +140,7 @@ export async function factoryCommand(args: string, ctx: any, h: CommandHost): Pr
       `  branch: ${r.branch || "-"}${r.commit_sha ? `  commit: ${r.commit_sha}` : ""}`, r.parent ? `  started by: pi session ${r.parent}` : "", r.files.length ? `  changed: ${r.files.map((f: any) => f.path + (f.off_plan ? " (off plan)" : "")).join(", ")}` : "",
       `  open:   cd '${r.root}' && pi ${r.role === "main" ? `--session ${r.pi_session}` : `--session-dir factory/.sessions --${r.worktree ? "fork" : "session"} ${r.id}`}`].filter(Boolean).join("\n")).join("\n\n"), "info");
   }
+  if (cmd === "why") return ctx.ui.notify(h.why(rest), "info");
   if (cmd === "validate") { const f = validatePlan(h.root); return ctx.ui.notify(f.length ? `factory: plan faults:\n- ${f.join("\n- ")}` : "factory: plan.json: no fault", f.length ? "warning" : "info"); }
   // A subcommand that does not exist is answered with the list of those that do, with or without a plan (#98).
   if (!["approve-approach", "approve-split", "lesson", "approve", "signoff", "stop", "run", "status", "accept", "proceed", "rework", "limits", "reopen"].includes(cmd)) return ctx.ui.notify(`factory: unknown command "${cmd}". Use ${FACTORY_HELP.replace(/^factory /, "")}`, "warning");

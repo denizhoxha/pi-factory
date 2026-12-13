@@ -205,7 +205,18 @@ Allowed directions: ui → api, api → data. Go through the api layer instead.<
   <li><b>Commands.</b> A worker may run only what is on an allow-list: basic shell commands, read-only git, <code>npm test</code> and <code>npm run</code>, and whatever your plan's gates and named commands use. Everything else is refused, with a reason that tells the worker to report the problem instead of trying another way.</li>
   <li><b>Rules of the plan.</b> For example "no network, no new dependencies", each with a sentence that says what to do instead.</li>
 </ul>
-<p>pi's own session, the one you talk to, is not on the allow-list. Two rules hold for it too while the factory is at work (planning is open, a run is on, or autopilot is on): a search of the whole disk or the home folder (<code>find /</code>, <code>grep -r ~</code>) and a loop that only sleeps are refused, with the reason, and logged as <code>regulated</code>. On autopilot, where nobody can press Escape, a shell command of pi's own session is also stopped after 30 minutes.</p>
+<p><b>pi's own session</b>, the one you talk to, is not on the allow-list while you are at the keyboard: you see what it runs and can press Escape. Two rules hold for it while the factory is at work (planning is open or a run is on): a search of the whole disk or the home folder (<code>find /</code>, <code>grep -r ~</code>) and a loop that only sleeps are refused, with the reason, and logged as <code>regulated</code>.</p>
+<p><b>On autopilot nobody watches it, so it is on the list too.</b> It may read and search inside the project, read from git (and put a file back with <code>git checkout -- &lt;file&gt;</code>), and run the project's own commands: what the plan runs, the commands Discovery found (also as written, so <code>npm ci</code> passes where Discovery names it), the runner in <code>factory/tests.json</code>, and the runner of the tests in <code>factory/acceptance/</code>. Everything else is refused with the reason and what it may run instead: a download (<code>curl</code>), a script handed to a shell (<code>bash &lt;&lt;EOF</code>), an install the project does not name. A command that cannot be read is refused with how to write it: an unclosed quote or here-document, and a process substitution (<code>&lt;(…)</code>, which runs a command where a file name stands; this holds for workers too). A shell command of pi's own session is also stopped after 30 minutes. Each refusal is a <code>regulated</code> event with <code>who: "main"</code>.</p>
+<p><b>Why was that refused?</b> <code>/factory why &lt;command&gt;</code> prints the parts the command is read as, the rule each part meets, the rule that decides and the result, without running anything and without a line in the log. It judges the command as pi's own session is judged now; <code>--autopilot</code> judges it as on autopilot, and <code>--role worker</code> as an agent the harness starts.</p>
+<pre>/factory why --autopilot cd tests &amp;&amp; python runtests.py | tail -5; curl https://example.com
+factory: `cd tests &amp;&amp; python runtests.py | tail -5; curl https://example.com`, judged as pi's own session, with autopilot on
+Parts:
+1. `cd tests`: cd, a basic command (reading, searching, files)
+2. `python runtests.py`: python, a command this project runs itself
+3. `tail -5`: tail, a basic command (reading, searching, files)
+4. `curl https://example.com`: curl, not on the list (refused)
+Deciding rule: not-allowed
+Result: refused. `curl` is not a command pi may run while autopilot is on: nobody is there to see what it does. You may run: …</pre>
 <h3 id="downloads">A file from outside: declared in the plan, fetched by the harness</h3>
 <p>Sometimes the contract names a file that somebody else wrote: a library kept in the repository, a font, a data file. No session has a network, so no model can fetch it. The plan declares it instead:</p>
 <pre>"downloads": [

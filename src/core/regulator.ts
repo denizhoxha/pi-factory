@@ -42,10 +42,10 @@ export const DISK_SCAN = /(^|[;&|(]\s*)(sudo\s+)?(find|ls\s+-[a-zA-Z]*R[a-zA-Z]*
  * The simple commands a shell command runs, split with quotes, here-documents and comments respected, and with the
  * commands inside $( ) and backticks listed too. null when it cannot be read (an unclosed quote or here-document).
  */
-export function shellParts(cmd: string, depth = 0): string[] | null {
+export function shellParts(cmd: string, depth = 0, why: { text?: string } = {}): string[] | null {
   if (depth > 4) return null;
   const out: string[] = []; let cur = ""; let dq = false; const here: string[] = [];
-  const sub = (inner: string) => { const p = shellParts(inner, depth + 1); if (!p) return false; out.push(...p); return true; };
+  const sub = (inner: string) => { const p = shellParts(inner, depth + 1, why); if (!p) return false; out.push(...p); return true; };
   const flush = () => { if (cur.trim()) out.push(cur.trim()); cur = ""; };
   const inTest = () => /(^|\s)\[\[\s(?![\s\S]*\s\]\])/.test(cur);
   for (let i = 0; i < cmd.length; i++) {
@@ -63,6 +63,8 @@ export function shellParts(cmd: string, depth = 0): string[] | null {
     if (c === '"') { dq = !dq; cur += c; continue; }
     if (dq) { cur += c; continue; }
     if (c === "#" && (!cur || /\s$/.test(cur))) { const e = cmd.indexOf("\n", i); i = (e < 0 ? cmd.length : e) - 1; continue; }
+    // A process substitution, <(…) or >(…), runs a command where a file name stands: not followed, so not readable (#245).
+    if ((c === "<" || c === ">") && n === "(" && !inTest()) { why.text = "process"; return null; }
     if (c === "<" && n === "<" && cmd[i + 2] === "<") { cur += "<<<"; i += 2; continue; }
     if (c === "<" && n === "<") { const m = /^<<-?\s*(["']?)([A-Za-z_]\w*)\1/.exec(cmd.slice(i)); if (m) { here.push(m[2]); cur += m[0]; i += m[0].length - 1; continue; } }
     if (c === "\n") {
@@ -91,6 +93,8 @@ const NOISE = /^(?:(?:fi|done|esac)(?:\s*\d*[<>&][\s\S]*)?|then|else|do|\{|\}|fo
 const BASIC = new Set(("cd pwd ls cat head tail wc grep egrep fgrep rg find sort uniq cut tr sed awk diff cmp comm tee echo printf test [ [[ true false : " +
   "mkdir touch cp mv rm rmdir date sleep which type basename dirname realpath stat file xxd od hexdump shasum md5 jq column nl seq expr bc " +
   "read wait set unset shift return exit break continue kill git npm").split(" "));
+/** What pi's own session may also do with git on autopilot: put a file back as it was. The harness tells it to (#239). */
+const GIT_PUT_BACK = /^git\s+(?:-C\s+\S+\s+)*checkout\s+(?:\S+\s+)?--\s+\S/;
 const GIT_READ = /^git\s+(?:-C\s+\S+\s+|--no-pager\s+)*(?:status|diff|log|show|ls-files|rev-parse|blame|grep|branch|describe|cat-file|restore|worktree\s+list)\b/;
 const NPM_RUN = /^npm\s+(?:test|t|run|run-script|start|ls|list|-v|--version)\b/;
 
@@ -98,10 +102,14 @@ const strip = (p: string) => { let t = p.trim(); for (let i = 0; i < 6 && KEYWOR
 /* node:coverage ignore next */ // why: every part reaching headOf is trimmed and non-empty, so the regex always matches
 const headOf = (p: string) => ((/^(\S+)/.exec(p) || [])[1] || "").replace(/^["']|["']$/g, "");
 /** The commands each part of a shell command really runs, wrappers removed. null when the command cannot be read. */
-function ran(cmd: string): string[] | null {
-  const parts = shellParts(cmd); if (!parts) return null;
+function ran(cmd: string, why?: { text?: string }): string[] | null {
+  const parts = shellParts(cmd, 0, why); if (!parts) return null;
   return parts.map(strip).filter((p) => p && !NOISE.test(p)).flatMap((p) => unwrap(p)).map(strip).filter((p) => p && !NOISE.test(p));
 }
+/** The same, for a caller outside: the parts of commands a person named (Discovery's commands, the tests' runner), to allow them as written. */
+export const partsOf = (cmd: string): string[] => ran(cmd) || [];
+/** The commands those parts start with, as the allow-list knows a command: by its first word. */
+export const headsOf = (cmds: string[]): string[] => [...new Set(cmds.flatMap(partsOf).map(headOf).filter((h) => /^[\w.-]+$/.test(h) && !BASIC.has(h)))].sort();
 const headsCache = new WeakMap<object, string[]>();
 /** Commands the plan itself runs (gates, step checks, lint, named commands). The human approved those, so agents may run them too. */
 export function projectHeads(plan: any): string[] {
@@ -111,39 +119,67 @@ export function projectHeads(plan: any): string[] {
   for (const m of plan.milestones || []) { if (m.gate) lines.push(m.gate); for (const s of m.steps || []) if (s.check) lines.push(s.check); }
   for (const l of plan.lint || []) if (l.run) lines.push(l.run);
   for (const c of Object.values(plan.commands || {}) as any[]) if (c?.run) lines.push(c.run);
-  const heads = [...new Set(lines.flatMap((l) => ran(String(l)) || []).map(headOf).filter((h) => /^[\w.-]+$/.test(h) && !BASIC.has(h)))].sort();
+  const heads = headsOf(lines.map(String));
   headsCache.set(plan, heads); return heads;
 }
+/**
+ * Who is judged. An agent the harness started (the default), or pi's own session on autopilot (#245), which may also run
+ * the commands Discovery found and the tests' runner (`heads`, and `parts` as they are written).
+ */
+export type Judged = { who?: "agent" | "main"; heads?: string[]; parts?: string[] };
 /** One line for the model and the window: what an agent may run in this project. */
-export function allowedSummary(plan: any): string {
-  const own = projectHeads(plan); const extra = (plan?.rules || []).filter((r: any) => r.decision === "allow" && r.match !== undefined).map((r: any) => r.id);
-  return ["reading and searching (ls, cat, head, tail, grep, rg, find, sed, awk, diff, wc, sort, jq)", "files inside the project (mkdir, touch, cp, mv, rm)", "git status, diff, log, show", "npm test, npm run",
+export function allowedSummary(plan: any, o: Judged = {}): string {
+  const own = [...new Set([...projectHeads(plan), ...(o.heads || [])])].sort(); const extra = (plan?.rules || []).filter((r: any) => r.decision === "allow" && r.match !== undefined).map((r: any) => r.id);
+  return ["reading and searching (ls, cat, head, tail, grep, rg, find, sed, awk, diff, wc, sort, jq)", "files inside the project (mkdir, touch, cp, mv, rm)", `git status, diff, log, show${o.who === "main" ? ", and git checkout -- <file> to put a file back" : ""}`, "npm test, npm run",
     own.length ? `this project's own commands (${own.join(", ")})` : "", extra.length ? `what the plan allows by rule (${extra.join(", ")})` : ""].filter(Boolean).join("; ");
+}
+/** What the allow-list says about one part of a command: the rule that decided, and the reason when that rule refuses. */
+export type PartVerdict = { part: string; head: string; rule: string; reason?: string };
+function judgePart(p: string, plan: any, root: string, also: ((part: string) => boolean) | undefined, o: Judged): PartVerdict {
+  const main = o.who === "main";
+  // Tool rules (with "tool", no "match") judge tool calls, not shell commands (allowlist.ts).
+  const rule = (plan?.rules || []).find((r: any) => r.match !== undefined && new RegExp(r.match, "s").test(p));
+  let head = headOf(p);
+  if (rule?.decision === "allow") return { part: p, head, rule: `the plan's rule "${rule.id}" allows it` };
+  if (also?.(p)) return { part: p, head, rule: "allowed for this session by the harness" };
+  if ((o.parts || []).includes(p)) return { part: p, head, rule: "a command of this project, as Discovery or the tests name it" };
+  if (/^\$|\$\(/.test(head)) return { part: p, head, rule: "the command comes from a variable", reason: "The command to run comes from a variable or a substitution, so it cannot be checked. Name the command directly." };
+  if (/^\.\/|^(?!\.\.)[\w.-]+\//.test(head) || (root && head.startsWith(root + "/"))) return { part: p, head, rule: "a script of the project" };
+  if (head.startsWith("/")) head = head.split("/").pop() || head;
+  const tail = main ? "Do not try another way of running the same thing. If the stage cannot be done without it, say so in your last message and stop."
+    : "Do not try another way of running the same thing. If your step cannot be done without it, stop and say so in your report.";
+  if (head === "git" && GIT_READ.test(p)) return { part: p, head, rule: "git, reading only" };
+  if (head === "git" && main && GIT_PUT_BACK.test(p)) return { part: p, head, rule: "git, putting a file back" };
+  if (head === "git") return { part: p, head, rule: "git, more than reading", reason: main ? `On autopilot pi only reads from git (status, diff, log, show) and puts a file back (git checkout -- <file>); the harness makes the commits. ${tail}` : `Agents only read from git (status, diff, log, show); the harness makes the commits. ${tail}` };
+  if (head === "npm" && !NPM_RUN.test(p)) return { part: p, head, rule: "npm, more than test and run", reason: `Of npm, ${main ? "pi on autopilot" : "agents"} may run only test and run. ${tail}` };
+  if (BASIC.has(head)) return { part: p, head, rule: "a basic command (reading, searching, files)" };
+  if (projectHeads(plan).includes(head) || (o.heads || []).includes(head)) return { part: p, head, rule: "a command this project runs itself" };
+  // `check` is the harness's tool, not a shell command: say how to call it (#155; `check:lint` too, #164).
+  if (/^check(?::|$)/.test(head)) return { part: p, head, rule: "check is a tool", reason: "`check` is a tool, not a shell command. Call the check tool with the project command's name as `name` and its arguments as `args`; name \"list\" lists the commands." };
+  return { part: p, head, rule: "not on the list", reason: main
+    ? `\`${head}\` is not a command pi may run while autopilot is on: nobody is there to see what it does. You may run: ${allowedSummary(plan, o)}. ${tail}`
+    : `\`${head}\` is not a command an agent may run in this project. You may run: ${allowedSummary(plan, o)}. ${tail}` };
+}
+const UNREADABLE = {
+  process: "This command uses a process substitution, <(…) or >(…), which runs a command where a file name stands, so it cannot be checked. Write that command's output to a file under scratch/ first, then name the file.",
+  open: "This command could not be read: a quote or a here-document is not closed. Write it as simple commands; put a longer script in a file under scratch/ and run that file.",
+};
+/**
+ * Every part of a command with the rule that decides it (`/factory why`, #245). `parts` is null when the command cannot be
+ * read; `refused` is the first part the allow-list refuses, which is what `notAllowed` answers with.
+ */
+export function explain(cmd: string, plan: any, root: string, also?: (part: string) => boolean, o: Judged = {}): { parts: PartVerdict[] | null; refused: { head: string; reason: string } | null } {
+  const why: { text?: string } = {}; const parts = ran(cmd, why);
+  if (!parts) return { parts: null, refused: { head: "(unreadable)", reason: why.text === "process" ? UNREADABLE.process : UNREADABLE.open } };
+  const judgedParts = parts.map((p) => judgePart(p, plan, root, also, o)); const no = judgedParts.find((x) => x.reason);
+  return { parts: judgedParts, refused: no ? { head: no.head, reason: no.reason! } : null };
 }
 /**
  * Allow-list: an agent the harness started may run only the basic commands, the commands the plan itself runs, and what
  * a plan rule allows. Returns why a command is refused, or null when every part of it is allowed.
  */
-export function notAllowed(cmd: string, plan: any, root: string, also?: (part: string) => boolean): { head: string; reason: string } | null {
-  const parts = ran(cmd);
-  if (!parts) return { head: "(unreadable)", reason: "This command could not be read: a quote or a here-document is not closed. Write it as simple commands; put a longer script in a file under scratch/ and run that file." };
-  // Tool rules (with "tool", no "match") judge tool calls, not shell commands (allowlist.ts).
-  const rules: { match: string; decision: string }[] = (plan?.rules || []).filter((r: any) => r.match !== undefined); const own = projectHeads(plan);
-  for (const p of parts) {
-    if (rules.find((r) => new RegExp(r.match, "s").test(p))?.decision === "allow" || also?.(p)) continue;
-    let head = headOf(p);
-    if (/^\$|\$\(/.test(head)) return { head, reason: "The command to run comes from a variable or a substitution, so it cannot be checked. Name the command directly." };
-    if (/^\.\/|^(?!\.\.)[\w.-]+\//.test(head) || (root && head.startsWith(root + "/"))) continue;   // a script of the project
-    if (head.startsWith("/")) head = head.split("/").pop() || head;
-    const tail = "Do not try another way of running the same thing. If your step cannot be done without it, stop and say so in your report.";
-    if (head === "git" && !GIT_READ.test(p)) return { head: "git", reason: `Agents only read from git (status, diff, log, show); the harness makes the commits. ${tail}` };
-    if (head === "npm" && !NPM_RUN.test(p)) return { head: "npm", reason: `Of npm, agents may run only test and run. ${tail}` };
-    if (BASIC.has(head) || own.includes(head)) continue;
-    // `check` is the harness's tool, not a shell command: say how to call it (#155; `check:lint` too, #164).
-    if (/^check(?::|$)/.test(head)) return { head, reason: "`check` is a tool, not a shell command. Call the check tool with the project command's name as `name` and its arguments as `args`; name \"list\" lists the commands." };
-    return { head, reason: `\`${head}\` is not a command an agent may run in this project. You may run: ${allowedSummary(plan)}. ${tail}` };
-  }
-  return null;
+export function notAllowed(cmd: string, plan: any, root: string, also?: (part: string) => boolean, o: Judged = {}): { head: string; reason: string } | null {
+  return explain(cmd, plan, root, also, o).refused;
 }
 /** rm aimed outside the project and the temp folders. Returns the path, or "". */
 export function outsideDelete(cmd: string, root: string, cwd: string, tmp: string): string {

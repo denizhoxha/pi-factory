@@ -9,7 +9,7 @@ import { realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { DOWNLOADS, DOWNLOAD_LOCK } from "../plan/downloads.ts";
-import { DISK_SCAN, bareWait, judged, notAllowed, outsideDelete, redirectTargets, segments } from "../core/regulator.ts";
+import { DISK_SCAN, type Judged, bareWait, explain, judged, notAllowed, outsideDelete, redirectTargets, segments } from "../core/regulator.ts";
 import { discoveryBlock } from "../project/brownfield.ts";
 import { fetchBlock } from "../adapt/adapt.ts";
 import { INSTALLED_FLOWS, PROJECT_FLOW, RESOLVED } from "../flow/flow.ts";
@@ -56,6 +56,8 @@ export type GuardDeps = {
   factoryActive?: boolean;
   /** Autopilot is on: nobody is there to interrupt a command of pi's own session. */
   unattended?: boolean;
+  /** The project's own commands pi's session may run on autopilot (#245): what Discovery found, and the tests' runner. */
+  ownCommands?: () => Pick<Judged, "heads" | "parts">;
   /** Whether git tracks this file of the project (a path relative to the project). */
   tracked?: (rel: string) => boolean;
   log: (event: string, data?: Record<string, unknown>) => void;
@@ -183,7 +185,15 @@ export function toolCallVerdict(event: { toolName: string; input?: any }, d: Gua
       .find((t) => { const at = resolve(root, t); return within(PROJECT_ROOT, at) && !within(root, at); });
     if (away) { log("off-list", { path: away, tool: "bash", outside: true }); return { block: true, reason: `Your step works only in its own folder. ${away} is elsewhere in the project (its main folder or another milestone's worktree). Write only your step's files: ${WORKER_FILES.join(", ")} (and scratch/).` }; }
   }
-  if (!plan) return;
+  // On autopilot nobody watches pi's own session, so it is on the allow-list like an agent the harness started (#245):
+  // reading inside the project, git to read, and the project's own commands. With a person at the keyboard nothing changes.
+  const mainNo = (cmd: string) => {
+    if (SPAWNED || !d.unattended) return null;
+    const no = notAllowed(cmd, plan, root, undefined, { who: "main", ...(d.ownCommands?.() || {}) });
+    if (no) log("regulated", { rule: "not-allowed", who: "main", head: no.head, command: cmd.slice(0, 160) });
+    return no;
+  };
+  if (!plan) { const no = event.toolName === "bash" && typeof input.command === "string" ? mainNo(input.command) : null; return no ? { block: true, reason: no.reason } : undefined; }
   if (WRITE_TOOLS.has(event.toolName) && input.path && isLocked(input.path)) {
     log("blocked", { tool: event.toolName, path: rel(input.path) });
     return { block: true, reason: isDownload(input.path) ? `${rel(input.path)}: ${DOWNLOAD_LOCK}. Read or import it where it is.` : `${rel(input.path)} is locked (approved by the human). If you believe it is wrong, stop and explain why.` };
@@ -201,6 +211,7 @@ export function toolCallVerdict(event: { toolName: string; input?: any }, d: Gua
     // Deny rules come first, so their reasons win. Then an agent the harness started may run only what is on the list.
     const no = SPAWNED ? notAllowed(cmd, plan, root, tryCurl) : null;
     if (no) { log("regulated", { rule: "not-allowed", head: no.head, command: cmd.slice(0, 160) }); return { block: true, reason: no.reason }; }
+    const mine = mainNo(cmd); if (mine) return { block: true, reason: mine.reason };
     const lockedRoots = [...(plan.locked || []), ...lockedDocs(), ...downloadPaths()].map((p) => p.replace("/**", ""));
     const redirected = [...cmd.matchAll(REDIRECT_TARGETS)].map((m) => m[1]).find((t) => isLocked(t));
     // Drop the project's own absolute path first, so a folder name such as "my-factory" is not mistaken for "factory/".
@@ -218,4 +229,23 @@ export function toolCallVerdict(event: { toolName: string; input?: any }, d: Gua
     const offList = WORKER_FILES ? redirectTargets(cmd).filter((t) => !/[$`]/.test(t)).map(rel).find((t) => !t.startsWith("..") && !isAbsolute(t) && !t.startsWith("scratch/") && !mayWrite(t, WORKER_FILES)) : undefined;
     if (offList) { log("off-list", { path: offList, tool: "bash" }); return { block: true, reason: `Your step may write only: ${WORKER_FILES!.join(", ")} (and scratch/). ${offList} is not on that list.` }; }
   }
+}
+
+/**
+ * `/factory why <command>` (#245): how a shell command is judged, for pi's own session or for an agent the harness starts.
+ * The verdict is the guard's own (the same call a real tool call gets, with nothing logged); the parts and the rule each
+ * one meets come from the allow-list. So a refusal can be understood without reading the code.
+ */
+export function whyCommand(command: string, d: GuardDeps, role: "main" | "worker"): string {
+  const seen: Record<string, unknown>[] = [];
+  const deps: GuardDeps = { ...d, session: { ...d.session, spawned: role === "worker" }, log: (_e, data) => { seen.push(data || {}); } };
+  const verdict = toolCallVerdict({ toolName: "bash", input: { command } }, deps);
+  const listed = role === "worker" ? !!d.plan : !!d.unattended;
+  const who = role === "worker" ? "an agent the harness starts" : d.unattended ? "pi's own session, with autopilot on" : "pi's own session, with a person at the keyboard";
+  const ex = explain(command, d.plan, d.root, undefined, role === "main" ? { who: "main", ...(d.ownCommands?.() || {}) } : {});
+  const parts = ex.parts ? ex.parts.map((p, i) => `${i + 1}. \`${p.part}\`: ${p.head}, ${p.rule}${p.reason ? " (refused)" : ""}`) : ["The command cannot be read as parts."];
+  const rule = String(seen.find((x) => x.rule)?.rule || (verdict ? "a protected file or folder" : "none"));
+  return [`factory: \`${command}\`, judged as ${who}`, "Parts:", ...(parts.length ? parts : ["(it runs nothing)"]),
+    listed ? "" : role === "worker" ? "The command list does not apply yet: there is no plan here, and an agent is judged by the list of the plan that starts it." : "The command list does not apply to this session: with a person at the keyboard it is held to the plan's rules and the locks, and while the factory works to the rules against a search of the whole disk and a loop that only waits.",
+    `Deciding rule: ${rule}`, verdict ? `Result: refused. ${verdict.reason}` : "Result: allowed."].filter(Boolean).join("\n");
 }

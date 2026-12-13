@@ -30,7 +30,7 @@ import { MCP_FILE, allowedFor, allowedPaths, mcpServers, piArgs, serverOf, toolV
 import { FACTORY_HELP, fillCommand } from "./plan/commands.ts";
 import { DISK_SCAN, bareWait, judged, notAllowed, outsideDelete, redirectTargets, segments } from "./core/regulator.ts";
 import { agentBrief, tryExample, tryOrigin, tryStart, tryState, tryStop, tryoutOf } from "./plan/tryout.ts";
-import { CHANGE, DISCOVERY, SELF_REFUSAL, holdsSelf, type Mode, type Repo, TESTS, changeStarter, changeSummary, changeSupportFiles, changeTestFiles, testsCommands, discoveryBlock, failureLines, inspectRepo, readTests, repoSummary, strangers } from "./project/brownfield.ts";
+import { ownCommands, CHANGE, DISCOVERY, SELF_REFUSAL, holdsSelf, type Mode, type Repo, TESTS, changeStarter, changeSummary, changeSupportFiles, changeTestFiles, testsCommands, discoveryBlock, failureLines, inspectRepo, readTests, repoSummary, strangers } from "./project/brownfield.ts";
 import { runScaffold, scaffoldView } from "./project/scaffold.ts";
 import { BASE, BUILTIN, bundleView, catalogText, installedBundles, offlineOf, parseRef, starterKeys, withBundles } from "./project/bundles.ts";
 import { NO_FINDINGS, type Rec, type StageDef, STAGE_TEMPLATES, buildResult, buildView, checkerVerdict, gatePassCount, healthSignals, pipelineOf, readRecs, reviewVerdict, saveRec } from "./view/build.ts";
@@ -54,7 +54,7 @@ import { factoryCommand, type CommandHost } from "./cli/command.ts";
 import { makeTestcheckRun } from "./planning/testcheck-run.ts";
 import { type WindowHost, handleWindowMessage } from "./window/window.ts";
 import { autopilotNote, autopilotSettings, makeAutopilot } from "./run/autopilot.ts";
-import { BASH_WRITES, type Session, WRITE_TOOLS, toolCallVerdict, tryCurlFor, within } from "./run/guard.ts";
+import { BASH_WRITES, type GuardDeps, type Session, WRITE_TOOLS, toolCallVerdict, tryCurlFor, whyCommand, within } from "./run/guard.ts";
 import { thinkLimits, thinkWatch } from "./sessions/thinking.ts";
 import { lateNote, mainStallText, runMinutes, stallLimits, timeCapText, timeUp, wasLate, whereTimeWent, withBeat } from "./plan/clock.ts";
 import { tooBigLine } from "./plan/sizing.ts";
@@ -2237,9 +2237,17 @@ export default async function (rawPi: any) {
     return !!info && !["builtin", "pi-factory"].includes(origin(info, SELF));
   };
   // Every tool call is judged first (guard.ts): a `block` answer refuses it with its reason.
-  pi.on("tool_call", async (event: any) => toolCallVerdict(event, { root, plan, planning, log, isLocked, isDownload, lockedDocs, downloadPaths, outsideTool, session: SESSION,
-    factoryActive: !!planning?.active || running || scanning, unattended: !SPAWNED && autopilot.on(),
-    tracked: (p) => spawnSync("git", ["ls-files", "--error-unmatch", "--", p], { cwd: root, stdio: "ignore" }).status === 0 }));
+  const guardDeps = (o: { log?: GuardDeps["log"]; session?: Session; unattended?: boolean } = {}): GuardDeps => ({ root, plan, planning, log: o.log || log, isLocked, isDownload, lockedDocs, downloadPaths, outsideTool, session: o.session || SESSION,
+    factoryActive: !!planning?.active || running || scanning, unattended: o.unattended ?? (!SPAWNED && autopilot.on()), ownCommands: () => ownCommands(root),
+    tracked: (p) => spawnSync("git", ["ls-files", "--error-unmatch", "--", p], { cwd: root, stdio: "ignore" }).status === 0 });
+  pi.on("tool_call", async (event: any) => toolCallVerdict(event, guardDeps()));
+  /** /factory why [--role worker] [--autopilot] <command> (#245). */
+  function why(text: string): string {
+    let rest = text.trim(); let role: "main" | "worker" = "main"; let auto: boolean | undefined;
+    for (let m: RegExpExecArray | null; (m = /^--(?:role\s+(main|worker)|(autopilot))\s+/.exec(rest)); rest = rest.slice(m[0].length)) { if (m[1]) role = m[1] as "main" | "worker"; else auto = true; }
+    if (!rest) return "factory: name the command, e.g. /factory why curl https://example.com. --role worker judges it as an agent the harness starts; --autopilot judges it as pi's own session with autopilot on.";
+    return whyCommand(rest, guardDeps({ unattended: role === "main" ? auto ?? autopilot.on() : false }), role);
+  }
 
   // Lint hook: project-specific deterministic checks run right after each edit, so bugs surface one turn later, not at the gate.
   pi.on("tool_result", async (event: any) => {
@@ -2495,7 +2503,7 @@ export default async function (rawPi: any) {
   const commandHost = (): CommandHost => ({
     get ideaDraft() { return ideaDraft; }, set ideaDraft(v) { ideaDraft = v; }, get plan() { return plan; }, get planning() { return planning; }, set planning(v) { planning = v; },
     get root() { return root; }, get running() { return running; }, get triage() { return triage; }, get win() { return win; }, set win(v) { win = v; },
-    get winTimer() { return winTimer; }, APPROVALS, PLAN, abs, acceptFindings, acceptTestcheck, adaptCommand, addTokens, answerSignoff, approveApproach, approveRefusal,
+    get winTimer() { return winTimer; }, why, APPROVALS, PLAN, abs, acceptFindings, acceptTestcheck, adaptCommand, addTokens, answerSignoff, approveApproach, approveRefusal,
     approvedHashes, capNow, chat, checkApprovals, doApprove, doRun, dueSignoff, fillChanged, flowSettings, gate, healthOpen, healthProceed, approveSplit, lessonAnswer, lessonList: () => readLessons(root).lessons, isDelivered, loadPlan, loadPlanOnly, log,
     modeNow, nextStage, openWindow, recordMetrics, reopenPlanning, reworkPlan, runTestcheck, runTriage, savePlanning, setLimits, signoffView, sinceApproved, startLight,
     startPlanning, stopByHuman, autopilot

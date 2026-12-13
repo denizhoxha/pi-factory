@@ -5,7 +5,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { CONTRACT, fakeExec, project, read, write } from "../../helpers.ts";
 import {
-  CHANGE, DISCOVERY, TESTS, ignoredFolders, suiteFiles, baselineFaults, changeContractFaults, changePlanFaults, changeStarter, changeSummary, changeTestFiles, checkChangeTests, checkDiscovery,
+  ownCommands, CHANGE, DISCOVERY, TESTS, ignoredFolders, suiteFiles, baselineFaults, changeContractFaults, changePlanFaults, changeStarter, changeSummary, changeTestFiles, checkChangeTests, checkDiscovery,
   discoveryBlock, discoveryCommands, escapeRe, failureLines, failureNames, fillRun, isCache, knownFailuresFault, maskedExit, moduleOf, planningStrays, changeSupportFiles, takesTest, FACTORY_FOLDERS, inspectRepo, keepIds, matchesPattern, porcelainPaths, projectMode, readTests, repoSummary, runTest, section, strangers,
 } from "../../../src/project/brownfield.ts";
 
@@ -426,4 +426,13 @@ test("suiteFiles and the baseline made by code: the suite minus the new acceptan
   assert.deepEqual(changeStarter(dir).baseline, { run: `for f in 'pkg/y_test.go' 'src/a.test.js' 'src/b.spec.tsx' 'tests/test_x.py' 'z_test.py'; do node "$f" || exit 1; done`, full: "npm test" });
   write(dir, { [TESTS]: '{"run": "npm test", "acceptance": ["test/new.test.mjs"], "characterisation": []}' });
   assert.deepEqual(changeStarter(dir).baseline, { run: "npm test" }, "a runner that takes no file: Discovery's command, for the planner to narrow");
+});
+
+test("#245 ownCommands: what Discovery found, the tests' runner and the runner of factory/acceptance, as pi's session may run them on autopilot", () => {
+  assert.deepEqual(ownCommands(project()), { heads: [], parts: [] });
+  const django = project({ "factory/DISCOVERY.md": "## Commands\n- install: `pip install -e . && npm ci`\n- build: none\n- test: `cd tests && ./runtests.py forms_tests`\n- lint: `flake8 django`\n",
+    "factory/tests.json": '{"run": "python tests/runtests.py {module}", "acceptance": [], "characterisation": []}' });
+  assert.deepEqual(ownCommands(django), { heads: ["flake8", "pip", "python", "python3"], parts: ["pip install -e .", "npm ci", "cd tests", "./runtests.py forms_tests", "flake8 django"] });
+  assert.deepEqual(ownCommands(project({ "factory/acceptance/m1-a.test.mjs": "x" })).heads, ["node"]);
+  assert.deepEqual(ownCommands(project({ "factory/acceptance/m1_a.test.py": "x", "factory/tests.json": '{"acceptance": []}' })).heads, ["python", "python3"]);
 });

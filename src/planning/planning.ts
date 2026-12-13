@@ -527,7 +527,7 @@ export function planExample(mode: Mode): Record<string, any> {
   const steps = [{ id: "shout", goal: "Write shout(text) and export it", files: ["src/text.mjs"] }];
   return mode === "change"
     ? { name: "shout", milestones: [{ id: "M1", goal: "shout(text) returns the text in capitals", gate: "node --test test/shout.test.mjs && node --test test/greet-keeps.test.mjs", steps }], baseline: { run: "node --test test/greet-keeps.test.mjs" }, tryout: { kind: "none" } }
-    : { name: "shout", milestones: [{ id: "M1", goal: "shout(text) returns the text in capitals", gate: "node factory/acceptance/m1-shout.test.mjs", steps }], tryout: { kind: "cli", examples: [{ title: "Shout hi", run: "node -e \"import('./src/text.mjs').then((m) => console.log(m.shout('hi')))\"" }] } };
+    : { name: "shout", milestones: [{ id: "M1", goal: "shout(text) returns the text in capitals", gate: "node factory/acceptance/m1-shout.test.mjs", steps }], tryout: { kind: "cli", examples: [{ title: "Shout hi", run: "node src/cli.mjs hi" }] } };
 }
 const planExampleText = (mode: Mode) => `${JSON.stringify(planExample(mode), null, 2)}\nThese are the keys you write. Keep every other key that is in factory/plan.json now (approved, locked, lint, rules, commands, budget, cap) as the harness wrote it.`;
 /**
