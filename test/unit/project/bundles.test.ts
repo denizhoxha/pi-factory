@@ -419,7 +419,7 @@ test("#134 A: bundle-tools installs go tools and fetched files next to npm and p
   assert.deepEqual(cmd.slice(0, 2), ["npm install --save-dev --save-exact --no-audit --no-fund vite@7.0.0", "npm install --save-exact --no-audit --no-fund react@19.1.0"]);
   assert.match(cmd[2], /^python3 -m venv \.venv$/); assert.match(cmd[3], /pip install .* ruff==0\.17\.7$/);
   assert.equal(cmd[4], 'GOBIN="$PWD/.tools/bin" GOFLAGS= GOPROXY="${PI_FACTORY_GOPROXY:-https://proxy.golang.org,direct}" go install example.com/x/v2/cmd/tool@v2.1.6');
-  assert.deepEqual(cmd.slice(5, 7), ["mkdir -p .tools/lib", "curl -fsSL --retry 3 -o .tools/lib/c.jar 'https://e.org/c.jar'"]); assert.match(cmd[7], /^node -e .* \.tools\/lib\/c\.jar b{64}$/);
+  assert.deepEqual(cmd.slice(5, 7), ["mkdir -p .tools/lib", "curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors -o .tools/lib/c.jar 'https://e.org/c.jar'"]); assert.match(cmd[7], /^node -e .* \.tools\/lib\/c\.jar b{64}$/);
   assert.equal(toolsCommand([inst({})]), "");
   const root = project();
   assert.deepEqual(missingTools(root, b), ["vite", "react", "ruff==0.17.7 (pip)", "tool (go)", "c.jar (file)"]);

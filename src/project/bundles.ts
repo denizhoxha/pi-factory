@@ -302,7 +302,7 @@ export function toolsCommand(bundles: Installed[]): string {
     pip.size ? `python3 -m venv ${VENV} && ${VENV}/bin/python -m pip install --no-input --disable-pip-version-check -q ${[...pip].map(([k, v]) => `${k}==${v}`).join(" ")}` : "",
     ...[...go].map(([k, v]) => `GOBIN="$PWD/${TOOLS_DIR}/bin" GOFLAGS= GOPROXY="\${PI_FACTORY_GOPROXY:-https://proxy.golang.org,direct}" go install ${k}@v${v}`),
     ...(browsers.length ? [`node_modules/.bin/playwright-core install ${browsers.join(" ")}`] : []),
-    ...[...files].map(([n, f]) => `mkdir -p ${TOOLS_DIR}/lib && curl -fsSL --retry 3 -o ${TOOLS_DIR}/lib/${n} '${f.url}' && ${SHA_CHECK} ${TOOLS_DIR}/lib/${n} ${f.sha256}`)].filter(Boolean).join(" && ");
+    ...[...files].map(([n, f]) => `mkdir -p ${TOOLS_DIR}/lib && curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors -o ${TOOLS_DIR}/lib/${n} '${f.url}' && ${SHA_CHECK} ${TOOLS_DIR}/lib/${n} ${f.sha256}`)].filter(Boolean).join(" && ");
 }
 /** A pip package is installed in .venv at its version when its dist-info folder is there (names compared as pip does). */
 const pipInstalled = (root: string, name: string, version: string) => {
