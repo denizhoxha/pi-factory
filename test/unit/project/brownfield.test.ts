@@ -7,6 +7,7 @@ import { CONTRACT, fakeExec, project, read, write } from "../../helpers.ts";
 import {
   ownCommands, FIX_HEADS, FIX_LEAVES, FIX_MAX_FILES, FIX_MAX_LINES, checkFix, fixHowTo, fixLeaves, fixPlan, readFixNote, CHANGE, DISCOVERY, TESTS, ignoredFolders, suiteFiles, baselineFaults, changeContractFaults, changePlanFaults, changeStarter, changeSummary, changeTestFiles, checkChangeTests, checkDiscovery,
   discoveryBlock, discoveryCommands, escapeRe, failureLines, failureNames, fillRun, isCache, knownFailuresFault, maskedExit, moduleOf, planningStrays, changeSupportFiles, takesTest, FACTORY_FOLDERS, inspectRepo, keepIds, matchesPattern, porcelainPaths, projectMode, readTests, repoSummary, runTest, section, strangers,
+  pathsIn, redLines, FIX_ASSERTS, FIX_MAX_ASSERTS,
 } from "../../../src/project/brownfield.ts";
 
 /** A real shell, as the harness gives one. */
@@ -434,6 +435,9 @@ test("#245 ownCommands: what Discovery found, the tests' runner and the runner o
     "factory/tests.json": '{"run": "python tests/runtests.py {module}", "acceptance": [], "characterisation": []}' });
   assert.deepEqual(ownCommands(django), { heads: ["flake8", "pip", "python", "python3"], parts: ["pip install -e .", "npm ci", "cd tests", "./runtests.py forms_tests", "flake8 django"] });
   assert.deepEqual(ownCommands(project({ "factory/acceptance/m1-a.test.mjs": "x" })).heads, ["node"]);
+  // #253: on the fix path there is no Discovery; the command under the note's "## Nearby tests" is the project's own.
+  assert.deepEqual(ownCommands(project({ "factory/CONTRACT.md": "## Nearby tests\n`python tests/runtests.py auth_tests.test_forms`\n## Files\n- `x.py`\n" })), { heads: ["python", "python3"], parts: ["python tests/runtests.py auth_tests.test_forms"] });
+  assert.deepEqual(ownCommands(project({ "factory/CONTRACT.md": "## Nearby tests\nthe auth tests\n" })), { heads: [], parts: [] });
   assert.deepEqual(ownCommands(project({ "factory/acceptance/m1_a.test.py": "x", "factory/tests.json": '{"acceptance": []}' })).heads, ["python", "python3"]);
 });
 
@@ -447,15 +451,60 @@ describe("the fix path (#241): a reproducing test, a technical note, a plan writ
 
   test("readFixNote: the sections, the files and the command in backticks", () => {
     assert.deepEqual(readFixNote(NOTE), { bug: 'greet("") returns "Hello, !"; it should return "Hello, stranger!".', cause: "`greet` in `src/greet.mjs` never looks at an empty name.", files: ["src/greet.mjs", "src/names.mjs"],
-      keep: 'greet("Ada") still returns "Hello, Ada!".', nearby: "node --test test/greet.test.mjs", deps: "none", open: "None." });
-    assert.deepEqual(readFixNote("# nothing"), { bug: "", cause: "", files: [], keep: "", nearby: "", deps: "", open: "" });
+      keep: 'greet("Ada") still returns "Hello, Ada!".', nearby: "node --test test/greet.test.mjs", deps: "none", open: "None.", asserts: [] });
+    assert.deepEqual(readFixNote("# nothing"), { bug: "", cause: "", files: [], keep: "", nearby: "", deps: "", open: "", asserts: [] });
+  });
+  test("#253 pathsIn: only a path at the start of a line is a file; code in backticks inside the prose is not", () => {
+    // The Files section of the first watched task (django__django-11790): one file, four pieces of code.
+    const seen = ["`django/contrib/auth/forms.py`", "", "In `AuthenticationForm.__init__`, compute", "`username_max_length = self.username_field.max_length or 254` once; assign it",
+      "to `self.fields['username'].max_length` and also set", "`self.fields['username'].widget.attrs['maxlength'] = username_max_length` (the", "number itself, not a string), so every rendering path emits the attribute."].join("\n");
+    assert.deepEqual(pathsIn(seen), ["django/contrib/auth/forms.py"]);
+    assert.deepEqual(readFixNote(`## Files\n${seen}\n## Cause\nx`).files, ["django/contrib/auth/forms.py"]);
+    // List lines: the path first, in backticks or bare before a colon; numbered lists; the same file once.
+    assert.deepEqual(pathsIn("- `src/a.py`: the `clean()` method\n* src/b.py: also `x = 1`\n1. `./lib/c.ts`\n2) setup.cfg, the version\n+ `src/a.py` again\n   - `deep/d.go`"), ["src/a.py", "src/b.py", "lib/c.ts", "setup.cfg", "deep/d.go"]);
+    // Not files: a method, a statement, a word, a bare word outside a list, a name without a folder or an extension.
+    assert.deepEqual(pathsIn("`AuthenticationForm.__init__` is where it goes wrong\n`x = 1`\n- The form.\nsrc/a.py is changed\n- `Makefile`\n- e.g. this\n`a b/c.py`\n\n- "), []);
+    // With the project at hand, a file that exists counts whatever its name; a path the check must refuse is still read.
+    const dir = project({ Makefile: "x" });
+    assert.deepEqual(pathsIn("- `Makefile`\n- `Rakefile`\n- `/etc/hosts`\n- `../up.js`", dir), ["Makefile", "/etc/hosts", "../up.js"]);
+  });
+  test("#254 the note may name existing tests that assert the bug: read like files, at most two, each an existing file", async () => {
+    const withAsserts = NOTE + ["", `## ${FIX_ASSERTS}`, "- `test/greet.test.mjs`: `assert.equal(greet(\"\"), \"Hello, !\")` asserts the bug; it must expect `\"Hello, stranger!\"`.", ""].join("\n");
+    assert.deepEqual(readFixNote(withAsserts).asserts, ["test/greet.test.mjs"]);
+    for (const none of ["none", "None.", "- none"]) assert.deepEqual(readFixNote(NOTE + `\n## ${FIX_ASSERTS}\n${none}\n`).asserts, [], none);
+    const n = readFixNote(withAsserts);
+    assert.equal(fixLeaves(n), "");
+    assert.equal(fixLeaves({ ...n, asserts: ["t/a.py", "t/b.py", "t/c.py"] }), `the note names 3 existing test files that assert the bug (t/a.py, t/b.py, t/c.py), and a fix changes at most ${FIX_MAX_ASSERTS}`);
+    const there = { "test/greet.test.mjs": "x" };
+    assert.deepEqual(await checkFix(project(files({ "factory/CONTRACT.md": withAsserts, ...there })), ok), []);
+    assert.deepEqual(await checkFix(project(files({ "factory/CONTRACT.md": withAsserts })), ok), [`CONTRACT.md "## ${FIX_ASSERTS}": test/greet.test.mjs is not an existing test file of the project`]);
+    assert.deepEqual(await checkFix(project(files({ "factory/CONTRACT.md": NOTE + `\n## ${FIX_ASSERTS}\nThe greet tests assert it.\n` })), ok),
+      [`CONTRACT.md "## ${FIX_ASSERTS}" names no file: one existing test file per line, the path in backticks first, then the assertion that is wrong (or leave the section out)`]);
+    assert.deepEqual(await checkFix(project(files({ "factory/CONTRACT.md": NOTE + `\n## ${FIX_ASSERTS}\n- \`factory/tests.json\`: x\n- \`test/greet-empty.test.mjs\`: y\n` })), ok), [
+      `CONTRACT.md "## ${FIX_ASSERTS}": factory/tests.json is not an existing test file of the project`,
+      `test/greet-empty.test.mjs is the new reproducing test, and CONTRACT.md "## ${FIX_ASSERTS}" lists it too: that section is for tests that existed before`]);
+    assert.deepEqual(await checkFix(project(files({ "factory/CONTRACT.md": NOTE + `\n## ${FIX_ASSERTS}\nnone\n` })), ok), []);
+    // The worker may change exactly those tests, and is told where the note says what is wrong in them.
+    const step = fixPlan(project(files({ "factory/CONTRACT.md": withAsserts, ...there })), {}).milestones[0].steps[0];
+    assert.deepEqual(step.files, ["src/greet.mjs", "src/names.mjs", "test/greet.test.mjs"]);
+    assert.equal(step.goal, `Fix the cause the note names, so that the reproducing test passes and the nearby tests stay green. Change nothing else. test/greet.test.mjs asserts the bug: the note (factory/CONTRACT.md, "## ${FIX_ASSERTS}") says which assertions are wrong. Change exactly those to what the note says is right, and no other test`);
+    const two = fixPlan(project(files({ "factory/CONTRACT.md": withAsserts.replace("- `test/greet.test.mjs`", "- `src/greet.mjs`: also listed as a file\n- `test/b.test.mjs`: z\n- `test/greet.test.mjs`") })), {}).milestones[0].steps[0];
+    assert.deepEqual(two.files, ["src/greet.mjs", "src/names.mjs", "test/b.test.mjs", "test/greet.test.mjs"]);
+    assert.match(two.goal, /src\/greet\.mjs, test\/b\.test\.mjs, test\/greet\.test\.mjs assert the bug:/);
+  });
+  test("#254 redLines: what is red in a gate's output, in one line", () => {
+    assert.equal(redLines("ok 1\nok 2"), "");
+    assert.equal(redLines("PASS a\n  FAIL test_x (m.T)\nERROR: test_y\nnot ok 3 - z\nFAILED (failures=2)\nFAIL test_x (m.T)"), "FAIL test_x (m.T); ERROR: test_y; not ok 3 - z");
+    assert.equal(redLines("ok shouts\n\nThe milestone's tests pass, but the existing suite (baseline `python tests/runtests.py migrations.test_writer`) is red now. Whatever broke it is part of this milestone:\nFAIL: test_serialize_enums (migrations.test_writer.WriterTests)\nFAILED (failures=1)"),
+      "the milestone's tests pass, but the existing tests `python tests/runtests.py migrations.test_writer` are red: FAIL: test_serialize_enums (migrations.test_writer.WriterTests); FAILED (failures=1)");
+    assert.equal(redLines(`FAIL ${"x".repeat(400)}`).length, 300);
   });
   test("fixLeaves: more than four files, a new dependency, or a design decision that is not made", () => {
     const n = readFixNote(NOTE);
     assert.equal(fixLeaves(n), "");
     assert.equal(fixLeaves({ ...n, deps: "", open: "" }), "", "empty sections say nothing");
     for (const none of ["none", "None.", "- none", "no", "n/a", "Nothing: the standard library does it"]) assert.equal(fixLeaves({ ...n, deps: none, open: none }), "", none);
-    assert.equal(fixLeaves({ ...n, files: ["a", "b", "c", "d", "e"] }), `the note names 5 files to change, and a fix changes at most ${FIX_MAX_FILES}`);
+    assert.equal(fixLeaves({ ...n, files: ["a", "b", "c", "d", "e"] }), `the note names 5 files to change (a, b, c, d, e), and a fix changes at most ${FIX_MAX_FILES}`);
     assert.equal(fixLeaves({ ...n, deps: "`left-pad`, to pad the name\nmore" }), "it needs a new dependency (`left-pad`, to pad the name)");
     // What the note says under "New dependencies" is the model's word; a file that declares dependencies among the files is a fact.
     for (const f of ["package.json", "sub/package-lock.json", "requirements-dev.txt", "pyproject.toml", "setup.py", "setup.cfg", "go.mod", "go.sum", "pom.xml", "build.gradle.kts", "Cargo.toml", "Gemfile.lock", "Pipfile", "poetry.lock", "yarn.lock", "pnpm-lock.yaml"])
@@ -472,16 +521,27 @@ describe("the fix path (#241): a reproducing test, a technical note, a plan writ
     const bare = await checkFix(project({ "factory/CONTRACT.md": "# Fix\n" }), ok);
     assert.deepEqual(bare, [...FIX_HEADS.map((h) => `CONTRACT.md has no "## ${h}" section`), 'factory/tests.json does not exist yet (or is not valid JSON): { "run": "<command with {file}>", "acceptance": ["<the one new test that reproduces the bug>"], "characterisation": [] }']);
     const empty = NOTE.replace(/## Bug\n[^\n]+/, "## Bug\n").replace(/## Cause\n[^\n]+/, "## Cause\n").replace("- `src/greet.mjs`\n- `./src/names.mjs`", "src/greet.mjs").replace("`node --test test/greet.test.mjs`", "the greet tests");
-    assert.deepEqual(await checkFix(project(files({ "factory/CONTRACT.md": empty })), ok), ['CONTRACT.md "## Bug" is empty', 'CONTRACT.md "## Cause" is empty', 'CONTRACT.md "## Files" names no file: one per line, each in backticks',
+    assert.deepEqual(await checkFix(project(files({ "factory/CONTRACT.md": empty })), ok), ['CONTRACT.md "## Bug" is empty', 'CONTRACT.md "## Cause" is empty', 'CONTRACT.md "## Files" names no file: one per line, as a list, the path in backticks first: - `src/x.py`: what changes there',
       'CONTRACT.md "## Nearby tests" names no command: one command in backticks that runs the existing tests around the files of the fix']);
-    const long = NOTE + "\n".repeat(3) + Array.from({ length: FIX_MAX_LINES }, (_, i) => `line ${i}`).join("\n");
-    assert.match((await checkFix(project(files({ "factory/CONTRACT.md": long })), ok))[0], /^CONTRACT\.md is \d+ lines long\. The note of a fix is one page: at most 60 lines$/);
+    // One page: 60 lines of text. Blank lines are free (#253: a note of 61 lines with its blank lines was refused).
+    const text = NOTE.split("\n").filter((l) => l.trim()).length;
+    const full = NOTE.replace("## Files", `${Array.from({ length: FIX_MAX_LINES - text }, (_, i) => `line ${i}`).join("\n\n")}${"\n".repeat(30)}## Files`);
+    assert.deepEqual(await checkFix(project(files({ "factory/CONTRACT.md": full })), ok), []);
+    assert.deepEqual((await checkFix(project(files({ "factory/CONTRACT.md": full.replace("## Files", "one more\n## Files") })), ok)), ["CONTRACT.md has 61 lines of text. The note of a fix is one page: at most 60 lines of text (blank lines do not count)"]);
     const wrong = NOTE.replace("- `./src/names.mjs`", "- `/etc/hosts`\n- `../up.js`\n- `factory/plan.json`\n- `test/greet-empty.test.mjs`").replace("`node --test test/greet.test.mjs`", "`node --test test/greet.test.mjs || true`");
     const t2 = '{"run": "node --test", "acceptance": ["test/greet-empty.test.mjs", "test/gone.test.mjs"], "characterisation": ["test/keep.test.mjs"]}';
     const faults = await checkFix(project(files({ "factory/CONTRACT.md": wrong, "factory/tests.json": t2 })), ok);
     assert.deepEqual(faults.map((f) => f.slice(0, 60)), ['CONTRACT.md "## Files": /etc/hosts is not a file of the project', 'CONTRACT.md "## Files": ../up.js is not a file of the project ', 'CONTRACT.md "## Files": factory/plan.json is not a file of the p',
       "The command for the nearby tests `node --test test/greet.test.m", 'factory/tests.json "run" must contain {file}, where the harne', 'factory/tests.json lists 2 files under "acceptance". A fix h', "test/gone.test.mjs is listed in factory/tests.json but does ",
       "factory/tests.json lists characterisation tests. A fix has n", 'test/greet-empty.test.mjs is the reproducing test, and CONTR'].map((x) => x.slice(0, 60)));
+    // #253: a test listed by its dotted module gets the path that name means, when the file is there.
+    const dotted = (extra: string) => `{"run": "python tests/runtests.py {module}", ${extra}"acceptance": ["auth_x.test_len"], "characterisation": [], "support": ["auth_x.missing", "plain"]}`;
+    const py = { "test/greet-empty.test.mjs": "", "tests/auth_x/test_len.py": "x" };
+    assert.deepEqual(await checkFix(project(files({ ...py, "factory/tests.json": dotted('"moduleRoot": "tests", ') })), ok), [
+      'auth_x.test_len is listed in factory/tests.json but does not exist. The lists hold file paths: write "tests/auth_x/test_len.py" (the runner gets the dotted name through {module})',
+      "auth_x.missing is listed in factory/tests.json but does not exist", "plain is listed in factory/tests.json but does not exist"]);
+    assert.equal((await checkFix(project(files({ "auth_x/test_len.py": "x", "factory/tests.json": dotted("") })), ok))[0], 'auth_x.test_len is listed in factory/tests.json but does not exist. The lists hold file paths: write "auth_x/test_len.py" (the runner gets the dotted name through {module})');
+    assert.equal((await checkFix(project(files({ ...py, "factory/tests.json": dotted("") })), ok))[0], "auth_x.test_len is listed in factory/tests.json but does not exist");
     // More than a fix: said once, in the form the harness reads, before anything is run.
     const run: string[] = [];
     assert.deepEqual(await checkFix(project(files({ "factory/CONTRACT.md": NOTE.replace("## Open decisions\nNone.", "## Open decisions\nError or default?") })), fakeExec({}, run)), [`${FIX_LEAVES}a design decision is not settled (Error or default?). It needs the full path`]);

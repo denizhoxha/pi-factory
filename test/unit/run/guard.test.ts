@@ -130,6 +130,12 @@ test("#245 on autopilot pi's own session is on the command list; with a person a
   const bare = deps(root, { plan: null, unattended: true });
   assert.match(toolCallVerdict(bash("python x.py"), bare.d)!.reason, /^`python` is not a command pi may run/);
   assert.equal(toolCallVerdict({ toolName: "write", input: { path: "src/a.js" } }, bare.d), undefined);
+  // #253: on the fix path the session has to see its new test fail, so the refusal says which commands run it.
+  const fixing = deps(root, { plan: null, unattended: true, planning: { active: true, stage: "light", mode: "change", fix: true } });
+  const said = toolCallVerdict(bash("python tests/runtests.py auth_tests.test_forms"), fixing.d)!.reason;
+  assert.match(said, /^`python` is not a command pi may run/);
+  assert.match(said, /\nOn the fix path two commands of the project are yours to run: the `run` command of factory\/tests\.json \(write that file first, with your new test listed\), and the command under `## Nearby tests` of the note\. The harness runs both itself when it checks the note\.$/);
+  assert.doesNotMatch(toolCallVerdict(bash("python x.py"), deps(root, { plan: null, unattended: true, planning: { active: false, stage: "light", mode: "change", fix: true } }).d)!.reason, /On the fix path/);
   // A plan's own deny rule is said first, with its reason.
   const ruled = deps(root, { plan: { rules: [{ id: "no-network", match: "\\bcurl\\b", decision: "deny", reason: "No network here." }], locked: [] }, unattended: true });
   assert.equal(toolCallVerdict(curl, ruled.d)!.reason, "[no-network] No network here.");

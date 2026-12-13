@@ -191,6 +191,8 @@ export function toolCallVerdict(event: { toolName: string; input?: any }, d: Gua
     if (SPAWNED || !d.unattended) return null;
     const no = notAllowed(cmd, plan, root, undefined, { who: "main", ...(d.ownCommands?.() || {}) });
     if (no) log("regulated", { rule: "not-allowed", who: "main", head: no.head, command: cmd.slice(0, 160) });
+    // #253: on the fix path the session has to see its new test fail. The refusal says which commands do that.
+    if (no && planning?.active && planning.fix) return { ...no, reason: `${no.reason}\nOn the fix path two commands of the project are yours to run: the \`run\` command of factory/tests.json (write that file first, with your new test listed), and the command under \`## Nearby tests\` of the note. The harness runs both itself when it checks the note.` };
     return no;
   };
   if (!plan) { const no = event.toolName === "bash" && typeof input.command === "string" ? mainNo(input.command) : null; return no ? { block: true, reason: no.reason } : undefined; }

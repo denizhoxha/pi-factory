@@ -112,7 +112,7 @@ export type Plan = {
   architecture?: { bundle: string; run: string }[];
 };
 export type GateResult = { pass: boolean; code: number; output: string; ms: number };
-export type Planning = { active: boolean; idea: string; mode?: Mode; flow?: string; stage: StageId | "light"; light?: boolean; /** The fix path (#241): the light path's stage, with a reproducing test and a technical note in place of the light plan. */ fix?: boolean; /** Why this task is more than its path, read from its files by code: the full path is offered, or taken on autopilot. */ leaves?: string; problems: string[]; testcheck?: any; quick?: any; rework?: { milestone: string }; autostart?: boolean; autoFix?: { stage: string; n: number }; /** Interview answers the person gave and did not take back (#118). */ answers?: number; accepted?: Record<string, string>; ran?: { stage: string; state: "running" | "done"; why?: string } };
+export type Planning = { active: boolean; idea: string; mode?: Mode; flow?: string; stage: StageId | "light"; light?: boolean; /** The fix path (#241): the light path's stage, with a reproducing test and a technical note in place of the light plan. */ fix?: boolean; /** What a smaller path tried before this planning, and why it was not enough (#254). */ tried?: string; /** Why this task is more than its path, read from its files by code: the full path is offered, or taken on autopilot. */ leaves?: string; problems: string[]; testcheck?: any; quick?: any; rework?: { milestone: string }; autostart?: boolean; autoFix?: { stage: string; n: number }; /** Interview answers the person gave and did not take back (#118). */ answers?: number; accepted?: Record<string, string>; ran?: { stage: string; state: "running" | "done"; why?: string } };
 /** The last model call that failed (#119). */
 export type ModelError = { text: string; model: string; who: string; note: string; retry: "" | "run" | "main" | "testcheck"; at: string };
 /** A question the model asked with ask_human, waiting for an answer in the window. */
@@ -1100,7 +1100,7 @@ export default async function (rawPi: any) {
       return refreshProblems();
     }
     const known = [st.id === "plan" ? plannerExperience() : "", st.kind === "ask" && st.prompt ? mainLessons() : ""].filter(Boolean).join("\n\n");   // #200: the planner sizes steps by what this model managed before; the main session gets its own lessons
-    if (st.kind === "ask" && st.prompt) say(flowBrief(stagePrompt(st.prompt, vars, root), projectFlow(root, planning.mode || "new"), st.id) + skillText(st) + (known ? `\n\n${known}` : "") + unattendedNote(st.id), ctx);
+    if (st.kind === "ask" && st.prompt) say(flowBrief(stagePrompt(st.prompt, vars, root), projectFlow(root, planning.mode || "new"), st.id) + skillText(st) + (known ? `\n\n${known}` : "") + (planning.tried ? `\n\n## An earlier attempt\n${planning.tried}` : "") + unattendedNote(st.id), ctx);
     const hint = stageHint(st, planning.mode || "new"); if (hint) ctx.ui.notify(hint, "info");
   }
   /**
@@ -1367,7 +1367,7 @@ export default async function (rawPi: any) {
     if (flow.chain!.length > 1) ctx.ui.notify(`factory: planning with ${flow.chain!.join(" → ")} (${flowView(layersFor(root, flow), flowWhere(flow)).changes.length} changes from ${flow.chain!.at(-1)})`, "info");
     mkdirSync(abs("factory/draft"), { recursive: true }); writeFileSync(abs(RESOLVED), JSON.stringify(flow, null, 1) + "\n");
     const first = flow.stages[0];
-    planning = { active: true, idea: idea.trim(), mode, flow: ref, stage: first.id, problems: [`the ${first.id} has not finished yet`] };
+    planning = { active: true, idea: idea.trim(), mode, flow: ref, stage: first.id, problems: [`the ${first.id} has not finished yet`], ...(carried ? { tried: carried } : {}) }; carried = "";
     savePlanning(); noteSession(ctx, "planning"); log("planning", { stage: first.id, mode, flow: ref, session: session.id });
     if (autopilotWanted(auto) && !autopilot.on()) autopilot.start(ctx, auto ? "--autopilot" : "settings");   // a task that changes its path keeps its autopilot and its counts (#242)
     await enterStage(first, ctx, { idea: planning.idea, summary: repoSummary(repo.tracked) });
@@ -1982,18 +1982,38 @@ export default async function (rawPi: any) {
    * note and test list are put away, a test the attempt wrote and git does not track is deleted (a change starts on a clean
    * tree), and the same request is planned in full. Returns why not, or "".
    */
+  let carried = "";   // what an attempt on a smaller path leaves for the planning that follows it (#254)
   async function toFullPath(ctx: any, why: string): Promise<string> {
     if (running || scanning) return "factory: stop the run before you change the path";
     const idea = planning?.idea || ""; const from = planning?.fix || plan?.fix ? "fix" : "light";
     if (!idea || !(planning?.light || plan?.light)) return "factory: no fix or light plan is open here whose task could take the full path";
-    if (from === "fix") for (const f of [...changeTestFiles(root), ...changeSupportFiles(root)]) if (spawnSync("git", ["ls-files", "--error-unmatch", "--", f], { cwd: root, stdio: "ignore" }).status !== 0) rmSync(abs(f), { force: true });
+    // #254: what the attempt built is taken out of the project before the same request is planned again. The run's work
+    // stays on a branch of its own; the factory's branch goes back to the commit the run started from; files the build left
+    // untracked go (the run started on a committed tree, so they are the attempt's).
+    const gitc = (...a: string[]) => spawnSync("git", ["-c", "user.name=pi-factory", "-c", "user.email=pi-factory@localhost", ...a], { cwd: root, encoding: "utf8" });
+    const evs = readEvents(root); const since = evs.map((e) => e.event === "planning" && e.stage === "light").lastIndexOf(true);
+    const g = evs.slice(since + 1).reverse().find((e) => e.event === "git" && e.on && e.commit);
+    let kept = "";
+    if (g && gitc("branch", "--show-current").stdout.trim() === g.branch && gitc("cat-file", "-e", `${g.commit}^{commit}`).status === 0) {
+      kept = `${g.branch}-attempt-${new Date().toISOString().replace(/\D/g, "").slice(0, 14)}`;
+      gitc("branch", kept, "HEAD"); gitc("reset", "-q", "--hard", String(g.commit)); gitc("clean", "-fdq", "--", ".", ":!factory"); gitc("worktree", "prune");
+    }
+    if (from === "fix") {
+      // The attempt's new test and what it needs: not tracked yet, or committed only by the run's own start.
+      const mine = [...changeTestFiles(root), ...changeSupportFiles(root)].filter((f) => gitc("ls-files", "--error-unmatch", "--", f).status !== 0 || (!!kept && gitc("cat-file", "-e", `${g!.commit}^:${f}`).status !== 0));
+      for (const f of mine) rmSync(abs(f), { force: true });
+      if (kept && mine.length) { gitc("add", "-A", "--", ...mine); gitc("commit", "-q", "--no-verify", "-m", "factory: the fix attempt is put away", "--", ...mine); }
+    }
     const dest = `factory/.archive/${new Date().toISOString().replace(/[:.]/g, "-")}`;
     for (const f of [PLAN, APPROVALS, "factory/evidence", ...(from === "fix" ? ["factory/CONTRACT.md", TESTS] : [])]) if (existsSync(abs(f))) { mkdirSync(abs(dest), { recursive: true }); renameSync(abs(f), abs(join(dest, f.split("/").pop()!))); }
     const before = planning; planning = null; loadPlanOnly();
-    log("path-left", { from, to: "full", why, archived: dest });
+    log("path-left", { from, to: "full", why, archived: dest, ...(kept ? { kept, back: String(g!.commit) } : {}) });
+    // The next path is told what was tried and why it was not enough.
+    carried = `A ${from === "fix" ? "fix" : "light"} attempt at this request was stopped: ${why}.${kept ? ` What it changed is kept on the branch ${kept} for reference; the project is back as it was before it.` : ""} Plan from the project as it is now.`;
     let said = "";
     await startPlanning(idea, { ...ctx, ui: { ...ctx.ui, notify: (t: string, level?: string) => { said = String(t); try { ctx.ui.notify(t, level); } catch { /* no terminal */ } } } });
     const now = ((): Planning | null => planning)();
+    carried = "";
     if (!now?.active) { planning = before ? { ...before, active: false } : null; savePlanning(); return said || "factory: the full path did not start"; }
     return "";
   }
