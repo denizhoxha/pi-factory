@@ -164,9 +164,13 @@ function runPi(o, tdir, src) {
       if (finished) return; finished = true; clearInterval(poll); clearTimeout(limit);
       // A run that is still going is stopped the way a person would stop it; closing pi then ends its workers.
       if (ended !== "done") send({ id: "stop", type: "prompt", message: "/factory stop" });
-      setTimeout(() => { try { p.stdin.end(); } catch { /* gone */ } setTimeout(() => { try { p.kill("SIGTERM"); } catch { /* gone */ } setTimeout(() => { try { p.kill("SIGKILL"); } catch { /* gone */ } }, 10_000); }, 10_000); }, 2000);
-      p.once("close", () => done({ ended, why, main }));
-      if (p.exitCode !== null) done({ ended, why, main });
+      // The steps that end a pi that does not leave on its own. Once pi is gone they are dropped: left pending, they kept
+      // this script alive for 22 s after every task (#250).
+      const steps = []; const later = (fn, ms) => steps.push(setTimeout(fn, ms));
+      const gone = () => { steps.forEach(clearTimeout); done({ ended, why, main }); };
+      later(() => { try { p.stdin.end(); } catch { /* gone */ } later(() => { try { p.kill("SIGTERM"); } catch { /* gone */ } later(() => { try { p.kill("SIGKILL"); } catch { /* gone */ } }, 10_000); }, 10_000); }, Number(process.env.PI_FACTORY_SWEBENCH_CLOSE_MS) || 2000);
+      p.once("close", gone);
+      if (p.exitCode !== null) gone();
     }
     send({ id: "start", type: "prompt", message: L.startCommand(o) });
   });

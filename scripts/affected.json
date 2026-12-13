@@ -1,0 +1,34 @@
+{
+  "about": "What a change has to be tested with (issue #249). scripts/affected.mjs reads this file; scripts/check.mjs runs what it picks. Tests are picked from what a file names: its imports, and the paths of repository files written in it. This file holds only what names cannot show. An entry that ends in / is a folder with everything in it; *.ext is a file of that kind in the repository root.",
+  "suites": {
+    "unit": ["test/unit/", "test/harness/"],
+    "e2e": ["test/e2e/"]
+  },
+  "everything": {
+    "package.json": "every test runs with its scripts and dependencies",
+    "package-lock.json": "every test runs with the packages it pins",
+    "tsconfig.json": "it decides how every source file is read",
+    ".github/": "the workflow runs the whole suite",
+    "scripts/affected.json": "it decides which tests run",
+    "scripts/affected.mjs": "it decides which tests run",
+    "scripts/check.mjs": "it runs the tests",
+    "scripts/coverage.mjs": "it runs the tests and holds the coverage policy",
+    "scripts/bundle-tools.mjs": "it installs the tools the bundle tests run with",
+    "scripts/clean-check/": "it is the check before a merge",
+    "test/coverage.json": "the coverage policy of every file",
+    "stages/": "the prompts every run is made of; the harness reads them by name at run time",
+    "web/": "the window's page, loaded at run time",
+    "assets/": "shipped with the window",
+    "bundles/js-plain/": "the base bundle: every project the tests make gets it"
+  },
+  "named": {
+    "about": "Folders whose entries are found by name at run time (a bundle id, a flow pack, a lock file). A change inside one entry reaches every file that writes that name as a word, and through it the tests. A new or removed entry runs everything.",
+    "folders": ["bundles/", "flows/", "scripts/bundle-locks/"]
+  },
+  "docs": ["docs/"],
+  "text": ["*.md", "LICENSE", ".gitignore"],
+  "untested": {
+    "about": "Where a changed file that no test names needs no test: tooling for pictures and samples. Anywhere else, a changed file that no test names runs everything, because nothing shows who uses it.",
+    "folders": ["scripts/"]
+  }
+}
