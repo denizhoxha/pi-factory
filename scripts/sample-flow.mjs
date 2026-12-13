@@ -23,6 +23,8 @@
 //              adapter and the layer check turns M1 red. Needs a JDK 21, Maven and the bundle's tools
 //   react/     a React app with the react-spa bundle (#138) from the scaffold: one feature imports another, and the layer
 //              check turns M1 red although the Vitest gate passes. Needs the bundle's tools
+//   lit/       Web Components with the lit-components bundle (#139) from the scaffold: a component fetches its data from a
+//              service itself, and the layer check turns M1 red although its browser test passes. Needs the bundle's tools
 // Usage: node --experimental-strip-types scripts/sample-flow.mjs [name…]   (then scripts/flow-shots.mjs)
 //   With names, only those samples are made again: node scripts/sample-flow.mjs signoff pinned
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -585,5 +587,12 @@ if (want('react')) {
     files: { 'factory/acceptance/m1-cart.test.tsx': "import { render, screen } from '@testing-library/react';\nimport { expect, test } from 'vitest';\nimport { Cart } from '../../src/features/cart/Cart';\n\ntest('the cart says how many items were found', () => {\n  render(<Cart />);\n  expect(screen.getByText('2 items found')).toBeVisible();\n});\n" },
     write: { 'src/features/search/found.ts': "/** What the last search found. */\nexport const found = (): string[] => ['apple', 'pear'];\n",
       'src/features/cart/Cart.tsx': "import { found } from '../search/found';\n\n/** The cart: one feature reaching into another. */\nexport function Cart() {\n  return <p>{found().length} items found</p>;\n}\n" } });
+}
+if (want('lit')) {
+  await bundleRun('lit', { as: '~/code/shop', ref: 'lit-components@1.0.0', scaffold: { name: 'shop' }, gate: 'node_modules/.bin/vitest run factory/acceptance/m1-price.test.ts', modules: join(F, '.cache/bundle-tools/lit-components/node_modules'),
+    step: { id: 'price', goal: 'A price tag shows what an item costs' },
+    files: { 'factory/acceptance/m1-price.test.ts': "import { expect, test } from 'vitest';\nimport '../../src/components/shop-price';\n\ntest('shop-price shows the price of its item', async () => {\n  const el = document.createElement('shop-price') as HTMLElement & { updateComplete: Promise<boolean> };\n  el.setAttribute('item', 'pear');\n  document.body.append(el);\n  await el.updateComplete;\n  expect(el.shadowRoot?.textContent?.trim()).toBe('4.00 €');\n  el.remove();\n});\n" },
+    write: { 'src/services/prices.ts': "/** What an item costs, in cents. */\nexport const price = (item: string): number => item.length * 100;\n",
+      'src/components/shop-price.ts': "import { LitElement, html } from 'lit';\nimport { price } from '../services/prices';\n\n/** A price tag: a component reaching past the controllers into a service. */\nexport class PriceTag extends LitElement {\n  static properties = { item: { type: String } };\n  declare item: string;\n\n  render() {\n    return html`<p>${(price(this.item) / 100).toFixed(2)} €</p>`;\n  }\n}\n\ncustomElements.define('shop-price', PriceTag);\n" } });
 }
 process.exit(0);

@@ -1,0 +1,96 @@
+{
+  "at": "2026-12-13T00:32:39.321Z",
+  "bundles": [
+    "lit-components@1.0.0"
+  ],
+  "files": [
+    "factory/acceptance/e2e/m0-smoke.spec.ts",
+    "index.html",
+    "src/app/shop-app.ts",
+    "src/components/shop-status.test.ts",
+    "src/components/shop-status.ts",
+    "src/controllers/greeting-controller.ts",
+    "src/services/greeting.ts",
+    "tsconfig.json",
+    "vite.config.ts",
+    "src/app/README.md",
+    "src/components/README.md",
+    "src/controllers/README.md",
+    "src/services/README.md"
+  ],
+  "kept": [],
+  "checks": [
+    {
+      "name": "lint factory/acceptance/e2e/m0-smoke.spec.ts",
+      "ok": true
+    },
+    {
+      "name": "lint index.html",
+      "ok": true
+    },
+    {
+      "name": "lint src/app/shop-app.ts",
+      "ok": true
+    },
+    {
+      "name": "lint src/app/shop-app.ts",
+      "ok": true
+    },
+    {
+      "name": "lint src/components/shop-status.test.ts",
+      "ok": true
+    },
+    {
+      "name": "lint src/components/shop-status.test.ts",
+      "ok": true
+    },
+    {
+      "name": "lint src/components/shop-status.ts",
+      "ok": true
+    },
+    {
+      "name": "lint src/components/shop-status.ts",
+      "ok": true
+    },
+    {
+      "name": "lint src/controllers/greeting-controller.ts",
+      "ok": true
+    },
+    {
+      "name": "lint src/controllers/greeting-controller.ts",
+      "ok": true
+    },
+    {
+      "name": "lint src/services/greeting.ts",
+      "ok": true
+    },
+    {
+      "name": "lint src/services/greeting.ts",
+      "ok": true
+    },
+    {
+      "name": "lint tsconfig.json",
+      "ok": true
+    },
+    {
+      "name": "lint vite.config.ts",
+      "ok": true
+    },
+    {
+      "name": "architecture (lit-components)",
+      "ok": true
+    },
+    {
+      "name": "node_modules/.bin/tsc --noEmit -p .",
+      "ok": true
+    },
+    {
+      "name": "node_modules/.bin/vitest run src",
+      "ok": true
+    },
+    {
+      "name": "end to end: the product starts",
+      "ok": true
+    }
+  ]
+}

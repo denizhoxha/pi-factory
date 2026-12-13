@@ -40,7 +40,7 @@ test("glob patterns: ** crosses folders, * does not", () => {
 
 test("the shipped bundles are well-formed and listed", () => {
   const cat = catalog();
-  assert.deepEqual(cat.map((b) => [b.id, b.source, b.faults]), [["go-service", "built-in", []], ["java-service", "built-in", []], ["js-plain", "built-in", []], ["py-service", "built-in", []], ["react-spa", "built-in", []], ["ts-three-tier", "built-in", []]]);
+  assert.deepEqual(cat.map((b) => [b.id, b.source, b.faults]), [["go-service", "built-in", []], ["java-service", "built-in", []], ["js-plain", "built-in", []], ["lit-components", "built-in", []], ["py-service", "built-in", []], ["react-spa", "built-in", []], ["ts-three-tier", "built-in", []]]);
   assert.deepEqual(bundleDirs({}), [{ dir: BUILTIN, source: "built-in" }]);
   assert.deepEqual(starterKeys().commands.lint.description, "Lint every source file");
 });
@@ -83,7 +83,7 @@ test("catalog: external folders, built-in ids win, broken manifests are skipped"
     "broken/bundle.json": "{", "loose.txt": "", "noid/bundle.json": JSON.stringify({ version: "x" }) });
   const dirs = bundleDirs({ PI_FACTORY_BUNDLES: [ext, "/no/such/folder"].join(delimiter) });
   const cat = catalog(dirs);
-  assert.deepEqual(cat.map((b) => `${b.id}:${b.source}`), ["go-service:built-in", "java-service:built-in", "js-plain:built-in", "py-service:built-in", "react-spa:built-in", "ts-three-tier:built-in", "mine:external", "noid:external"]);
+  assert.deepEqual(cat.map((b) => `${b.id}:${b.source}`), ["go-service:built-in", "java-service:built-in", "js-plain:built-in", "lit-components:built-in", "py-service:built-in", "react-spa:built-in", "ts-three-tier:built-in", "mine:external", "noid:external"]);
   assert.equal(cat.find((b) => b.id === "noid")!.title, "noid");
   const root = project({ "go.mod": "", "package.json": "{}" });
   assert.deepEqual(detected(root, cat), ["mine"]);
@@ -100,7 +100,7 @@ test("catalog: external folders, built-in ids win, broken manifests are skipped"
 test("install: copies the chosen bundle once, records where it came from, removes what the plan dropped", () => {
   const root = project({ [`${INSTALLED}/old/bundle.json`]: "{}" });
   const plan = { bundles: ["ts-three-tier@1.1.0", "nope@1.0.0", "js-plain@9.9.9", "bad"] };
-  assert.deepEqual(installBundles(root, plan), ['bundle "nope" does not exist. Bundles: go-service, java-service, js-plain, py-service, react-spa, ts-three-tier', "bundle js-plain is available in version 1.0.0, not 9.9.9"]);
+  assert.deepEqual(installBundles(root, plan), ['bundle "nope" does not exist. Bundles: go-service, java-service, js-plain, lit-components, py-service, react-spa, ts-three-tier', "bundle js-plain is available in version 1.0.0, not 9.9.9"]);
   assert.ok(existsSync(join(root, INSTALLED, "ts-three-tier/arch.mjs")));
   assert.ok(!existsSync(join(root, INSTALLED, "old")));
   assert.deepEqual(JSON.parse(readFileSync(join(root, INSTALLED, "ts-three-tier/.origin.json"), "utf8")), { source: "built-in", from: "pi-factory/bundles/ts-three-tier" });
@@ -211,7 +211,7 @@ test("self-test: a rule that misses its bad example, or flags its good one, is a
     ['x example "r": no rule with that id', 'x example "l": no lint entry of the bundle covers a.js'], "a bundle with no rules and no lint");
 });
 
-for (const [id, version] of [["js-plain", "1.0.0"], ["ts-three-tier", "1.1.0"], ["py-service", "1.0.0"], ["go-service", "1.0.0"], ["java-service", "1.0.0"], ["react-spa", "1.0.0"]]) {
+for (const [id, version] of [["js-plain", "1.0.0"], ["ts-three-tier", "1.1.0"], ["py-service", "1.0.0"], ["go-service", "1.0.0"], ["java-service", "1.0.0"], ["react-spa", "1.0.0"], ["lit-components", "1.0.0"]]) {
   test(`shipped bundle ${id}: every rule is reported on its bad example and quiet on its good one`, { timeout: 300_000 }, async () => {
     const root = tsProject();
     // Go tools and fetched files (#136): the ones `node scripts/bundle-tools.mjs` built, linked as a project's .tools.
@@ -232,7 +232,7 @@ test("#138: the TypeScript bundles share one layer check, the same file in each"
   const one = readFileSync(join(BUILTIN, "ts-three-tier/arch.mjs"), "utf8");
   for (const id of readdirSync(BUILTIN)) if (id !== "ts-three-tier" && existsSync(join(BUILTIN, id, "arch.mjs")) && existsSync(join(BUILTIN, id, "eslint.config.mjs")))
     assert.equal(readFileSync(join(BUILTIN, id, "arch.mjs"), "utf8"), one, `bundles/${id}/arch.mjs differs from bundles/ts-three-tier/arch.mjs: change one, copy it to the others`);
-  assert.equal(readFileSync(join(BUILTIN, "react-spa/arch.mjs"), "utf8"), one);
+  for (const id of ["react-spa", "lit-components"]) assert.equal(readFileSync(join(BUILTIN, id, "arch.mjs"), "utf8"), one);
 });
 
 test("#138: isolate, ignore and browsers are checked in the manifest", () => {
@@ -290,6 +290,25 @@ test("react-spa: every ESLint rule it turns on and every rule of its own has an 
   assert.deepEqual(by("fetch-only-in-api").check("export const get = () => fetch('/x');\n", "src/shared/api/x.ts"), []);
   assert.deepEqual(by("fetch-only-in-api").check("export const get = (c: Client) => c.fetch('/x'); // fetch(\n", "src/features/a/x.ts"), []);
   assert.deepEqual(by("storage-only-in-shared").check("export const t = () => localStorage.getItem('t');\n", "src/shared/lib/stored.ts"), []);
+});
+
+test("lit-components: every ESLint rule it turns on and every rule of its own has an example", async () => {
+  const cfg = readFileSync(join(BUILTIN, "lit-components/eslint.config.mjs"), "utf8");
+  const on = [...cfg.matchAll(/'([@\w/-]+)': 'error'/g)].map((m) => m[1]);
+  const m = JSON.parse(readFileSync(join(BUILTIN, "lit-components/bundle.json"), "utf8"));
+  assert.ok(on.length >= 8);
+  // The two typescript-eslint rules are proven in ts-three-tier, with the same parser and plugin versions.
+  for (const r of on.filter((x) => !x.startsWith("@typescript-eslint/"))) assert.ok(m.examples.some((e: any) => e.check === "lint" && e.rule === r), `${r} has no example`);
+  const rules = (await import(join(BUILTIN, "lit-components/lint-rules.mjs"))).default;
+  assert.equal(rules.length, 3);
+  for (const r of rules) {
+    const e = m.examples.find((x: any) => x.check === "lint" && x.rule === r.name); assert.ok(e, `${r.name} has no example`);
+    assert.ok(r.files.test(e.file)); assert.equal(r.check(e.bad, e.file).length, 1, r.name); assert.deepEqual(r.check(e.good, e.file), [], r.name);
+  }
+  const by = (n: string) => rules.find((r: any) => r.name === n);
+  assert.deepEqual(by("fetch-only-in-services").check("export const get = () => fetch('/x');\n", "src/services/x.ts"), [], "a service may fetch");
+  assert.equal(by("no-state-in-components").check("  @state() private n = 0;\n", "src/components/x.ts").length, 1, "the decorator form");
+  assert.equal(by("no-state-in-components").files.test("src/controllers/x.ts"), false, "a controller is where state lives");
 });
 
 test("ts-three-tier: every ESLint rule it turns on has an example", async () => {
