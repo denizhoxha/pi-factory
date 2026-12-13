@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
 import { CONTRACT, REPO, fakeExec, project, read, validPlan, validProject, write } from "../../helpers.ts";
-import { CHECKS, PROMPTS, STAGES, checkLight, promptFor, stagesFor, checkStage, deriveWaves, flowPreview, isSlow, listMutants, maskStrings, clearStaleChecks, MAX_MUTANT_LINE, MAX_MUTANT_FILE, promptList, promptPath, nextRequirement, requirementDefs, requirementIds, reviewRounds, sourceFiles, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinkFaults, worktreeLinks } from "../../../src/planning/planning.ts";
+import { CHECKS, PROMPTS, planningOwn, STAGES, checkLight, promptFor, stagesFor, checkStage, deriveWaves, flowPreview, isSlow, listMutants, maskStrings, clearStaleChecks, MAX_MUTANT_LINE, MAX_MUTANT_FILE, promptList, promptPath, nextRequirement, requirementDefs, requirementIds, reviewRounds, sourceFiles, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinkFaults, worktreeLinks } from "../../../src/planning/planning.ts";
 
 const step = (id: string, files: string[], needs?: string[]) => ({ id, goal: `do ${id}`, files, ...(needs ? { needs } : {}) });
 const ids = (w: ReturnType<typeof deriveWaves>) => w.waves.map((wave) => wave.map((s) => s.id));
@@ -519,8 +519,26 @@ describe("a change to an existing project (#4)", () => {
     const dir = validProject(plan);
     const calls: string[] = [];
     assert.match((await checkStage(dir, "plan", fakeExec({ "npm test": { code: 1, out: "1 failing" } }, calls))).join(), /^The baseline `npm test` is red now \(exit 1\)/);
-    assert.deepEqual(calls, ["npm test"]);
+    assert.deepEqual(calls, ["git branch --show-current", "git status --porcelain=v1 -uall", "npm test"], "what planning left in the project is looked at first (#239), then the baseline runs");
     assert.deepEqual(await checkStage(dir, "plan", fakeExec({ "npm test": { code: 0, out: "" } })), []);
+  });
+  test("#239 every stage of a change names what planning left in the project; tests, support files and what the plan approves are planning's own", async () => {
+    const plan = validPlan({ mode: "change", baseline: { run: "true" }, bundles: ["x@1.0.0"], approved: [...validPlan().approved, "factory/tests.json", "factory/DISCOVERY.md", 7] });
+    const dir = validProject(plan, { "factory/tests.json": '{"run": "node {file}", "acceptance": ["t/new.test.mjs"], "characterisation": ["t/keep.test.mjs"], "support": ["t/helper.mjs"]}' });
+    assert.deepEqual(planningOwn(dir), ["t/new.test.mjs", "t/keep.test.mjs", "t/helper.mjs", ...validPlan().approved, "factory/tests.json", "factory/DISCOVERY.md", "package.json", "package-lock.json"]);
+    assert.deepEqual(planningOwn(project({})), [], "no plan and no tests yet");
+    assert.deepEqual(planningOwn(project({ "factory/plan.json": '{"approved": "all", "bundles": []}' })), []);
+    const status = " M src/runner.js\n?? t/new.test.mjs\n?? t/helper.mjs\n?? t/stray.mjs\n?? tools/lint-rules.mjs\n M package.json\n?? factory/plan.json\n";
+    const p = await checkStage(dir, "contract", fakeExec({ "git branch": { code: 0, out: "main\n" }, "git status": { code: 0, out: status } }));
+    assert.deepEqual(p.filter((x) => /planning/.test(x)).map((x) => x.split(" ")[0]), ["src/runner.js", "t/stray.mjs"]);
+    // A new project is not a change: what is uncommitted there may be the person's own work.
+    const fresh = validProject(validPlan(), {}); const calls: string[] = [];
+    await checkStage(fresh, "plan", fakeExec({ "git status": { code: 0, out: status } }, calls));
+    assert.ok(!calls.some((c) => c.startsWith("git ")), calls.join());
+    // A plan that works without git has no clean tree to compare with.
+    const noGit = validProject({ ...plan, git: false }); const seen: string[] = [];
+    await checkStage(noGit, "contract", fakeExec({ "git status": { code: 0, out: status } }, seen));
+    assert.ok(!seen.some((c) => c.startsWith("git ")), seen.join());
   });
 });
 

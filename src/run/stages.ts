@@ -10,6 +10,7 @@ import { NO_FINDINGS, type Rec, type StageDef, reviewVerdict, saveRec } from "..
 import { type Context, type Where, renderContext, reviewerPast } from "../context/context.ts";
 import { type Ready as SearchReady, searchLine } from "../sessions/codesearch.ts";
 import { type Worktree } from "./git.ts";
+import { withBeat } from "../plan/clock.ts";
 import type { End, Meta, Milestone, Place, Plan } from "../index.ts";
 
 /** What this part of the run reads, changes and calls in the harness. */
@@ -78,7 +79,7 @@ export function makeStages(h: StagesHost) {
     // A fixer the run's stop ended is treated as a stopped worker (#127): its half-made fix is dropped, not gated and merged.
     if (wt && r.end === "stopped" && !h.running) { await dropWorktree(wt); r.rec.verdict = "interrupted"; saveRec(h.root, r.rec); log("fix", { milestone: m.id, stage: st.id, cycle, merged: false, session: r.rec.id, why: "the run was stopped" }); return { merged: false, text: r.text, why: "the run was stopped" }; }
     if (wt) await dropOffList(wt, files);   // the gate judges only what can be merged
-    const g = await pi.exec("bash", ["-c", m.gate], { cwd: wt?.dir || pl.dir, timeout: 600_000 });
+    const g = await withBeat<any>({ what: `the gate of ${m.id}`, cmd: m.gate, limitMs: 600_000 }, { log }, () => pi.exec("bash", ["-c", m.gate], { cwd: wt?.dir || pl.dir, timeout: 600_000 }));
     const gateOut = tail(`${g.stdout || ""}${g.stderr || ""}`.trim(), 20);
     let merged = g.code === 0, why = "";
     if (wt) {
@@ -106,7 +107,7 @@ export function makeStages(h: StagesHost) {
     };
     // The evidence is written where the milestone is built, so it is committed with it.
     const save = () => { mkdirSync(join(pl.dir, evDir(m)), { recursive: true }); writeFileSync(join(pl.dir, `${evDir(m)}/${st.id}.txt`), report.trim() + "\n"); };
-    const cmd = async () => { const r = await pi.exec("bash", ["-c", String(st.run || "false").split("{milestone}").join(m.id)], { cwd: pl.dir, timeout: 600_000 }); return { pass: r.code === 0, text: tail(`${r.stdout || ""}${r.stderr || ""}`.trim(), 80) || `exit ${r.code}` }; };
+    const cmd = async () => { const line = String(st.run || "false").split("{milestone}").join(m.id); const r = await withBeat<any>({ what: `the stage ${st.id} of ${m.id}`, cmd: line, limitMs: 600_000 }, { log }, () => pi.exec("bash", ["-c", line], { cwd: pl.dir, timeout: 600_000 })); return { pass: r.code === 0, text: tail(`${r.stdout || ""}${r.stderr || ""}`.trim(), 80) || `exit ${r.code}` }; };
     if (st.kind === "command") {
       const r = await cmd(); report = `$ ${st.run}\n${r.text}`; open = r.pass ? [] : [r.text];
       log("stage", { milestone: m.id, stage: st.id, title: st.title, pass: r.pass, attempt: 1, blocking: st.blocking !== false });

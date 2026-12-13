@@ -113,7 +113,9 @@ test("a change to an existing Node project: dirty tree refused, Discovery, chang
   assert.equal(stage(dir), "interview");
   assert.equal(JSON.parse(readFileSync(join(dir, "factory/discovery.json"), "utf8")).results.test.code, 0);
   assert.match(f.sent.at(-1)!.text, /^# Planning stage 2 of 6: Interview about the change/);
-  assert.equal(await call("write", { path: "src/greet.mjs" }), undefined, "after Discovery nothing is locked while planning");
+  assert.equal(await call("write", { path: "test/new.test.mjs" }), undefined, "after Discovery nothing is locked while planning: a new file may be written");
+  // #239: planning never changes the project's code; a file git tracks is refused when the write is asked for.
+  assert.match((await call("write", { path: "src/greet.mjs" })).reason, /^src\/greet\.mjs is a file of the project, and planning never changes the project's code/);
 
   write(dir, { "factory/draft/DECISIONS.md": DECISIONS });
   await f.factory("next", c);

@@ -77,8 +77,37 @@ export async function inspectRepo(root: string, exec: Exec): Promise<Repo> {
 }
 /** Uncommitted files that are not the factory's own: these would be swept into the factory's first commit. */
 export function strangers(dirty: string[], approved: string[]): string[] {
-  const covered = (f: string) => f === ".gitignore" || f.startsWith("factory/") || approved.some((p) => matchesPattern(f, p));
+  const covered = (f: string) => f === ".gitignore" || isCache(f) || f.startsWith("factory/") || approved.some((p) => matchesPattern(f, p));
   return dirty.filter((f) => !covered(f));
+}
+/** What a test run leaves behind (Python's byte code, the caches of pytest, mypy and ruff): nobody's work, and git ignores it in a project the factory builds. */
+export const CACHES = ["__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"];
+export const isCache = (f: string) => f.split("/").slice(0, -1).some((d) => CACHES.includes(d)) || /\.py[co]$/.test(f);
+/** Folders the factory and its tools make in a project, outside factory/: git ignores them (run/git.ts), and they are nobody's uncommitted work. */
+export const FACTORY_FOLDERS = [".worktrees", "node_modules", ".venv", ".tools", "scratch"];
+/**
+ * What planning left in the project that is neither a test nor the factory's (#239). A change starts on a clean tree, so every
+ * uncommitted file outside factory/ was written while planning. Planning writes the tests (factory/tests.json: the test files
+ * and their support files) and what the plan approves (tools/); it never changes the project's code. A file it changed is
+ * restored, a file it made is listed or deleted: otherwise the run would refuse to start, after all the planning.
+ * Nothing is found outside a git repository.
+ * `own`: paths and `dir/**` patterns that are planning's to write.
+ */
+export async function planningStrays(root: string, exec: Exec, own: string[]): Promise<string[]> {
+  // Once a run has started the project is on the factory's own branch, where uncommitted work is the factory's (a rework).
+  if ((await exec("git branch --show-current", root, 30_000)).out.trim().startsWith("factory/")) return [];
+  const r = await exec("git status --porcelain=v1 -uall", root, 60_000);
+  if (r.code !== 0) return [];
+  const mine = [...own, ...FACTORY_FOLDERS.flatMap((d) => [d, `${d}/**`])];
+  const p: string[] = [];
+  for (const line of r.out.split("\n").filter((l) => l.length > 3)) {
+    const f = porcelainPaths(line)[0];
+    if (f === ".gitignore" || f.startsWith("factory/") || isCache(f) || mine.some((o) => matchesPattern(f, o))) continue;
+    p.push(line.startsWith("??")
+      ? `${f} was made during planning and is listed nowhere, so the run could not start. If the tests cannot run without it (a package's __init__.py, a conftest.py, a fixture), list it under "support" in ${TESTS}; otherwise delete it`
+      : `${f} is a file of the project and was changed during planning. Planning never changes the project's code: restore it (\`git checkout -- ${q(f)}\`). What has to change in it is a step of the plan; when a test cannot run without the change, ask the human`);
+  }
+  return p.length > 12 ? [...p.slice(0, 12), `and ${p.length - 12} more files that planning left in the project`] : p;
 }
 export const matchesPattern = (p: string, pattern: string) => (pattern.endsWith("/**") ? p === pattern.slice(0, -3) || p.startsWith(pattern.slice(0, -2)) : p === pattern);
 
@@ -99,13 +128,19 @@ export function repoSummary(files: string[]): string {
 // ---------- Discovery ----------
 export const COMMAND_KEYS = ["install", "build", "test", "lint"] as const;
 export type Commands = Record<(typeof COMMAND_KEYS)[number], string>;
-/** `- install: \`npm ci\`` lines under ## Commands. "none" is a valid answer and comes back as "". Missing keys are absent. */
+/** "No command", as a model writes it: the bare word, or the word as the whole content of the backticks (#234). */
+const NO_COMMAND = /^(?:none|nothing|n\/?a|[-–—]+)$/i;
+/**
+ * `- install: \`npm ci\`` lines under ## Commands. "none" is a valid answer and comes back as "": the bare word (also with
+ * a reason after it), and `none`, `n/a` or `-` in backticks (#234), which is never a command to run. Missing keys are absent.
+ */
 export function discoveryCommands(md: string): Partial<Commands> {
   const out: Partial<Commands> = {};
   for (const line of (section(md, "Commands") || "").split("\n")) {
     const m = /^\s*[-*]?\s*\**(install|build|test|lint)\**\s*:\s*(.*)$/i.exec(line); if (!m) continue;
     const v = m[2].trim(); const code = /`([^`]+)`/.exec(v);
-    out[m[1].toLowerCase() as keyof Commands] = code ? code[1].trim() : /^none\b/i.test(v) ? "" : v;
+    const none = /^(?:none|nothing)\b|^n\/a\b|^[-–—]+$/i.test(v) || (!!code && NO_COMMAND.test(code[1].trim()));
+    out[m[1].toLowerCase() as keyof Commands] = none ? "" : code ? code[1].trim() : v;
   }
   return out;
 }
@@ -126,7 +161,27 @@ export function maskedExit(cmd: string): string {
 export const maskedFault = (what: string, cmd: string, mask: string) =>
   `${what} \`${cmd}\` can never fail: \`${mask}\` hides its exit code, so a red result would look green. Write it so that it exits with the result of what it runs (in a loop over files: \`… || exit 1\`), or ask the human how the project runs it`;
 const LIMITS: Record<string, number> = { install: 15 * 60_000, build: 15 * 60_000, test: 30 * 60_000 };
-type Ran = { cmd: string; code: number; ms: number; tail: string };
+type Ran = { cmd: string; code: number; ms: number; tail: string; failures?: string[] };
+/**
+ * The lines of a test run that name what failed (#236), as the common runners print them: `FAIL: test_x (mod.Class)` and
+ * `ERROR: …` (unittest, Django), `FAILED tests/x.py::test_y` (pytest), `not ok 3 - name` (TAP, node), `--- FAIL: TestX` (Go),
+ * `✕ name` (Jest, Vitest). The last lines of a run are often only teardown, so these say why it is red.
+ */
+const FAILING = /^\s*(?:(?:FAIL|FAILED|ERROR|ERRORED)(?::|\s+\S)|not ok\b|--- FAIL\b|[✗✕×]\s)/;
+export const failureLines = (out: string, n = 15): string[] => [...new Set(out.split("\n").filter((l) => FAILING.test(l)).map((l) => l.trim().slice(0, 200)))].slice(0, n);
+const NOT_A_NAME = new Set(["fail", "failed", "error", "errored", "not", "test", "tests", "with", "from", "that", "this", "exit", "code"]);
+/** The names in failure lines a person would use for a test: words of four characters or more, with the dots, slashes and colons of a test id. */
+export const failureNames = (lines: string[]): string[] => [...new Set(lines.flatMap((l) => l.match(/[A-Za-z_][\w.:/-]*\w/g) || []).filter((w) => w.length >= 4 && !NOT_A_NAME.has(w.toLowerCase())))];
+/**
+ * Why "## Known failures" does not account for a red suite (#236), or "". It must name at least one test that failed in the run,
+ * as the output wrote it; a sentence such as "None reported" names none. When the output held no line the harness can read as
+ * a failure, any text that does not start with "none" counts.
+ */
+export function knownFailuresFault(known: string | null, failures: string[] | undefined): string {
+  if (!known || /^\W*(?:none|nothing|n\/a|no\s+known)\b/i.test(known)) return "it names no failure";
+  const names = failureNames(failures || []);
+  return !names.length || names.some((n) => known.includes(n)) ? "" : "it names none of the tests that failed in this run";
+}
 /**
  * Problems that block leaving Discovery. The commands Discovery names are run by code (install, build, then test),
  * and their result is recorded in factory/discovery.json. A result is reused while the commands stay the same.
@@ -147,15 +202,18 @@ export async function checkDiscovery(root: string, exec: Exec, now = Date.now): 
   for (const k of ["install", "build", "test"] as const) {
     const cmd = cmds[k]!; if (!cmd || results[k]) continue;
     const t = now(); const r = await exec(cmd, root, LIMITS[k]);
-    results[k] = { cmd, code: r.code, ms: now() - t, tail: tailOf(r.out, 20) };
+    results[k] = { cmd, code: r.code, ms: now() - t, tail: tailOf(r.out, 20), ...(r.code !== 0 ? { failures: failureLines(r.out) } : {}) };
     writeFileSync(join(root, DISCOVERY_RESULT), JSON.stringify({ key, at: new Date(now()).toISOString(), results }, null, 1) + "\n");
     if (r.code !== 0 && k !== "test") break;   // nothing after a failed install or build can tell anything
   }
   for (const k of ["install", "build"] as const) if (results[k] && results[k].code !== 0) p.push(`The ${k} command \`${results[k].cmd}\` failed (exit ${results[k].code}): ${results[k].tail.split("\n").slice(-2).join(" ").slice(0, 200)}`);
   if (p.length) return p;
   const known = section(md, "Known failures");
-  if (results.test.code !== 0 && (!known || /^\W*none\W*$/i.test(known)))
-    p.push(`The existing suite is red now (\`${results.test.cmd}\`, exit ${results.test.code}). Ask the human which failures are known and list them under "## Known failures"; the baseline must leave them out`);
+  const unnamed = results.test.code !== 0 ? knownFailuresFault(known, results.test.failures) : "";
+  if (unnamed) {
+    const seen = results.test.failures || [];
+    p.push(`The existing suite is red now (\`${results.test.cmd}\`, exit ${results.test.code})${known ? `, and "## Known failures" does not account for it: ${unnamed}` : ""}. Ask the human which failures are known and list each under "## Known failures" by the name of its test, as the run printed it; the baseline must leave them out.${seen.length ? ` Failing now: ${seen.slice(0, 8).join(" | ").slice(0, 600)}` : ""}`);
+  }
   return p;
 }
 
@@ -171,16 +229,36 @@ export function changeContractFaults(contract: string): string[] {
   ids.forEach((id, i) => { if (id !== `K${i + 1}`) p.push(`Must-not-change numbering jumps at ${id} (expected K${i + 1})`); });
   return p;
 }
-export type TestsSpec = { run: string; acceptance: string[]; characterisation: string[] };
+/**
+ * factory/tests.json. `support` (#239): files the tests cannot run without and that are not tests themselves (a package's
+ * `__init__.py`, a `conftest.py`, a fixture, the models of a Django test app). They are approved, locked and committed with
+ * the tests, and never run. `moduleRoot`: the folder dotted module names start under, for a runner that takes `{module}`.
+ */
+export type TestsSpec = { run: string; acceptance: string[]; characterisation: string[]; support: string[]; moduleRoot: string };
 /** factory/tests.json, or null when it is missing or not an object. */
 export function readTests(root: string): TestsSpec | null {
   const t = json(root, TESTS);
   if (!t || typeof t !== "object") return null;
   const list = (x: any) => (Array.isArray(x) ? x.filter((f) => typeof f === "string") : []);
-  return { run: typeof t.run === "string" ? t.run : "", acceptance: list(t.acceptance), characterisation: list(t.characterisation) };
+  return { run: typeof t.run === "string" ? t.run : "", acceptance: list(t.acceptance), characterisation: list(t.characterisation), support: list(t.support), moduleRoot: typeof t.moduleRoot === "string" ? t.moduleRoot.replace(/^\.\/|\/+$/g, "") : "" };
 }
 export const changeTestFiles = (root: string): string[] => { const t = readTests(root); return t ? [...t.acceptance, ...t.characterisation] : []; };
-export const runTest = (spec: TestsSpec, file: string) => spec.run.split("{file}").join(q(file));
+/** The support files of the tests (#239): part of the tests for approval, locks and commits, never run as tests. */
+export const changeSupportFiles = (root: string): string[] => readTests(root)?.support || [];
+/**
+ * A test file as the dotted module some runners want instead of a path (#239: Django's `runtests.py`, `python -m unittest`):
+ * `tests/app/test_x.py` is `tests.app.test_x`, and `app.test_x` under the module root `tests`.
+ */
+export function moduleOf(file: string, moduleRoot = ""): string {
+  const rel = moduleRoot && file.startsWith(`${moduleRoot}/`) ? file.slice(moduleRoot.length + 1) : file;
+  return rel.replace(/\.[^./]+$/, "").split("/").filter(Boolean).join(".");
+}
+/** Whether a runner says where the test goes: `{file}` (its path) or `{module}` (its dotted module). */
+export const takesTest = (run: string) => run.includes("{file}") || run.includes("{module}");
+/** The runner with one test put in, as `{file}` and `{module}`; `as` gives the text for each (quoted by default). */
+export const fillRun = (spec: Pick<TestsSpec, "run" | "moduleRoot">, file: string, quote: (s: string) => string = q) =>
+  spec.run.split("{file}").join(quote(file)).split("{module}").join(quote(moduleOf(file, spec.moduleRoot)));
+export const runTest = (spec: TestsSpec, file: string) => fillRun(spec, file);
 /**
  * Tests of a change: listed in factory/tests.json, run by the project's own runner. Every requirement has an acceptance test that
  * fails now; every K has a characterisation test that passes now, on the unchanged code.
@@ -189,9 +267,10 @@ export async function checkChangeTests(root: string, requirements: string[], exe
   const t = readTests(root);
   if (!t) return [`${TESTS} does not exist yet (or is not valid JSON): { "run": "<command with {file}>", "acceptance": [...], "characterisation": [...] }`];
   const p: string[] = [];
-  if (!t.run.includes("{file}")) p.push(`${TESTS} "run" must contain {file}, where the harness puts one test file`);
+  if (!takesTest(t.run)) p.push(`${TESTS} "run" must contain {file}, where the harness puts one test file ({module} where the runner wants its dotted module, e.g. tests.test_x, instead of its path)`);
   if (!t.acceptance.length) p.push(`${TESTS} lists no acceptance test files`);
-  for (const f of [...t.acceptance, ...t.characterisation]) if (!existsSync(join(root, f))) p.push(`${f} is listed in ${TESTS} but does not exist`);
+  for (const f of [...t.acceptance, ...t.characterisation, ...t.support]) if (!existsSync(join(root, f))) p.push(`${f} is listed in ${TESTS} but does not exist`);
+  for (const f of t.support) if (t.acceptance.includes(f) || t.characterisation.includes(f)) p.push(`${f} is listed in ${TESTS} as a test and under "support": a support file is not run as a test`);
   const keeps = keepIds(read(root, "factory/CONTRACT.md"));
   if (keeps.length && !t.characterisation.length) p.push(`The contract has ${keeps.length} must-not-change item${keeps.length === 1 ? "" : "s"}, but ${TESTS} lists no characterisation tests`);
   if (p.length) return p;
@@ -221,6 +300,10 @@ export function changePlanFaults(plan: any, root: string): string[] {
   for (const f of changeTestFiles(root)) {
     if (!(plan.approved || []).some((x: string) => matchesPattern(f, x))) p.push(`"approved" must cover the test file ${f}`);
     if (!(plan.locked || []).some((x: string) => matchesPattern(f, x))) p.push(`"locked" must cover the test file ${f}, so the build cannot change it`);
+  }
+  for (const f of changeSupportFiles(root)) {
+    if (!(plan.approved || []).some((x: string) => matchesPattern(f, x))) p.push(`"approved" must cover ${f}, a support file of the tests (${TESTS})`);
+    if (!(plan.locked || []).some((x: string) => matchesPattern(f, x))) p.push(`"locked" must cover ${f}, a support file of the tests, so the build cannot change it`);
   }
   if (!plan.baseline || typeof plan.baseline.run !== "string" || !plan.baseline.run.trim()) p.push('plan.json needs "baseline": { "run": "<the existing suite, or the part of it that runs after every milestone>" }');
   else if (plan.baseline.full !== undefined && typeof plan.baseline.full !== "string") p.push('"baseline.full" must be a command (the whole suite, run once before delivery)');
@@ -262,10 +345,14 @@ export function suiteFiles(root: string): string[] {
 export function testsCommands(root: string): Record<string, { run: string; description: string }> {
   const t = readTests(root); const files = changeTestFiles(root);
   if (!t?.run || !files.length) return {};
-  const one = (f: string) => t.run.split("{file}").join(f);
+  const one = (f: string) => t.run.split("{file}").join(f).split("{module}").join(f);
+  // A runner that wants the dotted module (#239) gets one command per file, written out: a shell loop only has the path.
+  const byModule = t.run.includes("{module}");
+  const gates = byModule ? files.map((f) => `printf '%s: ' ${q(f)}; ${runTest(t, f)} >/dev/null 2>&1 && echo pass || echo FAIL`).join("; ")
+    : `for f in ${files.map(q).join(" ")}; do printf '%s: ' "$f"; ${one('"$f"')} >/dev/null 2>&1 && echo pass || echo FAIL; done`;
   return {
-    gates: { run: `for f in ${files.map(q).join(" ")}; do printf '%s: ' "$f"; ${one('"$f"')} >/dev/null 2>&1 && echo pass || echo FAIL; done`, description: "One line per test file of factory/tests.json: pass or FAIL" },
-    failing: { run: `${one("{args}")} 2>&1 | grep -iE 'fail|error|not ok|✗' | head -15`, description: `Only the failing lines of one test file of factory/tests.json, e.g. args "${files[0]}"` },
+    gates: { run: gates, description: "One line per test file of factory/tests.json: pass or FAIL" },
+    failing: { run: `${one("{args}")} 2>&1 | grep -iE 'fail|error|not ok|✗' | head -15`, description: `Only the failing lines of one test file of factory/tests.json, e.g. args "${byModule ? moduleOf(files[0], t.moduleRoot) : files[0]}"` },
   };
 }
 /** The starter part of a change plan, from what Discovery found and the tests the human accepted. */
@@ -276,19 +363,21 @@ export function changeStarter(root: string): Record<string, any> {
   if (cmds.build) commands.build = { run: cmds.build, description: "Build the project" };
   if (cmds.test) commands.test = { run: cmds.test, description: "The project's existing test suite" };
   if (cmds.lint) commands["project-lint"] = { run: cmds.lint, description: "The project's own linters" };
-  if (t?.run) commands["test-file"] = { run: t.run.split("{file}").join("{args}"), description: "Run one test file with the project's runner, e.g. args \"tests/test_x.py\"" };
-  const files = changeTestFiles(root);
+  if (t?.run) commands["test-file"] = t.run.includes("{module}")
+    ? { run: t.run.split("{file}").join("{args}").split("{module}").join("{args}"), description: "Run one test module with the project's runner, by its dotted name, e.g. args \"app.tests.test_x\"" }
+    : { run: t.run.split("{file}").join("{args}"), description: "Run one test file with the project's runner, e.g. args \"tests/test_x.py\"" };
+  const files = changeTestFiles(root); const support = changeSupportFiles(root);
   // #34: a change has no factory/acceptance/. Its gates and failing commands run the files tests.json lists, with its runner.
   Object.assign(commands, testsCommands(root));
   const links = ignoredFolders(root);
   // #36: the suite minus the new acceptance tests (red until the change is built), made by code when the runner takes one file.
-  const rest = t?.run.includes("{file}") ? suiteFiles(root).filter((f) => !t.acceptance.includes(f)) : [];
+  const rest = t?.run.includes("{file}") && !t.run.includes("{module}") ? suiteFiles(root).filter((f) => !t.acceptance.includes(f)) : [];
   const baseline = rest.length && cmds.test
     ? { run: `for f in ${rest.map(q).join(" ")}; do ${t!.run.split("{file}").join('"$f"')} || exit 1; done`, full: cmds.test }
     : { run: cmds.test || "" };
   return {
     mode: "change", commands, ...(links.length ? { worktreeLinks: links } : {}),
-    approved: [TESTS, DISCOVERY, ...files], locked: files,
+    approved: [TESTS, DISCOVERY, ...files, ...support], locked: [...files, ...support],
     baseline,
     rules: cmds.install ? [{ id: "install-locked", match: `^${escapeRe(cmds.install)}\\s*$`, decision: "allow", reason: "Installs what the lock file already names." }] : [],
   };

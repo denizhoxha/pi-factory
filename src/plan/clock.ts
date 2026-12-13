@@ -6,9 +6,11 @@
  * - The main session is watched while its turn goes on: when nothing came from it for `stall.mainMinutes`
  *   (factory/settings.json, 15 by default, false turns it off), its turn is interrupted.
  * - A command the harness runs (a gate, the baseline, a check) that outlives its limit says so in its output.
+ * - While such a command runs, the log says so once a minute (`withBeat`, #233): a suite that takes ten minutes is
+ *   work, and whoever watches the log for a hang can tell the two apart.
  *
  * Every such stop says why in words a person can act on, and where the time went (`whereTimeWent`), so nobody has to
- * read the log to find out. This module is pure: the clock and the stop are the caller's.
+ * read the log to find out. This module is pure: the clock, the timer and the stop are the caller's.
  */
 export const RUN_MINUTES = 120;
 export const MAIN_STALL_MINUTES = 15;
@@ -70,3 +72,31 @@ export function lateNote(what: string, limitMs: number): string {
 }
 /** Whether a finished command hit its limit: the runner says it was killed, or the clock does. */
 export const wasLate = (r: { killed?: boolean }, startedAt: number, now: number, limitMs: number): boolean => !!r.killed || now - startedAt >= limitMs;
+
+/** A harness command at or above this limit says in the log when it starts; a shorter one only once it has run for a beat. */
+export const ANNOUNCE_MS = 5 * 60_000;
+export const BEAT_MS = 60_000;
+export type Beat = { log: (event: string, data: Record<string, unknown>) => void; now?: () => number; beatMs?: number; every?: (fn: () => void, ms: number) => () => void };
+/**
+ * Runs a command of the harness's own with signs of life in the log (#233). A command that may take long (`limitMs` of five
+ * minutes or more: a test suite, a gate, the baseline) is logged when it starts (`command`); every command is logged once a
+ * minute while it runs (`command-running`), and when it ends if the log knew of it (`command-done`, with exit code and time).
+ * A quick command writes nothing. `what` says what the command is for ("the test command of Discovery", "the gate of M2").
+ */
+export async function withBeat<T>(o: { what: string; cmd: string; limitMs: number }, b: Beat, run: () => Promise<T>): Promise<T> {
+  const now = b.now || Date.now; const beatMs = b.beatMs || BEAT_MS;
+  /* node:coverage ignore next */ // why: the real timer; tests pass their own `every`
+  const every = b.every || ((fn: () => void, ms: number) => { const t = setInterval(fn, ms); (t as any).unref?.(); return () => clearInterval(t); });
+  const start = now(); const cmd = o.cmd.slice(0, 200); let known = o.limitMs >= ANNOUNCE_MS;
+  if (known) b.log("command", { what: o.what, cmd, limitMs: o.limitMs });
+  const stop = every(() => { known = true; b.log("command-running", { what: o.what, cmd, seconds: Math.round((now() - start) / 1000) }); }, beatMs);
+  let r: T;
+  try { r = await run(); } catch (e) {
+    stop();
+    if (known) b.log("command-done", { what: o.what, cmd, error: String((e as any)?.message || e).slice(0, 200), ms: now() - start });
+    throw e;
+  }
+  stop();
+  if (known) b.log("command-done", { what: o.what, cmd, code: (r as { code?: number } | null)?.code, ms: now() - start });
+  return r;
+}

@@ -13,7 +13,7 @@ import { appendFileSync, existsSync, readdirSync, readFileSync, statSync, writeF
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { cpSync, mkdirSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { createRequire } from "node:module";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { ROOT } from "./core/paths.ts";
 import { APPROVED_COPY, SNAPSHOTS, approvalView, buildHtml, buildState, docsFor, projectStageDocs, readDoc, runAlive, snapshot, snapshotNames } from "./view/ui.ts";
@@ -30,7 +30,7 @@ import { MCP_FILE, allowedFor, allowedPaths, mcpServers, piArgs, serverOf, toolV
 import { FACTORY_HELP, fillCommand } from "./plan/commands.ts";
 import { DISK_SCAN, bareWait, judged, notAllowed, outsideDelete, redirectTargets, segments } from "./core/regulator.ts";
 import { agentBrief, tryExample, tryOrigin, tryStart, tryState, tryStop, tryoutOf } from "./plan/tryout.ts";
-import { CHANGE, DISCOVERY, SELF_REFUSAL, holdsSelf, type Mode, type Repo, TESTS, changeStarter, changeSummary, changeTestFiles, testsCommands, discoveryBlock, inspectRepo, readTests, repoSummary, strangers } from "./project/brownfield.ts";
+import { CHANGE, DISCOVERY, SELF_REFUSAL, holdsSelf, type Mode, type Repo, TESTS, changeStarter, changeSummary, changeSupportFiles, changeTestFiles, testsCommands, discoveryBlock, failureLines, inspectRepo, readTests, repoSummary, strangers } from "./project/brownfield.ts";
 import { runScaffold, scaffoldView } from "./project/scaffold.ts";
 import { BASE, BUILTIN, bundleView, catalogText, installedBundles, offlineOf, parseRef, starterKeys, withBundles } from "./project/bundles.ts";
 import { NO_FINDINGS, type Rec, type StageDef, STAGE_TEMPLATES, buildResult, buildView, checkerVerdict, gatePassCount, healthSignals, pipelineOf, readRecs, reviewVerdict, saveRec } from "./view/build.ts";
@@ -56,7 +56,7 @@ import { type WindowHost, handleWindowMessage } from "./window/window.ts";
 import { autopilotSettings, makeAutopilot } from "./run/autopilot.ts";
 import { BASH_WRITES, type Session, WRITE_TOOLS, toolCallVerdict, tryCurlFor, within } from "./run/guard.ts";
 import { thinkLimits, thinkWatch } from "./sessions/thinking.ts";
-import { lateNote, mainStallText, runMinutes, stallLimits, timeCapText, timeUp, wasLate, whereTimeWent } from "./plan/clock.ts";
+import { lateNote, mainStallText, runMinutes, stallLimits, timeCapText, timeUp, wasLate, whereTimeWent, withBeat } from "./plan/clock.ts";
 import { tooBigLine } from "./plan/sizing.ts";
 import { MAX_STAGES, MIN_STAGES, SPLITS, STAGE_BULLET, type Split, TOO_BIG, applySplits, fileMarks, noProgress, noteStageFaults, noteStages, progressLimits, readSplits, splitFile, splitHash, splitKey, stageFaults, watched, wroteAny } from "./plan/sizing.ts";
 import { type Ready as SearchReady, type Runner, SERVER as SEARCH_SERVER, getsSearch, prepare as prepareSearch } from "./sessions/codesearch.ts";
@@ -348,7 +348,7 @@ export default async function (rawPi: any) {
   const signoffsRaw = () => (existsSync(abs(SIGNOFFS)) ? readFileSync(abs(SIGNOFFS), "utf8") : "");
   async function gate(m: Milestone, dir = root): Promise<GateResult> {
     const t = Date.now();
-    const r = await pi.exec("bash", ["-c", m.gate], { cwd: dir, timeout: GATE_MS });
+    const r = await withBeat<any>({ what: `the gate of ${m.id}`, cmd: m.gate, limitMs: GATE_MS }, { log }, () => pi.exec("bash", ["-c", m.gate], { cwd: dir, timeout: GATE_MS }));
     // A gate that outlived its limit is not a red test (#216): the output says so, and the log does.
     const late = wasLate(r, t, Date.now(), GATE_MS); if (late) log("late", { what: "gate", milestone: m.id, limitMs: GATE_MS });
     const output = `${`${r.stdout || ""}${r.stderr || ""}`.trim()}${late ? `\n\n${lateNote(`The gate of ${m.id} (\`${m.gate}\`)`, GATE_MS)}.` : ""}`.trim();
@@ -367,10 +367,13 @@ export default async function (rawPi: any) {
   }
   async function baseline(cmd: string, dir = root): Promise<GateResult> {
     const t = Date.now();
-    const r = await pi.exec("bash", ["-c", cmd], { cwd: dir, timeout: BASELINE_MS });
+    const r = await withBeat<any>({ what: "the existing suite (baseline)", cmd, limitMs: BASELINE_MS }, { log }, () => pi.exec("bash", ["-c", cmd], { cwd: dir, timeout: BASELINE_MS }));
     const late = wasLate(r, t, Date.now(), BASELINE_MS); if (late) log("late", { what: "baseline", limitMs: BASELINE_MS });
     const res = { pass: r.code === 0 && !late, code: r.code, output: `${tail(`${r.stdout || ""}${r.stderr || ""}`.trim(), 40)}${late ? `\n\n${lateNote(`The existing suite (\`${cmd}\`)`, BASELINE_MS)}.` : ""}`.trim(), ms: Date.now() - t };
-    log("baseline", { cmd, pass: res.pass, ms: res.ms, out: tail(res.output, 20) });
+    // The last lines of a suite are often teardown (#236): the lines that name what failed are kept beside them.
+    const failed = res.pass ? [] : failureLines(`${r.stdout || ""}${r.stderr || ""}`);
+    if (failed.length) res.output = `${res.output}\n\nFailing:\n${failed.join("\n")}`;
+    log("baseline", { cmd, pass: res.pass, ms: res.ms, out: tail(res.output, 20), ...(failed.length ? { failures: failed } : {}) });
     return res;
   }
 
@@ -972,7 +975,8 @@ export default async function (rawPi: any) {
   }
   const savePlanning = () => { mkdirSync(abs("factory"), { recursive: true }); writeFileSync(abs(PLANNING), JSON.stringify(planning, null, 1) + "\n"); pushState(); };
   const shell: Parameters<typeof checkStage>[2] = async (cmd, cwd, timeoutMs) => {
-    const r = await pi.exec("bash", ["-c", cmd], { cwd, timeout: timeoutMs });
+    // A check that runs the project's suite can take many minutes (#233): the log says what runs, and that it still does.
+    const r = await withBeat<any>({ what: planning?.active ? `a check of the planning stage ${planning.stage}` : "a check", cmd, limitMs: timeoutMs }, { log }, () => pi.exec("bash", ["-c", cmd], { cwd, timeout: timeoutMs }));
     return { code: r.code, out: `${r.stdout || ""}${r.stderr || ""}` };
   };
   /**
@@ -1352,7 +1356,7 @@ export default async function (rawPi: any) {
   const ACCEPTED = "factory/.accepted";
   const stageFiles = (stage: string): string[] => [...new Set([...knownFiles(stage), ...(projectStageDocs(root, projectFlow(root, modeNow()).stages)[stage] || [])])];
   const knownFiles = (stage: string): string[] =>
-    stage === "discovery" ? [DISCOVERY] : stage === "interview" ? ["factory/draft/DECISIONS.md"] : stage === "contract" ? ["factory/CONTRACT.md"] : stage === "tests" ? [...testFiles(root), ...(existsSync(abs(TESTS)) ? [TESTS] : [])]
+    stage === "discovery" ? [DISCOVERY] : stage === "interview" ? ["factory/draft/DECISIONS.md"] : stage === "contract" ? ["factory/CONTRACT.md"] : stage === "tests" ? [...testFiles(root), ...changeSupportFiles(root), ...(existsSync(abs(TESTS)) ? [TESTS] : [])]
     : stage === "plan" ? [PLAN, ...productFiles().filter((f) => f.startsWith("tools/"))]
     // A stage a flow adds (#89), and what a flow has a known stage write besides (the brief and PRD of BMad's Clarify): what the
     // flow lists for the stage, a folder file by file, so these documents are accepted and compared like the others.
@@ -1442,7 +1446,7 @@ export default async function (rawPi: any) {
       }
       else if (readTests(root)) {
         // A new product whose tests factory/tests.json lists (#134: Go, Java, TypeScript): the list is approved, a test outside factory/ is approved and locked like the others, and gates and failing run the list with its runner.
-        const outside = changeTestFiles(root).filter((f) => !f.startsWith("factory/"));
+        const outside = [...changeTestFiles(root), ...changeSupportFiles(root)].filter((f) => !f.startsWith("factory/"));
         Object.assign(skeleton, { approved: [...skeleton.approved, TESTS, ...outside], locked: [...skeleton.locked, ...outside], commands: { ...skeleton.commands, ...testsCommands(root) } });
       }
       writeFileSync(abs(PLAN), JSON.stringify({ ...skeleton, ...(own || {}) }, null, 2) + "\n");
@@ -2222,7 +2226,9 @@ export default async function (rawPi: any) {
     return !!info && !["builtin", "pi-factory"].includes(origin(info, SELF));
   };
   // Every tool call is judged first (guard.ts): a `block` answer refuses it with its reason.
-  pi.on("tool_call", async (event: any) => toolCallVerdict(event, { root, plan, planning, log, isLocked, isDownload, lockedDocs, downloadPaths, outsideTool, session: SESSION }));
+  pi.on("tool_call", async (event: any) => toolCallVerdict(event, { root, plan, planning, log, isLocked, isDownload, lockedDocs, downloadPaths, outsideTool, session: SESSION,
+    factoryActive: !!planning?.active || running || scanning, unattended: !SPAWNED && autopilot.on(),
+    tracked: (p) => spawnSync("git", ["ls-files", "--error-unmatch", "--", p], { cwd: root, stdio: "ignore" }).status === 0 }));
 
   // Lint hook: project-specific deterministic checks run right after each edit, so bugs surface one turn later, not at the gate.
   pi.on("tool_result", async (event: any) => {

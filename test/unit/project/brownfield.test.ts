@@ -6,7 +6,7 @@ import { join, relative, resolve } from "node:path";
 import { CONTRACT, fakeExec, project, read, write } from "../../helpers.ts";
 import {
   CHANGE, DISCOVERY, TESTS, ignoredFolders, suiteFiles, baselineFaults, changeContractFaults, changePlanFaults, changeStarter, changeSummary, changeTestFiles, checkChangeTests, checkDiscovery,
-  discoveryBlock, discoveryCommands, escapeRe, maskedExit, inspectRepo, keepIds, matchesPattern, porcelainPaths, projectMode, readTests, repoSummary, runTest, section, strangers,
+  discoveryBlock, discoveryCommands, escapeRe, failureLines, failureNames, fillRun, isCache, knownFailuresFault, maskedExit, moduleOf, planningStrays, changeSupportFiles, takesTest, FACTORY_FOLDERS, inspectRepo, keepIds, matchesPattern, porcelainPaths, projectMode, readTests, repoSummary, runTest, section, strangers,
 } from "../../../src/project/brownfield.ts";
 
 /** A real shell, as the harness gives one. */
@@ -77,6 +77,14 @@ describe("Discovery", () => {
     assert.deepEqual(discoveryCommands(DISC("- install: `npm ci`\n- **build**: none\n- test: npm test\nsomething else\n- Lint: `npx eslint .` (slow)")), { install: "npm ci", build: "", test: "npm test", lint: "npx eslint ." });
     assert.deepEqual(discoveryCommands("# no commands"), {});
   });
+  test("#234 a command written as `none` in backticks is no command, and is never run", async () => {
+    assert.deepEqual(discoveryCommands(DISC("- install: `none`\n- build: `None`\n- test: `pytest`\n- lint: `n/a`")), { install: "", build: "", test: "pytest", lint: "" });
+    assert.deepEqual(discoveryCommands(DISC("- install: `-`\n- build: N/A\n- test: -\n- lint: none: `flake8` is not installed here")), { install: "", build: "", test: "", lint: "" });
+    assert.deepEqual(discoveryCommands(DISC("- install: nothing to install\n- build: `—`\n- test: `nonesuch --run`\n- lint: `none-linter .`")), { install: "", build: "", test: "nonesuch --run", lint: "none-linter ." }, "only the whole word counts");
+    const dir = project({ [DISCOVERY]: DISC("- install: `none`\n- build: `none`\n- test: `pytest`\n- lint: `none`") }); const calls: string[] = [];
+    assert.deepEqual(await checkDiscovery(dir, fakeExec({ pytest: { code: 0, out: "ok" } }, calls)), []);
+    assert.deepEqual(calls, ["pytest"], "bash never sees `none`");
+  });
   test("shape: missing file, sections, command lines, and a test command", async () => {
     const dir = project({});
     assert.deepEqual(await checkDiscovery(dir, sh), ["factory/DISCOVERY.md does not exist yet"]);
@@ -131,11 +139,90 @@ describe("Discovery", () => {
   test("a red suite needs known failures, confirmed by the human", async () => {
     const dir = project({ [DISCOVERY]: DISC("- install: none\n- build: none\n- test: `pytest`\n- lint: none", "## Known failures\nnone\n") });
     const red = fakeExec({ pytest: { code: 1, out: "1 failed" } });
-    assert.match((await checkDiscovery(dir, red))[0], /^The existing suite is red now \(`pytest`, exit 1\)\. Ask the human which failures are known/);
+    assert.match((await checkDiscovery(dir, red))[0], /^The existing suite is red now \(`pytest`, exit 1\), and "## Known failures" does not account for it: it names no failure\. Ask the human which failures are known/);
     write(dir, { [DISCOVERY]: DISC("- install: none\n- build: none\n- test: `pytest`\n- lint: none") });
-    assert.equal((await checkDiscovery(dir, red)).length, 1, "no section at all");
+    assert.match((await checkDiscovery(dir, red))[0], /^The existing suite is red now \(`pytest`, exit 1\)\. Ask the human which failures are known and list each under "## Known failures" by the name of its test, as the run printed it; the baseline must leave them out\.$/, "no section at all");
     write(dir, { [DISCOVERY]: DISC("- install: none\n- build: none\n- test: `pytest`\n- lint: none", "## Known failures\n- test_old_api: needs a server\n") });
     assert.deepEqual(await checkDiscovery(dir, red), []);
+  });
+});
+
+describe("#236 a red suite and its known failures", () => {
+  const DJANGO = "Creating test database for alias 'default'...\n======\nERROR: test_unicode_filename (forms_tests.tests.tests.FormsModelTestCase)\n------\nTraceback\nUnicodeEncodeError: x\n======\nFAIL: test_other (auth_tests.test_forms.T)\n\nRan 2 tests\nFAILED (failures=1, errors=1)\nDestroying test database for alias 'default'...\n";
+  test("failureLines: the lines the common runners print for a failed test, once each, at most n", () => {
+    assert.deepEqual(failureLines(DJANGO), ["ERROR: test_unicode_filename (forms_tests.tests.tests.FormsModelTestCase)", "FAIL: test_other (auth_tests.test_forms.T)", "FAILED (failures=1, errors=1)"]);
+    assert.deepEqual(failureLines("ok 1 - a\nnot ok 2 - adds numbers\n  not ok 3 - nested\n--- FAIL: TestSum (0.00s)\nFAIL\tpkg/sum\t0.1s\nFAILED tests/t.py::test_a - assert 1 == 2\n  ✕ renders (3 ms)\n✗ x\nnot ok 2 - adds numbers\nERRORS\nFAILURES\nerror: lowercase\nFAIL"),
+      ["not ok 2 - adds numbers", "not ok 3 - nested", "--- FAIL: TestSum (0.00s)", "FAIL\tpkg/sum\t0.1s", "FAILED tests/t.py::test_a - assert 1 == 2", "✕ renders (3 ms)", "✗ x"]);
+    assert.deepEqual(failureLines("FAIL: a\nFAIL: b\nFAIL: c", 2), ["FAIL: a", "FAIL: b"]);
+    assert.equal(failureLines(`FAIL: ${"x".repeat(300)}`)[0].length, 200);
+    assert.deepEqual(failureLines("all green"), []);
+  });
+  test("failureNames: the words of a test id, without the runner's own", () => {
+    assert.deepEqual(failureNames(["ERROR: test_unicode_filename (forms_tests.tests.tests.FormsModelTestCase)", "FAILED tests/t.py::test_a - with exit code 1", "not ok 2 - adds up"]),
+      ["test_unicode_filename", "forms_tests.tests.tests.FormsModelTestCase", "tests/t.py::test_a", "adds"]);
+    assert.deepEqual(failureNames(["✗ !!!", "FAIL: a b c"]), [], "a line without a name gives none");
+  });
+  test("knownFailuresFault: the section must name a test that failed in this run", () => {
+    const lines = failureLines(DJANGO);
+    assert.equal(knownFailuresFault(null, lines), "it names no failure"); assert.equal(knownFailuresFault("", lines), "it names no failure");
+    for (const none of ["none", "None.", "- none", "None reported by the human for the scoped suite; none recorded here.", "Nothing known", "n/a", "No known failures"]) assert.equal(knownFailuresFault(none, lines), "it names no failure", none);
+    assert.equal(knownFailuresFault("- some tests fail on this machine", lines), "it names none of the tests that failed in this run");
+    assert.equal(knownFailuresFault("- test_unicode_filename: needs a UTF-8 locale", lines), "");
+    assert.equal(knownFailuresFault("- forms_tests.tests.tests.FormsModelTestCase", lines), "");
+    assert.equal(knownFailuresFault("- test_old_api: needs a server", []), "", "an output the harness cannot read: any text that is not none counts");
+    assert.equal(knownFailuresFault("- test_old_api: needs a server", undefined), "", "a result recorded before failures were kept");
+  });
+  test("Discovery stays open on a sentence that starts with None, names what failed, and closes when a failing test is named", async () => {
+    const cmds = "- install: none\n- build: none\n- test: `python tests/runtests.py forms_tests`\n- lint: none";
+    const dir = project({ [DISCOVERY]: DISC(cmds, "## Known failures\n\nNone reported by the human for the scoped suite; none recorded here.\n") });
+    const red = fakeExec({ "runtests.py": { code: 1, out: DJANGO } });
+    const p = await checkDiscovery(dir, red);
+    assert.equal(p.length, 1);
+    assert.match(p[0], /^The existing suite is red now \(`python tests\/runtests\.py forms_tests`, exit 1\), and "## Known failures" does not account for it: it names no failure\. Ask the human/);
+    assert.match(p[0], /Failing now: ERROR: test_unicode_filename \(forms_tests\.tests\.tests\.FormsModelTestCase\) \| FAIL: test_other/);
+    // The record says why the suite is red, not only that its databases were destroyed.
+    assert.deepEqual(JSON.parse(read(dir, "factory/discovery.json")).results.test.failures, failureLines(DJANGO));
+    write(dir, { [DISCOVERY]: DISC(cmds, "## Known failures\n- the locale tests\n") });
+    assert.match((await checkDiscovery(dir, red))[0], /does not account for it: it names none of the tests that failed in this run/);
+    write(dir, { [DISCOVERY]: DISC(cmds, "## Known failures\n- test_unicode_filename (forms_tests.tests.tests.FormsModelTestCase): no UTF-8 locale here\n") });
+    assert.deepEqual(await checkDiscovery(dir, red), []);
+    // A result recorded before failures were kept is reused as it is: "none" still does not account for it.
+    const old = JSON.parse(read(dir, "factory/discovery.json")); delete old.results.test.failures;
+    write(dir, { "factory/discovery.json": JSON.stringify(old), [DISCOVERY]: DISC(cmds, "## Known failures\nnone\n") });
+    assert.match((await checkDiscovery(dir, red))[0], /it names no failure\. Ask the human which failures are known and list each under "## Known failures" by the name of its test, as the run printed it; the baseline must leave them out\.$/);
+    const green = project({ [DISCOVERY]: DISC(cmds) });
+    assert.deepEqual(await checkDiscovery(green, fakeExec({ "runtests.py": { code: 0, out: "OK" } })), []);
+    assert.equal(JSON.parse(read(green, "factory/discovery.json")).results.test.failures, undefined);
+  });
+});
+
+describe("#239 what planning leaves in the project", () => {
+  test("planningStrays: a changed project file is restored, a new file is listed or deleted; tests, factory files and caches do not count", async () => {
+    const dir = repo({ "src/a.js": "1\n", "tests/runtests.py": "run\n", ".gitignore": "" });
+    assert.deepEqual(await planningStrays(dir, sh, []), []);
+    write(dir, { "tests/runtests.py": "run\npatched\n", "tests/app/__init__.py": "", "tests/app/test_new.py": "x", "tests/app/models.py": "m", "factory/CONTRACT.md": "c", ".gitignore": "x\n",
+      "scratch/try.py": "s", "node_modules/x/i.js": "n", "tests/app/__pycache__/m.cpython-311.pyc": "b", "old.pyc": "b", ".pytest_cache/v/x": "c", "it's.txt": "q" });
+    assert.deepEqual(await planningStrays(dir, sh, ["tests/app/test_new.py", "tests/app/__init__.py"]), [
+      "tests/runtests.py is a file of the project and was changed during planning. Planning never changes the project's code: restore it (`git checkout -- 'tests/runtests.py'`). What has to change in it is a step of the plan; when a test cannot run without the change, ask the human",
+      `it's.txt was made during planning and is listed nowhere, so the run could not start. If the tests cannot run without it (a package's __init__.py, a conftest.py, a fixture), list it under "support" in factory/tests.json; otherwise delete it`,
+      `tests/app/models.py was made during planning and is listed nowhere, so the run could not start. If the tests cannot run without it (a package's __init__.py, a conftest.py, a fixture), list it under "support" in factory/tests.json; otherwise delete it`]);
+    assert.deepEqual(await planningStrays(dir, sh, ["tests/**", "it's.txt"]), [], "a folder pattern covers what is in it");
+    // On the factory's own branch (a rework after a run started) uncommitted work is the factory's.
+    git(dir, "checkout", "-q", "-b", "factory/change");
+    assert.deepEqual(await planningStrays(dir, sh, []), []);
+    assert.deepEqual(await planningStrays(project({ "a.js": "1" }), sh, []), [], "not a git repository: nothing to compare with");
+    assert.deepEqual(FACTORY_FOLDERS, [".worktrees", "node_modules", ".venv", ".tools", "scratch"]);
+  });
+  test("planningStrays: more than twelve files are counted, not listed", async () => {
+    const dir = repo({ "a.js": "1\n" });
+    write(dir, Object.fromEntries(Array.from({ length: 15 }, (_, i) => [`new${String(i).padStart(2, "0")}.txt`, "x"])));
+    const p = await planningStrays(dir, sh, []);
+    assert.equal(p.length, 13); assert.equal(p[12], "and 3 more files that planning left in the project");
+  });
+  test("isCache: byte code and the caches of test tools, at any depth", () => {
+    for (const f of ["__pycache__/a.pyc", "tests/app/__pycache__/x.cpython-311.pyc", "a.pyc", "pkg/b.pyo", ".pytest_cache/v/cache/lastfailed", "src/.mypy_cache/x.json", ".ruff_cache/0.1/x"]) assert.equal(isCache(f), true, f);
+    for (const f of ["src/a.py", "__pycache__", "tests/pycache/x.py", "a.pyc.txt"]) assert.equal(isCache(f), false, f);
+    assert.deepEqual(strangers(["tests/__pycache__/t.pyc", "src/a.js"], []), ["src/a.js"], "a run is not refused for byte code a test run left");
   });
 });
 
@@ -153,16 +240,49 @@ describe("the contract and the tests of a change", () => {
     assert.equal(readTests(dir), null); assert.deepEqual(changeTestFiles(dir), []);
     write(dir, { [TESTS]: "5" }); assert.equal(readTests(dir), null);
     write(dir, { [TESTS]: '{"run": 3, "acceptance": "x", "characterisation": ["k.py", 4]}' });
-    assert.deepEqual(readTests(dir), { run: "", acceptance: [], characterisation: ["k.py"] });
+    assert.deepEqual(readTests(dir), { run: "", acceptance: [], characterisation: ["k.py"], support: [], moduleRoot: "" });
     write(dir, { [TESTS]: '{"run": "pytest {file}", "acceptance": ["a.py"]}' });
     assert.deepEqual(changeTestFiles(dir), ["a.py"]);
     assert.equal(runTest(readTests(dir)!, "it's.py"), "pytest 'it'\\''s.py'");
+    assert.deepEqual(changeSupportFiles(dir), []); assert.deepEqual(changeSupportFiles(project({})), []);
+  });
+  test("#239 tests.json: support files, and {module} for a runner that takes dotted modules", () => {
+    const dir = project({ [TESTS]: '{"run": "python tests/runtests.py {module}", "moduleRoot": "./tests/", "acceptance": ["tests/fd/test_acceptance.py"], "characterisation": [], "support": ["tests/fd/__init__.py", 7, "tests/fd/models.py"]}' });
+    const t = readTests(dir)!;
+    assert.deepEqual([t.support, t.moduleRoot], [["tests/fd/__init__.py", "tests/fd/models.py"], "tests"]);
+    assert.deepEqual(changeSupportFiles(dir), ["tests/fd/__init__.py", "tests/fd/models.py"]);
+    assert.deepEqual(changeTestFiles(dir), ["tests/fd/test_acceptance.py"], "a support file is never run as a test");
+    assert.equal(runTest(t, "tests/fd/test_acceptance.py"), "python tests/runtests.py 'fd.test_acceptance'");
+    assert.equal(moduleOf("tests/fd/test_acceptance.py"), "tests.fd.test_acceptance"); assert.equal(moduleOf("tests/fd/test_a.py", "tests"), "fd.test_a");
+    assert.equal(moduleOf("other/test_a.py", "tests"), "other.test_a", "outside the module root: the whole path"); assert.equal(moduleOf("test_a.py"), "test_a"); assert.equal(moduleOf("a/b.test.mjs"), "a.b.test");
+    assert.equal(fillRun({ run: "run {file} as {module}", moduleRoot: "" }, "t/a.py", (x) => `<${x}>`), "run <t/a.py> as <t.a>");
+    assert.deepEqual([takesTest("x {file}"), takesTest("x {module}"), takesTest("x")], [true, true, false]);
+    // The starter: the support files are approved and locked with the tests; gates are written out per file, by module.
+    write(dir, { [DISCOVERY]: DISC("- install: none\n- build: none\n- test: `python tests/runtests.py fd`\n- lint: none") });
+    const s = changeStarter(dir);
+    assert.deepEqual(s.approved, [TESTS, DISCOVERY, "tests/fd/test_acceptance.py", "tests/fd/__init__.py", "tests/fd/models.py"]);
+    assert.deepEqual(s.locked, ["tests/fd/test_acceptance.py", "tests/fd/__init__.py", "tests/fd/models.py"]);
+    assert.equal(s.commands.gates.run, "printf '%s: ' 'tests/fd/test_acceptance.py'; python tests/runtests.py 'fd.test_acceptance' >/dev/null 2>&1 && echo pass || echo FAIL");
+    assert.equal(s.commands.failing.run, "python tests/runtests.py {args} 2>&1 | grep -iE 'fail|error|not ok|✗' | head -15"); assert.match(s.commands.failing.description, /args "fd\.test_acceptance"/);
+    assert.deepEqual(s.commands["test-file"], { run: "python tests/runtests.py {args}", description: 'Run one test module with the project\'s runner, by its dotted name, e.g. args "app.tests.test_x"' });
+    assert.deepEqual(s.baseline, { run: "python tests/runtests.py fd" }, "no loop over paths for a runner that takes modules");
+    // The plan must cover them.
+    const plan = { approved: [TESTS, DISCOVERY, "tests/fd/test_acceptance.py"], locked: ["tests/fd/test_acceptance.py", "tests/fd/__init__.py"], baseline: { run: "x" } };
+    assert.deepEqual(changePlanFaults(plan, dir), ['"approved" must cover tests/fd/__init__.py, a support file of the tests (factory/tests.json)', '"approved" must cover tests/fd/models.py, a support file of the tests (factory/tests.json)',
+      '"locked" must cover tests/fd/models.py, a support file of the tests, so the build cannot change it']);
+    assert.deepEqual(changePlanFaults({ ...plan, approved: [...plan.approved, "tests/fd/**"], locked: ["tests/fd/**"] }, dir), []);
+  });
+  test("#239 checkChangeTests: a support file must exist and is not also a test", async () => {
+    const dir = project({ "factory/CONTRACT.md": CHANGE_CONTRACT.replace(/- K\d.*\n/g, "none\n"), [TESTS]: '{"run": "node {module}.mjs", "acceptance": ["t/new.mjs"], "support": ["t/helper.mjs", "t/new.mjs"]}', "t/new.mjs": "// [R1]\nprocess.exit(1);\n" });
+    assert.deepEqual(await checkChangeTests(dir, ["R1"], sh), ["t/helper.mjs is listed in factory/tests.json but does not exist", 't/new.mjs is listed in factory/tests.json as a test and under "support": a support file is not run as a test']);
+    write(dir, { [TESTS]: '{"run": "node {file}", "acceptance": ["t/new.mjs"], "characterisation": ["t/keep.mjs"], "support": ["t/keep.mjs"]}', "t/keep.mjs": "" });
+    assert.deepEqual(await checkChangeTests(dir, ["R1"], sh), ['t/keep.mjs is listed in factory/tests.json as a test and under "support": a support file is not run as a test']);
   });
   test("checkChangeTests: the list, the ids, characterisation green now, acceptance red now", async () => {
     const dir = project({ "factory/CONTRACT.md": CHANGE_CONTRACT });
     assert.match((await checkChangeTests(dir, ["R1"], sh))[0], /^factory\/tests\.json does not exist yet/);
     write(dir, { [TESTS]: '{"run": "node", "acceptance": ["gone.mjs"]}' });
-    assert.deepEqual(await checkChangeTests(dir, ["R1"], sh), ['factory/tests.json "run" must contain {file}, where the harness puts one test file', "gone.mjs is listed in factory/tests.json but does not exist", "The contract has 2 must-not-change items, but factory/tests.json lists no characterisation tests"]);
+    assert.deepEqual(await checkChangeTests(dir, ["R1"], sh), ['factory/tests.json "run" must contain {file}, where the harness puts one test file ({module} where the runner wants its dotted module, e.g. tests.test_x, instead of its path)', "gone.mjs is listed in factory/tests.json but does not exist", "The contract has 2 must-not-change items, but factory/tests.json lists no characterisation tests"]);
     write(dir, { [TESTS]: '{"run": "node {file}", "acceptance": []}', "factory/CONTRACT.md": CHANGE_CONTRACT.replace("- K2. sub stays\n", "") });
     assert.deepEqual(await checkChangeTests(dir, [], sh), ["factory/tests.json lists no acceptance test files", "The contract has 1 must-not-change item, but factory/tests.json lists no characterisation tests"]);
     write(dir, { "factory/CONTRACT.md": CHANGE_CONTRACT, [TESTS]: '{"run": "node {file}", "acceptance": ["t/new.mjs"], "characterisation": ["t/keep.mjs"]}',
@@ -253,7 +373,7 @@ describe("Discovery is read-only", () => {
 
 describe("CHANGE.md", () => {
   test("a summary from facts", () => {
-    const md = changeSummary({ contract: `# Contract: export totals\n${CHANGE_CONTRACT.replace("# Contract\n", "")}`, tests: { run: "x", acceptance: ["t/a.py"], characterisation: ["t/k.py"] },
+    const md = changeSummary({ contract: `# Contract: export totals\n${CHANGE_CONTRACT.replace("# Contract\n", "")}`, tests: { run: "x", acceptance: ["t/a.py"], characterisation: ["t/k.py"], support: [], moduleRoot: "" },
       files: ["src/export.py"], commits: ["abc M1: totals"], base: "main", branch: "factory/demo" });
     assert.equal(md, ["# export totals", "", "Built by pi-factory on `factory/demo`, from `main`.", "", "## What changed", "- adds mul", "",
       "## Requirements", "- R1. add(1, 2) returns 3", "- R2. `sub(3, 1)` → 2", "- R3. mul(2, 2) equals 4", "",

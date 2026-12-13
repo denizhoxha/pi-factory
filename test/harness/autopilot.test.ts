@@ -195,13 +195,25 @@ test("a person who stops the run, or turns autopilot off, takes over; a refused 
   await w.msg({ type: "autopilot", on: false });
   assert.equal(events(dir, "autopilot-off").at(-1).why, "you turned it off", JSON.stringify(events(dir).filter((e) => /autopilot|stop|run/.test(e.event))));
   await f.factory("stop", c);
+  w.close();
   // A run that does not start: the reason is said, and autopilot gives up.
   const dir3 = makeProject({ ...JSON.parse(readFileSync(join(makeProject(), "factory/plan.json"), "utf8")) }, { "stray.txt": "mine\n" });
   execSync("git init -q && git add -A && git -c user.email=t@t -c user.name=t commit -qm base", { cwd: dir3 }); writeFileSync(join(dir3, "stray.txt"), "changed\n");
   const g = await loadHarness(); const c3 = g.ctx(dir3, { hasUI: true });
   await g.factory("autopilot on", c3); await new Promise((r) => setTimeout(r, 600));
   assert.match((events(dir3, "autopilot-gave-up").at(-1) || { why: JSON.stringify(events(dir3).slice(-6)) }).why, /^the run did not start: cannot run\. 1 file has uncommitted changes/);
-  w.close();
+  assert.equal(events(dir3, "replan").length, 0, "a new project: the file may be the person's own work, so nobody is told to restore it");
+  // #239: in a change the tree was clean when planning started, so the file is planning's. The plan stage is opened once
+  // more, and its check names the file and what to do with it; when that does not help, autopilot gives up with that reason.
+  const dir4 = makeProject({ ...JSON.parse(readFileSync(join(makeProject(), "factory/plan.json"), "utf8")), mode: "change" }, { "stray.txt": "mine\n" });
+  execSync("git init -q && git add -A && git -c user.email=t@t -c user.name=t commit -qm base", { cwd: dir4 }); writeFileSync(join(dir4, "stray.txt"), "changed\n");
+  const g4 = await loadHarness(); const c4 = g4.ctx(dir4, { hasUI: true });
+  await g4.factory("autopilot on", c4);
+  await drive(g4, dir4, [], 30_000);   // pi answers "Done." and restores nothing
+  assert.deepEqual(events(dir4, "autopilot").filter((e) => e.point === "run refused").map((e) => e.choice), ["reopen the plan: planning left files in the project"]);
+  assert.deepEqual(events(dir4, "replan").map((e) => e.stage), ["plan"]);
+  assert.match(g4.sent.map((m: any) => m.text).join("\n"), /The run could not start: cannot run\. 1 file has uncommitted changes[^]*Restore every file of the project that was changed \(`git checkout -- <file>`\)[^]*goes under "support" in factory\/tests\.json/);
+  assert.match(events(dir4, "autopilot-gave-up").at(-1)?.why || JSON.stringify(events(dir4).slice(-8)), /^the planning stage .* does not close: .*stray\.txt is a file of the project and was changed during planning/);
 });
 
 test("the token cap gets more tokens; the model that does not answer is tried again; limits end it", { timeout: 120_000 }, async () => {

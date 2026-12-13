@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 // @ts-expect-error plain JavaScript without types
 import * as L from "../../../scripts/swebench/lib.mjs";
+import { IGNORE } from "../../../src/run/git.ts";
 
 const REPO = join(import.meta.dirname, "../../..");
 const FAKE = join(REPO, "test/fixtures/fake-pi-rpc.mjs");
@@ -46,6 +47,44 @@ test("the prediction keeps the project's code and leaves out factory files, cach
   for (const p of kept) assert.equal(L.keepInPatch(p, base), true, p);
   for (const p of dropped) assert.equal(L.keepInPatch(p, base), false, p);
   assert.equal(L.keepInPatch("AGENTS.md", new Set()), false, "an AGENTS.md the project did not have is not part of the fix");
+});
+
+test("#238 the factory's lines in .gitignore are not part of a prediction", () => {
+  const added = ".worktrees\nnode_modules\n.venv\n.tools\nscratch\n__pycache__\n.pytest_cache\n.mypy_cache\n.ruff_cache\nfactory/.snapshots\nfactory/progress.jsonl\nfactory/planning.json\n";
+  for (const l of added.trim().split("\n")) assert.equal(L.isFactoryIgnore(l), true, l);
+  for (const l of ["*.pyc", "factory", "factory/", "node_modules/x", "build/", "", "scratchpad", " # scratch"]) assert.equal(L.isFactoryIgnore(l), false, l);
+  // Every line the factory itself writes is known here: a new one in src/run/git.ts must be added to isFactoryIgnore.
+  for (const l of IGNORE) assert.equal(L.isFactoryIgnore(l), true, l);
+  const base = "*.egg-info\nnode_modules\n/docs/_build\n";
+  assert.equal(L.withoutFactoryIgnore(base, base + added), base, "only the factory's lines were added: the file as the project had it");
+  assert.equal(L.withoutFactoryIgnore("*.pyc", "*.pyc\n" + added), "*.pyc", "a file without a last line break gets its own ending back");
+  assert.equal(L.withoutFactoryIgnore("", added), "", "a .gitignore the factory made is no file at all");
+  assert.equal(L.withoutFactoryIgnore(base, base + added + "dist/\n"), base + "dist/\n", "a line of the model's own stays");
+  assert.equal(L.withoutFactoryIgnore(base, "*.egg-info\n" + added), "*.egg-info\nnode_modules\n", "a line the model removed stays removed; node_modules was the project's own and stays once");
+  assert.deepEqual(L.patchFiles("diff --git a/django/a.py b/django/a.py\n--- a/django/a.py\n+++ b/django/a.py\n@@\n-x\n+y\ndiff --git a/old name.py b/new name.py\nsimilarity index 90%\ndiff --git a/django/a.py b/django/a.py\n"), ["django/a.py", "new name.py"]);
+  assert.deepEqual([L.patchFiles(""), L.patchFiles(undefined)], [[], []]);
+});
+
+test("#235 the shims run tests with the locale and environment of the task's own eval script", () => {
+  const evalScript = "#!/bin/bash\nset -uxo pipefail\nsource /opt/miniconda3/bin/activate\nconda activate testbed\ncd /testbed\nsed -i '/en_US.UTF-8/s/^# //g' /etc/locale.gen && locale-gen\nexport LANG=en_US.UTF-8\nexport LANGUAGE=en_US:en\n  export LC_ALL=\"en_US.UTF-8\"\nexport PATH=/x:$PATH\nexport PYTHONIOENCODING='utf8'\nexport NOW=$(date)\nexport SPACED=a b\ngit status\npython tests/runtests.py auth_tests\n";
+  const like = L.evalEnvironment(evalScript);
+  assert.deepEqual(like, { setup: ["sed -i '/en_US.UTF-8/s/^# //g' /etc/locale.gen && locale-gen"], env: { LANG: "en_US.UTF-8", LANGUAGE: "en_US:en", LC_ALL: "en_US.UTF-8", PYTHONIOENCODING: "utf8" } }, "plain values only; PATH and computed values are the container's own");
+  assert.deepEqual(L.evalEnvironment("locale-gen en_US.UTF-8\nexport PATH=/only/path\n"), { setup: ["locale-gen en_US.UTF-8"], env: {} });
+  assert.deepEqual([L.evalEnvironment(undefined), L.evalEnvironment("pytest -q")], [{ setup: [], env: {} }, { setup: [], env: {} }]);
+  const shim = L.shimText("pf-swe-c1", "python", like.env);
+  assert.match(shim, /-e PYTHONDONTWRITEBYTECODE=1 -e LANG='en_US\.UTF-8' -e LANGUAGE='en_US:en' -e LC_ALL='en_US\.UTF-8' -e PYTHONIOENCODING='utf8' pf-swe-c1 bash -c/);
+  assert.match(L.shimText("c", "python", { X: "a'b" }), /-e X='ab' c bash/);
+  assert.match(L.shimText("pf-swe-c1", "python"), /-e PYTHONDONTWRITEBYTECODE=1 pf-swe-c1 bash -c/, "a task whose eval script sets nothing gets the shim as before");
+});
+
+test("#233 #234 #239 AGENTS.md says what the planning documents name: a part of the suite, none, and how tests.json names a test", () => {
+  const django = L.agentsText({ repo: "django/django" }, true);
+  assert.match(django, /In factory\/DISCOVERY\.md, the `test` command is the test modules near the issue \(`python tests\/runtests\.py <module> <module>`\), never the whole suite/);
+  assert.match(django, /The `install`, `build` and `lint` lines are `none` \(the word, without backticks\)/);
+  assert.match(django, /"run": "python tests\/runtests\.py \{module\}"` with `"moduleRoot": "tests"`[^]*`__init__\.py`[^]*under `"support"`[^]*Never change tests\/runtests\.py\./);
+  const sphinx = L.planningHint({ repo: "sphinx-doc/sphinx" });
+  assert.equal(sphinx.length, 3);
+  assert.match(sphinx[0], /`python -m pytest -q tests\/<file>\.py tests\/<file>\.py`/); assert.match(sphinx[2], /"run": "python -m pytest -q \{file\}"`\. List a `conftest\.py`/);
 });
 
 test("the files a task folder gets: the issue, AGENTS.md per project, the shims", () => {
@@ -123,6 +162,8 @@ test("a whole run without Docker: the task folder, pi on autopilot, the predicti
   assert.match(r.stdout, /\[1\/1\] demo__calc-1 …\n {2}done \(the run delivered every milestone\), 0 min, 1 file\(s\) in the patch/);
   assert.match(readFileSync(join(tdir, "patch.diff"), "utf8"), /^diff --git a\/pkg\/calc\.py b\/pkg\/calc\.py\nindex \w+\.\.\w+ 100644\n--- a\/pkg\/calc\.py\n\+\+\+ b\/pkg\/calc\.py\n@@ -1,2 \+1,2 @@\n def add\(a, b\):\n- {4}return a - b\n\+ {4}return a \+ b\n$/, "only the fix: no factory files, no tools, no test, no issue file");
   const result = JSON.parse(readFileSync(join(tdir, "result.json"), "utf8"));
+  // #238: the factory's lines in .gitignore are not in the prediction, and the project keeps them after the patch is made.
+  assert.match(readFileSync(join(src, ".gitignore"), "utf8"), /^\.worktrees\nnode_modules\n[^]*factory\/planning\.json\n$/);
   assert.deepEqual([result.ended, result.files, result.tokens], ["done", ["pkg/calc.py"], { in: 1000 + 7 + 200, out: 100 + 3 + 20, sessions: 2 }], "workers by their last record, plus the main session");
   // The model saw one commit of the project and one with the issue, nothing of its history.
   assert.deepEqual(execFileSync("git", ["log", "--format=%s"], { cwd: src, encoding: "utf8" }).trim().split("\n"), ["The issue to resolve", "demo/calc at 0123456789ab"]);
@@ -163,6 +204,7 @@ test("a whole run without Docker: the task folder, pi on autopilot, the predicti
   const gold = runScript([...common, "--run-id", "t3", "--gold"]);
   assert.equal(gold.status, 0, gold.stderr);
   assert.equal(readFileSync(join(root, "home/t3/tasks/demo__calc-1/patch.diff"), "utf8"), patch);
+  assert.deepEqual(JSON.parse(readFileSync(join(root, "home/t3/tasks/demo__calc-1/result.json"), "utf8")).files, ["pkg/calc.py"], "#232: a gold run counts the files of the reference patch");
 });
 
 test("refusals: a wrong option, a pi that does not start, a task that cannot be prepared", () => {

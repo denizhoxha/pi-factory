@@ -20,6 +20,8 @@ import { INSTEAD as SEARCH_INSTEAD } from "../sessions/codesearch.ts";
 import { mayWrite } from "../core/treeguard.ts";
 
 export const WRITE_TOOLS = new Set(["write", "edit"]);
+/** Longest a shell command of pi's own session may run on autopilot, in seconds: the limit of a test suite (#216). */
+export const MAIN_LIMIT_S = 30 * 60;
 export const BASH_WRITES = /(\btee\b|\bsed\s+-[a-z]*i|\bperl\s+-[a-z]*i|\brm\b|\bmv\b|\bcp\b|\btruncate\b|\bchmod\b|\bln\b|writeFile|\bopen\([^)]*['"]w)/;
 const REDIRECT_TARGETS = /(?:^|[^0-9&>])>{1,2}\s*([^\s;|&>]+)/g;
 /** Whether `p` is `base` or inside it. */
@@ -49,7 +51,13 @@ export type Session = {
 export type GuardDeps = {
   root: string;
   plan: { rules?: any[]; locked?: string[]; [k: string]: any } | null;
-  planning: { active: boolean; stage: string } | null;
+  planning: { active: boolean; stage: string; mode?: string } | null;
+  /** The factory is at work in this project: planning is open, or a run is on (#237). The person's own pi is then held to the rules below too. */
+  factoryActive?: boolean;
+  /** Autopilot is on: nobody is there to interrupt a command of pi's own session. */
+  unattended?: boolean;
+  /** Whether git tracks this file of the project (a path relative to the project). */
+  tracked?: (rel: string) => boolean;
   log: (event: string, data?: Record<string, unknown>) => void;
   isLocked: (p: string) => boolean;
   isDownload: (p: string) => boolean;
@@ -127,12 +135,17 @@ export function toolCallVerdict(event: { toolName: string; input?: any }, d: Gua
     if (no) { log("regulated", { rule: "fetch-hosts", command: early.command.slice(0, 160) }); return { block: true, reason: no }; }
   }
   // A spawned agent has nobody to interrupt it, so no command of its may run without an end, and none may crawl the whole disk.
-  if (SPAWNED && event.toolName === "bash" && typeof early.command === "string") {
+  // The person's own pi is held to the same two rules while the factory is at work (#237: planning, a run, autopilot): on
+  // autopilot nobody presses Escape, and a search of the whole disk finds nothing the factory's work needs.
+  const MAIN_HELD = !SPAWNED && (!!d.factoryActive || !!d.unattended);
+  if ((SPAWNED || MAIN_HELD) && event.toolName === "bash" && typeof early.command === "string") {
+    const limit = SPAWNED ? CMD_LIMIT_S : MAIN_LIMIT_S;
     const wait = bareWait(early.command);
-    if (wait > 30) { log("regulated", { rule: "bare-wait-loop", command: early.command.slice(0, 160) }); return { block: true, reason: `This loop only sleeps (${wait === Infinity ? "for ever" : wait + " s"}) and cannot end early. Run the thing you are waiting for directly, in the foreground; a command may take up to ${CMD_LIMIT_S} s.` }; }
-    if (judged(early.command).some((x) => DISK_SCAN.test(x))) { log("regulated", { rule: "disk-scan", command: early.command.slice(0, 160) }); return { block: true, reason: "This searches the whole disk or the home folder, which takes minutes and finds nothing that is yours to use. Search inside the project folder only (for example: find . -name ...)." }; }
-    if (!(Number(early.timeout) > 0) || Number(early.timeout) > CMD_LIMIT_S) early.timeout = CMD_LIMIT_S;
-    const gone = outsideDelete(early.command, root, process.cwd(), tmpdir());
+    if (wait > 30) { log("regulated", { rule: "bare-wait-loop", command: early.command.slice(0, 160) }); return { block: true, reason: `This loop only sleeps (${wait === Infinity ? "for ever" : wait + " s"}) and cannot end early. Run the thing you are waiting for directly, in the foreground${SPAWNED || d.unattended ? `; a command may take up to ${limit} s` : ""}.` }; }
+    if (judged(early.command).some((x) => DISK_SCAN.test(x))) { log("regulated", { rule: "disk-scan", command: early.command.slice(0, 160) }); return { block: true, reason: `This searches the whole disk or the home folder, which takes minutes and finds nothing that is yours to use. Search inside the project folder only (for example: find . -name ...).${MAIN_HELD ? " The factory's own files are not reading matter: what a planning stage has to write is in the message that opened the stage, and /factory validate names what is missing." : ""}` }; }
+    // On autopilot a command of pi's own session ends too: the longest thing it runs itself is a test suite.
+    if ((SPAWNED || d.unattended) && (!(Number(early.timeout) > 0) || Number(early.timeout) > limit)) early.timeout = limit;
+    const gone = SPAWNED ? outsideDelete(early.command, root, process.cwd(), tmpdir()) : "";
     if (gone) { log("regulated", { rule: "delete-outside", command: early.command.slice(0, 160) }); return { block: true, reason: `${gone} is outside the project. Delete only inside the project folder or a temp folder.` }; }
   }
   // Tools that are neither pi's nor the factory's (MCP servers, allowed extensions) are logged like shell commands and judged
@@ -146,6 +159,15 @@ export function toolCallVerdict(event: { toolName: string; input?: any }, d: Gua
   if (planning?.active && planning.stage === "discovery" && !SPAWNED) {
     const why = discoveryBlock(event.toolName, early, rel);
     if (why) { log("blocked", { tool: event.toolName, stage: "discovery", path: early.path ? rel(early.path) : undefined }); return { block: true, reason: why }; }
+  }
+  // Planning a change writes tests and the plan, never the project's code (#239): a write to a file git tracks is refused
+  // when it is asked for. A shell command that changes one is found by the stage's check (planningStrays).
+  if (planning?.active && planning.mode === "change" && planning.stage !== "discovery" && planning.stage !== "light" && !SPAWNED && WRITE_TOOLS.has(event.toolName) && early.path) {
+    const r = rel(early.path);
+    if (!r.startsWith("..") && !isAbsolute(r) && !r.startsWith("factory/") && d.tracked?.(r)) {
+      log("blocked", { tool: event.toolName, stage: planning.stage, path: r });
+      return { block: true, reason: `${r} is a file of the project, and planning never changes the project's code. Tests go into new files (listed in factory/tests.json; a file they cannot run without goes under "support"). What has to change in ${r} is a step of the plan: name the file in that step's "files".` };
+    }
   }
   const input = event.input || {};
   // A session with a file list (a step's worker, a flow's agent stage while planning) writes only those files.

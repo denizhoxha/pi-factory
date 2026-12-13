@@ -204,6 +204,7 @@ Allowed directions: ui → api, api → data. Go through the api layer instead.<
   <li><b>Commands.</b> A worker may run only what is on an allow-list: basic shell commands, read-only git, <code>npm test</code> and <code>npm run</code>, and whatever your plan's gates and named commands use. Everything else is refused, with a reason that tells the worker to report the problem instead of trying another way.</li>
   <li><b>Rules of the plan.</b> For example "no network, no new dependencies", each with a sentence that says what to do instead.</li>
 </ul>
+<p>pi's own session, the one you talk to, is not on the allow-list. Two rules hold for it too while the factory is at work (planning is open, a run is on, or autopilot is on): a search of the whole disk or the home folder (<code>find /</code>, <code>grep -r ~</code>) and a loop that only sleeps are refused, with the reason, and logged as <code>regulated</code>. On autopilot, where nobody can press Escape, a shell command of pi's own session is also stopped after 30 minutes.</p>
 <h3 id="downloads">A file from outside: declared in the plan, fetched by the harness</h3>
 <p>Sometimes the contract names a file that somebody else wrote: a library kept in the repository, a font, a data file. No session has a network, so no model can fetch it. The plan declares it instead:</p>
 <pre>"downloads": [

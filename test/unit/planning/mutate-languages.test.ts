@@ -110,4 +110,9 @@ test("a gate names a listed test by its file, its folder or its class", () => {
   for (const g of ["mvn -o -q test -Dtest=M1WordsTest", "mvn test -Dtest=M1LinesTest,M1WordsTest", "mvn test -Dtest='M1WordsTest'"]) assert.equal(gateNames(g, java), true, g);
   for (const g of ["mvn test -Dtest=M1WordsTestX", "mvn test -Dtest=XM1WordsTest", "mvn test"]) assert.equal(gateNames(g, java), false, g);
   assert.equal(gateNames("node a.test.ts", "a.test.ts"), true); assert.equal(gateNames("node b.test.ts", "a.test.ts"), false);
+  // #239: a runner that takes dotted modules (Django, unittest) names a test by its module, whole or from any folder on.
+  const dj = "tests/fastdelete_contract/test_acceptance.py";
+  for (const g of ["python tests/runtests.py fastdelete_contract.test_acceptance", "python -m unittest tests.fastdelete_contract.test_acceptance", "python tests/runtests.py 'fastdelete_contract.test_acceptance' -v 2",
+    "python tests/runtests.py fastdelete_contract.test_acceptance.FastDeleteTests", "python tests/runtests.py auth_tests fastdelete_contract.test_acceptance"]) assert.equal(gateNames(g, dj), true, g);
+  for (const g of ["python tests/runtests.py other.test_acceptance", "python tests/runtests.py fastdelete_contract.test_acceptance_more", "python tests/runtests.py xfastdelete_contract.test_acceptance", "python tests/runtests.py a.fastdelete_contract.test_acceptance", "python tests/runtests.py auth_tests"]) assert.equal(gateNames(g, dj), false, g);
 });

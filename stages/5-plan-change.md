@@ -3,7 +3,7 @@
 Write `factory/plan.json` so the harness can build the change milestone by milestone, in the existing code.
 
 Rules:
-- Milestones are vertical slices in build order. Each one ends at a gate: a command that runs one or more of the acceptance test files in `factory/tests.json` (and may run the characterisation files too).
+- Milestones are vertical slices in build order. Each one ends at a gate: a command that runs one or more of the acceptance test files in `factory/tests.json` (and may run the characterisation files too). The gate runs them the way `"run"` in tests.json does and names each file by its path, its folder, or its dotted module when the runner takes modules: `python tests/runtests.py export_change.test_acceptance`.
 - Split every milestone into `steps` wherever you can: each step is one topic in one to four files. Steps may name existing files they change; a file that is in no step cannot be changed.
 - For each step give `id`, `goal`, `files` (every file it creates or changes), and `needs` (steps of the same milestone whose output it uses). Code derives the order.
 - Give a step a `check` when a test file or a command tells whether that step alone is done.
@@ -17,7 +17,20 @@ The harness has written the starter into `factory/plan.json`: `"mode": "change"`
 - **Downloads**: the `downloads` list the contract stage declared (`factory/draft/downloads.json`) is already in plan.json: keep it, and complete it when a file is missing. No session has a network. When the contract names a third-party file that must be in the project (a vendored library, a font, a data file), declare it in plan.json: `"downloads": [{ "url": "https://…", "to": "vendor/lib.js" }]`, with the exact https URL of a pinned version. For an npm package use `https://registry.npmjs.org/<name>/-/<name>-<version>.tgz` with `"unpack"`: the one file to take out of it, for example `"package/dist/lib.js"`. Add `"sha256"` only when you know it for certain. The human approves the downloads with the plan and the harness fetches them at the start of a run, at most 50 MB each. Never tell a worker to download, copy or write such a file, and do not put its `to` path in any step's `files`: name it in the step's `goal` as a file to read. This is for single files; packages a package manager installs stay under `## New dependencies`.
 - **Lint**: add `tools/lint-rules.mjs` rules only for what the contract decides and code can check. The project's own linter is the `project-lint` command.
 - **Try it**: write `tryout` (kind `web`, `api`, `cli` or `none`) for how a person tries the changed product.
-- Keep `approved` and `locked`: they cover `factory/tests.json`, `factory/DISCOVERY.md` and every test file, so the build cannot change the tests.
+- Keep `approved` and `locked`: they cover `factory/tests.json`, `factory/DISCOVERY.md`, every test file and every support file of the tests, so the build cannot change the tests.
+- Planning changes no file of the project. What has to change in an existing file is a step: name the file in the step's `files`.
+
+Shape of the parts you write (the starter keys stay as they are). Everything the plan check asks for is on this page: do not search the disk for other descriptions of the format.
+```json
+{ "name": "…",
+  "budget": { "minutes": 20, "turns": 40, "tokens": 40000, "maxOverruns": 2 },
+  "cap": { "runTokens": 300000 },
+  "milestones": [ { "id": "M1", "goal": "…", "gate": "<the runner of tests.json> tests/test_export_change.py", "approach": false,
+      "steps": [ { "id": "total-row", "goal": "…", "files": ["src/export.py"], "check": "<the runner of tests.json> tests/test_export_change.py" } ] } ],
+  "tryout": { "kind": "none" },
+  "humanGates": ["what only a human can judge"] }
+```
+Every milestone needs `id`, `goal` and `gate`; every step `id`, `goal` and `files`. `tryout` is required: `{ "kind": "none" }` for a library with nothing to start; `web` and `api` need `"start"` (and `"url"` or `"examples"`), `cli` needs `"examples"`, each `{ "title", "run", "expect" }`.
 
 ## Bundle: ready-made checks for this kind of project
 A bundle brings lint, an architecture check at every gate, commands and prompts that fit a kind of project, already tested. Available:
