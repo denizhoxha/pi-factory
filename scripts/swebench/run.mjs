@@ -16,11 +16,14 @@ const readJson = (f) => { try { return JSON.parse(readFileSync(f, "utf8")); } ca
 const IDENT = ["-c", "user.name=swebench", "-c", "user.email=swebench@localhost", "-c", "commit.gpgsign=false"];
 const git = (cwd, ...args) => sh("git", [...IDENT, ...args], { cwd });
 
+/** The memory Docker has, in bytes (on a Mac: of Docker Desktop's VM); "" when Docker does not say. */
+const dockerMemory = () => sh("docker", ["info", "--format", "{{.MemTotal}}"], { timeout: 30_000 }).stdout.trim();
 /** Everything that must be there before an hour of work starts, each with what to do about it. */
 function prerequisites(o) {
   const bad = [];
   const needDocker = !o.noDocker; const needPi = !o.gold && !o.gradeOnly;
   if (needDocker && sh("docker", ["info"], { timeout: 30_000 }).status !== 0) bad.push("Docker is not running. Start Docker Desktop (or the docker daemon) and try again.");
+  else if (needDocker) { const low = L.dockerMemoryFault(dockerMemory()); if (low) bad.push(low); }
   const py = sh("python3", ["-c", "import sys; print(int(sys.version_info[:2] >= (3, 10)))"]);
   if (py.status !== 0 || py.stdout.trim() !== "1") bad.push("Python 3.10 or newer is needed as python3 (the grader runs in a venv made from it). Install it, e.g. `brew install python@3.12`.");
   mkdirSync(o.home, { recursive: true });
@@ -119,10 +122,10 @@ function prepare(o, row, tdir, repo, py) {
     mkdirSync(join(tdir, "bin"), { recursive: true });
     // What the task's own eval script sets up before the tests (#235): the locale it generates and the environment it exports.
     const like = L.evalEnvironment(row.eval_script);
-    for (const tool of ["python", "python3", "pip", "pytest"]) { const f = join(tdir, "bin", tool); writeFileSync(f, L.shimText(container, tool, like.env)); chmodSync(f, 0o755); }
+    for (const tool of ["python", "python3", "pip", "pytest"]) { const f = join(tdir, "bin", tool); writeFileSync(f, L.shimText(container, tool, like.env, tool.startsWith("python") ? L.testProcesses(row) : 0)); chmodSync(f, 0o755); }
     sh("docker", ["rm", "-f", container]);
     // The task folder is mounted at the same path, so a path means the same inside and out (worktrees and the test check's copy too).
-    const r = sh("docker", ["run", "-d", "--platform", "linux/amd64", "--name", container, "-v", `${tdir}:${tdir}`, "-w", src, row.image, "sleep", "infinity"]);
+    const r = sh("docker", ["run", "-d", "--platform", "linux/amd64", ...L.taskMemoryArgs(dockerMemory()), "--name", container, "-v", `${tdir}:${tdir}`, "-w", src, row.image, "sleep", "infinity"]);
     if (r.status !== 0) throw new Error(`docker run: ${r.stderr.trim()}`);
     if (like.setup.length) { const s = sh("docker", ["exec", container, "bash", "-c", like.setup.join(" && ")], { timeout: 300_000 }); if (s.status !== 0) say(`  note: the locale of the eval script could not be set up in the container (${(s.stderr || s.stdout).trim().split("\n").at(-1)?.slice(0, 200) || `exit ${s.status}`}); tests that need it may fail here and pass in the grader`); }
   }

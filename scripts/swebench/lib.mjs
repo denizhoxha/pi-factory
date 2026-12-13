@@ -161,6 +161,7 @@ export function planningHint(row) {
   const django = row.repo === "django/django";
   return [
     `In factory/DISCOVERY.md, the \`test\` command is the test modules near the issue (${django ? "`python tests/runtests.py <module> <module>`" : "`python -m pytest -q tests/<file>.py tests/<file>.py`"}), never the whole suite: the whole suite takes longer than this task has. Say under \`## Test suite\` that it is a part.`,
+    "In factory/plan.json, `baseline` has `run` only, never `full`: the test modules of DISCOVERY.md are the whole check here, and the plan check refuses a `full` that is another command (#256).",
     `On the fix path, the note's \`## Nearby tests\` command is those test modules too (${django ? "`python tests/runtests.py <module>`" : "`python -m pytest -q tests/<file>.py`"}), and the new test is listed in factory/tests.json as below.`,
     "The `install`, `build` and `lint` lines are `none` (the word, without backticks): the environment is fixed and nothing is to install or build.",
     django
@@ -182,14 +183,44 @@ This is ${row.repo}, a Python project. ${docker
 ${planningHint(row).map((l) => `- ${l}`).join("\n")}
 `;
 }
+/** Django's test runner in a task: this many processes, not one per CPU (#256). */
+export const TEST_PROCESSES = 2;
+/** How many test processes the python shims of a task set, 0 for none: only Django's runner starts one per CPU by itself. */
+export const testProcesses = (row) => (row.repo === "django/django" ? TEST_PROCESSES : 0);
+const GIB = 1024 ** 3;
+/** Docker Desktop set to 4 GB reports a little less (the VM's kernel takes its share), so the bar is 3.5 GiB. */
+export const MIN_DOCKER_BYTES = 3.5 * GIB;
+/** What Docker's other containers keep when a task runs (a model gateway, the grader's bookkeeping). */
+export const RESERVED_BYTES = 1 * GIB;
+/**
+ * Why Docker has too little memory for a task, or "" (#256). `total` is `docker info --format '{{.MemTotal}}'` in bytes;
+ * a value that is not a number (an old Docker) is not judged.
+ */
+export function dockerMemoryFault(total) {
+  const n = Number(total);
+  if (!Number.isFinite(n) || n <= 0 || n >= MIN_DOCKER_BYTES) return "";
+  return `Docker has ${(n / GIB).toFixed(2)} GiB of memory; a task needs it set to 4 GB or more (Docker Desktop: Settings > Resources > Memory, then Apply & restart). With less, one test run can take all of it and stop every other container.`;
+}
+/**
+ * The memory limit of a task's container, as `docker run` arguments (#256): what Docker has minus the reserve, so a test run
+ * that grows without end is ended inside its own container and cannot take the VM with it. [] when the total is unknown.
+ */
+export function taskMemoryArgs(total) {
+  const n = Number(total);
+  if (!Number.isFinite(n) || n <= 0) return [];
+  const mb = Math.floor(Math.max(n - RESERVED_BYTES, n / 2) / 1024 / 1024);
+  return ["--memory", `${mb}m`, "--memory-swap", `${mb}m`];
+}
 /** A command shim that runs a Python tool inside the task's container, in the same folder, with the worktree's code first. */
-export function shimText(container, tool, env = {}) {
+export function shimText(container, tool, env = {}, processes = 0) {
   // The environment of the task's own eval script (#235: the UTF-8 locale), so a test run here sees what the grader's does.
   const extra = Object.entries(env).map(([k, v]) => ` -e ${k}='${String(v).replace(/'/g, "")}'`).join("");
   return `#!/bin/sh
 # Written by scripts/swebench/run.mjs: ${tool} runs in the task's environment (container ${container}), in this folder.
 top=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
-exec docker exec -i -w "$PWD" -e PYTHONPATH="$top" -e PYTHONDONTWRITEBYTECODE=1${extra} ${container} bash -c 'source /opt/miniconda3/bin/activate testbed && exec "$@"' ${tool} ${tool} "$@"
+${processes > 0 ? `# #256: Django's runner starts one process per CPU; ${processes} keep a test run from taking the whole Docker VM.
+case " $* " in *runtests.py*) case " $* " in *" --parallel"*) ;; *) set -- "$@" --parallel=${processes} ;; esac ;; esac
+` : ""}exec docker exec -i -w "$PWD" -e PYTHONPATH="$top" -e PYTHONDONTWRITEBYTECODE=1${extra} ${container} bash -c 'source /opt/miniconda3/bin/activate testbed && exec "$@"' ${tool} ${tool} "$@"
 `;
 }
 

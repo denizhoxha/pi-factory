@@ -312,6 +312,17 @@ export async function checkChangeTests(root: string, requirements: string[], exe
 const ADDS = ["npm install left-pad", "npm i left-pad", "npm add left-pad", "yarn add left-pad", "pnpm add left-pad", "bun add left-pad", "pip install requests", "pip3 install requests",
   "poetry add requests", "uv add requests", "uv pip install requests", "cargo add serde", "go get example.com/x", "gem install rake", "bundle add rake", "composer require x/y"];
 export const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/**
+ * The whole suite before delivery may only be the test command of Discovery (#256): the one command code has run to its end
+ * and timed. Where the whole suite does not fit in a task, Discovery's test command is a part of it (#233), and a planner
+ * must not bring the whole suite back as `baseline.full`: nobody measured that command, and it runs with every CPU for up
+ * to 30 minutes after the change is already delivered. Returns the fault, or "".
+ */
+export function wholeSuiteFault(full: unknown, discoveryTest: string | undefined): string {
+  const same = (a: string, b: string) => a.trim().replace(/\s+/g, " ") === b.trim().replace(/\s+/g, " ");
+  if (typeof full !== "string" || !full.trim() || !discoveryTest || same(full, discoveryTest)) return "";
+  return `"baseline.full" \`${full}\` is not the test command of DISCOVERY.md (\`${discoveryTest}\`), the only suite command the harness has run and timed. When the whole suite does not fit in this task, Discovery's test command is the part that counts, and the whole suite must not come back here: leave "full" out, or make it Discovery's test command`;
+}
 /** Faults of a change plan, on top of validatePlan's. */
 export function changePlanFaults(plan: any, root: string): string[] {
   const p: string[] = [];
@@ -328,6 +339,7 @@ export function changePlanFaults(plan: any, root: string): string[] {
   if (!plan.baseline || typeof plan.baseline.run !== "string" || !plan.baseline.run.trim()) p.push('plan.json needs "baseline": { "run": "<the existing suite, or the part of it that runs after every milestone>" }');
   else if (plan.baseline.full !== undefined && typeof plan.baseline.full !== "string") p.push('"baseline.full" must be a command (the whole suite, run once before delivery)');
   else for (const k of ["run", "full"] as const) { const mask = maskedExit(plan.baseline[k] || ""); if (mask) p.push(maskedFault(`"baseline.${k}"`, plan.baseline[k], mask)); }
+  const whole = wholeSuiteFault(plan.baseline?.full, discoveryCommands(read(root, DISCOVERY)).test); if (whole) p.push(whole);
   const deps = section(read(root, "factory/CONTRACT.md"), "New dependencies");
   const newDeps = deps !== null && !(plan.fix && isNone(deps));   // the note of a fix always has the section, and says "none"
   for (const r of plan.rules || []) {

@@ -5,7 +5,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { CONTRACT, fakeExec, project, read, write } from "../../helpers.ts";
 import {
-  ownCommands, FIX_HEADS, FIX_LEAVES, FIX_MAX_FILES, FIX_MAX_LINES, checkFix, fixHowTo, fixLeaves, fixPlan, readFixNote, CHANGE, DISCOVERY, TESTS, ignoredFolders, suiteFiles, baselineFaults, changeContractFaults, changePlanFaults, changeStarter, changeSummary, changeTestFiles, checkChangeTests, checkDiscovery,
+  ownCommands, FIX_HEADS, FIX_LEAVES, FIX_MAX_FILES, FIX_MAX_LINES, checkFix, fixHowTo, fixLeaves, fixPlan, readFixNote, CHANGE, DISCOVERY, TESTS, ignoredFolders, suiteFiles, baselineFaults, changeContractFaults, changePlanFaults, changeStarter, wholeSuiteFault, changeSummary, changeTestFiles, checkChangeTests, checkDiscovery,
   discoveryBlock, discoveryCommands, escapeRe, failureLines, failureNames, fillRun, isCache, knownFailuresFault, maskedExit, moduleOf, planningStrays, changeSupportFiles, takesTest, FACTORY_FOLDERS, inspectRepo, keepIds, matchesPattern, porcelainPaths, projectMode, readTests, repoSummary, runTest, section, strangers,
   pathsIn, redLines, FIX_ASSERTS, FIX_MAX_ASSERTS,
 } from "../../../src/project/brownfield.ts";
@@ -313,6 +313,20 @@ describe("the plan of a change", () => {
     assert.match(changePlanFaults(good({ baseline: 3 }), project({})).join(), /needs "baseline"/);
     assert.deepEqual(changePlanFaults(good({ baseline: { run: "x", full: 1 } }), project({})), ['"baseline.full" must be a command (the whole suite, run once before delivery)']);
     assert.deepEqual(changePlanFaults(good({ baseline: { run: "x", full: "y" } }), project({})), []);
+  });
+  test("#256 the whole suite before delivery is Discovery's test command or nothing", () => {
+    const discovery = (t: string) => `# Discovery\n\n## Commands\n- install: none\n- build: none\n- test: ${t}\n- lint: none\n\n## Test suite\nThe whole suite takes longer than the task has; the test command is a part.\n`;
+    const dir = project({ [DISCOVERY]: discovery("`python tests/runtests.py delete delete_regress`") });
+    // The plan of the benchmark task that found it: the part after every gate, and the whole suite brought back as "full".
+    assert.deepEqual(changePlanFaults(good({ baseline: { run: "python tests/runtests.py delete delete_regress", full: "python tests/runtests.py" } }), dir), [
+      '"baseline.full" `python tests/runtests.py` is not the test command of DISCOVERY.md (`python tests/runtests.py delete delete_regress`), the only suite command the harness has run and timed. When the whole suite does not fit in this task, Discovery\'s test command is the part that counts, and the whole suite must not come back here: leave "full" out, or make it Discovery\'s test command']);
+    assert.deepEqual(changePlanFaults(good({ baseline: { run: "python tests/runtests.py delete" } }), dir), [], "no full: fine");
+    assert.deepEqual(changePlanFaults(good({ baseline: { run: "python tests/runtests.py delete", full: " python  tests/runtests.py delete delete_regress " } }), dir), [], "Discovery's own command, spaces aside");
+    assert.equal(wholeSuiteFault("npm test", "npm test"), "");
+    assert.equal(wholeSuiteFault(undefined, "npm test"), "");
+    assert.equal(wholeSuiteFault("npm run all", undefined), "", "no Discovery to compare with (its own check says so)");
+    assert.equal(wholeSuiteFault("npm run all", ""), "", "Discovery names no test command: its own check refuses that");
+    assert.match(wholeSuiteFault("npm run all", "npm test"), /^"baseline\.full" `npm run all` is not the test command of DISCOVERY\.md \(`npm test`\)/);
   });
   test("an allow rule may install from the lock file, never add a dependency unless the contract names it", () => {
     const rules = [{ id: "ci", match: "^npm ci\\s*$", decision: "allow" }, { id: "deny", match: "^npm", decision: "deny" }, { id: "bad", match: "(", decision: "allow" },
