@@ -193,6 +193,11 @@
   "acceptance": ["test/shout.test.mjs"],
   "characterisation": ["test/keep.test.mjs"] }</code></pre>
 <p><code>run</code> runs one file; the harness puts the path where <code>{file}</code> is. The harness knows nothing else about the language: a Python project writes <code>"python -m pytest -q {file}"</code>.</p>
+<p>Two optional keys:</p>
+<ul>
+  <li><b><code>{module}</code> and <code>"moduleRoot"</code></b>, for a runner that takes a dotted module and not a path (Django's <code>tests/runtests.py</code>, <code>python -m unittest</code>). The harness puts in the file's path with dots and without its extension, counted from the folder <code>moduleRoot</code> names: with <code>"run": "python tests/runtests.py {module}"</code> and <code>"moduleRoot": "tests"</code>, the file <code>tests/export_change/test_acceptance.py</code> runs as <code>python tests/runtests.py export_change.test_acceptance</code>. A gate may name a test the same way.</li>
+  <li><b><code>"support"</code></b>: files the tests cannot run without and that are not tests (a package's <code>__init__.py</code>, a <code>conftest.py</code>, a fixture). They are approved, locked and committed with the tests, and never run. A new file that planning leaves in the project and that is listed nowhere keeps the stage open.</li>
+</ul>
 <h3 id="change-contract">A contract for a change</h3>
 <p>Headings: <code>## Problem</code>, <code>## Change</code>, <code>## Must not change</code> (numbered <code>K1.</code>, <code>K2.</code> …, or "none"), <code>## Requirements</code> (<code>R1.</code> …), <code>## Seams</code>, <code>## Decisions</code>, <code>## Out of scope</code>, and <code>## New dependencies</code> only when one is allowed. Every K needs a characterisation test with <code>[K1]</code> in its name, every R an acceptance test with <code>[R1]</code>.</p>
 

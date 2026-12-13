@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { readEvents } from "../view/ui.ts";
 import { worktreeLinks } from "../planning/planning.ts";
 import { installedBundles } from "../project/bundles.ts";
+import { CACHES, FACTORY_FOLDERS } from "../project/brownfield.ts";
 
 /** What a run's git work is done with. `exec` is pi.exec; `off`: this process never touches git (a worker, a read-only look). */
 export type GitDeps = {
@@ -21,7 +22,7 @@ export type GitDeps = {
 };
 export type Worktree = { dir: string; branch: string };
 /** What git ignores in a project the factory builds. */
-export const IGNORE = [".worktrees", "node_modules", ".venv", ".tools", "scratch", "factory/.snapshots", "factory/.sessions", "factory/.semble", "factory/.accepted", "factory/.approved", "factory/.archive", "factory/.run.lock", "factory/progress.jsonl", "factory/agents.jsonl", "factory/sessions.jsonl", "factory/planning.json"];
+export const IGNORE = [...FACTORY_FOLDERS, ...CACHES, "factory/.snapshots", "factory/.sessions", "factory/.semble", "factory/.accepted", "factory/.approved", "factory/.archive", "factory/.run.lock", "factory/progress.jsonl", "factory/agents.jsonl", "factory/sessions.jsonl", "factory/planning.json"];
 
 export function runGit(d: GitDeps) {
   let gitOn = false; let branch = ""; let ident: string[] = [];

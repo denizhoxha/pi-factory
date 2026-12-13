@@ -405,6 +405,14 @@ export function makeAutopilot(h: AutopilotHost) {
       did("run refused", "reopen the plan: the baseline is red", { why: lastSaid.slice(0, 300) });
       h.reopenPlanning("plan"); h.say(`The run could not start: ${lastSaid.replace(/^factory: /, "")}\nChange the plan's baseline so it holds only tests that pass now, then stop.`, ctx); return;
     }
+    // Files planning left in the project (#239): the plan stage is opened once more, and its check names each file and what
+    // to do with it (restore it, delete it, or list it as a support file of the tests). A second refusal ends the task.
+    // Only in a change: it starts on a clean tree, so the files are planning's. In a new project they may be the person's own work.
+    if (h.plan?.mode === "change" && /uncommitted changes/.test(lastSaid) && count("dirty", 1) <= 1) {
+      did("run refused", "reopen the plan: planning left files in the project", { why: lastSaid.slice(0, 300) });
+      const no = h.reopenPlanning("plan");
+      if (!no) { h.say(`The run could not start: ${lastSaid.replace(/^factory: /, "")}\nThese files were written or changed while planning. Restore every file of the project that was changed (\`git checkout -- <file>\`): planning never changes the project's code, and what has to change in it is a step of the plan. A new file the tests cannot run without (a package's __init__.py, a conftest.py, a fixture) goes under "support" in factory/tests.json and into "approved" and "locked" of the plan; delete any other. Then stop.`, ctx); return; }
+    }
     // Only a refusal ends it; anything else (a run that is still being set up) is looked at again shortly.
     if (/cannot run|cannot use|already active/.test(lastSaid)) return end("gave-up", `the run did not start: ${lastSaid.replace(/^factory: /, "").slice(0, 400)}`);
     if (count("no-start", 1) > 20) return end("gave-up", `the run did not start: ${lastSaid.replace(/^factory: /, "").slice(0, 400) || "no reason was given"}`);

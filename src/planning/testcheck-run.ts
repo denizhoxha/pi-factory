@@ -15,7 +15,7 @@ import { readEvents } from "../view/ui.ts";
 import { tmpdir } from "node:os";
 import { userHome } from "../flow/userconfig.ts";
 import { osUser } from "../flow/signoff.ts";
-import { type Exec, readTests, runTest } from "../project/brownfield.ts";
+import { type Exec, changeSupportFiles, readTests, runTest, takesTest } from "../project/brownfield.ts";
 import { type Rec } from "../view/build.ts";
 import type { End, Meta, Plan, Planning } from "../index.ts";
 
@@ -141,7 +141,7 @@ export function makeTestcheckRun(h: TestcheckRunHost) {
       for (const f of ["plan.json", "approvals.json", "planning.json", "progress.jsonl"]) rmSync(join(tmp, "factory", f), { force: true });
     }
     // A test that factory/tests.json lists outside factory/ (Java's src/test/java) is part of the reference too (#134).
-    for (const f of testFiles(h.root).filter((x) => !x.startsWith("factory/") && existsSync(abs(x)))) { mkdirSync(dirname(join(tmp, f)), { recursive: true }); cpSync(abs(f), join(tmp, f)); }
+    for (const f of [...testFiles(h.root), ...changeSupportFiles(h.root)].filter((x) => !x.startsWith("factory/") && existsSync(abs(x)))) { mkdirSync(dirname(join(tmp, f)), { recursive: true }); cpSync(abs(f), join(tmp, f)); }
     // The reference needs the files the plan's downloads name, as the build will have them. A kept reference has them already; one declared since is added.
     const noFile = await placeDownloads(tmp);
     if (noFile) { if (!kept) dropReference(); return ctx.ui.notify(`factory: the test check cannot start. ${noFile}`, "error"); }
@@ -241,7 +241,7 @@ export function makeTestcheckRun(h: TestcheckRunHost) {
    */
   async function runChangeTestcheck(ctx: any, opts: { fresh?: boolean } = {}) {
     const p = h.planning!; const save = () => { if (h.planning === p) savePlanning(); }; const spec = readTests(h.root);
-    if (!spec || !spec.run.includes("{file}") || !spec.acceptance.length) return ctx.ui.notify("factory: the test check needs factory/tests.json with a \"run\" command that holds {file} and the acceptance tests it runs", "warning");
+    if (!spec || !takesTest(spec.run) || !spec.acceptance.length) return ctx.ui.notify("factory: the test check needs factory/tests.json with a \"run\" command that holds {file} (or {module}) and the acceptance tests it runs", "warning");
     const tests = [...new Set([...spec.acceptance, ...spec.characterisation])].filter((f) => existsSync(abs(f)));
     const cfg = testcheckSettings(settings().testcheck);
     if (cfg.faults.length) ctx.ui.notify(`factory: factory/settings.json:\n- ${cfg.faults.join("\n- ")}`, "warning");
@@ -252,7 +252,7 @@ export function makeTestcheckRun(h: TestcheckRunHost) {
     if (kept && (kept.contract !== contract || !existsSync(tmp) || existsSync(planting))) kept = null;
     const q = (f: string) => `'${f.replace(/'/g, "'\\''")}'`;
     // The tests as the project has them now: into a kept reference again, or with the copy of the project.
-    const copyTests = async () => { const r = await shell(`tar -cf - ${tests.map(q).join(" ")} | tar -xf - -C ${q(tmp)}`, h.root, 120_000); return r.code === 0 ? "" : r.out; };
+    const copyTests = async () => { const r = await shell(`tar -cf - ${[...tests, ...spec.support.filter((f) => existsSync(abs(f)))].map(q).join(" ")} | tar -xf - -C ${q(tmp)}`, h.root, 120_000); return r.code === 0 ? "" : r.out; };
     if (!kept) {
       dropReference(); mkdirSync(tmp, { recursive: true });
       // The project at HEAD as the working tree has it (a change starts clean, so that is HEAD), with factory/, tools/ and the tests.

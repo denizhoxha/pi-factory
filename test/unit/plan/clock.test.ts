@@ -1,7 +1,7 @@
 // Time limits that hold whatever a model does (#216): the pure part, read by the harness's clock.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MAIN_STALL_MINUTES, RUN_MINUTES, lateNote, mainStallText, runMinutes, runMinutesFaults, stallLimits, timeCapText, timeUp, wasLate, whereTimeWent } from "../../../src/plan/clock.ts";
+import { ANNOUNCE_MS, BEAT_MS, MAIN_STALL_MINUTES, RUN_MINUTES, withBeat, lateNote, mainStallText, runMinutes, runMinutesFaults, stallLimits, timeCapText, timeUp, wasLate, whereTimeWent } from "../../../src/plan/clock.ts";
 
 test("a run's time cap is the plan's number, else the default; 0 turns it off", () => {
   assert.equal(runMinutes(null), RUN_MINUTES);
@@ -73,4 +73,51 @@ test("a command was late when its runner says it was killed, or the clock does",
   assert.equal(wasLate({ killed: true }, 0, 10, 1000), true);
   assert.equal(wasLate({}, 0, 1000, 1000), true);
   assert.equal(wasLate({}, 0, 999, 1000), false);
+});
+
+// ---------- #233: a command the harness runs gives signs of life ----------
+const beatRig = () => {
+  const logged: any[] = []; let t = 1000; let tick = () => {}; let stopped = 0; let everyMs = 0;
+  const b = { log: (event: string, data: Record<string, unknown>) => { logged.push({ event, ...data }); }, now: () => t, every: (fn: () => void, ms: number) => { tick = fn; everyMs = ms; return () => { stopped++; }; } };
+  return { b, logged, pass: (ms: number) => { t += ms; }, beat: () => tick(), stopped: () => stopped, everyMs: () => everyMs };
+};
+test("#233 withBeat: a long command says when it starts, once a minute that it runs, and when it ends", async () => {
+  const r = beatRig();
+  const out = await withBeat({ what: "a check of the planning stage discovery", cmd: "python tests/runtests.py", limitMs: 30 * 60_000 }, r.b, async () => { r.pass(60_000); r.beat(); r.pass(60_000); r.beat(); r.pass(4000); return { code: 1, stdout: "x" }; });
+  assert.deepEqual(out, { code: 1, stdout: "x" });
+  assert.deepEqual(r.logged, [
+    { event: "command", what: "a check of the planning stage discovery", cmd: "python tests/runtests.py", limitMs: 1_800_000 },
+    { event: "command-running", what: "a check of the planning stage discovery", cmd: "python tests/runtests.py", seconds: 60 },
+    { event: "command-running", what: "a check of the planning stage discovery", cmd: "python tests/runtests.py", seconds: 120 },
+    { event: "command-done", what: "a check of the planning stage discovery", cmd: "python tests/runtests.py", code: 1, ms: 124_000 }]);
+  assert.equal(r.stopped(), 1, "the timer is stopped"); assert.equal(r.everyMs(), BEAT_MS);
+});
+test("#233 withBeat: a quick command writes nothing; a short-limit command that runs long is logged from its first beat", async () => {
+  const quick = beatRig();
+  assert.equal(await withBeat({ what: "a check", cmd: "git status", limitMs: 60_000 }, quick.b, async () => "plain"), "plain");
+  assert.deepEqual(quick.logged, []); assert.equal(quick.stopped(), 1);
+  const slow = beatRig();
+  await withBeat({ what: "a check", cmd: "x".repeat(300), limitMs: ANNOUNCE_MS - 1 }, { ...slow.b, beatMs: 500 }, async () => { slow.pass(500); slow.beat(); return null; });
+  assert.deepEqual(slow.logged.map((l) => [l.event, l.cmd.length, l.seconds ?? l.code]), [["command-running", 200, 1], ["command-done", 200, undefined]]);
+  assert.equal(slow.everyMs(), 500);
+  const edge = beatRig();
+  await withBeat({ what: "the gate of M1", cmd: "g", limitMs: ANNOUNCE_MS }, edge.b, async () => ({ code: 0 }));
+  assert.deepEqual(edge.logged.map((l) => l.event), ["command", "command-done"], "five minutes is long");
+});
+test("#233 withBeat: a command that throws is logged as ended and the error goes on; one the log never knew of stays quiet", async () => {
+  const r = beatRig();
+  await assert.rejects(withBeat({ what: "the gate of M1", cmd: "g", limitMs: 600_000 }, r.b, async () => { r.pass(10); throw new Error("spawn failed"); }), /spawn failed/);
+  assert.deepEqual(r.logged.at(-1), { event: "command-done", what: "the gate of M1", cmd: "g", error: "spawn failed", ms: 10 });
+  assert.equal(r.stopped(), 1);
+  const q = beatRig();
+  await assert.rejects(withBeat({ what: "a check", cmd: "c", limitMs: 1000 }, q.b, async () => { throw "plain text"; }), /plain text/);
+  assert.deepEqual(q.logged, []);
+  const s = beatRig();
+  await assert.rejects(withBeat({ what: "a check", cmd: "c", limitMs: 600_000 }, s.b, async () => { throw "plain text"; }));
+  assert.equal(s.logged.at(-1).error, "plain text");
+});
+test("#233 withBeat: with the real clock and timer a quick command leaves no timer behind", async () => {
+  const logged: string[] = [];
+  assert.deepEqual(await withBeat({ what: "a check", cmd: "true", limitMs: 1000 }, { log: (e) => { logged.push(e); } }, async () => ({ code: 0 })), { code: 0 });
+  assert.deepEqual(logged, []);
 });

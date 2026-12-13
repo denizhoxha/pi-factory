@@ -14,7 +14,7 @@ import { milestoneGraph, stageGraph } from "../plan/graph.ts";
 import { type Flow, INSTALLED_FLOWS, RESOLVED, cmd, flowFor, flowPipeline, projectFlow } from "../flow/flow.ts";
 import { deriveBundle, deriveFaults, scaffoldFaults } from "../project/scaffold.ts";
 import { TOOLS_DIR, VENV, bundleFaults, bundlePrompt, catalog, installBundles, installedBundles, offlineOf, selfTest, toolchainFaults } from "../project/bundles.ts";
-import { type Mode, baselineFaults, changeContractFaults, changePlanFaults, changeTestFiles, checkChangeTests, checkDiscovery, projectMode, readTests, runTest } from "../project/brownfield.ts";
+import { type Mode, baselineFaults, changeContractFaults, changePlanFaults, changeSupportFiles, changeTestFiles, checkChangeTests, checkDiscovery, moduleOf, planningStrays, projectMode, readTests, runTest, takesTest } from "../project/brownfield.ts";
 
 const TESTS_FILE = "factory/tests.json";
 const here = ROOT;   // the package root: the shipped folders are there, not next to this file (#211)
@@ -244,7 +244,7 @@ export const isSlow = (root: string, file: string) => /^(\/\/|#) @slow/.test(rea
  */
 export const runFile = (file: string, root?: string) => {
   const spec = root ? readTests(root) : null;
-  if (spec?.run.includes("{file}") && [...spec.acceptance, ...spec.characterisation].includes(file)) return runTest(spec, file);
+  if (spec && takesTest(spec.run) && [...spec.acceptance, ...spec.characterisation].includes(file)) return runTest(spec, file);
   return /\.py$/.test(file) ? `python3 '${file}'` : `node '${file}'`;
 };
 /**
@@ -367,12 +367,20 @@ export const CHECKS: Record<string, Check> = {
   "plan-baseline": { about: "The existing suite (the baseline) is green before the change", ifClean: true, run: ({ root, exec }) => baselineFaults(root, exec) },
 };
 
+/** What planning may leave in a project it changes: the tests and their support files, and what the plan on disk approves (tools/, a bundle's package files). */
+export function planningOwn(root: string): string[] {
+  const plan = planJson(root); const approved = Array.isArray(plan?.approved) ? plan.approved.filter((x: unknown) => typeof x === "string") : [];
+  return [...changeTestFiles(root), ...changeSupportFiles(root), ...approved, ...(Array.isArray(plan?.bundles) && plan.bundles.length ? ["package.json", "package-lock.json"] : [])];
+}
 /** Problems that block leaving a stage: the checks of the project's flow (flow.ts projectFlow), in order. An empty list means the output is acceptable to code; the human still decides. */
 export async function checkStage(root: string, stage: StageId, exec: Exec): Promise<string[]> {
   const st = projectFlow(root, projectMode(root)).stages.find((s) => s.id === stage);
   // A download declared before the plan exists (factory/draft/downloads.json, written in the contract stage) is checked in every
   // stage and under every flow, by the rules of the plan's own list: the test check fetches from it.
   const p: string[] = draftFaults(root);
+  // In a change, planning writes tests and the plan's own tools, never the project's code (#239): held in every stage and
+  // under every flow, so a stray file is repaired by the stage that made it and not found when the run refuses to start.
+  if (projectMode(root) === "change" && planJson(root)?.git !== false) p.push(...await planningStrays(root, exec, planningOwn(root)));
   for (const name of st?.checks || []) {
     if (typeof name !== "string") {   // a project's own check (#47): a command, exit 0 passes
       const r = await exec(name.run, root, (name.timeoutSec ?? 120) * 1000);
@@ -489,7 +497,10 @@ export function validatePlan(root: string): string[] {
 /** Whether a gate command runs a listed test file: it names the file, the folder the file is in, or the file's name without its ending as a word. */
 export const gateNames = (gate: string, file: string): boolean => {
   const dir = file.includes("/") ? file.slice(0, file.lastIndexOf("/")) : ""; const base = file.slice(file.lastIndexOf("/") + 1).replace(/\.[^.]+$/, "");
-  return gate.includes(file) || (!!dir && new RegExp(`(^|[\\s'"=])(\\./)?${dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(/\\.\\.\\.)?/?($|[\\s'"])`).test(gate)) || new RegExp(`(^|[^\\w.])${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\w.])`).test(gate);
+  // A runner that takes dotted modules (#239: Django, unittest): `app.tests.test_x`, or the end of it from any folder on (`tests.test_x`).
+  const parts = moduleOf(file).split("."); const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const dotted = parts.slice(0, -1).map((_, i) => parts.slice(i).join(".")).some((mod) => new RegExp(`(^|[^\\w.])${esc(mod)}($|[^\\w])`).test(gate));
+  return dotted || gate.includes(file) || (!!dir && new RegExp(`(^|[\\s'"=])(\\./)?${dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(/\\.\\.\\.)?/?($|[\\s'"])`).test(gate)) || new RegExp(`(^|[^\\w.])${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\w.])`).test(gate);
 };
 // ---------- mutation engine: mechanical changes, no model ----------
 const MUTATORS: [string, RegExp, string][] = [
