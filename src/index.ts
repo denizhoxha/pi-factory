@@ -17,7 +17,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { ROOT } from "./core/paths.ts";
 import { APPROVED_COPY, SNAPSHOTS, approvalView, buildHtml, buildState, docsFor, projectStageDocs, readDoc, runAlive, snapshot, snapshotNames } from "./view/ui.ts";
-import { CHECKS, PLANNING, STAGES, sinceRestart, type StageId, packPrompt, promptPath, checkLight, checkStage, deriveWaves, nextRequirement, flowPreview, isSlow, listMutants, clearStaleChecks, acceptRefusal, acceptedLine, reachedLines, testcheckSettings, unreachedCode, type Mutant, type SlowPass, type TestcheckAccepted, type V8Report, promptList, PROMPTS, reviewRounds, TOOLS, sourceFiles, htmlFiles, noPlantWhy, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinks } from "./planning/planning.ts";
+import { requirementSourceFaults, withNotDoing, CHECKS, PLANNING, STAGES, sinceRestart, type StageId, packPrompt, promptPath, checkLight, checkStage, deriveWaves, nextRequirement, flowPreview, isSlow, listMutants, clearStaleChecks, acceptRefusal, acceptedLine, reachedLines, testcheckSettings, unreachedCode, type Mutant, type SlowPass, type TestcheckAccepted, type V8Report, promptList, PROMPTS, reviewRounds, TOOLS, sourceFiles, htmlFiles, noPlantWhy, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinks } from "./planning/planning.ts";
 import { mkdtempSync, renameSync } from "node:fs";
 import { DOWNLOADS, DOWNLOAD_LOCK, DRAFT_DOWNLOADS, declaredDownloads, downloadFaults, downloadsOf, draftFaults, fetchDownloads, mergeDraft, readRecords, writeRecords } from "./plan/downloads.ts";
 import { analyze, figuresOnly, signalsText } from "./sessions/metrics.ts";
@@ -53,7 +53,7 @@ import { makeGraphRun } from "./run/graph-run.ts";
 import { factoryCommand, type CommandHost } from "./cli/command.ts";
 import { makeTestcheckRun } from "./planning/testcheck-run.ts";
 import { type WindowHost, handleWindowMessage } from "./window/window.ts";
-import { autopilotSettings, makeAutopilot } from "./run/autopilot.ts";
+import { autopilotNote, autopilotSettings, makeAutopilot } from "./run/autopilot.ts";
 import { BASH_WRITES, type Session, WRITE_TOOLS, toolCallVerdict, tryCurlFor, within } from "./run/guard.ts";
 import { thinkLimits, thinkWatch } from "./sessions/thinking.ts";
 import { lateNote, mainStallText, runMinutes, stallLimits, timeCapText, timeUp, wasLate, whereTimeWent, withBeat } from "./plan/clock.ts";
@@ -1016,6 +1016,12 @@ export default async function (rawPi: any) {
     const found = planning.light && planning.stage === "light" ? await checkLight(root, shell) : planning.stage === "testcheck"
       ? (planning.testcheck?.ok || planning.testcheck?.accepted ? [] : [planning.testcheck ? "The test check did not pass (see its result)" : "The tests have not been checked yet"])
       : planning.stage === "approve" ? [] : [...ranProblems(), ...await checkStage(root, planning.stage as StageId, shell)];
+    // On autopilot nobody confirms a requirement, so each one quotes the request (#244).
+    if (["contract", "light", "fix"].includes(stage) && autopilot.on() && planning.idea && existsSync(abs("factory/CONTRACT.md"))) {
+      // A light plan adds a `## Change:` section to a contract that exists: only its own requirements are new.
+      const c = readFileSync(abs("factory/CONTRACT.md"), "utf8"); const at = stage === "contract" ? -1 : c.lastIndexOf("\n## Change:");
+      found.push(...requirementSourceFaults(at < 0 ? c : c.slice(at), planning.idea));
+    }
     // The checks take time. What they found belongs to the stage they looked at, and to no stage opened meanwhile.
     if (!planning || planning.stage !== stage) return;
     planning.problems = found;
@@ -1086,7 +1092,7 @@ export default async function (rawPi: any) {
       return refreshProblems();
     }
     const known = [st.id === "plan" ? plannerExperience() : "", st.kind === "ask" && st.prompt ? mainLessons() : ""].filter(Boolean).join("\n\n");   // #200: the planner sizes steps by what this model managed before; the main session gets its own lessons
-    if (st.kind === "ask" && st.prompt) say(flowBrief(stagePrompt(st.prompt, vars, root), projectFlow(root, planning.mode || "new"), st.id) + skillText(st) + (known ? `\n\n${known}` : ""), ctx);
+    if (st.kind === "ask" && st.prompt) say(flowBrief(stagePrompt(st.prompt, vars, root), projectFlow(root, planning.mode || "new"), st.id) + skillText(st) + (known ? `\n\n${known}` : "") + unattendedNote(st.id), ctx);
     const hint = stageHint(st, planning.mode || "new"); if (hint) ctx.ui.notify(hint, "info");
   }
   /**
@@ -1879,7 +1885,7 @@ export default async function (rawPi: any) {
       existing: contract ? "It exists: keep it, and append a section `## Change: <short title>` with the subsections `### Task`, `### Not doing` and `### Requirements`." : "Write it with the sections `## Task`, `## Not doing` and `## Requirements`, at most 25 lines.",
       // The numbering goes on where the contract stopped, so `[R1]` in a test never means two requirements (#95).
       numbering: first > 1 ? `R${first}, R${first + 1}, … (the contract already uses R1 to R${first - 1}: the first free number is R${first}, and no number is used twice)` : "R1, R2, …",
-      regress: oldTests.length ? `, and after it the acceptance tests that already exist (${oldTests.join(", ")}), joined with &&, so the change cannot break what was delivered` : "" }, root), ctx);
+      regress: oldTests.length ? `, and after it the acceptance tests that already exist (${oldTests.join(", ")}), joined with &&, so the change cannot break what was delivered` : "" }, root) + unattendedNote("light"), ctx);
   }
   /** The documents the flow's stages wrote outside factory/ (BMad's stories and PRD), which a light plan leaves as they are (#95). */
   const lightBehind = (): string[] => flowDocs().map((p) => p.replace(/\*\*$/, "")).filter((p) => existsSync(abs(p)));
@@ -2219,6 +2225,8 @@ export default async function (rawPi: any) {
     return true;
   }
 
+  /** What a stage is told when autopilot decides (#244), after its own prompt. */
+  const unattendedNote = (stage: string) => { const t = autopilot.on() ? autopilotNote(stage, autopilotSettings(settings().autopilot, process.env).limits) : ""; return t ? `\n\n${t}` : ""; };
   /** A tool that is neither pi's own nor pi-factory's: an MCP tool, or one an allowed extension registered. */
   const outsideTool = (name: string) => {
     if (serverOf(name, {})) return true;
@@ -2257,8 +2265,8 @@ export default async function (rawPi: any) {
       : { type: "object", properties: { question: { type: "string" }, options: { type: "array", items: { type: "object", properties: { label: { type: "string" }, description: { type: "string" } }, required: ["label"] } }, recommended: { type: "string" } }, required: ["question", "options", "recommended"] },
     async execute(id: string, params: any, signal: any, _onUpdate: any, ctx: any) {
       const options = (params.options || []).slice(0, 6);
-      let answer: string;
-      if (autopilot.on()) { answer = await autopilot.answerQuestion({ question: String(params.question), options, recommended: params.recommended }, ctx); addChat("question", params.question); uncounted = id; }
+      let answer: string; let refused = false;
+      if (autopilot.on()) { const a = await autopilot.answerQuestion({ question: String(params.question), options, recommended: params.recommended }, ctx); answer = a.text; refused = a.refused; addChat("question", params.question); uncounted = id; }
       else if (win) {
         answer = await new Promise<string>((resolve) => {
           pending = { id, question: params.question, options, recommended: params.recommended, resolve };
@@ -2272,7 +2280,8 @@ export default async function (rawPi: any) {
       // "Redo my last answer" is offered once the person has answered an interview question themselves (#118).
       if (uncounted === id) uncounted = ""; else if (planning?.active && planning.stage === "interview") { planning.answers = (planning.answers || 0) + 1; savePlanning(); }
       pushState();
-      return { content: [{ type: "text", text: `The human answered: ${answer}` }], details: { answer } };
+      // A question autopilot did not answer (#244) comes back as what it is: a refusal with what to do instead.
+      return { content: [{ type: "text", text: refused ? `Not answered. ${answer}` : `The human answered: ${answer}` }], details: { answer, ...(refused ? { refused } : {}) } };
     },
   });
 
@@ -2431,6 +2440,7 @@ export default async function (rawPi: any) {
     healthProceed: (ctx, id, by) => healthProceed(ctx, id, by), splitsOpen: (id) => openSplits(id).length, approveSplit: (ctx, id, by) => approveSplit(ctx, id, by), acceptFindings: (ctx, id, st, by) => acceptFindings(ctx, id, st, by), addTokens: (ctx, n, by) => addTokens(ctx, n, by),
     approveApproach: (id, by) => approveApproach(id, by), rejectApproach: (ctx, id, why) => rejectApproach(ctx, id, why),
     signoffsDue: () => [...waiting.values(), ...planningDue()].map((x) => ({ id: x.id, milestone: x.milestone || "", title: x.title })),
+    notDoing: (items) => { const f = abs("factory/CONTRACT.md"); if (!existsSync(f)) return; const now = readFileSync(f, "utf8"); const next = withNotDoing(now, items); if (next !== now) { writeFileSync(f, next); log("not-doing", { items }); } },
     answerSignoff: (ctx, a, by) => answerSignoff(ctx, a, by), clearModelError: () => { modelError = null; pushState(); }, clearNotice: () => { notice = null; pushState(); },
     firstOpenMilestone: () => plan?.milestones.find((m) => !isDelivered(m))?.id || "",
   });

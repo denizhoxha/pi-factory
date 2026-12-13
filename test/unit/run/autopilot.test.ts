@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AUTOPILOT_DEFAULTS, FORMATS, autopilotSettings, fallback, freshState, parseDecision, pickOption, readState, situation, stopAction, writeState } from "../../../src/run/autopilot.ts";
+import { AUTOPILOT_DEFAULTS, FORMATS, autopilotNote, autopilotSettings, fallback, freshState, parseDecision, pickOption, readState, situation, stopAction, writeState } from "../../../src/run/autopilot.ts";
 
 test("autopilot settings: true, an object with limits, the environment; bad values are named and the default is kept", () => {
   assert.deepEqual(autopilotSettings(undefined), { on: false, limits: AUTOPILOT_DEFAULTS, faults: [] });
@@ -15,7 +15,7 @@ test("autopilot settings: true, an object with limits, the environment; bad valu
   assert.equal(autopilotSettings(undefined, { PI_FACTORY_AUTOPILOT: "0" }).on, false);
   const s = autopilotSettings({ on: true, decisions: 10, hours: -1, colour: 3, addTokens: "lots" }, { PI_FACTORY_AUTOPILOT_RETRY_MS: "5" });
   assert.equal(s.on, true); assert.equal(s.limits.decisions, 10); assert.equal(s.limits.hours, AUTOPILOT_DEFAULTS.hours); assert.equal(s.limits.retryMs, 5);
-  assert.deepEqual(s.faults, ["autopilot.hours must be a number of 0 or more", "autopilot.colour is not a setting (use decisions, hours, addTokens, stageChanges, retries, reworks, retryMs)", "autopilot.addTokens must be a number of 0 or more"]);
+  assert.deepEqual(s.faults, ["autopilot.hours must be a number of 0 or more", "autopilot.colour is not a setting (use decisions, hours, addTokens, stageChanges, retries, reworks, retryMs, questions)", "autopilot.addTokens must be a number of 0 or more"]);
   assert.equal(autopilotSettings({ decisions: 3 }).on, false, "limits alone do not turn it on");
   assert.deepEqual(autopilotSettings("yes").faults, ["autopilot must be true, false or an object"]);
   assert.equal(autopilotSettings(undefined, { PI_FACTORY_AUTOPILOT_RETRY_MS: "x" }).limits.retryMs, AUTOPILOT_DEFAULTS.retryMs);
@@ -33,6 +33,10 @@ test("the decision is the last line in the point's form; markdown around it is i
   assert.deepEqual(parseDecision("plan-health", "CHOICE: rework, because"), { choice: "rework", text: "" });
   assert.deepEqual(parseDecision("findings", "CHOICE: send back"), { choice: "send back", text: "" });
   assert.deepEqual(parseDecision("findings", "CHOICE: accept"), { choice: "accept", text: "" });
+  // #244: a question has two more answers: the request answers it, or the request does not ask for it.
+  assert.deepEqual(parseDecision("question", "It says so.\nIN REQUEST: \"greets a person by name\""), { choice: "request", text: '"greets a person by name"' });
+  assert.deepEqual(parseDecision("question", "Nobody asked for that.\n**LEAVE OUT**"), { choice: "leave-out", text: "" });
+  assert.equal(parseDecision("text-question", "LEAVE OUT"), null, "only a question can be left out");
   for (const p of Object.keys(FORMATS) as any[]) assert.equal(parseDecision(p, "I am not sure.\n"), null, p);
   assert.equal(parseDecision("question", ""), null);
 });
@@ -58,7 +62,7 @@ test("the fallback is the safe way on", () => {
 
 test("each point's situation names what is decided and the files to read", () => {
   const q = situation("question", { question: "Which modules?", options: [{ label: "ES", description: "plain" }, { label: "CJS" }], recommended: "ES", files: ["factory/CONTRACT.md"] });
-  assert.match(q, /> Which modules\?\nOptions:\n- ES: plain\n- CJS\npi recommends: ES\n\nFiles to read: factory\/CONTRACT.md/);
+  assert.match(q, /> Which modules\?\nOptions:\n- ES: plain\n- CJS\npi recommends: ES\nNobody can be asked[\s\S]*IN REQUEST[\s\S]*LEAVE OUT[\s\S]*- Otherwise: ANSWER\.\n\nFiles to read: factory\/CONTRACT.md/);
   assert.doesNotMatch(situation("question", { question: "x", options: [] }), /recommends|Files/);
   assert.match(situation("text-question", { stage: "interview", text: "Shall I?" }), /stage: interview[\s\S]*> Shall I\?/);
   assert.match(situation("rework", { milestone: "M1", text: "change R2" }), /build of M1 went wrong[\s\S]*> change R2/);
@@ -113,4 +117,12 @@ test("what autopilot does after a stop, by kind", () => {
   assert.match((stopAction("other", { ...x, modelError: true, tries: 3 }, L) as any).why, /did not answer 3 times/);
   assert.deepEqual(stopAction("other", { ...x, signoffDue: true }, L), { act: "signoff" });
   assert.match((stopAction("other", x, L) as any).why, /no way on: r/);
+});
+
+test("what a stage is told on autopilot: the question limit in the interview, the quote of the request in a contract (#244)", () => {
+  assert.match(autopilotNote("interview", { questions: 3 }), /^## Nobody is at the keyboard\n[\s\S]*at most 3 questions are answered[\s\S]*with its reason in DECISIONS\.md/);
+  assert.match(autopilotNote("interview", { questions: 1 }), /at most 1 question is answered/);
+  assert.match(autopilotNote("contract", { questions: 3 }), /From the request: "<the sentence[\s\S]*move such a requirement to Out of scope\./);
+  for (const st of ["light", "fix"]) assert.match(autopilotNote(st, { questions: 3 }), /move such a requirement to Not doing\./);
+  assert.equal(autopilotNote("plan", { questions: 3 }), "");
 });

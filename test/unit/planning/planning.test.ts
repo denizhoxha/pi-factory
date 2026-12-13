@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
 import { CONTRACT, REPO, fakeExec, project, read, validPlan, validProject, write } from "../../helpers.ts";
-import { CHECKS, PROMPTS, planningOwn, STAGES, checkLight, promptFor, stagesFor, checkStage, deriveWaves, flowPreview, isSlow, listMutants, maskStrings, clearStaleChecks, MAX_MUTANT_LINE, MAX_MUTANT_FILE, promptList, promptPath, nextRequirement, requirementDefs, requirementIds, reviewRounds, sourceFiles, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinkFaults, worktreeLinks } from "../../../src/planning/planning.ts";
+import { inRequest, requirementBlocks, requirementSourceFaults, withNotDoing, CHECKS, PROMPTS, planningOwn, STAGES, checkLight, promptFor, stagesFor, checkStage, deriveWaves, flowPreview, isSlow, listMutants, maskStrings, clearStaleChecks, MAX_MUTANT_LINE, MAX_MUTANT_FILE, promptList, promptPath, nextRequirement, requirementDefs, requirementIds, reviewRounds, sourceFiles, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinkFaults, worktreeLinks } from "../../../src/planning/planning.ts";
 
 const step = (id: string, files: string[], needs?: string[]) => ({ id, goal: `do ${id}`, files, ...(needs ? { needs } : {}) });
 const ids = (w: ReturnType<typeof deriveWaves>) => w.waves.map((wave) => wave.map((s) => s.id));
@@ -611,4 +611,40 @@ test("worktreeLinks: node_modules always, plus what the plan names, inside the p
   assert.deepEqual(worktreeLinkFaults({ worktreeLinks: [".cache", "../x", ".worktrees/a"] }), [
     '"worktreeLinks": "../x" must be a path inside the project, outside factory/, .git and .worktrees', '"worktreeLinks": ".worktrees/a" must be a path inside the project, outside factory/, .git and .worktrees']);
   assert.ok(validatePlan(validProject({ ...validPlan(), worktreeLinks: ["/etc"] })).includes('"worktreeLinks": "/etc" must be a path inside the project, outside factory/, .git and .worktrees'));
+});
+
+describe("on autopilot a requirement quotes the request (#244)", () => {
+  const request = "Add a `shout` function that returns its text in **capitals**.\nIt must keep  digits as they are.";
+  test("inRequest: word for word, with case, Markdown marks, line breaks and quote marks aside; three words at least", () => {
+    assert.equal(inRequest(request, '"returns its text in capitals."'), true);
+    assert.equal(inRequest(request, "“It must keep digits as they are”"), true);
+    assert.equal(inRequest(request, "… that returns its text ..."), true);
+    assert.equal(inRequest(request, "in capitals. It must keep"), true, "a line break is a space");
+    assert.equal(inRequest(request, "returns the text in capitals"), false, "another word");
+    assert.equal(inRequest(request, "capitals"), false, "one word proves nothing");
+    assert.equal(inRequest(request, ""), false); assert.equal(inRequest("", "x y z"), false);
+    assert.equal(inRequest("Fix it", "fix it"), true, "a request shorter than three words is quoted whole");
+    assert.equal(inRequest("Fix it", "it"), false);
+  });
+  const contract = ["# Contract", "## Requirements", "- R1. shout(\"a\") returns \"A\". From the request: \"returns its text in capitals\"", "- **R2.** shout(\"a1\") returns \"A1\".", "  From the request: \"It must keep digits as they are.\"",
+    "- R3. shout(\"\") returns \"\". From the request: \"an empty text stays empty\"", "R4. shout is fast: 1 ms", "## Out of scope", "- R9. not a requirement"].join("\n");
+  test("requirementBlocks: each requirement with the lines under it, inside Requirements only", () => {
+    assert.deepEqual(requirementBlocks(contract).map((b) => b.id), ["R1", "R2", "R3", "R4"]);
+    assert.match(requirementBlocks(contract)[1].text, /A1"\.\n  From the request/);
+    assert.deepEqual(requirementBlocks("## Requirements\nsome words first\n- R1. x"), [{ id: "R1", text: "- R1. x" }]);
+  });
+  test("requirementSourceFaults: a quote that is in the request passes, a missing or invented one is refused with what to do", () => {
+    assert.deepEqual(requirementSourceFaults(contract, request), [
+      'R3 quotes nothing from the request ("an empty text stays empty" is not in it, word for word). Quote the sentence it comes from, or move it to Not doing.',
+      "R4 quotes nothing from the request. Quote the sentence it comes from, or move it to Not doing."]);
+    assert.deepEqual(requirementSourceFaults("## Change: x\n### Requirements\n- R7. y. From the request: \"keep digits as they are\"", request), []);
+  });
+  test("withNotDoing: the lines go under Not doing, else Out of scope, else a new section; once", () => {
+    const full = withNotDoing("# C\n## Out of scope\nSpanish.\n\n## Seams\nx\n", ["Should it  also\nwhisper?"]);
+    assert.equal(full, "# C\n## Out of scope\nSpanish.\n- Not in the request, left out: Should it also whisper?\n\n## Seams\nx\n");
+    assert.equal(withNotDoing(full, ["Should it also whisper?"]), full, "not twice");
+    assert.equal(withNotDoing("## Task\nt\n### Not doing\n- a\n", ["b?"]), "## Task\nt\n### Not doing\n- a\n- Not in the request, left out: b?\n");
+    assert.equal(withNotDoing("## Task\nt", ["b?"]), "## Task\nt\n\n## Not doing\n- Not in the request, left out: b?\n");
+    assert.equal(withNotDoing("## Not doing\n\n## Requirements\n- R1. x\n", ["b?"]), "## Not doing\n- Not in the request, left out: b?\n\n## Requirements\n- R1. x\n");
+  });
 });

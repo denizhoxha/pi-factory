@@ -288,6 +288,55 @@ export function duplicateRequirements(contract: string): string[] {
   return twice.map((id) => `Requirement ${id} is numbered twice in CONTRACT.md: every requirement has its own number, so number the new ones from R${nextRequirement(contract)}`);
 }
 
+// ---------- on autopilot, a requirement comes from the request (#244) ----------
+/** A text as it is compared: lower case, plain quotes, no Markdown marks, one space between words. */
+const plain = (s: string) => String(s || "").toLowerCase().replace(/[“”„«»]/g, '"').replace(/[‘’]/g, "'").replace(/[*_`#>]/g, "").replace(/\s+/g, " ").trim();
+/**
+ * Whether `quote` is in the request, word for word (case, Markdown marks, line breaks and the quotes around it aside).
+ * It must be at least three words long, or as long as the whole request when that is shorter: one word proves nothing.
+ */
+export function inRequest(request: string, quote: string): boolean {
+  const r = plain(request); const q = plain(quote).replace(/^["'(\s]+|["').,;\s]+$/g, "").replace(/^(?:\.\.\.|…)\s*|\s*(?:\.\.\.|…)$/g, "");
+  if (!q || !r) return false;
+  return q.split(" ").length >= Math.min(3, r.split(" ").length) && r.includes(q);
+}
+/** Each requirement of a contract with its text: its line, and the lines under it up to the next requirement or heading. */
+export function requirementBlocks(contract: string): { id: string; text: string }[] {
+  const out: { id: string; text: string }[] = []; let inside = false;
+  for (const l of contract.split("\n")) {
+    if (/^#{1,3}\s/.test(l)) { inside = /^#{2,3}\s+Requirements\s*$/i.test(l); continue; }
+    if (!inside) continue;
+    const m = /^\s*(?:[-*]\s*)?\**(R\d+)\b/.exec(l);
+    if (m) out.push({ id: m[1], text: l }); else if (out.length) out[out.length - 1].text += `\n${l}`;
+  }
+  return out;
+}
+/** The words that open a requirement's quote of the request. */
+export const SOURCE_MARK = "From the request:";
+/**
+ * With nobody to ask, a requirement that the request does not state is an invention (#244). Each requirement ends with
+ * `From the request: "<the sentence it comes from>"`, and the quote must be in the request. Returns one fault per requirement.
+ */
+export function requirementSourceFaults(contract: string, request: string): string[] {
+  const tail = "Quote the sentence it comes from, or move it to Not doing.";
+  return requirementBlocks(contract).flatMap(({ id, text }) => {
+    const m = /From the request:\s*(.+)$/im.exec(text);
+    if (!m) return [`${id} quotes nothing from the request. ${tail}`];
+    return inRequest(request, m[1]) ? [] : [`${id} quotes nothing from the request (${m[1].trim().slice(0, 120)} is not in it, word for word). ${tail}`];
+  });
+}
+/** What autopilot left out because the request does not ask for it, written into the contract by code: under "Not doing", else "Out of scope", else a new "Not doing" section. */
+export function withNotDoing(contract: string, items: string[]): string {
+  const lines = items.map((x) => `- Not in the request, left out: ${x.replace(/\s+/g, " ").trim()}`).filter((l) => !contract.includes(l));
+  if (!lines.length) return contract;
+  const all = contract.replace(/\s+$/, "").split("\n");
+  let at = all.findIndex((l) => /^#{2,3}\s+Not doing\b/i.test(l)); if (at < 0) at = all.findIndex((l) => /^##\s+Out of scope\s*$/i.test(l));
+  if (at < 0) return [...all, "", "## Not doing", ...lines, ""].join("\n");
+  let end = all.findIndex((l, i) => i > at && /^#{1,3}\s/.test(l)); if (end < 0) end = all.length;
+  while (end > at + 1 && !all[end - 1].trim()) end--;
+  return [...all.slice(0, end), ...lines, ...all.slice(end), ""].join("\n");
+}
+
 type Exec = (cmd: string, cwd: string, timeoutMs: number) => Promise<{ code: number; out: string }>;
 
 type Ctx = { root: string; exec: Exec };
