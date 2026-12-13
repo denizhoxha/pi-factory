@@ -96,6 +96,41 @@ export function keepInPatch(path, baseFiles) {
   return !isTestFile(path);
 }
 
+/** The files a patch changes, from its `diff --git a/… b/…` lines (the new name of each). */
+export const patchFiles = (patch) => [...new Set([...String(patch || "").matchAll(/^diff --git a\/.+? b\/(.+)$/gm)].map((m) => m[1]))];
+/**
+ * A line the factory adds to a project's .gitignore (#238): its folders (src/run/git.ts, IGNORE) and its own files under
+ * factory/. Not the model's fix, so not part of a prediction.
+ */
+export const isFactoryIgnore = (line) => /^(?:\.worktrees|node_modules|\.venv|\.tools|scratch|__pycache__|\.pytest_cache|\.mypy_cache|\.ruff_cache|factory\/\S+)$/.test(line.trim());
+/**
+ * .gitignore as the prediction has it (#238): the lines the factory added since `base` are dropped, everything else stays
+ * as it is now. Equal to `base` when the factory's lines were the only change.
+ */
+export function withoutFactoryIgnore(base, now) {
+  // One of the factory's lines stays as often as the project had it itself.
+  const had = new Map(); for (const l of String(base).split("\n")) had.set(l, (had.get(l) || 0) + 1);
+  const kept = String(now).split("\n").filter((l) => { if (!isFactoryIgnore(l)) return true; const n = had.get(l) || 0; had.set(l, n - 1); return n > 0; }).join("\n");
+  // The factory ends the file with a line break before its own lines; a base without one gets its ending back.
+  return kept.replace(/\n+$/, "") === String(base).replace(/\n+$/, "") ? String(base) : kept;
+}
+
+/**
+ * What the task's own eval script sets up before it runs the tests (#235): the commands that make the locale, and the
+ * environment it exports (LANG, LC_ALL, …). The shims give the model's test runs the same, so the suite is not red here
+ * for a reason the grader does not have. Only plain values are taken; PATH and what the script computes are left alone.
+ */
+export function evalEnvironment(evalScript) {
+  const setup = []; const env = {};
+  for (const raw of String(evalScript || "").split("\n")) {
+    const line = raw.trim();
+    if (/^sed -i\b.*\/etc\/locale\.gen\b/.test(line) || /^locale-gen\b/.test(line)) setup.push(line);
+    const m = /^export ([A-Za-z_]\w*)=(["']?)([\w.:@/+-]*)\2$/.exec(line);
+    if (m && m[1] !== "PATH") env[m[1]] = m[3];
+  }
+  return { setup, env };
+}
+
 /** The file with the issue, the only text from the task the model sees. */
 export const issueText = (row) => `# The issue to resolve (${row.repo})\n\n${String(row.problem_statement).trim()}\n`;
 /** The idea the factory plans from. The issue is in a file: a command line keeps no line breaks, and code in an issue needs them. */
@@ -106,6 +141,20 @@ export function testHint(row) {
   if (row.repo === "django/django") return "Run Django's tests with `python tests/runtests.py <module>`, for example `python tests/runtests.py auth_tests.test_validators` (no settings needed).";
   if (row.repo === "sphinx-doc/sphinx") return "Run tests with `python -m pytest -q tests/<file>.py`, for example `python -m pytest -q tests/test_build.py`.";
   return "Run tests with `python -m pytest -q <file>`.";
+}
+/**
+ * What the factory's planning documents say about this project's commands (#233, #234, #239): the whole suite of a large
+ * project takes longer than a task has, the environment is fixed, and Django's runner takes dotted modules, not paths.
+ */
+export function planningHint(row) {
+  const django = row.repo === "django/django";
+  return [
+    `In factory/DISCOVERY.md, the \`test\` command is the test modules near the issue (${django ? "`python tests/runtests.py <module> <module>`" : "`python -m pytest -q tests/<file>.py tests/<file>.py`"}), never the whole suite: the whole suite takes longer than this task has. Say under \`## Test suite\` that it is a part.`,
+    "The `install`, `build` and `lint` lines are `none` (the word, without backticks): the environment is fixed and nothing is to install or build.",
+    django
+      ? 'In factory/tests.json, Django\'s runner takes dotted modules: `"run": "python tests/runtests.py {module}"` with `"moduleRoot": "tests"`. Put new tests in a new folder under tests/ and list its `__init__.py` (and a `models.py`, if the tests need one) under `"support"`. Gates name tests the same way: `python tests/runtests.py <folder>.<file>`. Never change tests/runtests.py.'
+      : 'In factory/tests.json: `"run": "python -m pytest -q {file}"`. List a `conftest.py` or `__init__.py` the tests need under `"support"`.',
+  ];
 }
 /** AGENTS.md beside the project (pi reads it from the parent folders too): the project's Python and how to test. */
 export function agentsText(row, docker) {
@@ -118,14 +167,17 @@ This is ${row.repo}, a Python project. ${docker
 - ${testHint(row)}
 - Do not install, upgrade or remove packages: the environment is fixed.
 - The issue is in SWE_ISSUE.md. Fix it in the library's code; tests you add are for your own checking.
+${planningHint(row).map((l) => `- ${l}`).join("\n")}
 `;
 }
 /** A command shim that runs a Python tool inside the task's container, in the same folder, with the worktree's code first. */
-export function shimText(container, tool) {
+export function shimText(container, tool, env = {}) {
+  // The environment of the task's own eval script (#235: the UTF-8 locale), so a test run here sees what the grader's does.
+  const extra = Object.entries(env).map(([k, v]) => ` -e ${k}='${String(v).replace(/'/g, "")}'`).join("");
   return `#!/bin/sh
 # Written by scripts/swebench/run.mjs: ${tool} runs in the task's environment (container ${container}), in this folder.
 top=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
-exec docker exec -i -w "$PWD" -e PYTHONPATH="$top" -e PYTHONDONTWRITEBYTECODE=1 ${container} bash -c 'source /opt/miniconda3/bin/activate testbed && exec "$@"' ${tool} ${tool} "$@"
+exec docker exec -i -w "$PWD" -e PYTHONPATH="$top" -e PYTHONDONTWRITEBYTECODE=1${extra} ${container} bash -c 'source /opt/miniconda3/bin/activate testbed && exec "$@"' ${tool} ${tool} "$@"
 `;
 }
 

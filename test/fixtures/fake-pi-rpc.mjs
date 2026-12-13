@@ -38,6 +38,8 @@ async function work(message) {
   const b = await ask({ id: "q2", method: "select", title: "Which?", options: ["first", "second"] });
   writeFileSync("factory/answers.json", JSON.stringify({ confirm: a.confirmed, select: b.value }));
   writeFileSync("factory/plan.json", "{}\n"); mkdirSync("tools", { recursive: true }); writeFileSync("tools/lint-rules.mjs", "export default [];\n");
+  // What the factory adds to .gitignore when a run starts (src/run/git.ts): not the model's fix (#238).
+  appendFileSync(".gitignore", ".worktrees\nnode_modules\n.venv\n.tools\nscratch\n__pycache__\nfactory/.snapshots\nfactory/planning.json\n");
   mkdirSync("tests", { recursive: true }); writeFileSync("tests/test_fake_fix.py", "def test_fix():\n    assert True\n");
   if (process.env.FAKE_PI_PATCH) execFileSync("git", ["apply", process.env.FAKE_PI_PATCH]);
   if (process.env.FAKE_PI_PROBE) writeFileSync("factory/probe.txt", execFileSync("python3", ["-c", "import sys, os; print(sys.prefix); print(os.getcwd())"], { encoding: "utf8" }));

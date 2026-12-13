@@ -25,8 +25,8 @@ function prerequisites(o) {
   if (py.status !== 0 || py.stdout.trim() !== "1") bad.push("Python 3.10 or newer is needed as python3 (the grader runs in a venv made from it). Install it, e.g. `brew install python@3.12`.");
   mkdirSync(o.home, { recursive: true });
   const df = sh("df", ["-Pk", o.home]); const freeGb = Number(df.stdout.trim().split("\n").at(-1)?.split(/\s+/)[3] || 0) / 1024 / 1024;
-  if (needDocker && freeGb < 20) bad.push(`Only ${freeGb.toFixed(0)} GB free under ${o.home}; the task images need about 2 GB each (about 120 GB for all 50). Free some space.`);
-  else if (needDocker && freeGb < 120 && !o.instances.length && !o.limit) say(`Note: ${freeGb.toFixed(0)} GB free; all 50 task images take about 120 GB. Docker's own disk limit counts too.`);
+  if (needDocker && freeGb < 20) bad.push(`Only ${freeGb.toFixed(0)} GB free under ${o.home}; a task image is about 4 GB (the images of one project share most of it). Free some space.`);
+  else if (needDocker && freeGb < 120 && !o.instances.length && !o.limit) say(`Note: ${freeGb.toFixed(0)} GB free; a task image is about 4 GB and all 50 can take 100 GB or more, depending on how much they share. Docker's own disk limit counts too.`);
   if (needPi) {
     const [cmd, ...pre] = o.pi.split(" ");
     if (sh(cmd, [...pre, "--version"], { timeout: 30_000 }).status !== 0) bad.push(`pi does not start (\`${o.pi} --version\` failed). Install it, or name it with --pi.`);
@@ -117,11 +117,14 @@ function prepare(o, row, tdir, repo, py) {
   writeFileSync(join(tdir, "AGENTS.md"), L.agentsText(row, !o.noDocker));
   if (!o.noDocker) {
     mkdirSync(join(tdir, "bin"), { recursive: true });
-    for (const tool of ["python", "python3", "pip", "pytest"]) { const f = join(tdir, "bin", tool); writeFileSync(f, L.shimText(container, tool)); chmodSync(f, 0o755); }
+    // What the task's own eval script sets up before the tests (#235): the locale it generates and the environment it exports.
+    const like = L.evalEnvironment(row.eval_script);
+    for (const tool of ["python", "python3", "pip", "pytest"]) { const f = join(tdir, "bin", tool); writeFileSync(f, L.shimText(container, tool, like.env)); chmodSync(f, 0o755); }
     sh("docker", ["rm", "-f", container]);
     // The task folder is mounted at the same path, so a path means the same inside and out (worktrees and the test check's copy too).
     const r = sh("docker", ["run", "-d", "--platform", "linux/amd64", "--name", container, "-v", `${tdir}:${tdir}`, "-w", src, row.image, "sleep", "infinity"]);
     if (r.status !== 0) throw new Error(`docker run: ${r.stderr.trim()}`);
+    if (like.setup.length) { const s = sh("docker", ["exec", container, "bash", "-c", like.setup.join(" && ")], { timeout: 300_000 }); if (s.status !== 0) say(`  note: the locale of the eval script could not be set up in the container (${(s.stderr || s.stdout).trim().split("\n").at(-1)?.slice(0, 200) || `exit ${s.status}`}); tests that need it may fail here and pass in the grader`); }
   }
   return { src, setup, baseFiles: new Set(baseFiles), container };
 }
@@ -171,6 +174,14 @@ function runPi(o, tdir, src) {
 
 /** The prediction: what changed in the project's code since the setup commit, without factory files and tests. */
 function collectPatch(src, setup, baseFiles) {
+  // The factory's own lines in .gitignore are not the model's fix (#238): the prediction is made without them, then the file is put back.
+  const ignore = join(src, ".gitignore"); const now = existsSync(ignore) ? readFileSync(ignore, "utf8") : null;
+  const base = baseFiles.has(".gitignore") ? git(src, "show", `${setup}:.gitignore`).stdout : "";
+  const clean = now === null ? null : L.withoutFactoryIgnore(base, now);
+  if (clean !== null && clean !== now) { if (clean.trim() || baseFiles.has(".gitignore")) writeFileSync(ignore, clean); else rmSync(ignore); }
+  try { return diffOf(src, setup, baseFiles); } finally { if (now !== null && clean !== now) { writeFileSync(ignore, now); git(src, "add", "-A"); } }
+}
+function diffOf(src, setup, baseFiles) {
   git(src, "add", "-A");
   const names = git(src, "diff", "--cached", "--name-only", "-z", setup).stdout.split("\0").filter(Boolean);
   const keep = names.filter((n) => L.keepInPatch(n, baseFiles));
@@ -182,7 +193,7 @@ function collectPatch(src, setup, baseFiles) {
 async function runTask(o, row, run, repo, py) {
   const tdir = join(run, "tasks", row.instance_id); const t0 = Date.now();
   const save = (r) => { writeFileSync(join(tdir, "patch.diff"), r.patch); const { patch, ...rest } = r; writeFileSync(join(tdir, "result.json"), JSON.stringify({ ...rest, patchBytes: patch.length }, null, 2) + "\n"); return { ...rest, patch }; };
-  if (o.gold) { mkdirSync(tdir, { recursive: true }); return save({ instance_id: row.instance_id, ended: "gold", why: "", seconds: 0, tokens: { in: 0, out: 0, sessions: 0 }, files: [], patch: row.patch }); }
+  if (o.gold) { mkdirSync(tdir, { recursive: true }); return save({ instance_id: row.instance_id, ended: "gold", why: "", seconds: 0, tokens: { in: 0, out: 0, sessions: 0 }, files: L.patchFiles(row.patch), patch: row.patch }); }
   let prep = null;
   try {
     prep = prepare(o, row, tdir, repo, py);
@@ -200,6 +211,9 @@ async function runTask(o, row, run, repo, py) {
 function grade(o, run, rows, repo, py) {
   const preds = join(run, "preds.jsonl"); const model = L.modelName(o);
   writeFileSync(preds, rows.map((r) => L.predLine(r.instance_id, model, existsSync(join(run, "tasks", r.instance_id, "patch.diff")) ? readFileSync(join(run, "tasks", r.instance_id, "patch.diff"), "utf8") : "")).join(""));
+  // The grader pulls a missing image for the host's platform, and the task images exist for amd64 only (#232: 0 of 2 on an
+  // Apple Silicon Mac with --gold or --grade-only, where no task was prepared here). So every image is made local first, the script's way.
+  if (!o.noDocker) for (const r of rows) { try { ensureImage(o, r, repo, py); } catch (e) { say(`  ${r.instance_id}: ${String(e.message || e).slice(0, 200)}; the grader will count it as an error`); } }
   const args = ["eval", join(run, "dataset.jsonl"), "-p", preds, "--run-id", o.runId, "-j", String(o.workers), "--report-dir", run, ...rows.flatMap((r) => ["-i", r.instance_id]), ...(o.buildImages ? ["--task-repo", repo] : [])];
   say(`Grading ${rows.length} task(s) with ${L.SWEBENCH} …`);
   const limit = L.gradeLimitMs(rows.length); const g = sh(py.swebench, args, { cwd: run, stdio: "inherit", timeout: limit });
