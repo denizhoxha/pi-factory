@@ -1,0 +1,110 @@
+{
+  "at": "2026-12-13T00:23:09.063Z",
+  "bundles": [
+    "react-spa@1.0.0"
+  ],
+  "files": [
+    "factory/acceptance/e2e/m0-smoke.spec.ts",
+    "index.html",
+    "src/app/App.tsx",
+    "src/app/main.tsx",
+    "src/features/welcome/Welcome.test.tsx",
+    "src/features/welcome/Welcome.tsx",
+    "src/pages/home/HomePage.tsx",
+    "src/shared/ui/Page.tsx",
+    "test/setup.ts",
+    "tsconfig.json",
+    "vite.config.ts",
+    "src/app/README.md",
+    "src/pages/README.md",
+    "src/features/README.md",
+    "src/shared/README.md"
+  ],
+  "kept": [],
+  "checks": [
+    {
+      "name": "lint factory/acceptance/e2e/m0-smoke.spec.ts",
+      "ok": true
+    },
+    {
+      "name": "lint index.html",
+      "ok": true
+    },
+    {
+      "name": "lint src/app/App.tsx",
+      "ok": true
+    },
+    {
+      "name": "lint src/app/App.tsx",
+      "ok": true
+    },
+    {
+      "name": "lint src/app/main.tsx",
+      "ok": true
+    },
+    {
+      "name": "lint src/app/main.tsx",
+      "ok": true
+    },
+    {
+      "name": "lint src/features/welcome/Welcome.test.tsx",
+      "ok": true
+    },
+    {
+      "name": "lint src/features/welcome/Welcome.test.tsx",
+      "ok": true
+    },
+    {
+      "name": "lint src/features/welcome/Welcome.tsx",
+      "ok": true
+    },
+    {
+      "name": "lint src/features/welcome/Welcome.tsx",
+      "ok": true
+    },
+    {
+      "name": "lint src/pages/home/HomePage.tsx",
+      "ok": true
+    },
+    {
+      "name": "lint src/pages/home/HomePage.tsx",
+      "ok": true
+    },
+    {
+      "name": "lint src/shared/ui/Page.tsx",
+      "ok": true
+    },
+    {
+      "name": "lint src/shared/ui/Page.tsx",
+      "ok": true
+    },
+    {
+      "name": "lint test/setup.ts",
+      "ok": true
+    },
+    {
+      "name": "lint tsconfig.json",
+      "ok": true
+    },
+    {
+      "name": "lint vite.config.ts",
+      "ok": true
+    },
+    {
+      "name": "architecture (react-spa)",
+      "ok": true
+    },
+    {
+      "name": "node_modules/.bin/tsc --noEmit -p .",
+      "ok": true
+    },
+    {
+      "name": "node_modules/.bin/vitest run src",
+      "ok": true
+    },
+    {
+      "name": "end to end: the product starts",
+      "ok": true
+    }
+  ]
+}

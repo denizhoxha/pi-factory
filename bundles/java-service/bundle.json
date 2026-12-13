@@ -96,6 +96,9 @@
     "serve": true
   },
   "tests": "Acceptance tests are single-file Java programs in factory/acceptance/, one per milestone (factory/acceptance/M1OrdersTest.java): a class with main, the JDK only, no JUnit; on a failure it prints a line 'FAIL <source file>: <what>' and exits with 1. List them in factory/tests.json with \"run\": \"mvn -o -q -B compile && java -cp target/classes {file}\", so each runs against the compiled product and a test of a later milestone never breaks the build. End-to-end specs are single-file programs too, factory/acceptance/e2e/M1<What>E2E.java, which call the started service at System.getenv(\"E2E_URL\") with java.net.http. JUnit 5 in src/test/java is for the product's own unit tests.",
+  "ignore": [
+    "target/"
+  ],
   "offline": {
     "fetch": "mvn -q -B -DtestFailureIgnore=true package",
     "env": {

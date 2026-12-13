@@ -155,7 +155,7 @@ describe("checkStage", () => {
     const dir = validProject(validPlan({ bundles: ["js-plain@1.0.0"] }));
     assert.deepEqual(await checkStage(dir, "plan", ex), []);
     assert.ok(existsSync(join(dir, "tools/bundle/js-plain/bundle.json")), "copied at the plan check");
-    assert.deepEqual(await checkStage(validProject(validPlan({ bundles: ["nope@1.0.0"] })), "plan", ex), ['bundle "nope" does not exist. Bundles: go-service, java-service, js-plain, py-service, ts-three-tier', "bundle nope is not installed in tools/bundle/nope (the plan check installs it)"]);
+    assert.deepEqual(await checkStage(validProject(validPlan({ bundles: ["nope@1.0.0"] })), "plan", ex), ['bundle "nope" does not exist. Bundles: go-service, java-service, js-plain, py-service, react-spa, ts-three-tier', "bundle nope is not installed in tools/bundle/nope (the plan check installs it)"]);
     const ext = project({ "mine/bundle.json": JSON.stringify({ id: "mine", version: "1.0.0", title: "Mine", rules: [{ id: "r", match: "^rm", decision: "deny", reason: "no" }], examples: [{ check: "command", rule: "r", bad: "ls", good: "ls" }] }) });
     const was = process.env.PI_FACTORY_BUNDLES; process.env.PI_FACTORY_BUNDLES = ext;
     try { assert.deepEqual(await checkStage(validProject(validPlan({ bundles: ["mine@1.0.0"] })), "plan", ex), ['mine example "r": the rule does not match its bad example `ls`']); }

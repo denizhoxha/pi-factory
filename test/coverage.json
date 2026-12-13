@@ -13,6 +13,7 @@
     "src/plan/graph.ts",
     "src/project/bundles.ts",
     "bundles/ts-three-tier/lint-rules.mjs",
+    "bundles/react-spa/lint-rules.mjs",
     "src/plan/commands.ts",
     "src/core/rules.ts",
     "src/flow/flow.ts",

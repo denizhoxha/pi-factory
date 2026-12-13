@@ -21,6 +21,8 @@
 //              tools (npm run bundle-tools). Its window/ folder holds what the harness sent the window then
 //   java/      the same with the java-service bundle (#137): a Maven project from the scaffold, then the domain uses an
 //              adapter and the layer check turns M1 red. Needs a JDK 21, Maven and the bundle's tools
+//   react/     a React app with the react-spa bundle (#138) from the scaffold: one feature imports another, and the layer
+//              check turns M1 red although the Vitest gate passes. Needs the bundle's tools
 // Usage: node --experimental-strip-types scripts/sample-flow.mjs [name…]   (then scripts/flow-shots.mjs)
 //   With names, only those samples are made again: node scripts/sample-flow.mjs signoff pinned
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -70,7 +72,9 @@ const keep = (dir, name, paths) => {
 };
 // Nothing of the machine a sample was made on belongs in it: the temporary folder is written as `as`, the OS user as "you".
 // The metrics store and the settings folder of this script are temporary ones; they are written as the places a person has them.
-const scrub = (text, dir, as) => text.split(realpathSync(dir)).join(as).split(dir).join(as).split(process.env.PI_FACTORY_DB).join('~/.pi-factory/metrics.db')
+// The tools of a bundle are linked from this repository's cache: a stack trace names them where a project has node_modules.
+const TOOL_CACHE = new RegExp(`(?:(?:\\.\\./)+|/)${F.replace(/^\//, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/\\.cache/bundle-tools/[\\w-]+/node_modules`, 'g');
+const scrub = (text, dir, as) => text.replace(TOOL_CACHE, 'node_modules').split(realpathSync(dir)).join(as).split(dir).join(as).split(process.env.PI_FACTORY_DB).join('~/.pi-factory/metrics.db')
   .split(process.env.PI_FACTORY_HOME).join('~/.pi-factory').split(userInfo().username).join('you');
 const scrubFiles = (at, dir, as) => {
   for (const n of readdirSync(at)) {
@@ -85,7 +89,7 @@ const keepWindow = (...a) => moments.push(a);
 const writeWindows = () => { for (const a of moments.splice(0)) writeWindow(...a); };
 const writeWindow = (name, moment, msgs, dir, as) => {
   const text = scrub(JSON.stringify(msgs, null, 1), dir, as);
-  const left = text.match(/\/(Users|home|var\/folders|private|tmp)\/[^"\\ ]*/);
+  const left = text.match(/(?<![\w.-])\/(Users|home|var\/folders|private|tmp)\/[^"\\ ]*/);   // at the root, not inside a project path like src/pages/home/
   if (left) throw new Error(`${name}/window/${moment}.json still names a folder of this machine: ${left[0]}`);
   mkdirSync(join(OUT, name, 'window'), { recursive: true }); writeFileSync(join(OUT, name, 'window', `${moment}.json`), text + '\n');
 };
@@ -534,7 +538,7 @@ if (want('stops')) {
 
 // A shipped bundle for another language in an empty folder: the scaffold, then a worker that breaks the layer table.
 // The tools are the real ones the bundle pins; only the worker is scripted.
-const bundleRun = async (name, { as, ref, scaffold, gate, files, write: written, step }) => {
+const bundleRun = async (name, { as, ref, scaffold, gate, files, write: written, step, modules }) => {
   const { symlinkSync, existsSync } = await import('node:fs');
   const { BASE, BUILTIN, installBundles, bundleFaults } = await import(`${F}/src/project/bundles.ts`);
   const tools = join(F, '.cache/bundle-tools/tools'); if (!existsSync(tools)) throw new Error('run `npm run bundle-tools` first: the sample runs the bundle\'s real tools');
@@ -544,6 +548,7 @@ const bundleRun = async (name, { as, ref, scaffold, gate, files, write: written,
     milestones: [{ id: 'M1', goal: step.goal, gate, steps: [{ id: step.id, goal: step.goal, files: Object.keys(written) }] }] };
   const dir = project({ 'factory/plan.json': JSON.stringify(plan, null, 2) + '\n', 'factory/CONTRACT.md': CONTRACT, ...files });
   mkdirSync(join(dir, 'tools'), { recursive: true }); cpSync(join(BUILTIN, BASE, 'lint.mjs'), join(dir, 'tools/lint.mjs')); symlinkSync(tools, join(dir, '.tools'), 'dir');
+  if (modules) { if (!existsSync(modules)) throw new Error('run `npm run bundle-tools` first: the sample runs the bundle\'s real tools'); symlinkSync(modules, join(dir, 'node_modules'), 'dir'); }
   const faults = [...installBundles(dir, plan), ...bundleFaults(dir, plan)]; if (faults.length) throw new Error(faults.join('; '));
   writeFileSync(join(dir, RESOLVED), JSON.stringify(startFlow(dir, 'new').flow, null, 1) + '\n');
   useFakeWorker([{ match: `^Step M1/${step.id}:`, write: written, text: `DONE: wrote ${Object.keys(written).join(', ')}`, tokens: 1500, sleepMs: 300 }], dir);
@@ -554,7 +559,7 @@ const bundleRun = async (name, { as, ref, scaffold, gate, files, write: written,
   keepWindow(name, 'layers', msgs, dir, as);
   console.log(`${name}:`, f.notes.at(-1)?.text.split('\n')[0]);
   win.close();
-  keep(dir, name, ['factory/plan.json', 'factory/progress.jsonl', 'factory/agents.jsonl', 'factory/evidence', 'factory/scaffold.json', 'go.mod', 'internal', 'cmd', 'src', 'pom.xml']);
+  keep(dir, name, ['factory/plan.json', 'factory/progress.jsonl', 'factory/agents.jsonl', 'factory/evidence', 'factory/scaffold.json', 'go.mod', 'internal', 'cmd', 'src', 'pom.xml', 'index.html', 'vite.config.ts']);
   scrubFiles(join(OUT, name), dir, as);
   writeWindows();
 };
@@ -573,5 +578,12 @@ if (want('java')) {
     files: { 'factory/acceptance/M1TodayTest.java': `import ${PKG}.domain.Today;\n\n/** The acceptance test of M1, a single-file program run against the compiled product. */\npublic final class M1TodayTest {\n  private M1TodayTest() {}\n\n  public static void main(String[] args) {\n    if (new Today().now() == null) {\n      System.out.println("FAIL ${SRC}/domain/Today.java: no time");\n      System.exit(1);\n    }\n  }\n}\n` },
     write: { [`${SRC}/adapter/clock/SystemClock.java`]: `package ${PKG}.adapter.clock;\n\nimport java.time.Instant;\n\n/** Tells the time. */\npublic final class SystemClock {\n  /** The time now. */\n  public Instant now() {\n    return Instant.now();\n  }\n}\n`,
       [`${SRC}/domain/Today.java`]: `package ${PKG}.domain;\n\nimport ${PKG}.adapter.clock.SystemClock;\nimport java.time.Instant;\n\n/** The time now: the domain reaching into an adapter. */\npublic final class Today {\n  /** The time now. */\n  public Instant now() {\n    return new SystemClock().now();\n  }\n}\n` } });
+}
+if (want('react')) {
+  await bundleRun('react', { as: '~/code/shop', ref: 'react-spa@1.0.0', scaffold: { name: 'shop' }, gate: 'node_modules/.bin/vitest run factory/acceptance/m1-cart.test.tsx', modules: join(F, '.cache/bundle-tools/react-spa/node_modules'),
+    step: { id: 'cart', goal: 'The cart shows how many items the search found' },
+    files: { 'factory/acceptance/m1-cart.test.tsx': "import { render, screen } from '@testing-library/react';\nimport { expect, test } from 'vitest';\nimport { Cart } from '../../src/features/cart/Cart';\n\ntest('the cart says how many items were found', () => {\n  render(<Cart />);\n  expect(screen.getByText('2 items found')).toBeVisible();\n});\n" },
+    write: { 'src/features/search/found.ts': "/** What the last search found. */\nexport const found = (): string[] => ['apple', 'pear'];\n",
+      'src/features/cart/Cart.tsx': "import { found } from '../search/found';\n\n/** The cart: one feature reaching into another. */\nexport function Cart() {\n  return <p>{found().length} items found</p>;\n}\n" } });
 }
 process.exit(0);

@@ -21,6 +21,17 @@ const setup = (dir: string, over: Partial<GitDeps> = {}) => {
 };
 const sh = (dir: string, ...args: string[]) => spawnSync("git", args, { cwd: dir, encoding: "utf8", env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1" } }).stdout.trim();
 
+test("#227: what the plan's bundles say their build writes joins the .gitignore, so it is never committed", async () => {
+  const dir = project({ "a.txt": "a", "tools/bundle/j/bundle.json": JSON.stringify({ id: "j", version: "1.0.0", title: "J", ignore: ["target/"] }), "tools/bundle/k/bundle.json": JSON.stringify({ id: "k", version: "1.0.0", title: "K", ignore: ["target/", "dist/"] }),
+    "tools/bundle/n/bundle.json": JSON.stringify({ id: "n", version: "1.0.0", title: "N" }) });
+  const { g } = setup(dir, { plan: () => ({ name: "Demo App", bundles: ["j@1.0.0", "k@1.0.0", "n@1.0.0"] }) as any });
+  await g.gitSetup();
+  assert.deepEqual(read(dir, ".gitignore").trim().split("\n"), [...IGNORE, "target/", "dist/"]);
+  assert.ok(IGNORE.includes(".venv") && IGNORE.includes(".tools"), "the tools of the bundles are not the product either");
+  write(dir, { "target/app.jar": "x", "dist/index.js": "x", ".tools/lib/c.jar": "x", "src/a.txt": "kept" }); await g.commitAll("M1");
+  assert.equal(sh(dir, "ls-files", "target", "dist", ".tools"), ""); assert.equal(sh(dir, "ls-files", "src"), "src/a.txt");
+});
+
 test("gitSetup starts the run on its own branch, with a .gitignore and a first commit", async () => {
   const dir = project({ "a.txt": "a" }); const { g, events } = setup(dir);
   assert.equal(g.on, false); assert.equal(await g.commitAll("nothing"), "");

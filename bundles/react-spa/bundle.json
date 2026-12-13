@@ -1,0 +1,220 @@
+{
+  "id": "react-spa",
+  "version": "1.0.0",
+  "title": "Single-page app in React and TypeScript (Vite), in feature slices",
+  "description": "A React app built with Vite, in four layers: app (src/app) uses pages, features and shared; pages (src/pages) use features and shared; features (src/features) use shared only, and one feature never imports another. ESLint with the rules of hooks after every edit, the layer check at every gate, acceptance tests with Vitest and Testing Library in jsdom, end-to-end specs with Playwright and axe against the built app in a real browser.",
+  "detect": [
+    "vite.config.ts",
+    "index.html"
+  ],
+  "layers": {
+    "app": "src/app/**",
+    "pages": "src/pages/**",
+    "features": "src/features/**",
+    "shared": "src/shared/**"
+  },
+  "allow": [
+    [
+      "app",
+      "pages"
+    ],
+    [
+      "app",
+      "features"
+    ],
+    [
+      "app",
+      "shared"
+    ],
+    [
+      "pages",
+      "features"
+    ],
+    [
+      "pages",
+      "shared"
+    ],
+    [
+      "features",
+      "shared"
+    ]
+  ],
+  "isolate": [
+    "features"
+  ],
+  "ignore": [
+    "dist/"
+  ],
+  "lint": [
+    {
+      "files": "**.ts",
+      "run": "node tools/lint.mjs {file}"
+    },
+    {
+      "files": "**.tsx",
+      "run": "node tools/lint.mjs {file}"
+    },
+    {
+      "files": "src/**.ts",
+      "run": "node_modules/.bin/eslint --no-warn-ignored -c tools/bundle/react-spa/eslint.config.mjs {file}"
+    },
+    {
+      "files": "src/**.tsx",
+      "run": "node_modules/.bin/eslint --no-warn-ignored -c tools/bundle/react-spa/eslint.config.mjs {file}"
+    }
+  ],
+  "lintRules": "lint-rules.mjs",
+  "architecture": {
+    "run": "node tools/bundle/react-spa/arch.mjs",
+    "after": "milestone"
+  },
+  "commands": {
+    "architecture": {
+      "run": "node tools/bundle/react-spa/arch.mjs",
+      "description": "Check that every import goes in an allowed direction between the layers, and that no feature imports another"
+    },
+    "typecheck": {
+      "run": "node_modules/.bin/tsc --noEmit -p . 2>&1 | head -30",
+      "description": "Type-check the whole project (first 30 lines)"
+    },
+    "test": {
+      "run": "node_modules/.bin/vitest run {args} 2>&1 | tail -40",
+      "description": "Run tests with Vitest in jsdom (last 40 lines), e.g. args \"src/features/cart\""
+    },
+    "build": {
+      "run": "node_modules/.bin/vite build --logLevel warn 2>&1 | tail -20",
+      "description": "Build the app as it is shipped (last 20 lines)"
+    }
+  },
+  "stages": {
+    "review.md": "prompts/review.md"
+  },
+  "tryout": {
+    "kind": "web",
+    "start": "node_modules/.bin/vite build --logLevel warn && node_modules/.bin/vite preview --host 127.0.0.1 --port {port} --strictPort",
+    "url": "/"
+  },
+  "e2e": {
+    "run": "node_modules/.bin/playwright test -c tools/bundle/react-spa/playwright.config.mjs {spec}",
+    "serve": true
+  },
+  "tests": "Acceptance tests are Vitest files with Testing Library, one or more per milestone: factory/acceptance/m1-<what>.test.tsx. They render a component and act like the user: find by role and label (getByRole, getByLabelText), click and type with @testing-library/user-event, then read what the page shows. List them in factory/tests.json with \"run\": \"node_modules/.bin/vitest run {file}\". End-to-end specs are Playwright files, factory/acceptance/e2e/m1-<what>.spec.ts, run against the built app in Chromium: page.goto('/') and the user's journey by role and label, and for each page the journey reaches: const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze(); expect(violations.map((v) => v.id)).toEqual([]) (import AxeBuilder from '@axe-core/playwright'). An end-to-end spec checks what jsdom cannot: that a click really does something in the browser, and that the page is accessible.",
+  "requires": {
+    "dependencies": {
+      "react": "19.3.1",
+      "react-dom": "19.3.1"
+    },
+    "devDependencies": {
+      "typescript": "6.0.3",
+      "eslint": "10.16.0",
+      "typescript-eslint": "8.75.0",
+      "eslint-plugin-react-hooks": "7.1.1",
+      "dependency-cruiser": "18.9.1",
+      "vite": "8.4.2",
+      "@vitejs/plugin-react": "6.3.1",
+      "vitest": "5.1.2",
+      "jsdom": "31.2.0",
+      "@testing-library/react": "16.3.3",
+      "@testing-library/user-event": "14.6.15",
+      "@testing-library/jest-dom": "8.0.0",
+      "@types/react": "19.3.3",
+      "@types/react-dom": "19.3.0",
+      "@playwright/test": "1.63.0",
+      "playwright-core": "1.63.0",
+      "@axe-core/playwright": "4.14.1"
+    },
+    "browsers": [
+      "chromium"
+    ],
+    "toolchain": {
+      "node": "22"
+    }
+  },
+  "tested": {
+    "node": "22.18",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "6.0.3",
+    "eslint": "10.16.0",
+    "vite": "8.4.2",
+    "vitest": "5.1.2",
+    "@playwright/test": "1.63.0",
+    "@axe-core/playwright": "4.14.1",
+    "dependency-cruiser": "18.9.1"
+  },
+  "scaffold": {
+    "dir": "scaffold",
+    "vars": {
+      "name": "a short lower-case name of the app, like orders"
+    },
+    "prove": [
+      "node_modules/.bin/tsc --noEmit -p .",
+      "node_modules/.bin/vitest run src"
+    ]
+  },
+  "examples": [
+    {
+      "check": "architecture",
+      "rule": "shared-to-features",
+      "bad": "examples/shared-uses-feature",
+      "good": "examples/good",
+      "expect": "the shared layer may not use the features layer. Allowed directions: app → pages, app → features, app → shared, pages → features, pages → shared, features → shared."
+    },
+    {
+      "check": "architecture",
+      "rule": "features-isolated",
+      "bad": "examples/feature-uses-feature",
+      "good": "examples/good",
+      "expect": "src/features/cart/total.ts imports src/features/search/find.ts [architecture] one folder of the features layer may not use another: each folder in src/features/ stands alone. Move what both need into a layer features may use (shared), or let a layer above combine the two."
+    },
+    {
+      "check": "lint",
+      "rule": "fetch-only-in-api",
+      "file": "src/features/cart/load.ts",
+      "bad": "export const load = (): Promise<Response> => fetch('/api/cart');\n",
+      "good": "import { getCart } from '../../shared/api/cart';\n\nexport const load = (): Promise<unknown> => getCart();\n"
+    },
+    {
+      "check": "lint",
+      "rule": "no-dangerous-html",
+      "file": "src/features/notes/Note.tsx",
+      "bad": "export function Note({ text }: { text: string }) {\n  return <p dangerouslySetInnerHTML={{ __html: text }} />;\n}\n",
+      "good": "export function Note({ text }: { text: string }) {\n  return <p>{text}</p>;\n}\n"
+    },
+    {
+      "check": "lint",
+      "rule": "storage-only-in-shared",
+      "file": "src/features/theme/theme.ts",
+      "bad": "export const theme = (): string => localStorage.getItem('theme') ?? 'light';\n",
+      "good": "import { stored } from '../../shared/lib/stored';\n\nexport const theme = (): string => stored('theme') ?? 'light';\n"
+    },
+    {
+      "check": "lint",
+      "rule": "react-hooks/rules-of-hooks",
+      "file": "src/features/counter/Counter.tsx",
+      "bad": "import { useState } from 'react';\n\nexport function Counter({ on }: { on: boolean }) {\n  if (!on) return null;\n  const [n, setN] = useState(0);\n  return <button onClick={() => setN(n + 1)}>{n}</button>;\n}\n",
+      "good": "import { useState } from 'react';\n\nexport function Counter({ on }: { on: boolean }) {\n  const [n, setN] = useState(0);\n  if (!on) return null;\n  return <button onClick={() => setN(n + 1)}>{n}</button>;\n}\n"
+    },
+    {
+      "check": "lint",
+      "rule": "react-hooks/exhaustive-deps",
+      "file": "src/features/title/useTitle.ts",
+      "bad": "import { useEffect } from 'react';\n\nexport function useTitle(title: string): void {\n  useEffect(() => {\n    document.title = title;\n  }, []);\n}\n",
+      "good": "import { useEffect } from 'react';\n\nexport function useTitle(title: string): void {\n  useEffect(() => {\n    document.title = title;\n  }, [title]);\n}\n"
+    },
+    {
+      "check": "lint",
+      "rule": "@typescript-eslint/no-explicit-any",
+      "file": "src/shared/lib/parse.ts",
+      "bad": "export const parse = (s: string): any => JSON.parse(s);\n",
+      "good": "export const parse = (s: string): unknown => JSON.parse(s);\n"
+    },
+    {
+      "check": "lint",
+      "rule": "eqeqeq",
+      "file": "src/shared/lib/same.ts",
+      "bad": "export const same = (a: unknown, b: unknown): boolean => a == b;\n",
+      "good": "export const same = (a: unknown, b: unknown): boolean => a === b;\n"
+    }
+  ]
+}

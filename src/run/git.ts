@@ -6,6 +6,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSy
 import { dirname, join } from "node:path";
 import { readEvents } from "../view/ui.ts";
 import { worktreeLinks } from "../planning/planning.ts";
+import { installedBundles } from "../project/bundles.ts";
 
 /** What a run's git work is done with. `exec` is pi.exec; `off`: this process never touches git (a worker, a read-only look). */
 export type GitDeps = {
@@ -20,7 +21,7 @@ export type GitDeps = {
 };
 export type Worktree = { dir: string; branch: string };
 /** What git ignores in a project the factory builds. */
-export const IGNORE = [".worktrees", "node_modules", "scratch", "factory/.snapshots", "factory/.sessions", "factory/.semble", "factory/.accepted", "factory/.approved", "factory/.archive", "factory/.run.lock", "factory/progress.jsonl", "factory/agents.jsonl", "factory/sessions.jsonl", "factory/planning.json"];
+export const IGNORE = [".worktrees", "node_modules", ".venv", ".tools", "scratch", "factory/.snapshots", "factory/.sessions", "factory/.semble", "factory/.accepted", "factory/.approved", "factory/.archive", "factory/.run.lock", "factory/progress.jsonl", "factory/agents.jsonl", "factory/sessions.jsonl", "factory/planning.json"];
 
 export function runGit(d: GitDeps) {
   let gitOn = false; let branch = ""; let ident: string[] = [];
@@ -53,7 +54,7 @@ export function runGit(d: GitDeps) {
         if (!r.ok) { log("git", { on: false, why: r.out.slice(0, 200) }); return; }
       }
       // Only on the factory's branch: written before the checkout, it would be a change on the person's branch that stops it (#169).
-      const have = existsSync(abs(".gitignore")) ? readFileSync(abs(".gitignore"), "utf8").split("\n") : []; const missing = IGNORE.filter((l) => !have.includes(l));
+      const have = existsSync(abs(".gitignore")) ? readFileSync(abs(".gitignore"), "utf8").split("\n") : []; const missing = [...IGNORE, ...new Set(installedBundles(root(), d.plan()).flatMap((b) => b.m.ignore || []))].filter((l) => !have.includes(l));   // the bundles' build output too (#227)
       if (missing.length) appendFileSync(abs(".gitignore"), `${have.length && have[have.length - 1] !== "" ? "\n" : ""}${missing.join("\n")}\n`);
       await git(["worktree", "prune"]);
       gitOn = true; branch = want; const start = await commitAll("factory: start of run"); log("git", { on: true, branch, base: base === want ? readEvents(root()).reverse().find((e) => e.event === "git" && e.base)?.base || "" : base, commit: start });

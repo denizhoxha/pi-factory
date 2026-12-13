@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Installs the tools each shipped bundle needs (its "requires"), at the exact versions it was tested with, into
-// .cache/bundle-tools/<id>/node_modules, and Python tools (requires.pip, #28) into .cache/bundle-tools/<id>/venv. The bundle
+// .cache/bundle-tools/<id>/node_modules (with the npm packages a product of the bundle runs with, requires.dependencies, and the
+// browsers its end-to-end specs need, requires.browsers, #138), and Python tools (requires.pip, #28) into .cache/bundle-tools/<id>/venv. The bundle
 // tests link a test project's node_modules and .venv there. Go tools (requires.go, #136) go to .cache/bundle-tools/tools/bin and
 // single files with a checksum (requires.files, #137) to .cache/bundle-tools/tools/lib: a test project's .tools is linked there.
 // Usage: node scripts/bundle-tools.mjs        (CI runs it before the tests; it does nothing when the tools are there)
@@ -17,12 +18,13 @@ for (const id of readdirSync(join(root, 'bundles'))) {
   if (Object.keys(req.pip || {}).length) pipTools(id, req.pip);
   if (Object.keys(req.go || {}).length) goTools(id, req.go);
   if (Object.keys(req.files || {}).length) await fileTools(id, req.files);
-  const deps = req.devDependencies || {}; if (!Object.keys(deps).length) continue;
+  const deps = { ...req.devDependencies, ...req.dependencies }; if (!Object.keys(deps).length) continue;
+  const browsers = () => { if (req.browsers?.length) execFileSync(join(root, '.cache/bundle-tools', id, 'node_modules/.bin/playwright-core'), ['install', ...req.browsers], { stdio: 'inherit' }); };
   // scripts/bundle-locks/<id>.json pins every package under the tools too (#146): a package published later, or broken on the
   // registry, never changes what the tests run with. It is the repository's, not the bundle's: projects never get it.
   const lockFile = join(root, 'scripts/bundle-locks', `${id}.json`); const lock = existsSync(lockFile) ? readFileSync(lockFile, 'utf8') : '';
   const dir = join(root, '.cache/bundle-tools', id); const want = JSON.stringify(deps) + (lock ? `\nlock sha256 ${createHash('sha256').update(lock).digest('hex')}` : '');
-  if (existsSync(join(dir, 'installed.json')) && readFileSync(join(dir, 'installed.json'), 'utf8') === want) { console.log(`${id}: tools already installed`); continue; }
+  if (existsSync(join(dir, 'installed.json')) && readFileSync(join(dir, 'installed.json'), 'utf8') === want) { browsers(); console.log(`${id}: tools already installed`); continue; }
   mkdirSync(dir, { recursive: true });
   if (lock) {
     writeFileSync(join(dir, 'package.json'), JSON.stringify({ private: true, dependencies: Object.fromEntries(Object.entries(deps).sort(([a], [b]) => a.localeCompare(b))) }) + '\n');
@@ -33,6 +35,7 @@ for (const id of readdirSync(join(root, 'bundles'))) {
     execFileSync('npm', ['install', '--no-audit', '--no-fund', '--ignore-scripts', '--save-exact', ...Object.entries(deps).map(([k, v]) => `${k}@${v}`)], { cwd: dir, stdio: 'inherit' });
     console.log(`${id}: no scripts/bundle-locks/${id}.json; copy ${join(dir, 'package-lock.json')} there to pin what was resolved`);
   }
+  browsers();
   writeFileSync(join(dir, 'installed.json'), want); console.log(`${id}: installed ${Object.keys(deps).join(', ')}`);
 }
 

@@ -51,6 +51,9 @@ jobs:
           distribution: temurin
           java-version: "21"
       - run: npm ci --ignore-scripts
+      # react-spa (#138): its end-to-end specs run in Chromium, which bundle-tools installs; these are the system libraries it needs.
+      - name: System libraries for Chromium
+        run: npx --yes playwright-core@1.63.0 install-deps chromium
       - name: Tools of the shipped bundles (for their tests)
         run: npm run bundle-tools
       - name: Type check
