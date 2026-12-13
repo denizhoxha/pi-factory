@@ -21,7 +21,7 @@ Read `CONTRIBUTING.md` before you change anything. The rules below are held by c
 ## Before you commit
 
 ```bash
-npm run typecheck && npm run lint && npm test
+npm run check
 ```
 
-`npm run lint` includes the layout check and names what to do about each fault.
+It runs the type check, lint with the layout check (it names what to do about each fault), the docs build, and the tests your change since `origin/main` reaches (`scripts/affected.mjs` picks them from imports and named paths; `CONTRIBUTING.md` says how). `npm run check -- --full` runs everything; the check picks that on its own when the change touches what every test hangs on. Before a merge: `scripts/clean-check/run.sh`, the same check on a fresh clone in a container. Do not edit `scripts/affected.json` to make a check smaller: a test that is not picked and should be is fixed by naming the file it uses.

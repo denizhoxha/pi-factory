@@ -73,6 +73,7 @@ pi-factory adapts the ideas of Gojko Adzic's [lights-on software factory](https:
 ```bash
 npm ci --ignore-scripts
 npm run bundle-tools     # once: the tools the shipped bundles are tested with (needs the network)
+npm run check            # before a commit: type check, lint, docs, and the tests your change reaches
 npm test                 # unit and harness tests, with the coverage policy
 npm run test:e2e         # one project from an idea to a delivered milestone (slow)
 npm run test:mutation    # mutation score of the pure modules

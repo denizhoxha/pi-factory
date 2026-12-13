@@ -15,7 +15,46 @@ npm run typecheck            # tsc --noEmit
 npm run lint                 # this repository, linted with the starter linter every project gets
 ```
 
+The fast way, before a commit and before a merge, is one command (below):
+
+```bash
+npm run check                # what your change since origin/main can have broken, and nothing else
+npm run check -- --full      # everything: type check, lint, docs, unit, harness and end-to-end tests
+scripts/clean-check/run.sh   # the same check on a fresh clone of the commit, in a container that is thrown away
+```
+
 Node 22.18 or newer runs the `.ts` files directly; Node's built-in test runner and coverage are used, so there is no test framework to install. No test calls a model or needs a network (`npm run bundle-tools` does, once).
+
+## Testing only what changed
+
+`npm run check` (`scripts/check.mjs`, issue #249) always runs the type check, lint with the layout check, and the docs build. Then it asks `scripts/affected.mjs` which tests the change since `origin/main` reaches, prints them with the changed files that reach each one, and runs them: unit and harness tests with coverage, and end-to-end tests, at the same time. Every step has a time limit, and the times are printed at the end.
+
+How the tests are picked. Nothing is guessed and no model is asked:
+
+- **A file depends on what it names**: every import (type-only imports aside: they are gone at run time, and the type check always runs), and, outside `src/`, every path of a repository file or folder written in its text (a test that starts `scripts/swebench/run.mjs`, reads `test/fixtures/adapt`, copies `bundles/js-plain/lint.mjs`).
+- **A test runs when a changed file is reachable from it** over those names.
+- **`scripts/affected.json` holds what names cannot show**: the files whose change runs everything, the folders whose entries are found by name at run time (a change in `bundles/go-service/` reaches every file that writes the word `go-service`), docs (the docs build checks them), plain text, and tooling without a test.
+- **When nothing shows who uses a changed file, or a file was removed, everything runs.**
+
+What that means in practice:
+
+| You change | What runs |
+|---|---|
+| A module of `src/` | The unit tests that import it, directly or through other modules, and every harness and end-to-end test: those start the whole extension (`test/harness/fake-pi.ts` imports `src/index.ts`), so every module can change what they do. |
+| A shipped bundle other than `js-plain`, or its lock file | The tests that write its name: `test/unit/project/bundles.test.ts`, its end-to-end test, a few more. |
+| A test, a test helper, a fixture, a script | The tests that name it. |
+| `docs/`, a `.md` file in the root | No test: the docs build and lint. |
+| `package.json`, the lock file, `tsconfig.json`, the workflow, the check's own scripts, the coverage policy, `stages/`, `web/`, `assets/`, `bundles/js-plain/` | Everything. |
+
+**When everything runs.** On its own when the change touches what every test hangs on (the last row), when a file was removed, and when nothing shows who uses a changed file. On `main` after every merge and every night, in CI. And when you ask: `npm run check -- --full`. The check before a merge is the affected check on a fresh clone (`scripts/clean-check/run.sh`).
+
+An affected run holds the coverage policy for the changed files: every test that loads one of them is in the run, so their numbers are the full run's. The full run holds it for every file.
+
+When a test is not picked and should have been, the fix is a name: write the path of the file the test uses in the test (`join(REPO, "scripts/x.mjs")`, not `join(REPO, "scripts", "x.mjs")`), or add the folder to `scripts/affected.json`. `test/unit/scripts/affected.test.ts` holds the rules against this repository.
+
+### The clean check
+
+`scripts/clean-check/run.sh` clones the current commit into a new container and runs `npm run check` there (`--full`, `--base REF` and `--serial` are passed on). What is not committed is not checked. Two things are kept between runs, so nothing is downloaded twice: the image `pi-factory-check` with Node, Chromium, Python, Go, Java 21 and Maven (built on the first run, and again when `scripts/clean-check/` changes), and the Docker volume `pi-factory-check-cache` with the caches of npm, pip, Go and Maven and the tools of the bundles. `bundle-tools` installs again only what a bundle's pinned versions changed. `--no-cache` empties the volume, `--rebuild` builds the image again. Behind a proxy with its own certificate, set `HTTPS_PROXY` and name the certificate in `CA_FILE`.
 
 ## Layout
 
@@ -33,7 +72,7 @@ Node 22.18 or newer runs the `.ts` files directly; Node's built-in test runner a
 | `flows/` | The shipped flows (`standard`, `standard-change`) and the `bmad` pack, with its vendored BMad skills, its import script and its self-test. |
 | `stages/` | The prompts the stages and agents send, one file each. A project or pack can replace any of them. |
 | `web/index.html` | The whole window: one page, filled with the state `src/view/ui.ts` builds. |
-| `scripts/` | The documentation build (`build-docs.mjs`) and its link check (`check-docs.mjs`), the picture scripts, their capture step (`capture.mjs`) and their sample projects (below), coverage, mutation, and `self-host/`. |
+| `scripts/` | The documentation build (`build-docs.mjs`) and its link check (`check-docs.mjs`), the picture scripts, their capture step (`capture.mjs`) and their sample projects (below), coverage, mutation, the check (`check.mjs`, `affected.mjs` with `affected.json`, `clean-check/`), and `self-host/`. |
 
 ## The structure of the source, and the check that holds it
 

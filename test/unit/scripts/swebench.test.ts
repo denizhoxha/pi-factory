@@ -205,7 +205,7 @@ function fakeTask(root: string) {
   writeFileSync(join(root, "tasks.jsonl"), JSON.stringify(row) + "\n" + JSON.stringify({ ...row, instance_id: "other" }) + "\n");
   return { patch };
 }
-const runScript = (args: string[], env: Record<string, string> = {}) => spawnSync(process.execPath, [join(REPO, "scripts/swebench/run.mjs"), ...args], { encoding: "utf8", env: { ...process.env, ...env }, timeout: 120_000 });
+const runScript = (args: string[], env: Record<string, string> = {}) => spawnSync(process.execPath, [join(REPO, "scripts/swebench/run.mjs"), ...args], { encoding: "utf8", env: { ...process.env, PI_FACTORY_SWEBENCH_POLL_MS: "100", PI_FACTORY_SWEBENCH_CLOSE_MS: "200", ...env }, timeout: 120_000 });
 
 test("a whole run without Docker: the task folder, pi on autopilot, the prediction, a rerun that skips, the time limit", () => {
   const root = mkdtempSync(join(tmpdir(), "pf-swe-")); const { patch } = fakeTask(root);

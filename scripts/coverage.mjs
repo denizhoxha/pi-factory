@@ -14,6 +14,11 @@ const policyFile = join(root, "test/coverage.json");
 const policy = JSON.parse(readFileSync(policyFile, "utf8"));
 const update = process.argv.includes("--update");
 const suites = process.argv.slice(2).filter((a) => !a.startsWith("--"));
+// --only=a.ts,b.ts: a run of the affected tests (scripts/check.mjs, #249) holds the policy for the changed files alone. Every test
+// that loads a changed file is in such a run, so its numbers are the full run's; the other files were not run in full.
+const onlyArg = process.argv.find((a) => a.startsWith("--only="));
+const only = onlyArg ? new Set(onlyArg.slice(7).split(",").filter(Boolean)) : null;
+const held = (f) => !only || only.has(f);
 const files = suites.length ? suites : ["test/unit/**/*.test.ts", "test/unit/**/*.test.mjs", "test/harness/*.test.ts"];
 
 mkdirSync(join(root, "coverage"), { recursive: true });
@@ -60,14 +65,14 @@ const byFile = Object.fromEntries(Object.entries(report).map(([f, v]) => [relati
 
 const problems = []; const rows = [];
 const kinds = ["lines", "branches", "functions"];
-for (const f of policy.full) {
+for (const f of policy.full.filter(held)) {
   const c = byFile[f]; if (!c) { problems.push(`${f}: no coverage recorded (no test loads it)`); continue; }
   const got = Object.fromEntries(kinds.map((k) => [k, pct(c[k])]));
   rows.push([f, "100%", ...kinds.map((k) => got[k])]);
   for (const k of kinds) if (got[k] < 100) problems.push(`${f}: ${k} ${got[k]}% (policy: 100%)`);
 }
 const raised = {};
-for (const [f, floor] of Object.entries(policy.ratchet)) {
+for (const [f, floor] of Object.entries(policy.ratchet).filter(([f]) => held(f))) {
   const c = byFile[f]; if (!c) { problems.push(`${f}: no coverage recorded (no test loads it)`); continue; }
   const got = Object.fromEntries(kinds.map((k) => [k, pct(c[k])]));
   rows.push([f, "ratchet", ...kinds.map((k) => `${got[k]} (floor ${floor[k]})`)]);
@@ -75,7 +80,7 @@ for (const [f, floor] of Object.entries(policy.ratchet)) {
   // Stored as whole numbers, rounded down: a run that differs by a fraction of a percent (timing in the harness tests) does not fail.
   raised[f] = Object.fromEntries(kinds.map((k) => [k, Math.max(floor[k], Math.floor(got[k]))]));
 }
-for (const f of Object.keys(byFile)) if (!policy.full.includes(f) && !(f in policy.ratchet)) problems.push(`${f}: covered by no policy. Add it to test/coverage.json (full or ratchet)`);
+for (const f of Object.keys(byFile).filter(held)) if (!policy.full.includes(f) && !(f in policy.ratchet)) problems.push(`${f}: covered by no policy. Add it to test/coverage.json (full or ratchet)`);
 
 // Exclusions: counted, listed, and each must say why.
 const excl = [];
@@ -90,9 +95,10 @@ for (const f of [...policy.full, ...Object.keys(policy.ratchet)]) {
 
 const table = ["| file | policy | lines % | branches % | functions % |", "|---|---|---|---|---|", ...rows.map((r) => `| ${r.join(" | ")} |`)].join("\n");
 const exclText = excl.length ? excl.map((e) => `- \`${e.at}\`: ${e.why || "**no reason**"}`).join("\n") : "- none";
-const text = `## Coverage\n\n${table}\n\n### Exclusions (${excl.length})\n\n${exclText}\n\n${problems.length ? `### Failures\n\n${problems.map((p) => `- ${p}`).join("\n")}\n` : "Coverage policy: met.\n"}`;
+const text = `## Coverage\n\n${table}\n\n### Exclusions (${excl.length})\n\n${exclText}\n\n${problems.length ? `### Failures\n\n${problems.map((p) => `- ${p}`).join("\n")}\n` : only ? `Coverage policy: met for the ${only.size} changed file(s) this run holds it for.\n` : "Coverage policy: met.\n"}`;
 console.log(`\n${text}`);
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, text + "\n");
+if (update && only) { console.error("--update needs the full run: floors are raised from the coverage of every test."); process.exit(1); }
 if (update) {
   writeFileSync(policyFile, JSON.stringify({ ...policy, ratchet: { ...policy.ratchet, ...raised } }, null, 2) + "\n");
   console.log("Ratchet floors raised to the current coverage in test/coverage.json.");
