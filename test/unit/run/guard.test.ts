@@ -142,6 +142,7 @@ test("#245 /factory why: the parts of a command, the rule that decides, and the 
   assert.match(whyCommand("diff <(ls) x", auto.d, "main"), /Parts:\nThe command cannot be read as parts\.\nDeciding rule: not-allowed\nResult: refused\. This command uses a process substitution/);
   assert.match(whyCommand("# nothing", auto.d, "main"), /Parts:\n\(it runs nothing\)\nDeciding rule: none\nResult: allowed\./);
   assert.deepEqual(auto.logged, [], "asking why logs nothing");
+  assert.match(whyCommand("python x.py", deps(root, { plan: null, unattended: true }).d, "main"), /1\. `python x\.py`: python, not on the list \(refused\)\nDeciding rule: not-allowed/, "no commands of the project's own are known");
   // A person at the keyboard: the list is shown, and said not to apply.
   const here = deps(root, { plan: null, ownCommands: own });
   assert.match(whyCommand("curl https://example.com", here.d, "main"), /judged as pi's own session, with a person at the keyboard\nParts:\n1\. `curl https:\/\/example\.com`: curl, not on the list \(refused\)\nThe command list does not apply to this session: [^\n]*\nDeciding rule: none\nResult: allowed\./);

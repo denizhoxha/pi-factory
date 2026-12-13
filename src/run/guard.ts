@@ -238,7 +238,7 @@ export function toolCallVerdict(event: { toolName: string; input?: any }, d: Gua
  */
 export function whyCommand(command: string, d: GuardDeps, role: "main" | "worker"): string {
   const seen: Record<string, unknown>[] = [];
-  const deps: GuardDeps = { ...d, session: { ...d.session, spawned: role === "worker" }, log: (_e, data) => { seen.push(data || {}); } };
+  const deps: GuardDeps = { ...d, session: { ...d.session, spawned: role === "worker" }, log: (_e, data) => { seen.push({ ...data }); } };
   const verdict = toolCallVerdict({ toolName: "bash", input: { command } }, deps);
   const listed = role === "worker" ? !!d.plan : !!d.unattended;
   const who = role === "worker" ? "an agent the harness starts" : d.unattended ? "pi's own session, with autopilot on" : "pi's own session, with a person at the keyboard";

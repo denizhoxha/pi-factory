@@ -138,6 +138,8 @@ test("#244: an eager interview on autopilot invents nothing: questions are refus
     { match: DECIDE, text: "ACCEPT" },
   ], dir);
   const f = await loadHarness();
+  const w = await openWindow(f, dir);   // /factory new opens the window: the test closes it, or its timer keeps the process alive
+  try {
   await f.factory(`new --autopilot ${request}`, f.ctx(dir, { hasUI: true }));
   const q = (question: string): Ask => ({ question, options: [{ label: "Plain ES modules" }, { label: "No" }], recommended: "Plain ES modules" });
   const reqs = (lines: string[]) => CONTRACT.replace(/- R1\.[\s\S]*?\n\n/, lines.join("\n") + "\n\n");
@@ -173,12 +175,15 @@ test("#244: an eager interview on autopilot invents nothing: questions are refus
   assert.match(final, /## Out of scope\nLanguages other than English\.\n- Not in the request, left out: Should it also greet in Spanish\?\n/);
   assert.deepEqual(events(dir, "not-doing").map((e) => e.items), [["Should it also greet in Spanish?"]]);
   await f.factory("autopilot off", f.ctx(dir, { hasUI: true }));
+  } finally { w.close(); }
 });
 
 test("#245: on autopilot pi's own session is held to the command list: a search of the disk, a heredoc script and a network call are refused with the reason, and the stage still finishes", { timeout: 120_000 }, async () => {
   const dir = project();
   useFakeWorker([{ match: DECIDE, text: "ACCEPT" }], dir);
   const f = await loadHarness(); const c = f.ctx(dir, { hasUI: true });
+  const w = await openWindow(f, dir);
+  try {
   const bash = async (command: string) => (await f.emit("tool_call", { toolName: "bash", input: { command } }, c)).find((r: any) => r?.block)?.reason as string | undefined;
   // With a person at the keyboard the same commands pass while planning (only the search of the whole disk is held, #237).
   await f.factory("new a greeting module", c);
@@ -210,6 +215,7 @@ test("#245: on autopilot pi's own session is held to the command list: a search 
   await f.factory("why", c);
   assert.match(f.notes.at(-1)!.text, /^factory: name the command/);
   assert.equal(events(dir, "regulated").length, 5, "asking why logged nothing");
+  } finally { w.close(); }
 });
 
 const STUCK = [
