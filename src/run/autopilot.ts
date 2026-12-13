@@ -13,10 +13,11 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { inRequest } from "../planning/planning.ts";
 
 // ---------- settings ----------
-export type AutopilotSettings = { decisions: number; hours: number; addTokens: number; stageChanges: number; retries: number; reworks: number; retryMs: number };
-export const AUTOPILOT_DEFAULTS: AutopilotSettings = { decisions: 80, hours: 2, addTokens: 300_000, stageChanges: 2, retries: 3, reworks: 2, retryMs: 30_000 };
+export type AutopilotSettings = { decisions: number; hours: number; addTokens: number; stageChanges: number; retries: number; reworks: number; retryMs: number; /** Questions of pi that reach the decision model in one task (#244). */ questions: number };
+export const AUTOPILOT_DEFAULTS: AutopilotSettings = { decisions: 80, hours: 2, addTokens: 300_000, stageChanges: 2, retries: 3, reworks: 2, retryMs: 30_000, questions: 3 };
 /**
  * `"autopilot"` in factory/settings.json: `true`, or an object with `on` and the limits. PI_FACTORY_AUTOPILOT=1 turns it on
  * for a process (headless runs). Unknown or bad values fall back to the defaults, with the fault named.
@@ -43,7 +44,7 @@ export function autopilotSettings(raw: unknown, env: Record<string, string | und
 export type Point = "question" | "text-question" | "stage" | "rework" | "approach" | "plan-health" | "findings";
 /** The last line of the answer each point needs. */
 export const FORMATS: Record<Point, string> = {
-  question: "ANSWER: <one of the option labels exactly as written, or your own short answer>",
+  question: "ANSWER: <one of the option labels exactly as written, or your own short answer>  (or)  IN REQUEST: <the sentence of the request that answers the question, word for word>  (or)  LEAVE OUT",
   "text-question": "ANSWER: <your answer, in one paragraph>",
   stage: "ACCEPT  (or)  CHANGE: <what must change, in one paragraph>",
   rework: "ANSWER: <go ahead, or what to do instead, in one paragraph>",
@@ -59,6 +60,7 @@ export type Decision = { choice: string; text: string };
 export function parseDecision(point: Point, answer: string): Decision | null {
   const lines = String(answer || "").split("\n").map((l) => l.replace(/^[\s>*`#-]+/, "").replace(/[*`]+/g, "").trim()).filter(Boolean).reverse();
   for (const l of lines) {
+    if (point === "question") { if (/^LEAVE OUT\b\.?$/i.test(l)) return { choice: "leave-out", text: "" }; const m = /^IN REQUEST:\s*(.+)$/i.exec(l); if (m) return { choice: "request", text: m[1].trim() }; }
     if (point === "question" || point === "text-question" || point === "rework") { const m = /^ANSWER:\s*(.+)$/i.exec(l); if (m) return { choice: "answer", text: m[1].trim() }; }
     if (point === "stage") { if (/^ACCEPT\b\.?$/i.test(l)) return { choice: "accept", text: "" }; const m = /^CHANGE:\s*(.+)$/i.exec(l); if (m) return { choice: "change", text: m[1].trim() }; }
     if (point === "approach") { if (/^APPROVE\b\.?$/i.test(l)) return { choice: "approve", text: "" }; const m = /^REDO:\s*(.+)$/i.exec(l); if (m) return { choice: "redo", text: m[1].trim() }; }
@@ -84,6 +86,18 @@ export function fallback(point: Point, opts: { recommended?: string; reworked?: 
   return { choice: "accept", text: "" };
 }
 
+/**
+ * What a planning stage is told on autopilot, after its own prompt (#244): nobody answers, so the request is the only source
+ * of requirements. "" for a stage with nothing to add.
+ */
+export function autopilotNote(stage: string, limits: Pick<AutopilotSettings, "questions">): string {
+  if (stage === "interview") return ["## Nobody is at the keyboard",
+    `An automatic decider answers in place of the person, and it knows only the request and the code. So ask only what the request does not answer and the work cannot go on without: at most ${limits.questions} question${limits.questions === 1 ? " is" : "s are"} answered, and a question the request answers is refused.`,
+    "Decide everything else yourself from the request and the code, and write each decision with its reason in DECISIONS.md. Add nothing the request does not ask for: put it under Out of scope."].join("\n");
+  if (stage === "contract" || stage === "light" || stage === "fix") return ["## Nobody is at the keyboard",
+    `Every requirement must come from the request. End each requirement with \`From the request: "<the sentence of the request it comes from, word for word>"\`. The harness compares the quote with the request, and refuses a requirement that quotes nothing from it: move such a requirement to ${stage === "contract" ? "Out of scope" : "Not doing"}.`].join("\n");
+  return "";
+}
 /** What each planning stage's review looks for, besides the general rule. */
 const STAGE_LOOK: Record<string, string> = {
   discovery: "Check that the commands it found to build and test the project are right, and that it read the code the task touches.",
@@ -97,7 +111,11 @@ export type Situation = { point: Point; idea: string; body: string; files?: stri
 export function situation(point: Point, d: Record<string, any>): string {
   const files = (d.files || []).length ? `\nFiles to read: ${(d.files as string[]).join(", ")}` : "";
   if (point === "question") return [`pi asks the person this question:`, `> ${d.question}`, "", "Options:", ...(d.options || []).map((o: any) => `- ${o.label}${o.description ? `: ${o.description}` : ""}`),
-    d.recommended ? `pi recommends: ${d.recommended}` : "", files].filter((x) => x !== "").join("\n");
+    d.recommended ? `pi recommends: ${d.recommended}` : "",
+    "Nobody can be asked, so a question is answered only when the request does not answer it and the work cannot go on without an answer:",
+    "- The request answers it: say IN REQUEST with the sentence of the request, word for word. pi is told to use it.",
+    "- It is about something the request does not ask for: say LEAVE OUT. It is recorded under \"Not doing\" and not built.",
+    "- Otherwise: ANSWER.", files].filter((x) => x !== "").join("\n");
   if (point === "text-question") return [`While planning (stage: ${d.stage}), pi stopped and wrote this to the person:`, "", quote(d.text), files].join("\n");
   if (point === "rework") return [`Planning was opened again because the build of ${d.milestone || "a milestone"} went wrong. pi was asked to propose the smallest change to the contract, the tests or the plan, and wrote:`, "", quote(d.text), "",
     "Say whether pi should make that change, or what it should do instead.", files].join("\n");
@@ -112,7 +130,7 @@ export function situation(point: Point, d: Record<string, any>): string {
 const quote = (t: string) => String(t || "").trim().slice(-3000).split("\n").map((l) => `> ${l}`).join("\n");
 
 // ---------- state, kept in factory/autopilot.json so a restarted pi goes on ----------
-export type AutopilotState = { on: boolean; since: string; decisions: number; counts: Record<string, number>; handled: string; ended?: "done" | "gave-up" | "off"; why?: string; answered?: string; addedTokens: number };
+export type AutopilotState = { on: boolean; since: string; decisions: number; counts: Record<string, number>; handled: string; ended?: "done" | "gave-up" | "off"; why?: string; answered?: string; addedTokens: number; /** What pi asked about and the request does not ask for (#244): written under "Not doing" by code. */ leftOut?: string[] };
 export const AUTOPILOT_FILE = "factory/autopilot.json";
 export const freshState = (on: boolean): AutopilotState => ({ on, since: new Date().toISOString(), decisions: 0, counts: {}, handled: "", addedTokens: 0 });
 export function readState(root: string): AutopilotState | null { try { return JSON.parse(readFileSync(join(root, AUTOPILOT_FILE), "utf8")); } catch { return null; } }
@@ -193,6 +211,8 @@ export type AutopilotHost = {
   signoffsDue: () => { id: string; milestone: string; title: string }[];
   answerSignoff: (ctx: any, a: { id: string; milestone: string; decision: string; note: string }, by: string) => Promise<string>;
   clearModelError: () => void;
+  /** Write what was left out under "Not doing" of the contract, when there is a contract (#244). */
+  notDoing: (items: string[]) => void;
   /** Take away the window's notice of a stop autopilot handles. */
   clearNotice: () => void;
   firstOpenMilestone: () => string;
@@ -257,11 +277,31 @@ export function makeAutopilot(h: AutopilotHost) {
   }
 
   /** The question pi asked with ask_human: the decision model answers it. */
-  async function answerQuestion(p: { question: string; options: { label: string; description?: string }[]; recommended?: string }, ctx: any): Promise<string> {
+  /**
+   * The question pi asked with ask_human (#244). Code counts the questions and refuses those over the limit. The decision
+   * model answers the others, or says that the request answers it already (its quote is checked against the request), or
+   * that the request does not ask for it: pi is then told to use the request, or to leave the thing out.
+   */
+  async function answerQuestion(p: { question: string; options: { label: string; description?: string }[]; recommended?: string }, ctx: any): Promise<{ text: string; refused: boolean }> {
     lastCtx = ctx;
-    const why = overLimits(); if (why) { end("gave-up", why); return `No human is available. Go with your recommendation${p.recommended ? `: ${p.recommended}` : ""}.`; }
+    const why = overLimits(); if (why) { end("gave-up", why); return { text: `No human is available. Go with your recommendation${p.recommended ? `: ${p.recommended}` : ""}.`, refused: false }; }
+    const refuse = (reason: string, direction: string) => {
+      h.log("question-refused", { question: p.question.slice(0, 200), reason, direction }); h.chat(`Autopilot (question): not answered, ${reason}. ${direction}`);
+      return { text: direction, refused: true };
+    };
+    const cap = cfg().limits.questions;
+    if (count("questions", 1) > cap) return refuse(`${cap} question${cap === 1 ? " was" : "s were"} asked already (autopilot.questions)`, `${cap} question${cap === 1 ? " is" : "s are"} asked. Decide the rest from the request and the code, and write each decision with its reason in DECISIONS.md.`);
     const d = await ask("question", { question: p.question, options: p.options, recommended: p.recommended, files: knownFiles() }, ctx, fallback("question", { recommended: p.recommended }));
-    return pickOption(d.text, p.options);
+    if (d.choice === "leave-out") {
+      const s = load()!; s.leftOut = [...new Set([...(s.leftOut || []), p.question.replace(/\s+/g, " ").trim().slice(0, 300)])]; save();
+      return refuse("the request does not ask for it", 'This is not in the request: leave it out. It is recorded under "Not doing". Do not build it, and do not ask about it again.');
+    }
+    if (d.choice === "request") {
+      // The quote is checked by code: only a sentence that is in the request is a reason not to answer.
+      if (inRequest(h.planning?.idea || "", d.text)) return refuse("the request answers it", `The request says: '${d.text.replace(/^["'“]+|["'”]+$/g, "")}'. Do not ask; use it.`);
+      return { text: p.recommended || "Use your recommendation, and record it as an assumption.", refused: false };
+    }
+    return { text: pickOption(d.text, p.options), refused: false };
   }
   const knownFiles = () => ["factory/DISCOVERY.md", "factory/draft/DECISIONS.md", "factory/CONTRACT.md", "factory/plan.json"].filter((f) => existsSync(join(h.root, f)));
 
@@ -333,6 +373,8 @@ export function makeAutopilot(h: AutopilotHost) {
       did("planning", `ask pi to finish ${h.stageTitle(st)}`, { problems: p.problems.slice(0, 6) });
       h.say(`This planning step is not done yet. The harness check says:\n- ${p.problems.join("\n- ")}\nFix these, then stop.`, ctx); return;
     }
+    // What the request does not ask for is under "Not doing" before anybody reviews the contract (#244).
+    if (load()!.leftOut?.length) h.notDoing(load()!.leftOut!);
     // The stage is written and its checks pass: the decision model reviews it like the person would, then it is accepted.
     const round = count(`stage:${st}`);
     if (round < l.stageChanges) {

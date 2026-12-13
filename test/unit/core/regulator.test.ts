@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DISK_SCAN, allowedSummary, bareWait, judged, notAllowed, outsideDelete, projectHeads, redirectTargets, segments, shellParts, unwrap } from "../../../src/core/regulator.ts";
+import { explain, headsOf, partsOf, DISK_SCAN, allowedSummary, bareWait, judged, notAllowed, outsideDelete, projectHeads, redirectTargets, segments, shellParts, unwrap } from "../../../src/core/regulator.ts";
 
 test("segments splits on && || ; | and newlines, and drops empty parts", () => {
   assert.deepEqual(segments("a && b || c; d | e\nf"), ["a", "b", "c", "d", "e", "f"]);
@@ -301,4 +301,45 @@ test("#206 DISK_SCAN: each scanner and each form of the root and the home folder
   const no = ["grep foo /", "ls -l ~", "finder /", "dux /", "find /usr", "rg x ~other", "echo find /x", "du $HOMEX"];
   for (const c of yes) assert.ok(DISK_SCAN.test(c), c);
   for (const c of no) assert.ok(!DISK_SCAN.test(c), c);
+});
+
+test("#245 a process substitution is not followed, so the command is not readable, and the refusal says how to write it instead", () => {
+  assert.equal(shellParts("diff <(sort a) <(curl http://x)"), null);
+  assert.equal(shellParts("tee >(gzip > x.gz)"), null);
+  assert.deepEqual(shellParts('node -e "a<(b)"'), ['node -e "a<(b)"'], "inside quotes it is text");
+  assert.notEqual(shellParts("[[ $a < (b) ]] && ls"), null, "inside a test it is a comparison");
+  assert.equal(notAllowed("diff <(sort a) b", plan, "")!.reason, "This command uses a process substitution, <(…) or >(…), which runs a command where a file name stands, so it cannot be checked. Write that command's output to a file under scratch/ first, then name the file.");
+  assert.match(notAllowed("echo $(diff <(ls) x)", plan, "")!.reason, /process substitution/, "inside $( ) too");
+  assert.match(notAllowed("cat <<EOF\nnever closed", plan, "")!.reason, /^This command could not be read: a quote or a here-document is not closed/);
+});
+
+test("#245 pi's own session on autopilot: the same list, the project's own commands, git to read and to put a file back", () => {
+  const own = { who: "main" as const, heads: headsOf(["python tests/runtests.py forms", "cd tests && ./runtests.py"]), parts: partsOf("npm ci && pip install -e .") };
+  assert.deepEqual(own.heads, ["python"]); assert.deepEqual(own.parts, ["npm ci", "pip install -e ."]);
+  assert.deepEqual(partsOf("echo 'open"), [], "a command that cannot be read has no parts");
+  for (const c of ["python -m pytest tests/a.py", "PYTHONPATH=. timeout 60 python x.py", "npm ci", "pip install -e .", "git checkout -- src/a.py", "git checkout HEAD -- src/a.py", "git -C sub checkout -- a", "git diff", "grep -rn x src | head", "cat > scratch/x.py <<'EOF'\nprint(1)\nEOF"])
+    assert.equal(notAllowed(c, plan, "/p", undefined, own), null, c);
+  assert.equal(notAllowed("curl https://example.com", null, "/p", undefined, own)!.reason, "`curl` is not a command pi may run while autopilot is on: nobody is there to see what it does. You may run: reading and searching (ls, cat, head, tail, grep, rg, find, sed, awk, diff, wc, sort, jq); files inside the project (mkdir, touch, cp, mv, rm); git status, diff, log, show, and git checkout -- <file> to put a file back; npm test, npm run; this project's own commands (python). Do not try another way of running the same thing. If the stage cannot be done without it, say so in your last message and stop.");
+  assert.match(notAllowed("git checkout main", plan, "/p", undefined, own)!.reason, /^On autopilot pi only reads from git \(status, diff, log, show\) and puts a file back \(git checkout -- <file>\); the harness makes the commits\./);
+  assert.match(notAllowed("git commit -m x", plan, "/p", undefined, own)!.reason, /^On autopilot pi only reads from git/);
+  assert.match(notAllowed("npm install left-pad", plan, "/p", undefined, own)!.reason, /^Of npm, pi on autopilot may run only test and run\./);
+  assert.match(notAllowed("pip install requests", plan, "/p", undefined, own)!.reason, /^`pip` is not a command pi may run/, "only the install command as Discovery wrote it");
+  assert.match(notAllowed("git checkout -- a", plan, "/p")!.reason, /^Agents only read from git/, "an agent does not put files back");
+  assert.match(notAllowed("python x.py", plan, "/p")!.reason, /is not a command an agent may run/, "the project's own commands are for pi's session only");
+});
+
+test("#245 explain: every part of a command with the rule that decides it", () => {
+  const p = { ...plan, rules: [{ id: "local-curl", match: "^curl http://localhost", decision: "allow", reason: "the product" }, ...(plan.rules || [])] };
+  const e = explain('cd src && FOO=1 timeout 5 eslint . | head; curl http://localhost:1/x; ./tools/x.sh; $RUN y; git push; npm ci; check gates; ssh host; ls', p, "/p", (part) => part === "ls");
+  assert.deepEqual(e.parts!.map((x) => [x.part, x.head, x.rule, !!x.reason]), [
+    ["cd src", "cd", "a basic command (reading, searching, files)", false], ["eslint .", "eslint", "a command this project runs itself", false], ["head", "head", "a basic command (reading, searching, files)", false],
+    ["curl http://localhost:1/x", "curl", 'the plan\'s rule "local-curl" allows it', false], ["./tools/x.sh", "./tools/x.sh", "a script of the project", false], ["$RUN y", "$RUN", "the command comes from a variable", true],
+    ["git push", "git", "git, more than reading", true], ["npm ci", "npm", "npm, more than test and run", true], ["check gates", "check", "check is a tool", true], ["ssh host", "ssh", "not on the list", true],
+    ["ls", "ls", "allowed for this session by the harness", false]]);
+  assert.equal(e.refused!.head, "$RUN", "the first refused part is the answer");
+  assert.deepEqual(explain("git status; /usr/local/bin/mytool x", plan, "/p").parts!.map((x) => [x.head, x.rule]), [["git", "git, reading only"], ["mytool", "not on the list"]]);
+  assert.deepEqual(explain("git checkout -- a; npm ci", null, "", undefined, { who: "main", parts: ["npm ci"] }).parts!.map((x) => x.rule), ["git, putting a file back", "a command of this project, as Discovery or the tests name it"]);
+  assert.deepEqual(explain("echo 'open", plan, ""), { parts: null, refused: { head: "(unreadable)", reason: "This command could not be read: a quote or a here-document is not closed. Write it as simple commands; put a longer script in a file under scratch/ and run that file." } });
+  assert.deepEqual(explain("ls", plan, ""), { parts: [{ part: "ls", head: "ls", rule: "a basic command (reading, searching, files)" }], refused: null });
+  assert.match(allowedSummary(null, { who: "main", heads: ["python"] }), /git checkout -- <file> to put a file back; npm test, npm run; this project's own commands \(python\)$/);
 });

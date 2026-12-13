@@ -17,7 +17,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { ROOT } from "./core/paths.ts";
 import { APPROVED_COPY, SNAPSHOTS, approvalView, buildHtml, buildState, docsFor, projectStageDocs, readDoc, runAlive, snapshot, snapshotNames } from "./view/ui.ts";
-import { CHECKS, PLANNING, STAGES, sinceRestart, type StageId, packPrompt, promptPath, checkLight, checkStage, deriveWaves, nextRequirement, flowPreview, isSlow, listMutants, clearStaleChecks, acceptRefusal, acceptedLine, reachedLines, testcheckSettings, unreachedCode, type Mutant, type SlowPass, type TestcheckAccepted, type V8Report, promptList, PROMPTS, reviewRounds, TOOLS, sourceFiles, htmlFiles, noPlantWhy, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinks } from "./planning/planning.ts";
+import { requirementSourceFaults, withNotDoing, shapeText, shapeOf, SHAPE_FILE, type Shape, CHECKS, PLANNING, STAGES, sinceRestart, type StageId, packPrompt, promptPath, checkLight, checkStage, deriveWaves, nextRequirement, flowPreview, isSlow, listMutants, clearStaleChecks, acceptRefusal, acceptedLine, reachedLines, testcheckSettings, unreachedCode, type Mutant, type SlowPass, type TestcheckAccepted, type V8Report, promptList, PROMPTS, reviewRounds, TOOLS, sourceFiles, htmlFiles, noPlantWhy, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinks } from "./planning/planning.ts";
 import { mkdtempSync, renameSync } from "node:fs";
 import { DOWNLOADS, DOWNLOAD_LOCK, DRAFT_DOWNLOADS, declaredDownloads, downloadFaults, downloadsOf, draftFaults, fetchDownloads, mergeDraft, readRecords, writeRecords } from "./plan/downloads.ts";
 import { analyze, figuresOnly, signalsText } from "./sessions/metrics.ts";
@@ -30,7 +30,7 @@ import { MCP_FILE, allowedFor, allowedPaths, mcpServers, piArgs, serverOf, toolV
 import { FACTORY_HELP, fillCommand } from "./plan/commands.ts";
 import { DISK_SCAN, bareWait, judged, notAllowed, outsideDelete, redirectTargets, segments } from "./core/regulator.ts";
 import { agentBrief, tryExample, tryOrigin, tryStart, tryState, tryStop, tryoutOf } from "./plan/tryout.ts";
-import { CHANGE, DISCOVERY, SELF_REFUSAL, holdsSelf, type Mode, type Repo, TESTS, changeStarter, changeSummary, changeSupportFiles, changeTestFiles, testsCommands, discoveryBlock, failureLines, inspectRepo, readTests, repoSummary, strangers } from "./project/brownfield.ts";
+import { ownCommands, CHANGE, DISCOVERY, SELF_REFUSAL, holdsSelf, type Mode, type Repo, TESTS, changeStarter, changeSummary, changeSupportFiles, changeTestFiles, testsCommands, discoveryBlock, failureLines, inspectRepo, readTests, repoSummary, strangers } from "./project/brownfield.ts";
 import { runScaffold, scaffoldView } from "./project/scaffold.ts";
 import { BASE, BUILTIN, bundleView, catalogText, installedBundles, offlineOf, parseRef, starterKeys, withBundles } from "./project/bundles.ts";
 import { NO_FINDINGS, type Rec, type StageDef, STAGE_TEMPLATES, buildResult, buildView, checkerVerdict, gatePassCount, healthSignals, pipelineOf, readRecs, reviewVerdict, saveRec } from "./view/build.ts";
@@ -53,8 +53,8 @@ import { makeGraphRun } from "./run/graph-run.ts";
 import { factoryCommand, type CommandHost } from "./cli/command.ts";
 import { makeTestcheckRun } from "./planning/testcheck-run.ts";
 import { type WindowHost, handleWindowMessage } from "./window/window.ts";
-import { autopilotSettings, makeAutopilot } from "./run/autopilot.ts";
-import { BASH_WRITES, type Session, WRITE_TOOLS, toolCallVerdict, tryCurlFor, within } from "./run/guard.ts";
+import { autopilotNote, autopilotSettings, makeAutopilot } from "./run/autopilot.ts";
+import { BASH_WRITES, type GuardDeps, type Session, WRITE_TOOLS, toolCallVerdict, tryCurlFor, whyCommand, within } from "./run/guard.ts";
 import { thinkLimits, thinkWatch } from "./sessions/thinking.ts";
 import { lateNote, mainStallText, runMinutes, stallLimits, timeCapText, timeUp, wasLate, whereTimeWent, withBeat } from "./plan/clock.ts";
 import { tooBigLine } from "./plan/sizing.ts";
@@ -1016,6 +1016,12 @@ export default async function (rawPi: any) {
     const found = planning.light && planning.stage === "light" ? await checkLight(root, shell) : planning.stage === "testcheck"
       ? (planning.testcheck?.ok || planning.testcheck?.accepted ? [] : [planning.testcheck ? "The test check did not pass (see its result)" : "The tests have not been checked yet"])
       : planning.stage === "approve" ? [] : [...ranProblems(), ...await checkStage(root, planning.stage as StageId, shell)];
+    // On autopilot nobody confirms a requirement, so each one quotes the request (#244).
+    if (["contract", "light", "fix"].includes(stage) && autopilot.on() && planning.idea && existsSync(abs("factory/CONTRACT.md"))) {
+      // A light plan adds a `## Change:` section to a contract that exists: only its own requirements are new.
+      const c = readFileSync(abs("factory/CONTRACT.md"), "utf8"); const at = stage === "contract" ? -1 : c.lastIndexOf("\n## Change:");
+      found.push(...requirementSourceFaults(at < 0 ? c : c.slice(at), planning.idea));
+    }
     // The checks take time. What they found belongs to the stage they looked at, and to no stage opened meanwhile.
     if (!planning || planning.stage !== stage) return;
     planning.problems = found;
@@ -1086,7 +1092,7 @@ export default async function (rawPi: any) {
       return refreshProblems();
     }
     const known = [st.id === "plan" ? plannerExperience() : "", st.kind === "ask" && st.prompt ? mainLessons() : ""].filter(Boolean).join("\n\n");   // #200: the planner sizes steps by what this model managed before; the main session gets its own lessons
-    if (st.kind === "ask" && st.prompt) say(flowBrief(stagePrompt(st.prompt, vars, root), projectFlow(root, planning.mode || "new"), st.id) + skillText(st) + (known ? `\n\n${known}` : ""), ctx);
+    if (st.kind === "ask" && st.prompt) say(flowBrief(stagePrompt(st.prompt, vars, root), projectFlow(root, planning.mode || "new"), st.id) + skillText(st) + (known ? `\n\n${known}` : "") + unattendedNote(st.id), ctx);
     const hint = stageHint(st, planning.mode || "new"); if (hint) ctx.ui.notify(hint, "info");
   }
   /**
@@ -1879,7 +1885,7 @@ export default async function (rawPi: any) {
       existing: contract ? "It exists: keep it, and append a section `## Change: <short title>` with the subsections `### Task`, `### Not doing` and `### Requirements`." : "Write it with the sections `## Task`, `## Not doing` and `## Requirements`, at most 25 lines.",
       // The numbering goes on where the contract stopped, so `[R1]` in a test never means two requirements (#95).
       numbering: first > 1 ? `R${first}, R${first + 1}, … (the contract already uses R1 to R${first - 1}: the first free number is R${first}, and no number is used twice)` : "R1, R2, …",
-      regress: oldTests.length ? `, and after it the acceptance tests that already exist (${oldTests.join(", ")}), joined with &&, so the change cannot break what was delivered` : "" }, root), ctx);
+      regress: oldTests.length ? `, and after it the acceptance tests that already exist (${oldTests.join(", ")}), joined with &&, so the change cannot break what was delivered` : "" }, root) + unattendedNote("light"), ctx);
   }
   /** The documents the flow's stages wrote outside factory/ (BMad's stories and PRD), which a light plan leaves as they are (#95). */
   const lightBehind = (): string[] => flowDocs().map((p) => p.replace(/\*\*$/, "")).filter((p) => existsSync(abs(p)));
@@ -2213,12 +2219,17 @@ export default async function (rawPi: any) {
     if (a.n >= AUTO_FIX_MAX) return false;
     a.n++; planning.autoFix = a; autoFixOpen = true; savePlanning(); log("auto-fix", { stage: planning.stage, try: a.n, problems: planning.problems.slice(0, 6) });
     const unfinished = planning.problems.length === 1 && /has not finished this stage/.test(planning.problems[0]);
+    // The second time a check fails, the refusal comes with what it was looking for (#246): the file's shape, as a filled example.
+    const shape = a.n >= 2 ? shapeText(planning.problems, planning.mode || modeNow(), { light: planning.stage === "light", request: autopilot.on() ? planning.idea : "" }) : "";
+    if (shape) log("shape-shown", { stage: planning.stage, try: a.n, files: [...new Set(planning.problems.map(shapeOf).filter(Boolean))].map((x) => SHAPE_FILE[x as Shape]) });
     say(resume || unfinished
       ? `This planning step is not finished (the harness check says: ${planning.problems.join("; ")}). Continue where you stopped and finish it.`
-      : `The harness checked this planning step and it is not done (automatic check ${a.n} of ${AUTO_FIX_MAX}). Fix these, then stop:\n- ${planning.problems.join("\n- ")}`, ctx);
+      : `The harness checked this planning step and it is not done (automatic check ${a.n} of ${AUTO_FIX_MAX}). Fix these, then stop:\n- ${planning.problems.join("\n- ")}${shape ? `\n\n${shape}` : ""}`, ctx);
     return true;
   }
 
+  /** What a stage is told when autopilot decides (#244), after its own prompt. */
+  const unattendedNote = (stage: string) => { const t = autopilot.on() ? autopilotNote(stage, autopilotSettings(settings().autopilot, process.env).limits) : ""; return t ? `\n\n${t}` : ""; };
   /** A tool that is neither pi's own nor pi-factory's: an MCP tool, or one an allowed extension registered. */
   const outsideTool = (name: string) => {
     if (serverOf(name, {})) return true;
@@ -2226,9 +2237,17 @@ export default async function (rawPi: any) {
     return !!info && !["builtin", "pi-factory"].includes(origin(info, SELF));
   };
   // Every tool call is judged first (guard.ts): a `block` answer refuses it with its reason.
-  pi.on("tool_call", async (event: any) => toolCallVerdict(event, { root, plan, planning, log, isLocked, isDownload, lockedDocs, downloadPaths, outsideTool, session: SESSION,
-    factoryActive: !!planning?.active || running || scanning, unattended: !SPAWNED && autopilot.on(),
-    tracked: (p) => spawnSync("git", ["ls-files", "--error-unmatch", "--", p], { cwd: root, stdio: "ignore" }).status === 0 }));
+  const guardDeps = (o: { log?: GuardDeps["log"]; session?: Session; unattended?: boolean } = {}): GuardDeps => ({ root, plan, planning, log: o.log || log, isLocked, isDownload, lockedDocs, downloadPaths, outsideTool, session: o.session || SESSION,
+    factoryActive: !!planning?.active || running || scanning, unattended: o.unattended ?? (!SPAWNED && autopilot.on()), ownCommands: () => ownCommands(root),
+    tracked: (p) => spawnSync("git", ["ls-files", "--error-unmatch", "--", p], { cwd: root, stdio: "ignore" }).status === 0 });
+  pi.on("tool_call", async (event: any) => toolCallVerdict(event, guardDeps()));
+  /** /factory why [--role worker] [--autopilot] <command> (#245). */
+  function why(text: string): string {
+    let rest = text.trim(); let role: "main" | "worker" = "main"; let auto: boolean | undefined;
+    for (let m: RegExpExecArray | null; (m = /^--(?:role\s+(main|worker)|(autopilot))\s+/.exec(rest)); rest = rest.slice(m[0].length)) { if (m[1]) role = m[1] as "main" | "worker"; else auto = true; }
+    if (!rest) return "factory: name the command, e.g. /factory why curl https://example.com. --role worker judges it as an agent the harness starts; --autopilot judges it as pi's own session with autopilot on.";
+    return whyCommand(rest, guardDeps({ unattended: role === "main" ? auto ?? autopilot.on() : false }), role);
+  }
 
   // Lint hook: project-specific deterministic checks run right after each edit, so bugs surface one turn later, not at the gate.
   pi.on("tool_result", async (event: any) => {
@@ -2257,8 +2276,8 @@ export default async function (rawPi: any) {
       : { type: "object", properties: { question: { type: "string" }, options: { type: "array", items: { type: "object", properties: { label: { type: "string" }, description: { type: "string" } }, required: ["label"] } }, recommended: { type: "string" } }, required: ["question", "options", "recommended"] },
     async execute(id: string, params: any, signal: any, _onUpdate: any, ctx: any) {
       const options = (params.options || []).slice(0, 6);
-      let answer: string;
-      if (autopilot.on()) { answer = await autopilot.answerQuestion({ question: String(params.question), options, recommended: params.recommended }, ctx); addChat("question", params.question); uncounted = id; }
+      let answer: string; let refused = false;
+      if (autopilot.on()) { const a = await autopilot.answerQuestion({ question: String(params.question), options, recommended: params.recommended }, ctx); answer = a.text; refused = a.refused; addChat("question", params.question); uncounted = id; }
       else if (win) {
         answer = await new Promise<string>((resolve) => {
           pending = { id, question: params.question, options, recommended: params.recommended, resolve };
@@ -2272,7 +2291,8 @@ export default async function (rawPi: any) {
       // "Redo my last answer" is offered once the person has answered an interview question themselves (#118).
       if (uncounted === id) uncounted = ""; else if (planning?.active && planning.stage === "interview") { planning.answers = (planning.answers || 0) + 1; savePlanning(); }
       pushState();
-      return { content: [{ type: "text", text: `The human answered: ${answer}` }], details: { answer } };
+      // A question autopilot did not answer (#244) comes back as what it is: a refusal with what to do instead.
+      return { content: [{ type: "text", text: refused ? `Not answered. ${answer}` : `The human answered: ${answer}` }], details: { answer, ...(refused ? { refused } : {}) } };
     },
   });
 
@@ -2431,6 +2451,7 @@ export default async function (rawPi: any) {
     healthProceed: (ctx, id, by) => healthProceed(ctx, id, by), splitsOpen: (id) => openSplits(id).length, approveSplit: (ctx, id, by) => approveSplit(ctx, id, by), acceptFindings: (ctx, id, st, by) => acceptFindings(ctx, id, st, by), addTokens: (ctx, n, by) => addTokens(ctx, n, by),
     approveApproach: (id, by) => approveApproach(id, by), rejectApproach: (ctx, id, why) => rejectApproach(ctx, id, why),
     signoffsDue: () => [...waiting.values(), ...planningDue()].map((x) => ({ id: x.id, milestone: x.milestone || "", title: x.title })),
+    notDoing: (items) => { const f = abs("factory/CONTRACT.md"); if (!existsSync(f)) return; const now = readFileSync(f, "utf8"); const next = withNotDoing(now, items); if (next !== now) { writeFileSync(f, next); log("not-doing", { items }); } },
     answerSignoff: (ctx, a, by) => answerSignoff(ctx, a, by), clearModelError: () => { modelError = null; pushState(); }, clearNotice: () => { notice = null; pushState(); },
     firstOpenMilestone: () => plan?.milestones.find((m) => !isDelivered(m))?.id || "",
   });
@@ -2482,7 +2503,7 @@ export default async function (rawPi: any) {
   const commandHost = (): CommandHost => ({
     get ideaDraft() { return ideaDraft; }, set ideaDraft(v) { ideaDraft = v; }, get plan() { return plan; }, get planning() { return planning; }, set planning(v) { planning = v; },
     get root() { return root; }, get running() { return running; }, get triage() { return triage; }, get win() { return win; }, set win(v) { win = v; },
-    get winTimer() { return winTimer; }, APPROVALS, PLAN, abs, acceptFindings, acceptTestcheck, adaptCommand, addTokens, answerSignoff, approveApproach, approveRefusal,
+    get winTimer() { return winTimer; }, why, APPROVALS, PLAN, abs, acceptFindings, acceptTestcheck, adaptCommand, addTokens, answerSignoff, approveApproach, approveRefusal,
     approvedHashes, capNow, chat, checkApprovals, doApprove, doRun, dueSignoff, fillChanged, flowSettings, gate, healthOpen, healthProceed, approveSplit, lessonAnswer, lessonList: () => readLessons(root).lessons, isDelivered, loadPlan, loadPlanOnly, log,
     modeNow, nextStage, openWindow, recordMetrics, reopenPlanning, reworkPlan, runTestcheck, runTriage, savePlanning, setLimits, signoffView, sinceApproved, startLight,
     startPlanning, stopByHuman, autopilot

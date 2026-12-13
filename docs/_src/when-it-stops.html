@@ -357,12 +357,12 @@
 <p><b>Why.</b> Every planning stage ends with checks that code runs on the stage's file: the engine's own, and the ones your flow adds. A model's word that it is done does not count. This holds for the interview too: it is open while pi asks, and from the moment pi has written <code>factory/draft/DECISIONS.md</code> the file is checked like any other.</p>
 <p><b>What to do.</b></p>
 <ul>
-  <li><b>Wait.</b> The harness sends the list back to pi by itself, up to three times. You do not need to do anything.</li>
+  <li><b>Wait.</b> The harness sends the list back to pi by itself, up to three times. You do not need to do anything. The first time pi gets the list. From the second time on it also gets <b>what the check was looking for</b>: when a problem is about the form of <code>factory/plan.json</code>, <code>factory/tests.json</code>, <code>factory/CONTRACT.md</code> or <code>factory/DISCOVERY.md</code>, the message carries the whole expected shape of that file as a filled example of another task. The example is built from the lists the checks themselves read (the section names, the command keys, the keys of a milestone), and a test of pi-factory runs every example through its check, so the two cannot drift apart.</li>
   <li>After the third time the box says <b>pi could not fix this in 3 tries</b>. Read the list. If pi needs a decision from you (open questions, a choice between two readings), say it in Chat. <b>Try again</b> sends the list once more.</li>
   <li>If you corrected the file yourself, click <b>Check again</b>.</li>
   <li>Click <b>Accept and go on</b> once. A second click while the first is still being checked is answered with <code>factory: this stage is still being checked; wait for its result</code>, and changes nothing.</li>
 </ul>
-<p><b>In the log.</b> <code>auto-fix</code> with the stage, the number of the try and the problems; <code>planning</code> with the stage that opens next.</p>
+<p><b>In the log.</b> <code>auto-fix</code> with the stage, the number of the try and the problems; <code>shape-shown</code> with the files whose example was sent; <code>planning</code> with the stage that opens next.</p>
 
 <h2 id="notice">18. A notice from the harness</h2>
 <p><b>What you see.</b> A bar under the tabs, on every tab, with a text that starts with <code>factory:</code> and a <b>Close</b> button. It is red for a refusal and amber for a warning.</p>

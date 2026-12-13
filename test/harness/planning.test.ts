@@ -6,6 +6,7 @@ import "./setup.ts";
 import { GATE_M1, makeProject, plan } from "./setup.ts";
 import { CONTRACT, project, write } from "../helpers.ts";
 import { events, loadHarness, useFakeWorker } from "./fake-pi.ts";
+import { shapeText } from "../../src/planning/planning.ts";
 
 const DECISIONS = "## Decisions\n1. a\n2. b\n3. c\n## Out of scope\nx\n## Anti-goals\ny\n## Open questions\nNone\n";
 const lastNote = (f: any) => f.notes.at(-1)!.text;
@@ -101,6 +102,10 @@ test("planning goes back to the model when its check fails, three times at most,
   const fixes = f.sent.slice(before).map((x) => x.text);
   assert.equal(fixes.length, 3);
   assert.equal(fixes[0], "The harness checked this planning step and it is not done (automatic check 1 of 3). Fix these, then stop:\n- factory/CONTRACT.md does not exist yet");
+  // #246: from the second failed check on, the refusal carries what the check looks for: the file's shape as a filled example.
+  assert.equal(fixes[1], `The harness checked this planning step and it is not done (automatic check 2 of 3). Fix these, then stop:\n- factory/CONTRACT.md does not exist yet\n\n${shapeText(["factory/CONTRACT.md does not exist yet"], "new")}`);
+  assert.match(fixes[2], /automatic check 3 of 3[\s\S]*expects of factory\/CONTRACT\.md, filled with an example[\s\S]*\n## Seams\n/);
+  assert.deepEqual(events(dir, "shape-shown").map((e) => [e.try, e.files]), [[2, ["factory/CONTRACT.md"]], [3, ["factory/CONTRACT.md"]]]);
   write(dir, { "factory/CONTRACT.md": "## Requirements\n- R1. x\n" });
   await f.emit("message_end", { message: { role: "assistant", content: "Should I add more?" } }, c);
   await f.emit("agent_settled", {}, c);

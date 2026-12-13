@@ -14,7 +14,7 @@ import { milestoneGraph, stageGraph } from "../plan/graph.ts";
 import { type Flow, INSTALLED_FLOWS, RESOLVED, cmd, flowFor, flowPipeline, projectFlow } from "../flow/flow.ts";
 import { deriveBundle, deriveFaults, scaffoldFaults } from "../project/scaffold.ts";
 import { TOOLS_DIR, VENV, bundleFaults, bundlePrompt, catalog, installBundles, installedBundles, offlineOf, selfTest, toolchainFaults } from "../project/bundles.ts";
-import { type Mode, baselineFaults, changeContractFaults, changePlanFaults, changeSupportFiles, changeTestFiles, checkChangeTests, checkDiscovery, moduleOf, planningStrays, projectMode, readTests, runTest, takesTest } from "../project/brownfield.ts";
+import { type Mode, COMMAND_KEYS, DISCOVERY_HEADS, baselineFaults, changeContractFaults, changePlanFaults, changeSupportFiles, changeTestFiles, checkChangeTests, checkDiscovery, moduleOf, planningStrays, projectMode, readTests, runTest, takesTest } from "../project/brownfield.ts";
 
 const TESTS_FILE = "factory/tests.json";
 const here = ROOT;   // the package root: the shipped folders are there, not next to this file (#211)
@@ -288,6 +288,55 @@ export function duplicateRequirements(contract: string): string[] {
   return twice.map((id) => `Requirement ${id} is numbered twice in CONTRACT.md: every requirement has its own number, so number the new ones from R${nextRequirement(contract)}`);
 }
 
+// ---------- on autopilot, a requirement comes from the request (#244) ----------
+/** A text as it is compared: lower case, one kind of quote mark (a quote inside a quote is often written with the other kind), no Markdown marks, one space between words. */
+const plain = (s: string) => String(s || "").toLowerCase().replace(/["“”„«»‘’]/g, "'").replace(/[*_`#>]/g, "").replace(/\s+/g, " ").trim();
+/**
+ * Whether `quote` is in the request, word for word (case, Markdown marks, line breaks and the quotes around it aside).
+ * It must be at least three words long, or as long as the whole request when that is shorter: one word proves nothing.
+ */
+export function inRequest(request: string, quote: string): boolean {
+  const r = plain(request); const q = plain(quote).replace(/^['(\s]+|[').,;\s]+$/g, "").replace(/^(?:\.\.\.|…)\s*|\s*(?:\.\.\.|…)$/g, "");
+  if (!q || !r) return false;
+  return q.split(" ").length >= Math.min(3, r.split(" ").length) && r.includes(q);
+}
+/** Each requirement of a contract with its text: its line, and the lines under it up to the next requirement or heading. */
+export function requirementBlocks(contract: string): { id: string; text: string }[] {
+  const out: { id: string; text: string }[] = []; let inside = false;
+  for (const l of contract.split("\n")) {
+    if (/^#{1,3}\s/.test(l)) { inside = /^#{2,3}\s+Requirements\s*$/i.test(l); continue; }
+    if (!inside) continue;
+    const m = /^\s*(?:[-*]\s*)?\**(R\d+)\b/.exec(l);
+    if (m) out.push({ id: m[1], text: l }); else if (out.length) out[out.length - 1].text += `\n${l}`;
+  }
+  return out;
+}
+/** The words that open a requirement's quote of the request. */
+export const SOURCE_MARK = "From the request:";
+/**
+ * With nobody to ask, a requirement that the request does not state is an invention (#244). Each requirement ends with
+ * `From the request: "<the sentence it comes from>"`, and the quote must be in the request. Returns one fault per requirement.
+ */
+export function requirementSourceFaults(contract: string, request: string): string[] {
+  const tail = "Quote the sentence it comes from, or move it to Not doing.";
+  return requirementBlocks(contract).flatMap(({ id, text }) => {
+    const m = /From the request:\s*(.+)$/im.exec(text);
+    if (!m) return [`${id} quotes nothing from the request. ${tail}`];
+    return inRequest(request, m[1]) ? [] : [`${id} quotes nothing from the request (${m[1].trim().slice(0, 120)} is not in it, word for word). ${tail}`];
+  });
+}
+/** What autopilot left out because the request does not ask for it, written into the contract by code: under "Not doing", else "Out of scope", else a new "Not doing" section. */
+export function withNotDoing(contract: string, items: string[]): string {
+  const lines = items.map((x) => `- Not in the request, left out: ${x.replace(/\s+/g, " ").trim()}`).filter((l) => !contract.includes(l));
+  if (!lines.length) return contract;
+  const all = contract.replace(/\s+$/, "").split("\n");
+  let at = all.findIndex((l) => /^#{2,3}\s+Not doing\b/i.test(l)); if (at < 0) at = all.findIndex((l) => /^##\s+Out of scope\s*$/i.test(l));
+  if (at < 0) return [...all, "", "## Not doing", ...lines, ""].join("\n");
+  let end = all.findIndex((l, i) => i > at && /^#{1,3}\s/.test(l)); if (end < 0) end = all.length;
+  while (end > at + 1 && !all[end - 1].trim()) end--;
+  return [...all.slice(0, end), ...lines, ...all.slice(end), ""].join("\n");
+}
+
 type Exec = (cmd: string, cwd: string, timeoutMs: number) => Promise<{ code: number; out: string }>;
 
 type Ctx = { root: string; exec: Exec };
@@ -299,6 +348,14 @@ export type Check = { about: string; run: (c: Ctx) => string[] | Promise<string[
 const sectionFaults = (c: string, heads: string[]) => heads.filter((h) => section(c, h) === null).map((h) => `CONTRACT.md has no "## ${h}" section`);
 const contract = (root: string) => read(root, "factory/CONTRACT.md");
 const planJson = (root: string): any => { try { return JSON.parse(read(root, "factory/plan.json")); } catch { return null; } };
+/** The sections of a contract, by path: what the checks ask for, and what the example of the expected shape shows (#246). */
+export const CONTRACT_HEADS: Record<Mode, string[]> = {
+  new: ["Problem", "Solution", "Requirements", "Seams", "Decisions", "Out of scope"],
+  change: ["Problem", "Change", "Must not change", "Requirements", "Seams", "Decisions", "Out of scope"],
+};
+/** The two sections only a change has: their own check (contract-change) asks for them. */
+const CHANGE_ONLY = ["Change", "Must not change"];
+export const LIGHT_HEADS = ["Task", "Not doing", "Requirements"];
 /** The checks a flow's stages name, by name. Each is code: deterministic, no model. */
 export const CHECKS: Record<string, Check> = {
   discovery: { about: "DISCOVERY.md has its sections, and the install, build and test commands it found really run", run: ({ root, exec }) => checkDiscovery(root, exec) },
@@ -314,9 +371,9 @@ export const CHECKS: Record<string, Check> = {
   } },
   "contract-exists": { about: "CONTRACT.md exists", halts: true, run: ({ root }) => (contract(root) ? [] : ["factory/CONTRACT.md does not exist yet"]) },
   "contract-sections": { about: "CONTRACT.md has Problem, Solution, Requirements, Seams, Decisions and Out of scope",
-    run: ({ root }) => sectionFaults(contract(root), ["Problem", "Solution", "Requirements", "Seams", "Decisions", "Out of scope"]) },
+    run: ({ root }) => sectionFaults(contract(root), CONTRACT_HEADS.new) },
   "contract-sections-change": { about: "CONTRACT.md has Problem, Requirements, Seams, Decisions and Out of scope",
-    run: ({ root }) => sectionFaults(contract(root), ["Problem", "Requirements", "Seams", "Decisions", "Out of scope"]) },
+    run: ({ root }) => sectionFaults(contract(root), CONTRACT_HEADS.change.filter((h) => !CHANGE_ONLY.includes(h))) },
   "contract-change": { about: "CONTRACT.md says what changes and what must not change", run: ({ root }) => changeContractFaults(contract(root)) },
   "requirements-numbered": { about: "At least 3 requirements, numbered R1, R2, … without gaps, and no number used twice", run: ({ root }) => {
     const ids = requirementIds(contract(root)); const p: string[] = [];
@@ -404,7 +461,7 @@ export async function checkLight(root: string, exec: Exec): Promise<string[]> {
   let plan: any; try { plan = JSON.parse(read(root, "factory/plan.json")); } catch { return p; }
   const c = read(root, "factory/CONTRACT.md");
   if (!c) p.push("factory/CONTRACT.md does not exist yet");
-  else for (const h of ["Task", "Not doing", "Requirements"]) if (!new RegExp(`^#{2,3}\\s+${h}\\b`, "m").test(c)) p.push(`CONTRACT.md has no "${h}" section`);
+  else for (const h of LIGHT_HEADS) if (!new RegExp(`^#{2,3}\\s+${h}\\b`, "m").test(c)) p.push(`CONTRACT.md has no "${h}" section`);
   p.push(...duplicateRequirements(c));
   const ms = plan.milestones || [];
   if (ms.length !== 1) p.push(`A light plan has exactly one milestone (found ${ms.length})`);
@@ -420,6 +477,69 @@ export async function checkLight(root: string, exec: Exec): Promise<string[]> {
   }
   return p;
 }
+// ---------- the expected shape, as a filled example (#246) ----------
+/**
+ * A check that failed twice on the form of a file says what is wrong but not what right looks like. From the second failed
+ * check on, the message carries a filled example of the file, built here from the same lists the checks read (the section
+ * names, the command keys, the keys of tests.json and of a milestone), and a test runs every example through its check.
+ */
+export type Shape = "plan" | "tests" | "contract" | "discovery";
+export const SHAPE_FILE: Record<Shape, string> = { plan: "factory/plan.json", tests: TESTS_FILE, contract: "factory/CONTRACT.md", discovery: "factory/DISCOVERY.md" };
+/** Which file a problem of a stage's check is about, by its wording; null when it names none of the four. */
+export function shapeOf(problem: string): Shape | null {
+  if (/plan\.json|"approved"|"locked"|"baseline|\bgate\b|[Mm]ilestone|a step lacks|"tryout/.test(problem)) return "plan";
+  if (/tests\.json/.test(problem)) return "tests";
+  if (/CONTRACT\.md|numbered requirements|Requirement numbering|Requirement R\d+ is numbered|Must-not-change|"## Must not change"|has no concrete example|quotes nothing from the request/.test(problem)) return "contract";
+  return /DISCOVERY\.md/.test(problem) ? "discovery" : null;
+}
+const SECTION_SAMPLE: Record<string, string[]> = {
+  Problem: ["People who use the text helpers upper-case a text by hand, because there is no function for it."],
+  Solution: ["One function, `shout(text)`, in `src/text.mjs`."],
+  Change: ["- Adds `shout(text)` to `src/text.mjs`."],
+  "Must not change": ['- K1. `greet("Ada")` still returns `"Hello, Ada!"`.'],
+  Seams: ["- `src/text.mjs` exports `shout(text: string): string`."],
+  Decisions: ["1. A plain ES module, like the other files in `src/`."],
+  "Out of scope": ["- Never: languages other than English."],
+  Task: ["Add `shout(text)` to `src/text.mjs`."],
+  "Not doing": ["- No other language than English."],
+};
+const REQUIREMENT_SAMPLE = ['`shout("hi")` returns `"HI"`.', '`shout("")` returns `""`.', '`shout("a1")` returns `"A1"`: digits stay as they are.'];
+/** The first words of the request, as a requirement quotes it on autopilot (#244). */
+const sourceOf = (request: string) => { const w = request.trim().split(/\s+/).slice(0, 12).join(" "); return w ? ` ${SOURCE_MARK} "${w.replace(/"/g, "'")}"` : ""; };
+/** A whole contract in the shape its checks ask for. `light`: the short contract of the light path. `request`: on autopilot, each requirement quotes it. */
+export function contractExample(mode: Mode, o: { light?: boolean; request?: string } = {}): string {
+  const reqs = REQUIREMENT_SAMPLE.map((r, i) => `- R${i + 1}. ${r}${sourceOf(o.request || "")}`);
+  return ["# Contract: shout", ...(o.light ? LIGHT_HEADS : CONTRACT_HEADS[mode]).flatMap((h) => ["", `## ${h}`, ...(h === "Requirements" ? reqs : SECTION_SAMPLE[h])]), ""].join("\n");
+}
+const DISCOVERY_SAMPLE: Record<(typeof DISCOVERY_HEADS)[number], string[]> = {
+  Stack: ["Node 22, plain ES modules, npm. No framework."],
+  Commands: COMMAND_KEYS.map((k) => `- ${k}: ${{ install: "`npm ci`", build: "none", test: "`npm test`", lint: "none" }[k]}`),
+  "Test suite": ["`test/*.test.mjs`, run by `node --test`; about 40 tests, all fast. One file: `node --test test/text.test.mjs`."],
+  Layout: ["- `src/`: the modules, one per topic.", "- `test/`: one test file per module."],
+  Conventions: ["Named exports, no default export. Errors are thrown as `TypeError` with a message. Two spaces, semicolons."],
+  "Change areas": ["- `src/text.mjs`: the new function goes here, next to `greet`."],
+};
+export const discoveryExample = (): string => ["# Discovery", ...DISCOVERY_HEADS.flatMap((h) => ["", `## ${h}`, ...DISCOVERY_SAMPLE[h]]), ""].join("\n");
+/** factory/tests.json of a change: the runner with {file}, the new tests, and the tests of what must not change. */
+export const testsExample = (): string => JSON.stringify({ run: "node --test {file}", acceptance: ["test/shout.test.mjs"], characterisation: ["test/greet-keeps.test.mjs"], support: [] }, null, 2) + "\n";
+/** The part of factory/plan.json that planning writes: every other key is the harness's starter and stays as it is. */
+export function planExample(mode: Mode): Record<string, any> {
+  const steps = [{ id: "shout", goal: "Write shout(text) and export it", files: ["src/text.mjs"] }];
+  return mode === "change"
+    ? { name: "shout", milestones: [{ id: "M1", goal: "shout(text) returns the text in capitals", gate: "node --test test/shout.test.mjs && node --test test/greet-keeps.test.mjs", steps }], baseline: { run: "node --test test/greet-keeps.test.mjs" }, tryout: { kind: "none" } }
+    : { name: "shout", milestones: [{ id: "M1", goal: "shout(text) returns the text in capitals", gate: "node factory/acceptance/m1-shout.test.mjs", steps }], tryout: { kind: "cli", examples: [{ title: "Shout hi", run: "node src/cli.mjs hi" }] } };
+}
+const planExampleText = (mode: Mode) => `${JSON.stringify(planExample(mode), null, 2)}\nThese are the keys you write. Keep every other key that is in factory/plan.json now (approved, locked, lint, rules, commands, budget, cap) as the harness wrote it.`;
+/**
+ * What is added to the message that sends a stage back: for each of the four files its problems name, the file's expected
+ * shape as a filled example. "" when the problems name none of them.
+ */
+export function shapeText(problems: string[], mode: Mode, o: { light?: boolean; request?: string } = {}): string {
+  const shapes = [...new Set(problems.map(shapeOf).filter((x): x is Shape => !!x))];
+  const example = (sh: Shape) => (sh === "plan" ? planExampleText(mode) : sh === "tests" ? testsExample() : sh === "contract" ? contractExample(mode, o) : discoveryExample());
+  return shapes.map((sh) => `This is the shape the check expects of ${SHAPE_FILE[sh]}, filled with an example of another task. Keep the shape; the content is this task's:\n\`\`\`\n${example(sh).trimEnd()}\n\`\`\``).join("\n\n");
+}
+
 /** A path that may be linked into a worktree: relative, inside the project, and not the factory's own folders. */
 const linkable = (l: unknown): l is string => typeof l === "string" && !!l.trim() && !isAbsolute(l) && !l.split(/[\\/]/).includes("..") && !/^(factory|\.git|\.worktrees)(\/|$)/.test(l.replace(/^\.\//, ""));
 /** What is linked from the project folder into every worktree (#40): node_modules and the folders the bundles' tools are installed in (.venv, .tools; #220) always, and what plan.worktreeLinks adds. */
