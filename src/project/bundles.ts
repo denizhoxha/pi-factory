@@ -57,10 +57,11 @@ export type Manifest = {
   offline?: { fetch?: string; env?: Record<string, string>; manifests?: string[] };
   /**
    * The starting files of an empty project (#135): templates in the folder `dir` ({{name}} is replaced by the plan's
-   * value), the values the plan must give, commands that prove the written files, and how a file of one layer imports
-   * a file of another, from which the examples of a derived layer table are generated.
+   * value, {{name_path}} by the value with its dots as slashes, for a Java package's folder), the values the plan must give, commands that prove the written files, and how a file of one layer imports
+   * a file of another, from which the examples of a derived layer table are generated. `prepare` commands run on the
+   * written files before they are proven (a formatter, whose result depends on the values).
    */
-  scaffold?: { dir: string; vars?: Record<string, string>; prove?: string[]; probe?: { file: string; target: string; source: string } };
+  scaffold?: { dir: string; vars?: Record<string, string>; prepare?: string[]; prove?: string[]; probe?: { file: string; target: string; source: string } };
   examples?: Example[];
 };
 export type Source = "built-in" | "external" | "derived";
@@ -132,8 +133,8 @@ export function manifestFaults(m: any, dir: string): string[] {
     const vars = sc?.vars === undefined ? {} : sc.vars;
     if (!sc || typeof sc.dir !== "string" || !sc.dir || !existsSync(join(dir, sc.dir))) p.push(`${at("scaffold")} needs "dir", a folder of the bundle that holds the starting files`);
     else if (!vars || typeof vars !== "object" || Array.isArray(vars) || Object.entries(vars).some(([k, v]) => !/^[a-z]\w*$/.test(k) || typeof v !== "string" || !v)) p.push(`${at("scaffold")}: "vars" must map a lower-case name to a sentence that says what the value is`);
-    else for (const f of filesUnder(join(dir, sc.dir))) for (const [, k] of `${f}\n${readFileSync(join(dir, sc.dir, f), "utf8")}`.matchAll(SCAFFOLD_VAR)) if (!(k in vars)) p.push(`${at("scaffold")}: ${sc.dir}/${f} uses {{${k}}}, which "vars" does not name`);
-    if (sc?.prove !== undefined && !(Array.isArray(sc.prove) && sc.prove.every((x: unknown) => typeof x === "string" && x))) p.push(`${at("scaffold")}: "prove" must be a list of commands that pass on the starting files`);
+    else for (const f of filesUnder(join(dir, sc.dir))) for (const [, k] of `${f}\n${readFileSync(join(dir, sc.dir, f), "utf8")}`.matchAll(SCAFFOLD_VAR)) if (!(k.replace(/_path$/, "") in vars)) p.push(`${at("scaffold")}: ${sc.dir}/${f} uses {{${k}}}, which "vars" does not name`);
+    for (const k of ["prepare", "prove"]) if (sc?.[k] !== undefined && !(Array.isArray(sc[k]) && sc[k].every((x: unknown) => typeof x === "string" && x))) p.push(`${at("scaffold")}: "${k}" must be a list of commands that pass on the starting files`);
     const pr = sc?.probe;
     if (pr !== undefined && !(pr && typeof pr.file === "string" && /^[\w.-]+\.\w+$/.test(pr.file) && typeof pr.target === "string" && typeof pr.source === "string" && /\{(rel|dotted)\}/.test(pr.source)))
       p.push(`${at("scaffold")}: "probe" needs "file" (a file name), "target" (its text) and "source" (the text of a file that imports it, with {rel} or {dotted} for where it is)`);

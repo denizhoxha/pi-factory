@@ -19,6 +19,8 @@
 //   go/        a Go service with the go-service bundle (#136) in an empty folder: the scaffold is written and proven, then
 //              the worker lets the domain import an adapter and the layer check turns M1 red. Needs go and the bundle's
 //              tools (npm run bundle-tools). Its window/ folder holds what the harness sent the window then
+//   java/      the same with the java-service bundle (#137): a Maven project from the scaffold, then the domain uses an
+//              adapter and the layer check turns M1 red. Needs a JDK 21, Maven and the bundle's tools
 // Usage: node --experimental-strip-types scripts/sample-flow.mjs [name…]   (then scripts/flow-shots.mjs)
 //   With names, only those samples are made again: node scripts/sample-flow.mjs signoff pinned
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -563,5 +565,13 @@ if (want('go')) {
     files: { 'factory/acceptance/m1/today_test.go': `package m1_test\n\nimport (\n\t"testing"\n\n\t"${MOD}/internal/domain"\n)\n\nfunc TestToday(t *testing.T) {\n\tif domain.Today().IsZero() {\n\t\tt.Fatal("FAIL internal/domain/today.go: no date")\n\t}\n}\n` },
     write: { 'internal/adapters/clock/clock.go': '// Package clock tells the time.\npackage clock\n\nimport "time"\n\n// Now is the time now.\nfunc Now() time.Time { return time.Now() }\n',
       'internal/domain/today.go': `package domain\n\nimport (\n\t"time"\n\n\t"${MOD}/internal/adapters/clock"\n)\n\n// Today is the date now: the domain reaching into an adapter.\nfunc Today() time.Time { return clock.Now() }\n` } });
+}
+if (want('java')) {
+  const PKG = 'com.acme.orders', SRC = 'src/main/java/com/acme/orders';
+  await bundleRun('java', { as: '~/code/orders', ref: 'java-service@1.0.0', scaffold: { name: 'orders', base: PKG }, gate: 'mvn -o -q -B compile && java -cp target/classes factory/acceptance/M1TodayTest.java',
+    step: { id: 'today', goal: 'The domain knows the time now' },
+    files: { 'factory/acceptance/M1TodayTest.java': `import ${PKG}.domain.Today;\n\n/** The acceptance test of M1, a single-file program run against the compiled product. */\npublic final class M1TodayTest {\n  private M1TodayTest() {}\n\n  public static void main(String[] args) {\n    if (new Today().now() == null) {\n      System.out.println("FAIL ${SRC}/domain/Today.java: no time");\n      System.exit(1);\n    }\n  }\n}\n` },
+    write: { [`${SRC}/adapter/clock/SystemClock.java`]: `package ${PKG}.adapter.clock;\n\nimport java.time.Instant;\n\n/** Tells the time. */\npublic final class SystemClock {\n  /** The time now. */\n  public Instant now() {\n    return Instant.now();\n  }\n}\n`,
+      [`${SRC}/domain/Today.java`]: `package ${PKG}.domain;\n\nimport ${PKG}.adapter.clock.SystemClock;\nimport java.time.Instant;\n\n/** The time now: the domain reaching into an adapter. */\npublic final class Today {\n  /** The time now. */\n  public Instant now() {\n    return new SystemClock().now();\n  }\n}\n` } });
 }
 process.exit(0);

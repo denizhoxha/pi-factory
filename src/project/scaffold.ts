@@ -47,7 +47,8 @@ export function leftovers(root: string, plan: any): string[] {
   return out;
 }
 
-const fill = (text: string, values: Record<string, string>) => text.replace(SCAFFOLD_VAR, (_, k: string) => values[k]);
+/** {{name}} is the plan's value; {{name_path}} is the value with its dots as slashes (a Java package as a folder). */
+const fill = (text: string, values: Record<string, string>) => text.replace(SCAFFOLD_VAR, (_, k: string) => (k in values ? values[k] : values[k.replace(/_path$/, "")].split(".").join("/")));
 
 /** The README of a layer's folder: what belongs there and what it may use, from the bundle's table. */
 export function layerReadme(m: Manifest, layer: string): string {
@@ -61,9 +62,11 @@ export type ScaffoldFile = { path: string; text: string; bundle: string };
 export function scaffoldFiles(b: Installed, values: Record<string, string>): ScaffoldFile[] {
   const base = join(b.dir, b.m.scaffold!.dir);
   const out: ScaffoldFile[] = filesUnder(base).map((f) => ({ path: fill(f, values), text: fill(readFileSync(join(base, f), "utf8"), values), bundle: b.id }));
+  // Layers that share one folder (Java packages under src/main/java) get no generated README: there is no folder of their own to put it in.
+  const dirs = Object.values(b.m.layers || {}).map(layerDir);
   for (const [layer, glob] of Object.entries(b.m.layers || {})) {
     const path = `${layerDir(glob)}/README.md`;
-    if (!out.some((f) => f.path === path)) out.push({ path, text: layerReadme(b.m, layer), bundle: b.id });
+    if (dirs.filter((d) => d === layerDir(glob)).length === 1 && !out.some((f) => f.path === path)) out.push({ path, text: layerReadme(b.m, layer), bundle: b.id });
   }
   return out;
 }
@@ -88,12 +91,12 @@ export function scaffoldFaults(root: string, plan: any): string[] {
 }
 
 /** What the scaffold step would write now, or null when there is nothing to scaffold: a change, a folder with product files, a project scaffolded before, no bundle with a scaffold. */
-export function scaffoldPlan(root: string, plan: any): { files: ScaffoldFile[]; prove: string[]; bundles: string[] } | null {
+export function scaffoldPlan(root: string, plan: any): { files: ScaffoldFile[]; prepare: string[]; prove: string[]; bundles: string[] } | null {
   if (!plan || plan.mode === "change" || existsSync(join(root, SCAFFOLD_RECORD)) || leftovers(root, plan).length) return null;
   const sc = scaffolders(root, plan); if (!sc.length) return null;
   const files: ScaffoldFile[] = [];
   for (const f of sc.flatMap((b) => scaffoldFiles(b, plan.scaffold || {}))) if (!files.some((x) => x.path === f.path)) files.push(f);
-  return { files, prove: sc.flatMap((b) => b.m.scaffold!.prove || []), bundles: sc.map((b) => `${b.id}@${b.version}`) };
+  return { files, prepare: sc.flatMap((b) => b.m.scaffold!.prepare || []), prove: sc.flatMap((b) => b.m.scaffold!.prove || []), bundles: sc.map((b) => `${b.id}@${b.version}`) };
 }
 
 export type ScaffoldRecord = { at: string; bundles: string[]; files: string[]; kept: string[]; checks: { name: string; ok: boolean }[] };
@@ -111,7 +114,9 @@ type Exec = (cmd: string, cwd: string, timeoutMs: number) => Promise<{ code: num
  * The scaffold step: write the files, prove them, record it. A file that is there already is kept. Returns null when
  * there was nothing to scaffold; otherwise the record, and `why` when a check was red (then nothing stays written).
  */
-export async function runScaffold(root: string, plan: any, exec: Exec, now = () => new Date().toISOString()): Promise<{ record: ScaffoldRecord; why: string } | null> {
+export async function runScaffold(root: string, plan: any, exec: Exec, now = () => new Date().toISOString(),
+  /** Called when the files are written and before they are proven: the harness fetches the dependencies the new manifests name (#134 B). Returns why it could not, or "". */
+  fetch: (written: string[]) => Promise<string> = async () => ""): Promise<{ record: ScaffoldRecord; why: string } | null> {
   const sp = scaffoldPlan(root, plan); if (!sp) return null;
   const before = new Set(readdirSync(root)); const written: string[] = []; const kept: string[] = [];
   for (const f of sp.files) {
@@ -120,17 +125,20 @@ export async function runScaffold(root: string, plan: any, exec: Exec, now = () 
   }
   const eff = withBundles(plan, root) as any;
   const todo: { name: string; run: string }[] = [
+    ...sp.prepare.map((run) => ({ name: run, run })),
     ...written.flatMap((f) => eff.lint.filter((l: any) => globToRegex(l.files).test(f)).map((l: any) => ({ name: `lint ${f}`, run: String(l.run).split("{file}").join(`'${f}'`) }))),
     ...eff.architecture.map((a: any) => ({ name: `architecture (${a.bundle})`, run: a.run })),
     ...sp.prove.map((run) => ({ name: run, run })),
     ...(eff.e2e && sp.files.some((f) => /(^|\/)m0[^0-9/][^/]*$/i.test(f.path)) ? [{ name: "end to end: the product starts", run: "node tools/e2e.mjs m0" }] : []),
   ];
   const record: ScaffoldRecord = { at: now(), bundles: sp.bundles, files: written, kept, checks: [] };
+  const undo = () => { for (const f of written) rmSync(join(root, f), { force: true }); for (const n of readdirSync(root)) if (!before.has(n)) rmSync(join(root, n), { recursive: true, force: true }); };
+  const noDeps = await fetch(written);
+  if (noDeps) { undo(); return { record, why: noDeps }; }
   for (const c of todo) {
     const r = await exec(c.run, root, CHECK_MS); record.checks.push({ name: c.name, ok: r.code === 0 });
     if (r.code === 0) continue;
-    for (const f of written) rmSync(join(root, f), { force: true });
-    for (const n of readdirSync(root)) if (!before.has(n)) rmSync(join(root, n), { recursive: true, force: true });
+    undo();
     return { record, why: `The scaffold of ${sp.bundles.join(" and ")} did not pass its own check "${c.name}", so the bundle is broken, not the project. Nothing of it was kept.\n${r.out.trim().split("\n").slice(-15).join("\n")}` };
   }
   writeFileSync(join(root, SCAFFOLD_RECORD), JSON.stringify(record, null, 2) + "\n");

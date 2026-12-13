@@ -45,6 +45,11 @@ jobs:
         with:
           go-version: "1.24"
           cache: false
+      # java-service (#137): its scaffold and its end-to-end test build with Maven on the JDK it was tested with.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
       - run: npm ci --ignore-scripts
       - name: Tools of the shipped bundles (for their tests)
         run: npm run bundle-tools
@@ -80,6 +85,11 @@ jobs:
         with:
           go-version: "1.24"
           cache: false
+      # java-service (#137): its scaffold and its end-to-end test build with Maven on the JDK it was tested with.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
       - run: npm ci --ignore-scripts
       - run: npm run bundle-tools
       - run: npm run test:mutation

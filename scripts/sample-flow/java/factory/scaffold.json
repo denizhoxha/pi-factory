@@ -1,0 +1,82 @@
+{
+  "at": "2026-12-12T23:54:00.529Z",
+  "bundles": [
+    "java-service@1.0.0"
+  ],
+  "files": [
+    "factory/acceptance/e2e/M0SmokeE2E.java",
+    "pom.xml",
+    "src/main/java/com/acme/orders/adapter/web/HealthHandler.java",
+    "src/main/java/com/acme/orders/application/HealthService.java",
+    "src/main/java/com/acme/orders/config/Application.java",
+    "src/main/java/com/acme/orders/domain/Health.java",
+    "src/test/java/com/acme/orders/application/HealthServiceTest.java"
+  ],
+  "kept": [],
+  "checks": [
+    {
+      "name": "java -jar .tools/lib/google-java-format.jar --replace $(find src -name '*.java')",
+      "ok": true
+    },
+    {
+      "name": "lint factory/acceptance/e2e/M0SmokeE2E.java",
+      "ok": true
+    },
+    {
+      "name": "lint factory/acceptance/e2e/M0SmokeE2E.java",
+      "ok": true
+    },
+    {
+      "name": "lint src/main/java/com/acme/orders/adapter/web/HealthHandler.java",
+      "ok": true
+    },
+    {
+      "name": "lint src/main/java/com/acme/orders/adapter/web/HealthHandler.java",
+      "ok": true
+    },
+    {
+      "name": "lint src/main/java/com/acme/orders/application/HealthService.java",
+      "ok": true
+    },
+    {
+      "name": "lint src/main/java/com/acme/orders/application/HealthService.java",
+      "ok": true
+    },
+    {
+      "name": "lint src/main/java/com/acme/orders/config/Application.java",
+      "ok": true
+    },
+    {
+      "name": "lint src/main/java/com/acme/orders/config/Application.java",
+      "ok": true
+    },
+    {
+      "name": "lint src/main/java/com/acme/orders/domain/Health.java",
+      "ok": true
+    },
+    {
+      "name": "lint src/main/java/com/acme/orders/domain/Health.java",
+      "ok": true
+    },
+    {
+      "name": "lint src/test/java/com/acme/orders/application/HealthServiceTest.java",
+      "ok": true
+    },
+    {
+      "name": "lint src/test/java/com/acme/orders/application/HealthServiceTest.java",
+      "ok": true
+    },
+    {
+      "name": "architecture (java-service)",
+      "ok": true
+    },
+    {
+      "name": "mvn -o -q -B test",
+      "ok": true
+    },
+    {
+      "name": "end to end: the product starts",
+      "ok": true
+    }
+  ]
+}

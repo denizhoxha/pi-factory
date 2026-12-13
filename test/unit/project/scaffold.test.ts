@@ -30,6 +30,7 @@ test("#135: a scaffold in a manifest names a folder of the bundle, the values it
   for (const bad of [null, {}, { dir: 7 }, { dir: "" }, { dir: "nowhere" }]) assert.deepEqual(m(bad), ['b: scaffold needs "dir", a folder of the bundle that holds the starting files'], JSON.stringify(bad));
   for (const vars of [null, [], { Name: "x" }, { name: 7 }, { name: "" }]) assert.deepEqual(m({ dir: "s", vars }), ['b: scaffold: "vars" must map a lower-case name to a sentence that says what the value is'], JSON.stringify(vars));
   for (const prove of ["x", [7], [""]]) assert.ok(m({ dir: "s", vars: { name: "n", other: "o" }, prove }).includes('b: scaffold: "prove" must be a list of commands that pass on the starting files'));
+  assert.deepEqual(m({ dir: "s", vars: { name: "n", other: "o" }, prepare: "x" }), ['b: scaffold: "prepare" must be a list of commands that pass on the starting files']);
   for (const probe of [null, { file: "a/b.ts", target: "x", source: "{rel}" }, { file: "p.ts", target: 1, source: "{rel}" }, { file: "p.ts", target: "x", source: "nothing" }, { file: "p.ts", target: "x", source: 3 }, { file: 9 }])
     assert.equal(m({ dir: "s", vars: { name: "n", other: "o" }, probe }).length, 1, JSON.stringify(probe));
 });
@@ -81,7 +82,7 @@ test("#135: the plan check asks for the scaffold's values in an empty folder, an
   assert.deepEqual(scaffoldView(e2, { bundles: ["bare@1.0.0"] }), { done: false, bundles: ["bare@1.0.0"], files: ["README.md"], kept: [], checks: [], layers: [] });
   assert.equal(scaffoldView(e2, p2), null, "a plan with a scaffold fault shows none");
   assert.equal(scaffoldPlan(e2, {}), null, "no bundle with a scaffold");
-  assert.deepEqual(scaffoldPlan(e2, { bundles: ["bare@1.0.0"] }), { files: [{ path: "README.md", text: "hi\n", bundle: "bare" }], prove: [], bundles: ["bare@1.0.0"] });
+  assert.deepEqual(scaffoldPlan(e2, { bundles: ["bare@1.0.0"] }), { files: [{ path: "README.md", text: "hi\n", bundle: "bare" }], prepare: [], prove: [], bundles: ["bare@1.0.0"] });
 });
 
 test("#135: the scaffold step writes the files, proves them with the bundle's lint, architecture check and commands, and records it", async () => {
@@ -124,6 +125,25 @@ test("#135: a scaffold that fails its own check is taken back, and the run is to
   assert.equal(ok!.why, "", JSON.stringify(ok));
   assert.deepEqual(ok!.record.checks.map((c) => c.name), ["lint app/main.js", "lint top.js", "end to end: the product starts"].filter((n) => ok!.record.checks.some((c) => c.name === n)));
   assert.ok(ok!.record.checks.some((c) => c.name === "end to end: the product starts"));
+});
+
+test("#137: a value as a path, layers that share a folder, commands that prepare the files, and the fetch between writing and proving", async () => {
+  const ext = project({ "jv/bundle.json": JSON.stringify({ id: "jv", version: "1.0.0", title: "JV", layers: { domain: "src/**/domain/**", app: "src/**/app/**", web: "web/**" },
+    scaffold: { dir: "s", vars: { base: "the base package" }, prepare: ["echo formatted >> src/com/acme/shop/domain/A.txt"], prove: ["grep -q formatted src/com/acme/shop/domain/A.txt"] } }),
+    "jv/s/src/{{base_path}}/domain/A.txt": "package {{base}}\n" });
+  const cat = catalog(bundleDirs({ PI_FACTORY_BUNDLES: ext }));
+  assert.deepEqual(cat.find((b) => b.id === "jv")!.faults, [], "{{base_path}} is the value base, as a path");
+  const plan = { bundles: ["jv@1.0.0"], scaffold: { base: "com.acme.shop" } }; const d = empty(plan, {}, cat);
+  // domain and app share the folder src, so neither gets a generated README; web has its own.
+  assert.deepEqual(scaffoldPlan(d, plan)!.files.map((f) => f.path), ["src/com/acme/shop/domain/A.txt", "web/README.md"]);
+  // The fetch sees what was written; when it fails, nothing is kept and nothing is proven.
+  const seen: string[][] = [];
+  const no = await runScaffold(d, plan, exec, undefined, async (written) => { seen.push(written); return "The dependencies could not be fetched"; });
+  assert.deepEqual([no!.why, no!.record.checks, seen, existsSync(join(d, "src")), existsSync(join(d, SCAFFOLD_RECORD))], ["The dependencies could not be fetched", [], [["src/com/acme/shop/domain/A.txt", "web/README.md"]], false, false]);
+  const ok = await runScaffold(d, plan, exec);
+  assert.equal(ok!.why, "");
+  assert.deepEqual(ok!.record.checks.map((c) => c.name), ["echo formatted >> src/com/acme/shop/domain/A.txt", "grep -q formatted src/com/acme/shop/domain/A.txt"]);
+  assert.equal(readFileSync(join(d, "src/com/acme/shop/domain/A.txt"), "utf8"), "package com.acme.shop\nformatted\n");
 });
 
 test("#135: a plan derives its own layer table from a shipped bundle; the examples are generated and the derived check passes them", async () => {

@@ -1,0 +1,215 @@
+{
+  "id": "java-service",
+  "version": "1.0.0",
+  "title": "Java service in hexagonal layers (Maven)",
+  "description": "A Java service built with Maven, in four packages under the base package: application uses domain, adapter uses application and domain, config wires them, never the other way. google-java-format and Checkstyle after every edit, the layer check on every import at every gate, acceptance and end-to-end tests as single-file Java programs, no framework.",
+  "detect": [
+    "pom.xml",
+    "src/main/java"
+  ],
+  "layers": {
+    "domain": "src/main/java/**/domain/**",
+    "application": "src/main/java/**/application/**",
+    "adapter": "src/main/java/**/adapter/**",
+    "config": "src/main/java/**/config/**"
+  },
+  "allow": [
+    [
+      "application",
+      "domain"
+    ],
+    [
+      "adapter",
+      "application"
+    ],
+    [
+      "adapter",
+      "domain"
+    ],
+    [
+      "config",
+      "adapter"
+    ],
+    [
+      "config",
+      "application"
+    ],
+    [
+      "config",
+      "domain"
+    ]
+  ],
+  "lint": [
+    {
+      "files": "**.java",
+      "run": "node tools/lint.mjs {file}"
+    },
+    {
+      "files": "**.java",
+      "run": "node tools/bundle/java-service/lint.mjs {file}"
+    }
+  ],
+  "lintRules": "lint-rules.mjs",
+  "architecture": {
+    "run": "node tools/bundle/java-service/arch.mjs",
+    "after": "milestone"
+  },
+  "rules": [
+    {
+      "id": "no-mvn-fetch",
+      "match": "(^|[\\s;&|])mvn\\b[^\\n]*(\\s-U\\b|dependency:(get|go-offline|resolve|copy)|install:install-file)",
+      "decision": "deny",
+      "reason": "No new dependencies and no downloads. The harness fetches what the approved pom.xml names before the run; a library the product needs is a change to the plan."
+    }
+  ],
+  "commands": {
+    "architecture": {
+      "run": "node tools/bundle/java-service/arch.mjs",
+      "description": "Check that every use of a class goes in an allowed direction between the layers"
+    },
+    "compile": {
+      "run": "mvn -o -q -B compile 2>&1 | grep -v '^Picked up' | tail -30",
+      "description": "Compile the product (last 30 lines)"
+    },
+    "test": {
+      "run": "mvn -o -q -B test {args} 2>&1 | grep -v '^Picked up' | tail -40",
+      "description": "Run the project's own JUnit tests (last 40 lines), e.g. args \"-Dtest=OrderServiceTest\""
+    }
+  },
+  "stages": {
+    "review.md": "prompts/review.md"
+  },
+  "tryout": {
+    "kind": "api",
+    "start": "mvn -o -q -B -DskipTests package && java -jar target/app.jar",
+    "url": "/health",
+    "examples": [
+      {
+        "title": "Health",
+        "path": "/health",
+        "expect": "\"ok\":true"
+      }
+    ]
+  },
+  "e2e": {
+    "run": "java {spec}",
+    "serve": true
+  },
+  "tests": "Acceptance tests are single-file Java programs in factory/acceptance/, one per milestone (factory/acceptance/M1OrdersTest.java): a class with main, the JDK only, no JUnit; on a failure it prints a line 'FAIL <source file>: <what>' and exits with 1. List them in factory/tests.json with \"run\": \"mvn -o -q -B compile && java -cp target/classes {file}\", so each runs against the compiled product and a test of a later milestone never breaks the build. End-to-end specs are single-file programs too, factory/acceptance/e2e/M1<What>E2E.java, which call the started service at System.getenv(\"E2E_URL\") with java.net.http. JUnit 5 in src/test/java is for the product's own unit tests.",
+  "offline": {
+    "fetch": "mvn -q -B -DtestFailureIgnore=true package",
+    "env": {
+      "MAVEN_ARGS": "-o"
+    },
+    "manifests": [
+      "pom.xml"
+    ]
+  },
+  "requires": {
+    "toolchain": {
+      "java": "21",
+      "maven": "3.9"
+    },
+    "files": {
+      "google-java-format.jar": {
+        "url": "https://repo1.maven.org/maven2/com/google/googlejavaformat/google-java-format/1.28.0/google-java-format-1.28.0-all-deps.jar",
+        "sha256": "32342e7c1b4600f80df3471da46aee8012d3e1445d5ea1be1fb71289b07cc735"
+      },
+      "checkstyle.jar": {
+        "url": "https://github.com/checkstyle/checkstyle/releases/download/checkstyle-10.26.1/checkstyle-10.26.1-all.jar",
+        "sha256": "e41c24433723ba310a30e41da4f449c105ad47cab2ae9e6be5e06606a647dbca"
+      }
+    }
+  },
+  "tested": {
+    "java": "21",
+    "maven": "3.9.11",
+    "google-java-format": "1.28.0",
+    "checkstyle": "10.26.1",
+    "junit-jupiter": "5.11.4"
+  },
+  "scaffold": {
+    "dir": "scaffold",
+    "vars": {
+      "name": "a short lower-case name of the service, like orders",
+      "base": "the base Java package, like com.acme.orders"
+    },
+    "prepare": [
+      "java -jar .tools/lib/google-java-format.jar --replace $(find src -name '*.java')"
+    ],
+    "prove": [
+      "mvn -o -q -B test"
+    ]
+  },
+  "examples": [
+    {
+      "check": "architecture",
+      "rule": "domain-to-adapter",
+      "bad": "examples/domain-uses-adapter",
+      "good": "examples/good",
+      "expect": "the domain layer may not use the adapter layer. Allowed directions: application → domain, adapter → application, adapter → domain, config → adapter, config → application, config → domain."
+    },
+    {
+      "check": "architecture",
+      "rule": "application-to-adapter",
+      "bad": "examples/application-uses-adapter",
+      "good": "examples/good",
+      "expect": "uses com.acme.shop.adapter.db.Memory [architecture] the application layer may not use the adapter layer"
+    },
+    {
+      "check": "lint",
+      "rule": "google-java-format",
+      "file": "src/main/java/com/acme/shop/application/Sum.java",
+      "bad": "package com.acme.shop.application;\n\npublic final class Sum {\n    public static int of(int a,int b){return a+b;}\n}\n",
+      "good": "package com.acme.shop.application;\n\n/** Adds. */\npublic final class Sum {\n  public static int of(int a, int b) {\n    return a + b;\n  }\n}\n"
+    },
+    {
+      "check": "lint",
+      "rule": "AvoidStarImport",
+      "file": "src/main/java/com/acme/shop/application/Names.java",
+      "bad": "package com.acme.shop.application;\n\nimport java.util.*;\n\n/** Names. */\npublic final class Names {\n  public List<String> all() {\n    return new ArrayList<>();\n  }\n}\n",
+      "good": "package com.acme.shop.application;\n\nimport java.util.ArrayList;\nimport java.util.List;\n\n/** Names. */\npublic final class Names {\n  public List<String> all() {\n    return new ArrayList<>();\n  }\n}\n"
+    },
+    {
+      "check": "lint",
+      "rule": "EmptyCatchBlock",
+      "file": "src/main/java/com/acme/shop/adapter/files/Reader.java",
+      "bad": "package com.acme.shop.adapter.files;\n\nimport java.io.IOException;\nimport java.nio.file.Files;\nimport java.nio.file.Path;\n\n/** Reads a file. */\npublic final class Reader {\n  public String read(Path path) {\n    try {\n      return Files.readString(path);\n    } catch (IOException e) {\n    }\n    return \"\";\n  }\n}\n",
+      "good": "package com.acme.shop.adapter.files;\n\nimport java.io.IOException;\nimport java.nio.file.Files;\nimport java.nio.file.Path;\n\n/** Reads a file. */\npublic final class Reader {\n  public String read(Path path) throws IOException {\n    return Files.readString(path);\n  }\n}\n"
+    },
+    {
+      "check": "lint",
+      "rule": "EqualsHashCode",
+      "file": "src/main/java/com/acme/shop/domain/Money.java",
+      "bad": "package com.acme.shop.domain;\n\n/** An amount. */\npublic final class Money {\n  private final int cents;\n\n  public Money(int cents) {\n    this.cents = cents;\n  }\n\n  @Override\n  public boolean equals(Object other) {\n    return other instanceof Money m && m.cents == cents;\n  }\n}\n",
+      "good": "package com.acme.shop.domain;\n\n/** An amount. */\npublic record Money(int cents) {}\n"
+    },
+    {
+      "check": "lint",
+      "rule": "domain-no-framework",
+      "file": "src/main/java/com/acme/shop/domain/Order.java",
+      "bad": "package com.acme.shop.domain;\n\nimport java.sql.Connection;\n\n/** An order that knows its database. */\npublic record Order(int id, Connection connection) {}\n",
+      "good": "package com.acme.shop.domain;\n\n/** An order. */\npublic record Order(int id) {}\n"
+    },
+    {
+      "check": "lint",
+      "rule": "no-field-injection",
+      "file": "src/main/java/com/acme/shop/application/Orders.java",
+      "bad": "package com.acme.shop.application;\n\n/** Use cases. */\npublic class Orders {\n  @Autowired private Clock clock;\n}\n",
+      "good": "package com.acme.shop.application;\n\n/** Use cases. */\npublic class Orders {\n  private final Clock clock;\n\n  public Orders(Clock clock) {\n    this.clock = clock;\n  }\n}\n"
+    },
+    {
+      "check": "lint",
+      "rule": "no-system-out",
+      "file": "src/main/java/com/acme/shop/application/Say.java",
+      "bad": "package com.acme.shop.application;\n\n/** Says things. */\npublic final class Say {\n  public void hello() {\n    System.out.println(\"hello\");\n  }\n}\n",
+      "good": "package com.acme.shop.application;\n\n/** Says things. */\npublic final class Say {\n  private static final System.Logger LOG = System.getLogger(\"shop\");\n\n  public void hello() {\n    LOG.log(System.Logger.Level.INFO, \"hello\");\n  }\n}\n"
+    },
+    {
+      "check": "command",
+      "rule": "no-mvn-fetch",
+      "bad": "mvn dependency:get -Dartifact=com.google.guava:guava:33.0.0-jre",
+      "good": "mvn -o -q -B test"
+    }
+  ]
+}
