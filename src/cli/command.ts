@@ -69,6 +69,11 @@ export type CommandHost = {
   signoffView: () => { due: { shown: undefined; last: { decision: "approve" | "reject"; note: string; user: string; at: string; } | null; key: string; id: string; title: string; role: string; when: Signoff["when"]; fields: SignoffField[]; milestone: string; evidence: Record<string, unknown>; }[]; given: { id: string; title: string; when: "run" | "planning" | "milestone"; milestone: string; decision: "approve" | "reject"; line: string; }[]; };
   sinceApproved: () => Record<string, any>[];
   startLight: (idea: string, ctx: any) => any;
+  /** The fix path (#241), a path by its name, the path triage suggests (#242), and the way up to the full path. */
+  startFix: (idea: string, ctx: any, auto?: boolean) => Promise<any>;
+  startPath: (path: string, idea: string, ctx: any, auto?: boolean) => Promise<any>;
+  startByTriage: (idea: string, ctx: any, auto?: boolean) => Promise<any>;
+  toFullPath: (ctx: any, why: string) => Promise<string>;
   startPlanning: (idea: string, ctx: any, chosen?: Mode, flowRef?: string, auto?: boolean) => Promise<any>;
   stopByHuman: (ctx: any) => void;
   autopilot: { on: () => boolean; start: (ctx: any, why?: string) => void; off: (why: string) => void; poke: (ctx?: any, ms?: number) => void; state: () => any; deciderModel: (ctx: any) => string };
@@ -85,10 +90,14 @@ export async function factoryCommand(args: string, ctx: any, h: CommandHost): Pr
     // --change / --product override what the folder looks like: a change to this project, or a new product.
     // --flow <id@version> plans with another flow than the mode's own (#46). --autopilot: nobody answers, a decision model does (#190).
     // The flags may come in any order (#69); the idea is what follows them.
-    let after = rest; let flowArg: string | undefined; let modeArg: Mode | undefined; let auto = false;
-    for (let m: RegExpExecArray | null; (m = /^--(flow\s+(\S+)|change\b|product\b|autopilot\b)\s*/.exec(after)); after = after.slice(m[0].length))
-      if (m[2]) flowArg = m[2]; else if (m[1] === "autopilot") auto = true; else modeArg = m[1] === "change" ? "change" : "new";
-    return startPlanning(after, ctx, modeArg, flowArg, auto);
+    // --fix, --light and --full name the path (#242); --change, --product and --flow are the full path too. With none of them
+    // triage looks at the request and the code first, and its path starts.
+    let after = rest; let flowArg: string | undefined; let modeArg: Mode | undefined; let auto = false; let path = "";
+    for (let m: RegExpExecArray | null; (m = /^--(flow\s+(\S+)|change\b|product\b|autopilot\b|fix\b|light\b|full\b)\s*/.exec(after)); after = after.slice(m[0].length))
+      if (m[2]) flowArg = m[2]; else if (m[1] === "autopilot") auto = true; else if (["fix", "light", "full"].includes(m[1])) path = m[1]; else modeArg = m[1] === "change" ? "change" : "new";
+    if (path === "fix" || path === "light") { log("path", { path, by: "person" }); return h.startPath(path, after, ctx, auto); }
+    if (path || modeArg || flowArg) return startPlanning(after, ctx, modeArg, flowArg, auto);
+    return h.startByTriage(after, ctx, auto);
   }
   if (cmd === "restart") {
     if (!h.planning?.idea) return ctx.ui.notify("factory: nothing to restart (use /factory new <idea>)", "warning");
@@ -105,6 +114,8 @@ export async function factoryCommand(args: string, ctx: any, h: CommandHost): Pr
     return;
   }
   if (cmd === "triage") { await runTriage(rest, ctx); return ctx.ui.notify(h.triage?.state === "done" ? `factory: suggested path: ${h.triage.path} (${h.triage.confidence}% sure${h.triage.forced ? `; ${h.triage.forced}` : ""})\n${(h.triage.reasons || []).map((x: any) => `- ${x.label}: ${x.text}`).join("\n")}\nStart it with /factory ${h.triage.path === "light" ? "light" : "new"} <idea>` : "factory: no suggestion", "info"); }
+  if (cmd === "fix") { if (ctx.hasUI && !h.win) { try { await openWindow(ctx); } catch { /* no window */ } } if (rest.trim()) log("path", { path: "fix", by: "person" }); return h.startFix(rest, ctx); }
+  if (cmd === "full") { const no = await h.toFullPath(ctx, "you chose the full path"); return no ? ctx.ui.notify(no, "warning") : undefined; }
   if (cmd === "light") { if (ctx.hasUI && !h.win) { try { await openWindow(ctx); } catch { /* no window */ } } return startLight(rest, ctx); }
   if (cmd === "next" && /^accept(\s|$)/.test(rest)) return acceptTestcheck(ctx, rest.slice(6).trim(), true);
   if (cmd === "next") return nextStage(ctx, rest === "skip");

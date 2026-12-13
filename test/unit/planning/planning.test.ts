@@ -2,8 +2,9 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
+import { FIX_HEADS, fixLeaves, readFixNote } from "../../../src/project/brownfield.ts";
 import { CONTRACT, REPO, fakeExec, project, read, validPlan, validProject, write } from "../../helpers.ts";
-import { CONTRACT_HEADS, LIGHT_HEADS, SHAPE_FILE, contractExample, discoveryExample, planExample, shapeOf, shapeText, testsExample, inRequest, requirementBlocks, requirementSourceFaults, withNotDoing, CHECKS, PROMPTS, planningOwn, STAGES, checkLight, promptFor, stagesFor, checkStage, deriveWaves, flowPreview, isSlow, listMutants, maskStrings, clearStaleChecks, MAX_MUTANT_LINE, MAX_MUTANT_FILE, promptList, promptPath, nextRequirement, requirementDefs, requirementIds, reviewRounds, sourceFiles, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinkFaults, worktreeLinks } from "../../../src/planning/planning.ts";
+import { CONTRACT_HEADS, LIGHT_HEADS, SHAPE_FILE, contractExample, discoveryExample, planExample, shapeOf, shapeText, testsExample, inRequest, requirementBlocks, requirementSourceFaults, fixSourceFaults, fixNoteExample, fixTestsExample, fullRequest, withNotDoing, CHECKS, PROMPTS, planningOwn, STAGES, checkLight, promptFor, stagesFor, checkStage, deriveWaves, flowPreview, isSlow, listMutants, maskStrings, clearStaleChecks, MAX_MUTANT_LINE, MAX_MUTANT_FILE, promptList, promptPath, nextRequirement, requirementDefs, requirementIds, reviewRounds, sourceFiles, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinkFaults, worktreeLinks } from "../../../src/planning/planning.ts";
 
 const step = (id: string, files: string[], needs?: string[]) => ({ id, goal: `do ${id}`, files, ...(needs ? { needs } : {}) });
 const ids = (w: ReturnType<typeof deriveWaves>) => w.waves.map((wave) => wave.map((s) => s.id));
@@ -633,6 +634,33 @@ describe("on autopilot a requirement quotes the request (#244)", () => {
     assert.deepEqual(requirementBlocks(contract).map((b) => b.id), ["R1", "R2", "R3", "R4"]);
     assert.match(requirementBlocks(contract)[1].text, /A1"\.\n  From the request/);
     assert.deepEqual(requirementBlocks("## Requirements\nsome words first\n- R1. x"), [{ id: "R1", text: "- R1. x" }]);
+  });
+  test("the fix path's examples pass the checks they explain, and a fix is shown no plan or Discovery shape (#241, #246)", () => {
+    const note = fixNoteExample(request);
+    assert.deepEqual(fixSourceFaults(note, request), []);
+    const n = readFixNote(note);
+    assert.deepEqual([n.files, n.nearby, fixLeaves(n)], [["src/text.mjs"], "node test/text.test.mjs", ""]);
+    for (const h of FIX_HEADS) assert.match(note, new RegExp(`^## ${h}$`, "m"));
+    assert.doesNotMatch(fixNoteExample(), /From the request/);
+    assert.deepEqual(JSON.parse(fixTestsExample()), { run: "node {file}", acceptance: ["test/shout-digits.test.mjs"], characterisation: [], support: [] });
+    const text = shapeText(['CONTRACT.md "## Cause" is empty', 'factory/tests.json lists 2 files under "acceptance". A fix has exactly one', 'plan.json "commands" lost the starter command "gates"', "factory/DISCOVERY.md is missing"], "change", { light: true, fix: true, request });
+    assert.equal(text, [`This is the shape the check expects of ${SHAPE_FILE.contract}, filled with an example of another task. Keep the shape; the content is this task's:\n\`\`\`\n${note.trimEnd()}\n\`\`\``,
+      `This is the shape the check expects of ${SHAPE_FILE.tests}, filled with an example of another task. Keep the shape; the content is this task's:\n\`\`\`\n${fixTestsExample().trimEnd()}\n\`\`\``].join("\n\n"));
+  });
+  test("fullRequest: the idea and the text of the project's files it names, so an issue kept in a file can be quoted", () => {
+    const dir = project({ "SWE_ISSUE.md": "# The issue\n\nThe validator accepts a trailing newline.\n", "docs/more.txt": "second file", "factory/CONTRACT.md": "what planning wrote", "big.md": "x".repeat(200_001) });
+    assert.equal(fullRequest("Resolve the issue described in SWE_ISSUE.md: fix it. See docs/more.txt, SWE_ISSUE.md again, gone.md, factory/CONTRACT.md, big.md and ../outside.md.", dir),
+      "Resolve the issue described in SWE_ISSUE.md: fix it. See docs/more.txt, SWE_ISSUE.md again, gone.md, factory/CONTRACT.md, big.md and ../outside.md.\n\n# The issue\n\nThe validator accepts a trailing newline.\n\n\nsecond file");
+    assert.equal(fullRequest("add a shout function", dir), "add a shout function");
+    assert.equal(fullRequest("see SWE_ISSUE.md", ""), "see SWE_ISSUE.md");
+    assert.deepEqual(requirementSourceFaults('## Requirements\n- R1. No newline. From the request: "The validator accepts a trailing newline."', fullRequest("Resolve the issue described in SWE_ISSUE.md", dir)), []);
+  });
+  test("fixSourceFaults (#241): the note of a fix quotes the report under Bug", () => {
+    assert.deepEqual(fixSourceFaults('## Bug\nshout("a1") gives "A".\nFrom the request: "It must keep digits as they are."\n## Cause\nx', request), []);
+    assert.deepEqual(fixSourceFaults('## Bug\nIt is slow. From the request: "it must be fast enough"\n## Cause\nx', request),
+      ['The note\'s "## Bug" quotes nothing from the request ("it must be fast enough" is not in it, word for word). End it with a line From the request: "<the sentence of the report that describes the bug, word for word>".']);
+    assert.deepEqual(fixSourceFaults('## Cause\nFrom the request: "It must keep digits as they are."', request),
+      ['The note\'s "## Bug" quotes nothing from the request. End it with a line From the request: "<the sentence of the report that describes the bug, word for word>".']);
   });
   test("requirementSourceFaults: a quote that is in the request passes, a missing or invented one is refused with what to do", () => {
     assert.deepEqual(requirementSourceFaults(contract, request), [

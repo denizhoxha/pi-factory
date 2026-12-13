@@ -99,6 +99,9 @@ test("#239 planning a change never writes a file of the project that git tracks"
   // Not in Discovery (its own rule refuses every write), not in a light change, not in a new project, not when planning is over, not for a spawned agent, not without git.
   assert.match(toolCallVerdict(write("tests/runtests.py"), at("discovery").d)!.reason, /^Discovery is read-only/);
   assert.equal(toolCallVerdict(write("tests/runtests.py"), at("light").d), undefined);
+  // The fix path (#241) is the light stage of a change, and it writes a test and a note, never the project's code.
+  assert.match(toolCallVerdict(write("tests/runtests.py"), deps(root, { plan: null, planning: { active: true, stage: "light", mode: "change", fix: true }, tracked }).d)!.reason, /^tests\/runtests\.py is a file of the project/);
+  assert.equal(toolCallVerdict(write("tests/new/test_bug.py"), deps(root, { plan: null, planning: { active: true, stage: "light", mode: "change", fix: true }, tracked }).d), undefined);
   assert.equal(toolCallVerdict(write("tests/runtests.py"), deps(root, { plan: null, planning: { active: true, stage: "plan", mode: "new" }, tracked }).d), undefined);
   assert.equal(toolCallVerdict(write("tests/runtests.py"), deps(root, { plan: null, planning: { active: false, stage: "plan", mode: "change" }, tracked }).d), undefined);
   assert.equal(toolCallVerdict(write("tests/runtests.py"), deps(root, { plan: null, planning: null, tracked }).d), undefined);

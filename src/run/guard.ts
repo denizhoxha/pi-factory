@@ -51,7 +51,7 @@ export type Session = {
 export type GuardDeps = {
   root: string;
   plan: { rules?: any[]; locked?: string[]; [k: string]: any } | null;
-  planning: { active: boolean; stage: string; mode?: string } | null;
+  planning: { active: boolean; stage: string; mode?: string; /** The fix path (#241): the light stage of a change, which writes a test and a note and never the project's code. */ fix?: boolean } | null;
   /** The factory is at work in this project: planning is open, or a run is on (#237). The person's own pi is then held to the rules below too. */
   factoryActive?: boolean;
   /** Autopilot is on: nobody is there to interrupt a command of pi's own session. */
@@ -164,7 +164,7 @@ export function toolCallVerdict(event: { toolName: string; input?: any }, d: Gua
   }
   // Planning a change writes tests and the plan, never the project's code (#239): a write to a file git tracks is refused
   // when it is asked for. A shell command that changes one is found by the stage's check (planningStrays).
-  if (planning?.active && planning.mode === "change" && planning.stage !== "discovery" && planning.stage !== "light" && !SPAWNED && WRITE_TOOLS.has(event.toolName) && early.path) {
+  if (planning?.active && planning.mode === "change" && planning.stage !== "discovery" && (planning.stage !== "light" || planning.fix) && !SPAWNED && WRITE_TOOLS.has(event.toolName) && early.path) {
     const r = rel(early.path);
     if (!r.startsWith("..") && !isAbsolute(r) && !r.startsWith("factory/") && d.tracked?.(r)) {
       log("blocked", { tool: event.toolName, stage: planning.stage, path: r });

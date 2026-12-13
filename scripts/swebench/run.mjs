@@ -168,7 +168,7 @@ function runPi(o, tdir, src) {
       p.once("close", () => done({ ended, why, main }));
       if (p.exitCode !== null) done({ ended, why, main });
     }
-    send({ id: "start", type: "prompt", message: `/factory new --change --autopilot ${L.IDEA}` });
+    send({ id: "start", type: "prompt", message: L.startCommand(o) });
   });
 }
 
@@ -200,7 +200,9 @@ async function runTask(o, row, run, repo, py) {
     const end = await runPi(o, tdir, prep.src);
     const { patch, files } = collectPatch(prep.src, prep.setup, prep.baseFiles);
     const recs = L.readJsonlText(existsSync(join(prep.src, "factory/agents.jsonl")) ? readFileSync(join(prep.src, "factory/agents.jsonl"), "utf8") : "");
-    return save({ instance_id: row.instance_id, ended: end.ended, why: end.why, seconds: Math.round((Date.now() - t0) / 1000), tokens: L.tokensOf(recs, end.main), files, patch });
+    // #243: the path the task took, and minutes and tokens per stage, from the factory's own log and session records.
+    const events = L.readJsonlText(existsSync(join(prep.src, "factory/progress.jsonl")) ? readFileSync(join(prep.src, "factory/progress.jsonl"), "utf8") : "");
+    return save({ instance_id: row.instance_id, ended: end.ended, why: end.why, seconds: Math.round((Date.now() - t0) / 1000), path: L.pathOf(events), stages: L.stageMinutes(events), tokens: L.tokensOf(recs, end.main), tokensByStage: L.stageTokens(recs, end.main), files, patch });
   } catch (e) {
     mkdirSync(tdir, { recursive: true });
     return save({ instance_id: row.instance_id, ended: "setup-failed", why: String(e.message || e).slice(0, 300), seconds: Math.round((Date.now() - t0) / 1000), tokens: { in: 0, out: 0, sessions: 0 }, files: [], patch: "" });
@@ -223,16 +225,29 @@ function grade(o, run, rows, repo, py) {
   return f ? readJson(join(run, f)) : null;
 }
 
+/** #243: one table from finished runs of the same tasks, written to the home folder and printed. Runs nothing. */
+function compare(o) {
+  const runs = o.compare.map((id) => {
+    const run = join(o.home, id); const meta = readJson(join(run, "run.json")); if (!meta) fail(`No run ${id} in ${o.home} (no run.json there).`);
+    const tasks = existsSync(join(run, "tasks")) ? readdirSync(join(run, "tasks")).sort() : [];
+    const report = readdirSync(run).filter((n) => n.endsWith(`.${id}.json`)).map((n) => readJson(join(run, n))).find(Boolean) || null;
+    return { id, label: `${id} (${meta.gold ? "gold" : meta.path || "full"})`, results: tasks.map((t) => readJson(join(run, "tasks", t, "result.json"))).filter(Boolean), report };
+  });
+  const text = L.compareText(runs); const file = join(o.home, `compare-${o.compare.join("-")}.md`); writeFileSync(file, text);
+  say(`${text}\nWritten to ${file}`);
+}
+
 async function main() {
   let o; try { o = L.parseArgs(process.argv.slice(2)); } catch (e) { fail(`${e.message}\n\n${L.helpText()}`); }
   if (o.help) return say(L.helpText());
+  if (o.compare.length) return compare(o);
   prerequisites(o);
   const run = join(o.home, o.runId); mkdirSync(join(run, "tasks"), { recursive: true });
   const meta = readJson(join(run, "run.json")) || { runId: o.runId, started: new Date().toISOString() };
   let ids = await instanceIds(o, run); if (o.limit) ids = ids.slice(0, o.limit);
   const py = o.noDocker && !o.grade ? null : venv(o);
   const repo = o.dataset ? "" : taskRepo(o, ids, meta);
-  Object.assign(meta, { model: o.model, decider: o.decider, hours: o.hours, stallMinutes: o.stallMinutes, runHours: o.runHours, gold: o.gold, ids: ids.length, factory: sh("git", ["rev-parse", "--short", "HEAD"], { cwd: new URL("../..", import.meta.url).pathname }).stdout.trim() });
+  Object.assign(meta, { model: o.model, decider: o.decider, path: o.path || "triage", hours: o.hours, stallMinutes: o.stallMinutes, runHours: o.runHours, gold: o.gold, ids: ids.length, factory: sh("git", ["rev-parse", "--short", "HEAD"], { cwd: new URL("../..", import.meta.url).pathname }).stdout.trim() });
   writeFileSync(join(run, "run.json"), JSON.stringify(meta, null, 2) + "\n");
   const rows = dataset(o, run, ids, repo, py);
   const t0 = Date.now(); let cut = "";

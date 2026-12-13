@@ -9,7 +9,7 @@
  * Commands: /factory status | approve | run | stop
  */
 import { createHash, randomUUID } from "node:crypto";
-import { appendFileSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { rmdirSync, appendFileSync, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { cpSync, mkdirSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -17,20 +17,20 @@ import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { ROOT } from "./core/paths.ts";
 import { APPROVED_COPY, SNAPSHOTS, approvalView, buildHtml, buildState, docsFor, projectStageDocs, readDoc, runAlive, snapshot, snapshotNames } from "./view/ui.ts";
-import { requirementSourceFaults, withNotDoing, shapeText, shapeOf, SHAPE_FILE, type Shape, CHECKS, PLANNING, STAGES, sinceRestart, type StageId, packPrompt, promptPath, checkLight, checkStage, deriveWaves, nextRequirement, flowPreview, isSlow, listMutants, clearStaleChecks, acceptRefusal, acceptedLine, reachedLines, testcheckSettings, unreachedCode, type Mutant, type SlowPass, type TestcheckAccepted, type V8Report, promptList, PROMPTS, reviewRounds, TOOLS, sourceFiles, htmlFiles, noPlantWhy, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinks } from "./planning/planning.ts";
+import { fullRequest, fixSourceFaults, planningOwn, requirementSourceFaults, withNotDoing, shapeText, shapeOf, SHAPE_FILE, type Shape, CHECKS, PLANNING, STAGES, sinceRestart, type StageId, packPrompt, promptPath, checkLight, checkStage, deriveWaves, nextRequirement, flowPreview, isSlow, listMutants, clearStaleChecks, acceptRefusal, acceptedLine, reachedLines, testcheckSettings, unreachedCode, type Mutant, type SlowPass, type TestcheckAccepted, type V8Report, promptList, PROMPTS, reviewRounds, TOOLS, sourceFiles, htmlFiles, noPlantWhy, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinks } from "./planning/planning.ts";
 import { mkdtempSync, renameSync } from "node:fs";
 import { DOWNLOADS, DOWNLOAD_LOCK, DRAFT_DOWNLOADS, declaredDownloads, downloadFaults, downloadsOf, draftFaults, fetchDownloads, mergeDraft, readRecords, writeRecords } from "./plan/downloads.ts";
 import { analyze, figuresOnly, signalsText } from "./sessions/metrics.ts";
 import { families, fileHistory, forgetProject, snapshotDb, stats, syncDb, trend, whereSession, type StopKind } from "./store/db.ts";
 import { readEvents } from "./view/ui.ts";
 import { tmpdir } from "node:os";
-import { parseDecision } from "./sessions/decide.ts";
+import { parseDecision, routed } from "./sessions/decide.ts";
 import { inventory, origin } from "./sessions/capabilities.ts";
 import { MCP_FILE, allowedFor, allowedPaths, mcpServers, piArgs, serverOf, toolVerdict, userMcpServers, type Grant } from "./sessions/allowlist.ts";
 import { FACTORY_HELP, fillCommand } from "./plan/commands.ts";
 import { DISK_SCAN, bareWait, judged, notAllowed, outsideDelete, redirectTargets, segments } from "./core/regulator.ts";
 import { agentBrief, tryExample, tryOrigin, tryStart, tryState, tryStop, tryoutOf } from "./plan/tryout.ts";
-import { ownCommands, CHANGE, DISCOVERY, SELF_REFUSAL, holdsSelf, type Mode, type Repo, TESTS, changeStarter, changeSummary, changeSupportFiles, changeTestFiles, testsCommands, discoveryBlock, failureLines, inspectRepo, readTests, repoSummary, strangers } from "./project/brownfield.ts";
+import { ownCommands, FIX_LEAVES, FIX_MAX_FILES, FIX_MAX_LINES, checkFix, fixHowTo, fixPlan, planningStrays, CHANGE, DISCOVERY, SELF_REFUSAL, holdsSelf, type Mode, type Repo, TESTS, changeStarter, changeSummary, changeSupportFiles, changeTestFiles, testsCommands, discoveryBlock, failureLines, inspectRepo, readTests, repoSummary, strangers } from "./project/brownfield.ts";
 import { runScaffold, scaffoldView } from "./project/scaffold.ts";
 import { BASE, BUILTIN, bundleView, catalogText, installedBundles, offlineOf, parseRef, starterKeys, withBundles } from "./project/bundles.ts";
 import { NO_FINDINGS, type Rec, type StageDef, STAGE_TEMPLATES, buildResult, buildView, checkerVerdict, gatePassCount, healthSignals, pipelineOf, readRecs, reviewVerdict, saveRec } from "./view/build.ts";
@@ -98,6 +98,8 @@ export type Plan = {
   pipeline?: StageDef[];
   /** A light plan: one milestone, at most four files. The build stops and offers the full plan when it turns out bigger. */
   light?: boolean;
+  /** The plan of a fix (#241): written by code from the technical note and the reproducing test. Light in every other way. */
+  fix?: boolean;
   /** false: never touch git (no integration branch, no worktrees, no commits). */
   git?: boolean;
   /** "change": a change to an existing project (brownfield.ts). */
@@ -110,7 +112,7 @@ export type Plan = {
   architecture?: { bundle: string; run: string }[];
 };
 export type GateResult = { pass: boolean; code: number; output: string; ms: number };
-export type Planning = { active: boolean; idea: string; mode?: Mode; flow?: string; stage: StageId | "light"; light?: boolean; problems: string[]; testcheck?: any; quick?: any; rework?: { milestone: string }; autostart?: boolean; autoFix?: { stage: string; n: number }; /** Interview answers the person gave and did not take back (#118). */ answers?: number; accepted?: Record<string, string>; ran?: { stage: string; state: "running" | "done"; why?: string } };
+export type Planning = { active: boolean; idea: string; mode?: Mode; flow?: string; stage: StageId | "light"; light?: boolean; /** The fix path (#241): the light path's stage, with a reproducing test and a technical note in place of the light plan. */ fix?: boolean; /** Why this task is more than its path, read from its files by code: the full path is offered, or taken on autopilot. */ leaves?: string; problems: string[]; testcheck?: any; quick?: any; rework?: { milestone: string }; autostart?: boolean; autoFix?: { stage: string; n: number }; /** Interview answers the person gave and did not take back (#118). */ answers?: number; accepted?: Record<string, string>; ran?: { stage: string; state: "running" | "done"; why?: string } };
 /** The last model call that failed (#119). */
 export type ModelError = { text: string; model: string; who: string; note: string; retry: "" | "run" | "main" | "testcheck"; at: string };
 /** A question the model asked with ask_human, waiting for an answer in the window. */
@@ -688,6 +690,9 @@ export default async function (rawPi: any) {
   function approveRefusal(): string {
     // What a role is told about earlier work (#141): a plan may narrow it, never give a reviewer or the checker history.
     let raw: any = null; try { raw = JSON.parse(readFileSync(abs(PLAN), "utf8")); } catch { /* the plan's own faults say so */ }
+    // The fix and the light path (#241): one approval covers everything, so it is given only for what the check passed.
+    // A test that does not fail yet, or a task that is more than its path, is not approved around.
+    if (planning?.active && planning.stage === "light" && planning.problems.length) return `factory: cannot approve, the ${planning.fix ? "note of the fix" : "light plan"} did not pass its check:\n- ${planning.problems.join("\n- ")}`;
     const pf = policyFaults(raw?.context);
     if (pf.length) { log("context-refused", { faults: pf }); return `factory: cannot approve, the plan's context policy is refused:\n- ${pf.join("\n- ")}`; }
     if (!existsSync(abs(RESOLVED))) return "";
@@ -840,7 +845,7 @@ export default async function (rawPi: any) {
     const bridge: WindowHost = { get root() { return root; }, get plan() { return plan; }, get planning() { return planning; }, get running() { return running; }, get scanning() { return scanning; }, get working() { return working; }, get tryAgentState() { return tryAgentState; },
       get pending() { return pending; }, set pending(v) { pending = v; }, get notice() { return notice; }, set notice(v) { notice = v; }, get triage() { return triage; }, set triage(v) { triage = v; }, get modelError() { return modelError; }, set modelError(v) { modelError = v; }, get metricsWatch() { return metricsWatch; }, set metricsWatch(v) { metricsWatch = v; },
       pi, agents, rejected, PLAN, APPROVALS, SETTINGS, ACCEPTED, FACTORY_ROOT: ROOT,
-      pushState, abs, log, promptsPayload, doRun, say, savePlanning, tellPi, tail, startPlanning, sessionMetrics, runTestcheck, reworkPlan, recordMetrics, loadPlanOnly, gate, approvalDiff, adaptWork, adaptRefusal, adaptCommand, stopByHuman, startLight, settings, setLimits, runTriage, runCommand, reopenPlanning, refreshProblems, publishFromWindow, pinCheck, nextStage, liveState, lastEvent, humanPlanChange, healthProceed, approveSplit, lessonAnswer, hashFile, evidenceText, doApprove, diffFor, changesText, autoFix, approveRefusal, approveApproach, approveAdapt, answerSignoff, addTokens, addChat, adaptVersion, acceptTestcheck, acceptFindings, tryAgent, rejectApproach, autopilot };
+      pushState, abs, log, promptsPayload, doRun, say, savePlanning, tellPi, tail, startFix, toFullPath, startPlanning, sessionMetrics, runTestcheck, reworkPlan, recordMetrics, loadPlanOnly, gate, approvalDiff, adaptWork, adaptRefusal, adaptCommand, stopByHuman, startLight, settings, setLimits, runTriage, runCommand, reopenPlanning, refreshProblems, publishFromWindow, pinCheck, nextStage, liveState, lastEvent, humanPlanChange, healthProceed, approveSplit, lessonAnswer, hashFile, evidenceText, doApprove, diffFor, changesText, autoFix, approveRefusal, approveApproach, approveAdapt, answerSignoff, addTokens, addChat, adaptVersion, acceptTestcheck, acceptFindings, tryAgent, rejectApproach, autopilot };
     // A click is answered with the newest context, not the one the window was opened with (#178), and a failure is said in
     // the window instead of ending pi.
     win.on("message", (msg: any) => handleWindowMessage(msg, tap(latestCtx) || ctx, bridge).catch((e: any) => {
@@ -1013,15 +1018,18 @@ export default async function (rawPi: any) {
     const withDownloads = async () => { loadPlanOnly(); const dl = await downloadProblems(again); if (planning && planning.stage === stage) planning.problems = [...planning.problems.filter((x) => !dl.includes(x)), ...dl]; savePlanning(); };   // two checks at once say it once
     // A rework repairs an approved plan: it is checked as a whole and goes straight back to approval, no planning stage is repeated.
     if (planning.rework && planning.stage !== "approve") { planning.problems = [...await checkStage(root, "contract", shell), ...await checkStage(root, "plan", shell)]; return withDownloads(); }
-    const found = planning.light && planning.stage === "light" ? await checkLight(root, shell) : planning.stage === "testcheck"
+    const found = planning.fix && planning.stage === "light" ? await fixProblems() : planning.light && planning.stage === "light" ? await checkLight(root, shell) : planning.stage === "testcheck"
       ? (planning.testcheck?.ok || planning.testcheck?.accepted ? [] : [planning.testcheck ? "The test check did not pass (see its result)" : "The tests have not been checked yet"])
       : planning.stage === "approve" ? [] : [...ranProblems(), ...await checkStage(root, planning.stage as StageId, shell)];
     // On autopilot nobody confirms a requirement, so each one quotes the request (#244).
-    if (["contract", "light", "fix"].includes(stage) && autopilot.on() && planning.idea && existsSync(abs("factory/CONTRACT.md"))) {
+    if (["contract", "light"].includes(stage) && !planning.fix && autopilot.on() && planning.idea && existsSync(abs("factory/CONTRACT.md"))) {
       // A light plan adds a `## Change:` section to a contract that exists: only its own requirements are new.
       const c = readFileSync(abs("factory/CONTRACT.md"), "utf8"); const at = stage === "contract" ? -1 : c.lastIndexOf("\n## Change:");
-      found.push(...requirementSourceFaults(at < 0 ? c : c.slice(at), planning.idea));
+      found.push(...requirementSourceFaults(at < 0 ? c : c.slice(at), fullRequest(planning.idea, root)));
     }
+    // A task that is more than its path (#241): nothing is sent back to pi for it. The person is told once; autopilot takes the full path.
+    const leaves = found.find((x) => x.startsWith(FIX_LEAVES))?.slice(FIX_LEAVES.length).replace(/\. It needs the full path$/, "");
+    if (planning.stage === stage && leaves !== planning.leaves) { planning.leaves = leaves; if (leaves) { log("path-exit", { from: "fix", why: leaves }); if (!autopilot.on()) { try { (lastCtx || tap(latestCtx))?.ui.notify(`factory: ${FIX_LEAVES.toLowerCase()}${leaves}. Take the full path with /factory full, or change the note.`, "warning"); } catch { /* no terminal */ } } } }
     // The checks take time. What they found belongs to the stage they looked at, and to no stage opened meanwhile.
     if (!planning || planning.stage !== stage) return;
     planning.problems = found;
@@ -1293,10 +1301,21 @@ export default async function (rawPi: any) {
     ctx.ui.notify(standard ? `factory: this project now plans with the standard flow (${SETTINGS} says "flow": "standard"), so the next idea does not ask. Remove that line to choose again`
       : `factory: ${named} is now this project's flow (${PROJECT_FLOW} says "extends": "${named}"), so the next idea does not ask. Delete that file to choose again`, "info");
   }
+  /**
+   * The starter's linter that an earlier attempt installed here and git does not track (#241): it is the harness's own file,
+   * byte for byte, so it is taken away before a change or a fix asks for a clean tree, and installed again with the starter.
+   */
+  function dropStarterLint() {
+    const f = abs("tools/lint.mjs"); if (!existsSync(f)) return;
+    if (spawnSync("git", ["ls-files", "--error-unmatch", "--", "tools/lint.mjs"], { cwd: root, stdio: "ignore" }).status === 0) return;
+    if (readFileSync(f, "utf8") !== readFileSync(join(BUILTIN, BASE, "lint.mjs"), "utf8")) return;
+    rmSync(f, { force: true }); try { rmdirSync(abs("tools")); } catch { /* the folder holds more */ }
+  }
   async function startPlanning(idea: string, ctx: any, chosen?: Mode, flowRef?: string, auto = false) {
     if (holdsSelf(root, SELF)) return ctx.ui.notify(SELF_REFUSAL, "error");
     if (!idea.trim()) return ctx.ui.notify("factory: describe what to build, e.g. /factory new a 3D Rubik's cube with shuffle and solve", "warning");
     if (running) return ctx.ui.notify("factory: a run is active", "warning");
+    if (chosen !== "new") dropStarterLint();
     const repo = await refreshRepo(); const mode: Mode = chosen || (repo.existing ? "change" : "new");
     if (mode === "change" && !repo.existing) return ctx.ui.notify(`factory: this folder is not an existing project the factory can change (${repo.reason}). Use New product instead`, "warning");
     if (mode === "change" && repo.dirty.length) { log("dirty", { files: repo.dirty.slice(0, 50) }); return ctx.ui.notify(`factory: cannot start a change on a dirty working tree. Commit or stash these first, the factory never commits them: ${repo.dirty.slice(0, 12).join(", ")}${repo.dirty.length > 12 ? ` and ${repo.dirty.length - 12} more` : ""}`, "error"); }
@@ -1350,7 +1369,7 @@ export default async function (rawPi: any) {
     const first = flow.stages[0];
     planning = { active: true, idea: idea.trim(), mode, flow: ref, stage: first.id, problems: [`the ${first.id} has not finished yet`] };
     savePlanning(); noteSession(ctx, "planning"); log("planning", { stage: first.id, mode, flow: ref, session: session.id });
-    if (autopilotWanted(auto)) autopilot.start(ctx, auto ? "--autopilot" : "settings");
+    if (autopilotWanted(auto) && !autopilot.on()) autopilot.start(ctx, auto ? "--autopilot" : "settings");   // a task that changes its path keeps its autopilot and its counts (#242)
     await enterStage(first, ctx, { idea: planning.idea, summary: repoSummary(repo.tracked) });
     if (autopilot.on()) autopilot.poke(ctx, 50);   // a first stage that sends pi nothing (a command or agent stage) is looked at now
   }
@@ -1410,6 +1429,8 @@ export default async function (rawPi: any) {
       if (!q || q.findings.length) return ctx.ui.notify(`factory: the skip is refused, the quick check found tests that cannot pass:\n- ${(q?.findings || ["no answer"]).join("\n- ")}`, "warning");
     }
     if (planning.problems.length && !(skip && planning.stage === "testcheck")) return ctx.ui.notify(`factory: this stage is not done:\n- ${planning.problems.join("\n- ")}`, "warning");
+    // The fix and the light path have one stage and no next one: what follows is the approval.
+    if (planning.stage === "light") return ctx.ui.notify(`factory: the ${planning.fix ? "note of the fix" : "light plan"} is checked. Approve it with /factory approve, then /factory run`, "info");
     // Hook 10 (#47): the flow's own commands run after the engine's checks, and can only refuse.
     const cur = projectFlow(root, planning.mode || "new").stages.find((st) => st.id === planning!.stage);
     if (cur?.beforeAccept?.length) {
@@ -1846,21 +1867,52 @@ export default async function (rawPi: any) {
   }
   // ---------- entry: which path, and the light path ----------
   /** Ask a fresh read-only agent how much planning the idea needs. It suggests; the human accepts or overrides. */
-  async function runTriage(idea: string, ctx: any) {
+  async function runTriage(idea: string, ctx: any, auto = false) {
     if (!idea.trim()) return ctx.ui.notify("factory: describe what you want first", "warning");
     if (triage?.state === "running") return;
     modelArg = ctx.model?.provider && ctx.model?.id ? `${ctx.model.provider}/${ctx.model.id}` : "";
     triage = { state: "running", idea }; pushState();
     const files = productFiles().filter((f) => !f.startsWith("tools/"));
-    const prompt = stagePrompt("triage.md", { idea, files: files.length ? files.slice(0, 40).join(", ") : "(none: there is no product code here yet)", plan: plan ? `yes ("${plan.name}", ${plan.milestones.length} milestone${plan.milestones.length === 1 ? "" : "s"})` : "no" }, root);
+    const prompt = stagePrompt("triage.md", { idea: fullRequest(idea, root).slice(0, 8000), files: files.length ? files.slice(0, 40).join(", ") : "(none: there is no product code here yet)", plan: plan ? `yes ("${plan.name}", ${plan.milestones.length} milestone${plan.milestones.length === 1 ? "" : "s"})` : "no" }, root);
     const r = await runPi(prompt, { PI_FACTORY_READONLY: "1" }, "triage", 5, root, { role: "triage", stage: "triage" });
-    const d = parseDecision(r.text, ["light", "full", "talk"], "full");
-    if (d.path === "light" && !files.length) { d.forced = "it suggested light, but there is no product here yet"; d.path = "full"; }
-    triage = { state: "done", idea, ...d, model: r.rec.model, tokensOut: r.tokensOut, cost: r.rec.cost, seconds: Math.round(r.ms / 1000) };
-    log("triage", { path: d.path, confidence: d.confidence, forced: d.forced, idea: idea.slice(0, 160) }); pushState();
+    // "A project with tests of its own": a repository with code that the factory did not build (a product it built has factory/acceptance/).
+    // The model names the kind and a path; code checks what the path needs here (#242). In doubt the smaller path stands: its own exit moves the task up.
+    const here = { files: files.length, existing: (await refreshRepo()).existing && !existsSync(abs("factory/acceptance")), unattended: autopilot.on() || autopilotWanted(auto) };
+    const d = routed(parseDecision(r.text, ["fix", "light", "full", "talk"], "full", 0), here);
+    triage = { state: "done", idea, ...d, existing: here.existing, model: r.rec.model, tokensOut: r.tokensOut, cost: r.rec.cost, seconds: Math.round(r.ms / 1000) };
+    log("triage", { kind: d.kind, path: d.path, confidence: d.confidence, forced: d.forced, reasons: d.reasons, idea: idea.slice(0, 160) }); pushState();
+  }
+  /**
+   * /factory new without a path (#242): triage says what kind of request it is and which path fits, and that path starts.
+   * A folder with no product in it has nothing to fix or to change lightly, so it is planned in full without asking.
+   */
+  async function startByTriage(idea: string, ctx: any, auto = false) {
+    if (!idea.trim() || running || !productFiles().some((f) => !f.startsWith("tools/"))) return startPlanning(idea, ctx, undefined, undefined, auto);
+    await runTriage(idea, ctx, auto);
+    const t = triage?.state === "done" ? triage : { path: "full", kind: "", reasons: [], forced: "triage gave no answer" };
+    ctx.ui.notify(`factory: ${t.kind ? `this reads as a ${t.kind}. ` : ""}Path: ${t.path}${t.forced ? ` (${t.forced})` : ""}.${(t.reasons || []).map((x: any) => `\n- ${x.label}: ${x.text}`).join("")}\nTo take another path: /factory new --fix | --light | --change <idea>`, "info");
+    if (t.path === "talk") { log("path", { path: "talk", kind: t.kind || undefined, by: "triage" }); return ctx.ui.notify("factory: the request is not clear enough to plan yet. Say more about it, or name a path yourself.", "warning"); }
+    // Triage suggests, the person chooses (#242): with somebody at the keyboard the suggestion is the first of the paths
+    // this folder has, and nothing starts until one is picked. With nobody there (autopilot) the suggestion is taken, and the log says so.
+    let path: string = t.path;
+    if (ctx.hasUI && !autopilot.on() && !autopilotWanted(auto)) {
+      const what: Record<string, string> = { fix: "fix: one failing test, a short note, the fix, one review", light: "light: a one-screen plan and one test", full: "full: the interview, the contract, the tests and the plan" };
+      const offer = [...new Set([t.path, t.existing ? "fix" : "light", "full"])].map((p) => what[p]);
+      const picked = await ctx.ui.select(`Triage suggests the ${t.path} path. Which path do you take?`, offer);
+      if (!picked) return ctx.ui.notify("factory: no path chosen, nothing started", "info");
+      path = String(picked).split(":")[0];
+    }
+    log("path", { path, kind: t.kind || undefined, by: path === t.path ? "triage" : "person", ...(path === t.path ? {} : { suggested: t.path }) });
+    return startPath(path, idea, ctx, auto);
+  }
+  /** Start one path by its name: fix, light or full. */
+  async function startPath(path: string, idea: string, ctx: any, auto = false) {
+    if (path === "fix") return startFix(idea, ctx, auto);
+    if (path !== "light") return startPlanning(idea, ctx, undefined, undefined, auto);
+    startLight(idea, ctx, autopilotWanted(auto) ? (auto ? "--autopilot" : "settings") : "");
   }
   /** The light path: one prompt, one check, one approval. It skips the interview, the long contract and the test of the tests; it does not skip the gate, the file list, the budget or the approval. */
-  function startLight(idea: string, ctx: any) {
+  function startLight(idea: string, ctx: any, autoWhy = "") {
     if (holdsSelf(root, SELF)) return ctx.ui.notify(SELF_REFUSAL, "error");
     if (!idea.trim()) return ctx.ui.notify("factory: describe the change, e.g. /factory light add an undo button", "warning");
     if (running) return ctx.ui.notify("factory: a run is active", "warning");
@@ -1880,12 +1932,70 @@ export default async function (rawPi: any) {
     // A light change adds to the contract only (#95): what the flow's stages wrote outside factory/ is not brought up to date. Say so.
     const behind = lightBehind();
     triage = null; savePlanning(); noteSession(ctx, "light"); log("planning", { stage: "light", session: session.id, archived: hadPlan ? dest : undefined, behind: behind.length ? behind : undefined });
+    // From triage's path (#242) autopilot may be asked for: it is on before the prompt is written, so the prompt says nobody is here.
+    if (autoWhy && !autopilot.on()) autopilot.start(ctx, autoWhy);
     if (behind.length) ctx.ui.notify(`factory: a light plan adds its requirements to the contract only. ${behind.join(", ")} (written by this project's flow while planning) will not be updated, so it will no longer describe the whole product. Use /factory new for a change that must keep it in step.`, "info");
     say(stagePrompt("light.md", { idea: planning.idea,
       existing: contract ? "It exists: keep it, and append a section `## Change: <short title>` with the subsections `### Task`, `### Not doing` and `### Requirements`." : "Write it with the sections `## Task`, `## Not doing` and `## Requirements`, at most 25 lines.",
       // The numbering goes on where the contract stopped, so `[R1]` in a test never means two requirements (#95).
       numbering: first > 1 ? `R${first}, R${first + 1}, … (the contract already uses R1 to R${first - 1}: the first free number is R${first}, and no number is used twice)` : "R1, R2, …",
       regress: oldTests.length ? `, and after it the acceptance tests that already exist (${oldTests.join(", ")}), joined with &&, so the change cannot break what was delivered` : "" }, root) + unattendedNote("light"), ctx);
+  }
+  /**
+   * The fix path (#241): for a defect in an existing project. One failing test that reproduces it, in the project's own test
+   * style; a technical note of one page in place of the contract and the plan; then one step, the reproducing test as the
+   * gate, the tests nearby as the baseline and one review. One approval covers the note and the test. No Discovery: the note
+   * names the one command the path needs, and the check runs it.
+   */
+  async function startFix(idea: string, ctx: any, auto = false) {
+    if (holdsSelf(root, SELF)) return ctx.ui.notify(SELF_REFUSAL, "error");
+    if (!idea.trim()) return ctx.ui.notify("factory: describe the bug, e.g. /factory fix the total is wrong when the cart is empty", "warning");
+    if (running) return ctx.ui.notify("factory: a run is active", "warning");
+    dropStarterLint();
+    const repo = await refreshRepo();
+    if (!repo.existing) return ctx.ui.notify(`factory: the fix path is for a bug in an existing project, and this folder is not one the factory can change (${repo.reason}). Use /factory new instead`, "warning");
+    if (repo.dirty.length) { log("dirty", { files: repo.dirty.slice(0, 50) }); return ctx.ui.notify(`factory: cannot start a fix on a dirty working tree. Commit or stash these first, the factory never commits them: ${repo.dirty.slice(0, 12).join(", ")}${repo.dirty.length > 12 ? ` and ${repo.dirty.length - 12} more` : ""}`, "error"); }
+    // An earlier plan, its approval and its note are put away (nothing is deleted).
+    const dest = `factory/.archive/${new Date().toISOString().replace(/[:.]/g, "-")}`; const had = existsSync(abs(PLAN));
+    for (const f of [PLAN, APPROVALS, "factory/evidence", "factory/CONTRACT.md", TESTS]) if (existsSync(abs(f))) { mkdirSync(abs(dest), { recursive: true }); renameSync(abs(f), abs(join(dest, f.split("/").pop()!))); }
+    planning = { active: true, idea: idea.trim(), mode: "change", stage: "light", light: true, fix: true, problems: ["pi has not written the note of the fix yet"] };
+    installStarter(); writeFixPlan(); loadPlanOnly();
+    triage = null; savePlanning(); noteSession(ctx, "fix"); log("planning", { stage: "light", path: "fix", mode: "change", session: session.id, archived: had ? dest : undefined });
+    if (autopilotWanted(auto) && !autopilot.on()) autopilot.start(ctx, auto ? "--autopilot" : "settings");
+    say(stagePrompt("bugfix.md", { idea: planning.idea, howto: fixHowTo(root), lines: String(FIX_MAX_LINES), files: String(FIX_MAX_FILES) }, root) + unattendedNote("fix"), ctx);
+  }
+  /** The plan of a fix is written by code from the note and factory/tests.json, each time they are checked: the model writes none. */
+  function writeFixPlan() {
+    let base: any = {}; try { base = JSON.parse(readFileSync(abs(PLAN), "utf8")); } catch { /* no starter yet */ }
+    writeFileSync(abs(PLAN), JSON.stringify(fixPlan(root, { ...base, budget: { minutes: 20, turns: 30, tokens: 30000, maxOverruns: 1 }, cap: { runTokens: 150000 } }), null, 2) + "\n");
+  }
+  /** The fix path's check: what planning left in the project, the note and the test, then the plan code wrote from them. */
+  async function fixProblems(): Promise<string[]> {
+    const found = [...await planningStrays(root, shell, planningOwn(root)), ...await checkFix(root, shell)];
+    // On autopilot the bug is the report's, not the model's: the note quotes it (#244).
+    if (autopilot.on() && planning?.idea && existsSync(abs("factory/CONTRACT.md"))) found.push(...fixSourceFaults(readFileSync(abs("factory/CONTRACT.md"), "utf8"), fullRequest(planning.idea, root)));
+    if (existsSync(abs("factory/CONTRACT.md")) && existsSync(abs(TESTS))) { writeFixPlan(); if (!found.length) found.push(...validatePlan(root)); }
+    return found;
+  }
+  /**
+   * A task that turned out to be more than its path goes up to the full path (#241, #242): the attempt's plan, approval,
+   * note and test list are put away, a test the attempt wrote and git does not track is deleted (a change starts on a clean
+   * tree), and the same request is planned in full. Returns why not, or "".
+   */
+  async function toFullPath(ctx: any, why: string): Promise<string> {
+    if (running || scanning) return "factory: stop the run before you change the path";
+    const idea = planning?.idea || ""; const from = planning?.fix || plan?.fix ? "fix" : "light";
+    if (!idea || !(planning?.light || plan?.light)) return "factory: no fix or light plan is open here whose task could take the full path";
+    if (from === "fix") for (const f of [...changeTestFiles(root), ...changeSupportFiles(root)]) if (spawnSync("git", ["ls-files", "--error-unmatch", "--", f], { cwd: root, stdio: "ignore" }).status !== 0) rmSync(abs(f), { force: true });
+    const dest = `factory/.archive/${new Date().toISOString().replace(/[:.]/g, "-")}`;
+    for (const f of [PLAN, APPROVALS, "factory/evidence", ...(from === "fix" ? ["factory/CONTRACT.md", TESTS] : [])]) if (existsSync(abs(f))) { mkdirSync(abs(dest), { recursive: true }); renameSync(abs(f), abs(join(dest, f.split("/").pop()!))); }
+    const before = planning; planning = null; loadPlanOnly();
+    log("path-left", { from, to: "full", why, archived: dest });
+    let said = "";
+    await startPlanning(idea, { ...ctx, ui: { ...ctx.ui, notify: (t: string, level?: string) => { said = String(t); try { ctx.ui.notify(t, level); } catch { /* no terminal */ } } } });
+    const now = ((): Planning | null => planning)();
+    if (!now?.active) { planning = before ? { ...before, active: false } : null; savePlanning(); return said || "factory: the full path did not start"; }
+    return "";
   }
   /** The documents the flow's stages wrote outside factory/ (BMad's stories and PRD), which a light plan leaves as they are (#95). */
   const lightBehind = (): string[] => flowDocs().map((p) => p.replace(/\*\*$/, "")).filter((p) => existsSync(abs(p)));
@@ -1895,7 +2005,9 @@ export default async function (rawPi: any) {
     const c = existsSync(abs("factory/CONTRACT.md")) ? readFileSync(abs("factory/CONTRACT.md"), "utf8").split("\n") : [];
     const sec = (h: string) => { let at = -1; c.forEach((l, i) => { if (new RegExp(`^#{2,3}\\s+${h}\\b`).test(l)) at = i; }); if (at < 0) return ""; const out: string[] = []; for (let i = at + 1; i < c.length && !/^#{1,3}\s/.test(c[i]); i++) out.push(c[i]); return out.join("\n").trim(); };
     const m = plan.milestones[0];
-    return { task: sec("Task"), notDoing: sec("Not doing"), requirements: sec("Requirements"), goal: m?.goal || "", gate: m?.gate || "",
+    // A fix (#241): the note's own sections, the command for the tests nearby, and why the task leaves the path when it does.
+    const fix = plan.fix ? { fix: true, bug: sec("Bug"), cause: sec("Cause"), keep: sec("Must not change"), nearby: plan.baseline?.run || "", leaves: planning?.leaves || "" } : {};
+    return { ...fix, task: sec("Task"), notDoing: sec("Not doing"), requirements: sec("Requirements"), goal: m?.goal || "", gate: m?.gate || "",
       files: [...new Set((m?.steps || []).flatMap((x) => x.files || []))], steps: (m?.steps || []).map((x) => ({ id: x.id, goal: x.goal })), budget: plan.budget || {}, cap: plan.cap?.runTokens || 0,
       tests: testFiles(root), ready: !!planning?.active && planning.stage === "light" && !planning.problems.length,
       behind: lightBehind() };
@@ -2214,13 +2326,14 @@ export default async function (rawPi: any) {
   function autoFix(ctx: any, resume = false): boolean {
     if (!planning?.active || !planning.problems.length || pending || working) return false;
     const st = projectFlow(root, planning.mode || "new").stages.find((x) => x.id === planning!.stage); if (planning.stage !== "light" && (!st?.prompt || (planning.stage === "interview" && interviewOpen(planning.problems)))) return false;
+    if (planning.leaves) return false;            // the task is more than its path: that is not pi's to repair (#241)
     if (!resume && piAsksHuman()) return false;   // pi asked the human something: that is the human's turn
     const a = planning.autoFix?.stage === planning.stage ? planning.autoFix : { stage: planning.stage, n: 0 };
     if (a.n >= AUTO_FIX_MAX) return false;
     a.n++; planning.autoFix = a; autoFixOpen = true; savePlanning(); log("auto-fix", { stage: planning.stage, try: a.n, problems: planning.problems.slice(0, 6) });
     const unfinished = planning.problems.length === 1 && /has not finished this stage/.test(planning.problems[0]);
     // The second time a check fails, the refusal comes with what it was looking for (#246): the file's shape, as a filled example.
-    const shape = a.n >= 2 ? shapeText(planning.problems, planning.mode || modeNow(), { light: planning.stage === "light", request: autopilot.on() ? planning.idea : "" }) : "";
+    const shape = a.n >= 2 ? shapeText(planning.problems, planning.mode || modeNow(), { light: planning.stage === "light", fix: !!planning.fix, request: autopilot.on() ? fullRequest(planning.idea, root) : "" }) : "";
     if (shape) log("shape-shown", { stage: planning.stage, try: a.n, files: [...new Set(planning.problems.map(shapeOf).filter(Boolean))].map((x) => SHAPE_FILE[x as Shape]) });
     say(resume || unfinished
       ? `This planning step is not finished (the harness check says: ${planning.problems.join("; ")}). Continue where you stopped and finish it.`
@@ -2433,7 +2546,7 @@ export default async function (rawPi: any) {
     rmSync(abs(f), { force: true }); log("approach-rejected", { milestone: id, why: rejected[id].why, note: rejected[id].text.slice(0, 3000) }); await doRun(ctx);
   }
   const autopilot = makeAutopilot({
-    get root() { return root; }, get plan() { return plan; }, get planning() { return planning; },
+    get root() { return root; }, get plan() { return plan; }, get planning() { return planning; }, request: () => fullRequest(planning?.idea || "", root),
     get busy() { return running || scanning || working || settling || checking > 0 || leaving || !!planning?.quick && planning.quick.state === "running"; },
     get turnPending() { return turnPending; }, get modelError() { return modelError; }, get lastAssistant() { return lastAssistant; },
     env: process.env, settings: () => settings() as Record<string, any>, log: (e, d) => log(e, d), chat: (t) => addChat("tool", t), say: (t, ctx) => say(t, ctx),
@@ -2443,8 +2556,9 @@ export default async function (rawPi: any) {
       return { text: r.text, why: r.why, session: r.rec.id, model: r.rec.model };
     },
     prompt: (vars) => stagePrompt("decider.md", vars, root),
-    stageTitle: (id) => projectFlow(root, modeNow()).stages.find((x) => x.id === id)?.title || id,
-    stageFiles: (id) => stageFiles(id), piAsks: () => piAsksHuman(), interviewOpen: () => interviewOpen(planning?.problems || []), events: () => readEvents(root),
+    stageTitle: (id) => (id === "light" ? (planning?.fix ? "Fix note" : "Light plan") : projectFlow(root, modeNow()).stages.find((x) => x.id === id)?.title || id),
+    stageFiles: (id) => (id === "light" ? ["factory/CONTRACT.md", ...(existsSync(abs(TESTS)) ? [TESTS] : []), ...testFiles(root), PLAN] : stageFiles(id)),
+    toFull: (ctx, why) => toFullPath(ctx, why), piAsks: () => piAsksHuman(), interviewOpen: () => interviewOpen(planning?.problems || []), events: () => readEvents(root),
     nextStage: (ctx, skip) => nextStage(ctx, skip), runTestcheck: (ctx, o) => runTestcheck(ctx, o), acceptTestcheck: (ctx, note, by) => acceptTestcheck(ctx, note, false, by),
     testcheckFloor: () => testcheckSettings(settings().testcheck).acceptFloor, approveRefusal: () => approveRefusal(), approvalsOk: () => existsSync(abs(APPROVALS)) && checkApprovals().ok,
     approve: (by) => doApprove(by), run: (ctx) => doRun(ctx), reworkPlan: (ctx, id) => reworkPlan(ctx, id), reopenPlanning: (st) => reopenPlanning(st), healthOpen: () => healthOpen(),
@@ -2503,7 +2617,7 @@ export default async function (rawPi: any) {
   const commandHost = (): CommandHost => ({
     get ideaDraft() { return ideaDraft; }, set ideaDraft(v) { ideaDraft = v; }, get plan() { return plan; }, get planning() { return planning; }, set planning(v) { planning = v; },
     get root() { return root; }, get running() { return running; }, get triage() { return triage; }, get win() { return win; }, set win(v) { win = v; },
-    get winTimer() { return winTimer; }, why, APPROVALS, PLAN, abs, acceptFindings, acceptTestcheck, adaptCommand, addTokens, answerSignoff, approveApproach, approveRefusal,
+    get winTimer() { return winTimer; }, why, startFix, startByTriage, startPath, toFullPath, APPROVALS, PLAN, abs, acceptFindings, acceptTestcheck, adaptCommand, addTokens, answerSignoff, approveApproach, approveRefusal,
     approvedHashes, capNow, chat, checkApprovals, doApprove, doRun, dueSignoff, fillChanged, flowSettings, gate, healthOpen, healthProceed, approveSplit, lessonAnswer, lessonList: () => readLessons(root).lessons, isDelivered, loadPlan, loadPlanOnly, log,
     modeNow, nextStage, openWindow, recordMetrics, reopenPlanning, reworkPlan, runTestcheck, runTriage, savePlanning, setLimits, signoffView, sinceApproved, startLight,
     startPlanning, stopByHuman, autopilot

@@ -526,7 +526,7 @@ function renderNow() {
 
   // Before there is a plan, the build tabs have nothing to show: leave them out.
   const lightNow = S.planning && S.planning.active && S.planning.light;
-  const tabs = [['start', S.hasPlan || (S.planning && S.planning.active) ? 'New task' : 'Start'], ...(lightNow ? [['light', 'Light plan']] : []), ...(S.planning && S.planning.active && (S.planning.stage === 'testcheck' || (S.planning.testcheck && S.planning.testcheck.accepted)) ? [['testcheck', 'Test check']] : []), ['chat', 'Chat'], ['docs', 'Documents'], ['flow', 'Flow'],
+  const tabs = [['start', S.hasPlan || (S.planning && S.planning.active) ? 'New task' : 'Start'], ...(lightNow ? [['light', (S.planning && S.planning.fix) || (S.light && S.light.fix) ? 'Bug fix' : 'Light plan']] : []), ...(S.planning && S.planning.active && (S.planning.stage === 'testcheck' || (S.planning.testcheck && S.planning.testcheck.accepted)) ? [['testcheck', 'Test check']] : []), ['chat', 'Chat'], ['docs', 'Documents'], ['flow', 'Flow'],
     ...(S.hasPlan ? [['build', 'Build'], ...(S.tryout ? [['try', 'Try it']] : []), ['gate', 'Gate output'], ['diff', 'Code diff'], ['approval', 'Approval'], ['commands', 'Commands']] : []),
     ['metrics', 'Metrics'], ['pipeline', 'Pipeline'], ['prompts', 'Prompts'], ['log', 'Log']];
   if (!tabs.some(([k]) => k === tab)) tab = lightNow ? 'light' : 'chat';
@@ -1779,7 +1779,8 @@ function renderViewNow() {
   }
 }
 // ---------- Start: say what you want; the harness suggests how much planning it needs, you decide ----------
-const PATHS = { light: ['Light plan', 'One page: the task, what stays out, at most 4 files, one test that fails now, a small budget. You approve it, then it is built.'],
+const PATHS = { fix: ['Bug fix', 'For a defect in a project with tests of its own: one failing test that reproduces it, a one-page technical note (cause, files, what must not change, the tests nearby), then the fix. You approve the note and the test together.'],
+  light: ['Light plan', 'One page: the task, what stays out, at most 4 files, one test that fails now, a small budget. You approve it, then it is built.'],
   full: ['Full plan', 'Interview, contract, acceptance tests, a test of the tests, the plan. You approve each step.'],
   talk: ['Keep talking', 'The request is not clear enough to plan yet. Refine it in Chat first.'] };
 function renderStart(v) {
@@ -1789,15 +1790,15 @@ function renderStart(v) {
   let card = '';
   if (busy) card = `<div class="bcard"><b>Looking at the request and the code…</b><p class="note" style="margin:4px 0 0">A read-only agent reads a few files and suggests a path. It usually takes 10 to 30 seconds.</p></div>`;
   else if (T && T.state === 'done') {
-    const other = T.path === 'light' ? 'full' : 'light';
-    card = `<div class="bcard" style="border:2px solid var(--blue)"><div class="row" style="margin:0 0 6px"><b style="font-size:15px">Suggested: ${PATHS[T.path][0].toLowerCase()}</b>
+    const others = ['fix', 'light', 'full'].filter((p) => p !== T.path);
+    card = `<div class="bcard" style="border:2px solid var(--blue)"><div class="row" style="margin:0 0 6px"><b style="font-size:15px">Suggested: ${PATHS[T.path][0].toLowerCase()}</b>${T.kind ? `<span class="pill grey" style="margin-left:8px">${esc(T.kind === 'defect' ? 'a defect' : T.kind === 'product' ? 'a new product' : 'a change or addition')}</span>` : ''}
         <span class="spacer"></span>${T.confidence ? `<span class="pill ${T.confidence >= 80 ? 'green' : T.confidence >= 60 ? 'blue' : 'amber'}">${T.confidence}% sure</span>` : ''}</div>
-      <p class="note" style="margin:0 0 8px">${esc(PATHS[T.path][1])}${T.forced ? ` <b>Why not the lighter path:</b> ${esc(T.forced)}.` : ''}</p>
+      <p class="note" style="margin:0 0 8px">${esc(PATHS[T.path][1])}${T.forced ? ` <b>Why this path:</b> ${esc(T.forced)}.` : ''}</p>
       <table>${(T.reasons || []).map((x) => `<tr><td style="white-space:nowrap;color:var(--muted)">${esc(x.label)}</td><td>${esc(x.text)}</td></tr>`).join('')}
         ${(T.files || []).length ? `<tr><td style="white-space:nowrap;color:var(--muted)">Files it expects</td><td>${T.files.map((f) => `<code>${esc(f)}</code>`).join(' ')}</td></tr>` : ''}</table>
       <div class="row" style="margin:10px 0 0">
         ${T.path === 'talk' ? '<button class="primary" id="tTalk">Keep talking in Chat</button><button data-go="full">Use the full plan anyway</button>'
-          : `<button class="primary" data-go="${T.path}">Accept: ${PATHS[T.path][0].toLowerCase()}</button><button data-go="${other}" title="${esc(PATHS[other][1])}">Use the ${PATHS[other][0].toLowerCase()} instead</button><button id="tTalk">Keep talking</button>`}
+          : `<button class="primary" data-go="${T.path}">Accept: ${PATHS[T.path][0].toLowerCase()}</button>${others.map((o) => `<button data-go="${o}" title="${esc(PATHS[o][1])}">Use the ${PATHS[o][0].toLowerCase()} instead</button>`).join('')}<button id="tTalk">Keep talking</button>`}
         <span class="spacer"></span><span class="note" style="margin:0">${esc((T.model || '').split('/').pop() || 'the model')} · ${fmtTok(T.tokensOut || 0)} tokens · ${fmtCost(T.cost || 0)}</span></div></div>`;
   }
   v.innerHTML = `<div style="max-width:860px;margin:0 auto">
@@ -1809,20 +1810,21 @@ function renderStart(v) {
       ${blocked ? `<p class="warn" style="margin:8px 0 0">${esc(blocked)}</p>` : ''}
       ${flowPicker()}
       <div class="row" style="margin:10px 0 0"><button class="primary" id="tSuggest" ${busy || blocked ? 'disabled' : ''}>${busy ? 'Looking…' : T && T.state === 'done' ? 'Suggest again' : 'Suggest a path'}</button>
-        <span class="spacer"></span><span class="note" style="margin:0">Or choose yourself:</span><button data-go="light" ${blocked ? 'disabled' : ''} title="${esc(PATHS.light[1])}">Light plan</button><button data-go="full" ${blocked ? 'disabled' : ''} title="${esc(PATHS.full[1])}">Full plan</button></div></div>
+        <span class="spacer"></span><span class="note" style="margin:0">Or choose yourself:</span><button data-go="fix" ${blocked ? 'disabled' : ''} title="${esc(PATHS.fix[1])}">Bug fix</button><button data-go="light" ${blocked ? 'disabled' : ''} title="${esc(PATHS.light[1])}">Light plan</button><button data-go="full" ${blocked ? 'disabled' : ''} title="${esc(PATHS.full[1])}">Full plan</button></div></div>
     ${card}
     ${S.adapt || cache.adaptForm ? '' : adaptBox()}
-    <div class="bcard"><table><tr><td style="white-space:nowrap"><b>Light plan</b></td><td>${esc(PATHS.light[1])} It stops and offers the full plan when the gate is red twice, a file outside the list is needed, the budget runs over, or a dependency is added.</td></tr>
+    <div class="bcard"><table><tr><td style="white-space:nowrap"><b>Bug fix</b></td><td>${esc(PATHS.fix[1])} It moves to the full plan when the note names more than 4 files, a new dependency or a design decision that is not made.</td></tr>
+      <tr><td style="white-space:nowrap"><b>Light plan</b></td><td>${esc(PATHS.light[1])} It stops and offers the full plan when the gate is red twice, a file outside the list is needed, the budget runs over, or a dependency is added.</td></tr>
       <tr><td style="white-space:nowrap"><b>Full plan</b></td><td>${esc(PATHS.full[1])}</td></tr>
-      <tr><td style="white-space:nowrap"><b>Both</b></td><td>End in a locked plan with a gate, and go through the same build pipeline: build, gate, review, commit.</td></tr></table></div></div>`;
+      <tr><td style="white-space:nowrap"><b>All three</b></td><td>End in a locked plan with a gate, and go through the same build pipeline: build, gate, review, commit.</td></tr></table></div></div>`;
   const box = $('ideaBox'); box.oninput = () => { cache.idea = box.value; $('ideaErr').style.display = 'none'; };
   const need = () => { if (box.value.trim()) return true; $('ideaErr').style.display = ''; box.focus(); return false; };
   wireAdapt(); wireFlowPick();
   $('tSuggest').onclick = () => { if (need()) send({ type: 'triage', idea: box.value.trim() }); };
   v.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => { if (!need()) return; const path = b.dataset.go;
     // The full plan runs the chosen flow (#111); the light plan has no flow.
-    const fl = path === 'light' ? {} : flowToSend(); if (!fl) return; cache.idea = '';
-    if (path === 'light') { send({ type: 'start-light', idea: box.value.trim() }); tab = 'light'; } else { send({ type: 'new', idea: box.value.trim(), mode: cache.mode, ...fl }); tab = 'chat'; } render(); }));
+    const fl = path === 'light' || path === 'fix' ? {} : flowToSend(); if (!fl) return; cache.idea = '';
+    if (path === 'light' || path === 'fix') { send({ type: path === 'fix' ? 'start-fix' : 'start-light', idea: box.value.trim() }); tab = 'light'; } else { send({ type: 'new', idea: box.value.trim(), mode: cache.mode, ...fl }); tab = 'chat'; } render(); }));
   v.querySelectorAll('[data-mode]').forEach((b) => (b.onclick = () => { cache.mode = b.dataset.mode; render(); }));
   if ($('tTalk')) $('tTalk').onclick = () => { if (!need()) return; send({ type: 'triage-clear' }); send({ type: 'chat', text: `I am thinking about this, and it is not ready to plan yet: ${box.value.trim()}\n\nDo not write files. Ask me what you need to know to make it concrete, one question at a time.` }); tab = 'chat'; render(); };
 }
@@ -1848,19 +1850,25 @@ function renderLight(v) {
   const L = S.light, P = S.planning || {};
   if (!L) { v.innerHTML = '<div class="bcard"><b>The light plan is being set up…</b></div>'; return; }
   const probs = P.problems || []; const fixing = probs.length && (S.working || (P.autoFix && P.autoFix.n < 3));
-  const st = S.question ? ['you', 'pi asks you a question', 'It cannot write the test without your decision.'] : S.working ? ['wait', 'pi is writing the light plan', 'It reads the code, then writes the contract, one test and the plan. You can follow it in Chat.']
-    : L.ready ? ['ok', 'Ready for you to approve', 'The harness checked it: one milestone, the file list is within the limit, and the test fails now because the behaviour is missing.']
+  const st = S.question ? ['you', 'pi asks you a question', 'It cannot write the test without your decision.']
+    : L.fix && L.leaves ? ['you', 'This is more than a fix', `${L.leaves}. Take the full plan with the same request, or tell pi in Chat what to change in the note.`]
+    : S.working ? ['wait', L.fix ? 'pi is reproducing the bug' : 'pi is writing the light plan', L.fix ? 'It reads the code, writes one test that fails because of the bug, and a one-page note. The harness writes the plan from the note. You can follow it in Chat.' : 'It reads the code, then writes the contract, one test and the plan. You can follow it in Chat.']
+    : L.ready ? ['ok', 'Ready for you to approve', L.fix ? 'The harness checked it: the new test fails now, the tests nearby pass now, and the note names at most 4 files.' : 'The harness checked it: one milestone, the file list is within the limit, and the test fails now because the behaviour is missing.']
     : fixing ? ['wait', 'The harness found gaps; pi is fixing them', 'You do not need to do anything yet.'] : ['you', 'The plan has gaps pi could not fix', 'Tell pi in Chat what to change.'];
   const k = (n) => (n >= 1000 ? `${n / 1000}k` : String(n || 0)); const b = L.budget || {};
   const row = (a, x) => `<tr><td style="white-space:nowrap;color:var(--muted);vertical-align:top">${a}</td><td>${x}</td></tr>`;
   const lines = (t) => t.split('\n').filter((l) => l.trim()).map((l) => `<div>${inl(esc(l.replace(/^\s*[-*]\s+/, '• ')))}</div>`).join('');
   v.innerHTML = `<div style="max-width:860px;margin:0 auto">
-    <div class="now-box ${st[0]}" style="margin:0 0 10px"><b>${st[1]}</b>${st[2]}${S.question ? ' <button data-goto="chat">Answer in Chat</button>' : ''}</div>
+    <div class="now-box ${st[0]}" style="margin:0 0 10px"><b>${st[1]}</b>${esc(st[2])}${S.question ? ' <button data-goto="chat">Answer in Chat</button>' : L.fix && L.leaves ? ' <button class="primary" id="lFull">Take the full plan</button>' : ''}</div>
     ${probs.length && !S.working ? `<div class="bcard warn"><b>Not ready yet</b><ul style="margin:4px 0 0">${probs.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
     <div class="bcard"><table>
-      ${row('Task', L.task ? lines(L.task) : `<span class="note">${esc(P.idea || '')}</span>`)}
+      ${L.fix ? `${row('Bug', L.bug ? lines(L.bug) : `<span class="note">${esc(P.idea || '')}</span>`)}
+      ${row('Cause', L.cause ? lines(L.cause) : '<span class="note">not written yet</span>')}
+      ${row('Must not change', L.keep ? lines(L.keep) : '<span class="note">not written yet</span>')}
+      ${row('Nearby tests', L.nearby ? `<code>${esc(L.nearby)}</code> ${L.ready ? '<span class="pill green">pass now; they run again after the fix</span>' : ''}` : '<span class="note">not written yet</span>')}`
+      : `${row('Task', L.task ? lines(L.task) : `<span class="note">${esc(P.idea || '')}</span>`)}
       ${row('Not doing', L.notDoing ? lines(L.notDoing) : '<span class="note">not written yet</span>')}
-      ${row('Requirements', L.requirements ? lines(L.requirements) : '<span class="note">not written yet</span>')}
+      ${row('Requirements', L.requirements ? lines(L.requirements) : '<span class="note">not written yet</span>')}`}
       ${row('May write', L.files.length ? `${L.files.map((f) => `<code>${esc(f)}</code>`).join(' ')} <span class="pill ${L.files.length > 4 ? 'red' : 'grey'}">${L.files.length} of 4 files</span>` : '<span class="note">not written yet</span>')}
       ${row('Done when', L.gate ? `<code>${esc(L.gate)}</code> ${L.ready ? '<span class="pill green">fails now, as it should</span>' : ''}` : '<span class="note">not written yet</span>')}
       ${row('Steps', L.steps.length ? L.steps.map((x) => `<b>${esc(x.id)}</b>: ${esc(x.goal)}`).join('<br>') : '<span class="note">not written yet</span>')}
@@ -1871,11 +1879,12 @@ function renderLight(v) {
     ${lightSignoffs(L)}
     <div class="row"><button class="primary" id="lApprove" ${lightApproveOff(L) ? 'disabled' : ''} title="${lightDue(L).length ? 'The flow asks for a sign-off first: answer the card above' : ''}">🔒 Approve and lock</button><button data-goto="chat">Ask for changes</button>
       <button data-doc="factory/CONTRACT.md">Read the contract</button>${(L.tests || []).slice(-1).map((t) => `<button data-doc="${esc(t)}">Read the test</button>`).join('')}
-      <span class="spacer"></span><span class="note" style="margin:0">Skipped on this path: the interview, the long contract, the test of the tests.</span></div></div>`;
+      <span class="spacer"></span><span class="note" style="margin:0">Skipped on this path: ${L.fix ? 'Discovery, the interview, the long contract, the test of the tests, a plan written by the model' : 'the interview, the long contract, the test of the tests'}.</span></div></div>`;
   linkDocs(v);
   v.querySelectorAll('[data-goto]').forEach((x) => (x.onclick = () => { tab = x.dataset.goto; render(); }));
   v.querySelectorAll('[data-doc]').forEach((x) => (x.onclick = () => { tab = 'docs'; render(); openDoc(x.dataset.doc); }));
   $('lApprove').onclick = () => { send({ type: 'approve' }); tab = 'build'; cache.bmUser = false; render(); };
+  if ($('lFull')) $('lFull').onclick = () => { send({ type: 'full-path' }); tab = 'chat'; render(); };
   wireSignoffs();
 }
 // ---------- Build: the pipeline every milestone passes, the sessions that do the work, and what each left behind ----------

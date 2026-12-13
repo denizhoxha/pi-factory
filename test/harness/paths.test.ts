@@ -1,0 +1,331 @@
+// #241 and #242: the three paths. A bug report takes the fix path (one failing test, a short note, the fix, one review),
+// a small change the light path, everything else the full path; triage reads the request and the code and chooses, the
+// person can name the path, and a task that turns out to be more than its path goes up to the full one.
+// The main pi session is played by the test; every agent the harness starts is the fake worker.
+// Run: npm test
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import "./setup.ts";
+import { makeProject, plan } from "./setup.ts";
+import { project, write } from "../helpers.ts";
+import { events, loadHarness, useFakeWorker, type FakePi } from "./fake-pi.ts";
+
+process.env.PI_FACTORY_AUTOPILOT_RETRY_MS = "10";
+process.env.PI_FACTORY_NO_WINDOW = "1";   // no window in these tests, so none is left open to keep the process alive
+
+const git = (dir: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: dir, encoding: "utf8" }).trim();
+function repo(files: Record<string, string>): string {
+  const dir = project(files);
+  git(dir, "init", "-q", "-b", "main"); git(dir, "add", "-A"); git(dir, "commit", "-q", "-m", "start");
+  return dir;
+}
+const NODE_PROJECT = {
+  "package.json": JSON.stringify({ name: "greet", type: "module", scripts: { test: "for f in test/*.test.mjs; do node $f || exit 1; done" } }, null, 2) + "\n",
+  "src/greet.mjs": "export const greet = (name) => `Hello, ${name}!`;\n",
+  // Plain scripts, not node:test: inside this test process a nested node:test run would report to this runner instead of exiting non-zero.
+  "test/greet.test.mjs": 'import assert from "node:assert/strict";\nimport { greet } from "../src/greet.mjs";\nassert.equal(greet("Bob"), "Hello, Bob!"); console.log("ok greets");\n',
+  "README.md": "# greet\n",
+};
+const BUG = 'greet("") returns "Hello, !" but it should return "Hello, stranger!"';
+const REPRO = 'import assert from "node:assert/strict";\nimport { greet } from "../src/greet.mjs";\nassert.equal(greet(""), "Hello, stranger!"); console.log("ok empty name");\n';
+const TESTS = JSON.stringify({ run: "node {file}", acceptance: ["test/empty.test.mjs"], characterisation: [], support: [] });
+const NOTE = (over: Record<string, string> = {}) => { const s: Record<string, string> = { Bug: `greet("") gives "Hello, !".\nFrom the request: "${BUG.replace(/"/g, "'")}"`, Cause: "`greet` in src/greet.mjs puts the name in without looking at it.", Files: "- `src/greet.mjs`",
+  "Must not change": '- greet("Bob") still returns "Hello, Bob!"', "Nearby tests": "`node test/greet.test.mjs`", "New dependencies": "none", "Open decisions": "none", ...over };
+  return "# Fix: empty name\n\n" + Object.entries(s).map(([h, t]) => `## ${h}\n${t}\n`).join("\n"); };
+const FIXED = 'export const greet = (name) => (name === "" ? "Hello, stranger!" : `Hello, ${name}!`);\n';
+const TRIAGE = "^You decide how much planning a request needs";
+const answer = (o: Record<string, unknown>) => `I looked.\n${JSON.stringify({ confidence: 80, reasons: [{ label: "Why", text: "as asked" }], files: [], ...o })}`;
+const lastNote = (f: FakePi) => f.notes.at(-1)!.text;
+const planning = (dir: string) => JSON.parse(readFileSync(join(dir, "factory/planning.json"), "utf8"));
+const planOf = (dir: string) => JSON.parse(readFileSync(join(dir, "factory/plan.json"), "utf8"));
+
+/** The main pi session, played by the test, until autopilot ends or `until` says so. */
+async function drive(f: FakePi, dir: string, rules: [RegExp, Record<string, string>][], until?: () => boolean, limitMs = 120_000): Promise<string[]> {
+  const seen: string[] = []; let done = 0; const t0 = Date.now(); const c = f.ctx(dir, { hasUI: true });
+  while (Date.now() - t0 < limitMs) {
+    if (events(dir).some((e) => e.event === "autopilot-done" || e.event === "autopilot-gave-up") || until?.()) break;
+    if (f.sent.length > done) {
+      const text = f.sent[done++].text; seen.push(text);
+      const hit = rules.find(([re]) => re.test(text)); if (hit) write(dir, hit[1]);
+      await f.emit("message_end", { message: { role: "assistant", content: [{ type: "text", text: "Done." }], stopReason: "stop" } }, c);
+      await f.emit("agent_settled", {}, c);
+      continue;
+    }
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  return seen;
+}
+
+test("a bug report on autopilot: triage reads it as a defect, the fix path writes one failing test and a note, code writes the plan, and the fix is delivered after one review", { timeout: 200_000 }, async () => {
+  // As the benchmark gives it (#243): the report is in a file, and the request names the file.
+  const dir = repo({ ...NODE_PROJECT, "ISSUE.md": `# The issue\n\n${BUG}\n` });
+  const w = useFakeWorker([
+    { match: TRIAGE, text: answer({ kind: "defect", path: "fix" }) },
+    { match: "^You decide in place of the person", text: "ACCEPT" },
+    { match: "^Step M1/fix:", write: { "src/greet.mjs": FIXED }, text: "DONE" },
+    { match: "^You are the reviewer", text: "NOTE: fine" },
+  ], join(dir, "..", "scratch"));
+  const f = await loadHarness(); const c = f.ctx(dir, { hasUI: true });
+  await f.emit("session_start", { reason: "startup" }, c);
+  await f.factory("new --autopilot Resolve the issue described in ISSUE.md", c);
+  const seen = await drive(f, dir, [[/^# Fix a bug/, { "test/empty.test.mjs": REPRO, "factory/tests.json": TESTS, "factory/CONTRACT.md": NOTE() }]]);
+  const ended = events(dir).filter((e) => /^autopilot-(done|gave-up|off)$/.test(e.event));
+  assert.deepEqual(ended.map((e) => e.event), ["autopilot-done"], JSON.stringify([ended, events(dir, "autopilot").map((e) => `${e.point}:${e.choice}`), planning(dir).problems]));
+  // Triage chose, and said what it read.
+  assert.deepEqual(events(dir, "triage").map((e) => [e.kind, e.path, e.forced]), [["defect", "fix", undefined]]);
+  assert.deepEqual(events(dir, "path").map((e) => [e.path, e.kind, e.by]), [["fix", "defect", "triage"]]);
+  assert.match(f.notes.find((n) => /^factory: this reads as a defect/.test(n.text))!.text, /^factory: this reads as a defect\. Path: fix\.\n- Why: as asked\nTo take another path: \/factory new --fix \| --light \| --change <idea>$/);
+  assert.equal(w.log().find((l: any) => new RegExp(TRIAGE).test(l.first))!.readonly, true);
+  // One planning stage, and no Discovery, interview, contract or plan stage.
+  assert.deepEqual(events(dir, "planning").map((e) => [e.stage, e.path, e.mode]), [["light", "fix", "change"]]);
+  assert.match(seen[0], /^# Fix a bug\n\nThe report: \*\*Resolve the issue described in ISSUE\.md\*\*/);
+  assert.match(seen[0], /at most 60 lines[\s\S]*At most 4\.[\s\S]*## Nobody is at the keyboard/);
+  assert.equal(seen.some((t) => /^# Planning stage/.test(t)), false);
+  assert.equal(existsSync(join(dir, "factory/DISCOVERY.md")), false);
+  // The plan is the one code wrote from the note: one step, the reproducing test as the gate, the nearby tests as the baseline, one review.
+  const p = planOf(dir);
+  assert.deepEqual([p.mode, p.light, p.fix, p.checker, p.maxAttempts], ["change", true, true, false, 2]);
+  assert.deepEqual(p.milestones, [{ id: "M1", goal: 'greet("") gives "Hello, !".', gate: "node 'test/empty.test.mjs'", steps: [{ id: "fix", goal: "Fix the cause the note names, so that the reproducing test passes and the nearby tests stay green. Change nothing else", files: ["src/greet.mjs"] }] }]);
+  assert.deepEqual([p.baseline, p.pipeline.map((s: any) => [s.id, s.fixCycles, s.rounds])], [{ run: "node test/greet.test.mjs" }, [["review", 1, 1]]]);
+  // Delivered on the factory's branch, with the nearby tests green and the review run once.
+  assert.equal(readFileSync(join(dir, "src/greet.mjs"), "utf8"), FIXED);
+  assert.match(git(dir, "branch", "--show-current"), /^factory\//);
+  assert.equal(events(dir, "baseline").at(-1).pass, true);
+  assert.equal(w.log().filter((l: any) => /^You are the reviewer/.test(l.first)).length, 1);
+  assert.ok(existsSync(join(dir, "factory/CHANGE.md")));
+});
+
+test("the fix path with a person: /factory fix, the note checked by code, one approval, and a note that says it is more than a fix leads to the full path", { timeout: 120_000 }, async () => {
+  const dir = repo(NODE_PROJECT);
+  const w = useFakeWorker([], join(dir, "..", "scratch"));
+  const f = await loadHarness(); const c = f.ctx(dir);
+  await f.emit("session_start", { reason: "startup" }, c);
+  await f.factory("full", c);
+  assert.equal(lastNote(f), "factory: no fix or light plan is open here whose task could take the full path");
+  await f.factory("fix", c);
+  assert.match(lastNote(f), /^factory: describe the bug, e\.g\. \/factory fix/);
+  await f.factory(`fix ${BUG}`, c);
+  assert.deepEqual([planning(dir).stage, planning(dir).fix, planning(dir).mode], ["light", true, "change"]);
+  assert.deepEqual(events(dir, "path").map((e) => [e.path, e.by]), [["fix", "person"]]);
+  assert.equal(w.log().length, 0, "a path the person names needs no triage");
+  assert.match(f.sent.at(-1)!.text, /How the project runs its tests: /);
+  assert.doesNotMatch(f.sent.at(-1)!.text, /Nobody is at the keyboard/);
+  // The fix path writes a test and a note, never the project's code.
+  const call = async (toolName: string, input: any) => (await f.emit("tool_call", { toolName, input }, c))[0];
+  assert.match((await call("edit", { path: "src/greet.mjs" })).reason, /^src\/greet\.mjs is a file of the project, and planning never changes the project's code/);
+  assert.equal(await call("write", { path: "test/empty.test.mjs" }), undefined);
+  // Nothing written yet; then a test that passes already (it reproduces nothing).
+  await f.factory("next", c);
+  assert.match(lastNote(f), /CONTRACT\.md/);
+  write(dir, { "test/empty.test.mjs": REPRO.replace("Hello, stranger!", "Hello, !"), "factory/tests.json": TESTS, "factory/CONTRACT.md": NOTE({ Bug: 'greet("") gives "Hello, !".' }) });
+  await f.factory("next", c);
+  assert.match(planning(dir).problems.join("\n"), /test\/empty\.test\.mjs passes although nothing is changed yet, so it does not reproduce the bug/);
+  // Failing test first: a note whose test does not fail yet is not approved, by a person or by anyone.
+  await f.factory("approve", f.ctx(dir, { hasUI: true }));
+  assert.match(lastNote(f), /^factory: cannot approve, the note of the fix did not pass its check:\n- test\/empty\.test\.mjs passes although nothing is changed yet/);
+  assert.equal(existsSync(join(dir, "factory/approvals.json")), false);
+  // More than a fix: five files. The person is told, and nothing is repaired by pi.
+  write(dir, { "test/empty.test.mjs": REPRO, "factory/CONTRACT.md": NOTE({ Bug: 'greet("") gives "Hello, !".', Files: ["a", "b", "c", "d", "e"].map((x) => `- \`src/${x}.mjs\``).join("\n") }) });
+  await f.factory("next", c);
+  assert.equal(planning(dir).leaves, "the note names 5 files to change, and a fix changes at most 4");
+  assert.deepEqual(events(dir, "path-exit").map((e) => [e.from, e.why]), [["fix", "the note names 5 files to change, and a fix changes at most 4"]]);
+  // More than a fix is decided by code, and it is not approved around either.
+  await f.factory("approve", f.ctx(dir, { hasUI: true }));
+  assert.match(lastNote(f), /^factory: cannot approve, the note of the fix did not pass its check:\n- This is more than a fix: the note names 5 files to change, and a fix changes at most 4\. It needs the full path/);
+  write(dir, { "factory/CONTRACT.md": NOTE({ Bug: 'greet("") gives "Hello, !".', Files: "- `src/greet.mjs`\n- `package.json`" }) });
+  await f.factory("next", c);
+  assert.equal(planning(dir).leaves, "it changes package.json, a file that declares the project's dependencies");
+  assert.equal(events(dir, "autofix").length, 0, "pi is not asked to squeeze the task into the path");
+  assert.ok(f.notes.some((n) => /^factory: this is more than a fix: the note names 5 files to change, and a fix changes at most 4\. Take the full path with \/factory full/.test(n.text)), f.notes.map((n) => n.text).join("\n"));
+  // The note as it should be: the check passes and the plan is code's.
+  write(dir, { "factory/CONTRACT.md": NOTE({ Bug: 'greet("") gives "Hello, !".' }) });
+  await f.factory("next", c);
+  assert.equal(lastNote(f), "factory: the note of the fix is checked. Approve it with /factory approve, then /factory run");
+  assert.deepEqual([planning(dir).problems, planning(dir).leaves], [[], undefined]);
+  assert.equal(planOf(dir).milestones[0].gate, "node 'test/empty.test.mjs'");
+  // The person still prefers the full path: the attempt is put away, its untracked test deleted, and Discovery starts with the same request.
+  await f.factory("full", c);
+  assert.deepEqual(events(dir, "path-left").map((e) => [e.from, e.to, e.why]), [["fix", "full", "you chose the full path"]]);
+  assert.equal(existsSync(join(dir, "test/empty.test.mjs")), false);
+  assert.equal(existsSync(join(dir, "factory/tests.json")), false);
+  assert.ok(existsSync(join(dir, events(dir, "path-left")[0].archived, "CONTRACT.md")));
+  assert.deepEqual([planning(dir).stage, planning(dir).mode, planning(dir).fix, planning(dir).idea], ["discovery", "change", undefined, BUG]);
+  assert.match(f.sent.at(-1)!.text, /^# Planning stage 1 of 6: Discovery/);
+});
+
+test("the fix path is for an existing project on a clean tree", async () => {
+  const plain = project({ "src/app.js": "x" });
+  useFakeWorker([], join(plain, "..", "scratch"));
+  const f = await loadHarness();
+  await f.factory("fix the total is wrong", f.ctx(plain));
+  assert.match(lastNote(f), /^factory: the fix path is for a bug in an existing project, and this folder is not one the factory can change \(.+\)\. Use \/factory new instead$/);
+  const dir = repo(NODE_PROJECT); write(dir, { "src/greet.mjs": "export const greet = () => 1;\n" });
+  const g = await loadHarness();
+  await g.factory("fix the total is wrong", g.ctx(dir));
+  assert.match(lastNote(g), /^factory: cannot start a fix on a dirty working tree\. Commit or stash these first, the factory never commits them: src\/greet\.mjs$/);
+  assert.deepEqual(events(dir, "dirty").map((e) => e.files), [["src/greet.mjs"]]);
+});
+
+test("on autopilot a fix that needs a decision nobody made leaves the fix path: the full path starts with the same request, once", { timeout: 120_000 }, async () => {
+  const dir = repo(NODE_PROJECT);
+  useFakeWorker([{ match: TRIAGE, text: answer({ kind: "defect", path: "fix" }) }, { match: "^You decide in place of the person", text: "ACCEPT" }], join(dir, "..", "scratch"));
+  const f = await loadHarness(); const c = f.ctx(dir, { hasUI: true });
+  await f.emit("session_start", { reason: "startup" }, c);
+  await f.factory(`new --autopilot ${BUG}`, c);
+  const seen = await drive(f, dir, [[/^# Fix a bug/, { "test/empty.test.mjs": REPRO, "factory/tests.json": TESTS, "factory/CONTRACT.md": NOTE({ "Open decisions": "- Should an empty name be an error instead of a greeting?" }) }]],
+    () => f.sent.some((m) => /^# Planning stage 1 of 6: Discovery/.test(m.text)));
+  assert.ok(seen.length >= 1);
+  assert.deepEqual(events(dir, "path-exit").map((e) => e.why), ["a design decision is not settled (Should an empty name be an error instead of a greeting?)"]);
+  assert.deepEqual(events(dir, "path-left").map((e) => [e.from, e.to, e.why]), [["fix", "full", "a design decision is not settled (Should an empty name be an error instead of a greeting?)"]]);
+  assert.deepEqual(events(dir, "autopilot").filter((e) => e.point === "path").map((e) => e.choice), ["leave the fix path for the full path"]);
+  assert.equal(events(dir, "autopilot-on").length, 1, "autopilot stays on across the change of path");
+  assert.equal(events(dir, "autofix").length, 0, "a task that is more than its path is not pi's to repair");
+  assert.deepEqual([planning(dir).stage, planning(dir).mode, planning(dir).idea], ["discovery", "change", BUG]);
+  assert.equal(existsSync(join(dir, "test/empty.test.mjs")), false, "the change starts on a clean tree");
+  await f.factory("autopilot off", c);
+});
+
+test("triage chooses the path of /factory new: a small change goes light, a large one full, a vague one asks, and a flag names the path without triage", { timeout: 120_000 }, async () => {
+  // A product the factory built: its tests are in factory/acceptance/.
+  const dir = makeProject(plan(), { "src/app.js": "x" });
+  const says = (o: Record<string, unknown>) => { const w = useFakeWorker([{ match: TRIAGE, text: answer(o) }], dir); return () => w.log().filter((l: any) => new RegExp(TRIAGE).test(l.first)).length; };
+  const f = await loadHarness(); const c = f.ctx(dir);
+  const last = () => { const e = events(dir, "path").at(-1); return [e.path, e.kind, e.by]; };
+  let triaged = says({ kind: "change", path: "light" });
+  await f.factory("new add a button", c);
+  assert.deepEqual([planning(dir).stage, planning(dir).light, planning(dir).fix], ["light", true, undefined]);
+  assert.deepEqual([last(), triaged()], [["light", "change", "triage"], 1]);
+  // A defect in a product the factory built has no fix path (that one is for a project with tests of its own): light fixes it.
+  triaged = says({ kind: "defect", path: "fix" });
+  await f.factory("new the button is red", c);
+  assert.deepEqual([planning(dir).light, planning(dir).fix, last()], [true, undefined, ["light", "defect", "triage"]]);
+  assert.equal(events(dir, "triage").at(-1).forced, "the fix path is for a project with tests of its own; in a product the factory built, the light path fixes a defect");
+  // A large change is planned in full.
+  triaged = says({ kind: "change", path: "full" });
+  await f.factory("new add accounts and a login", c);
+  assert.deepEqual([planning(dir).stage, planning(dir).light, last(), triaged()], ["interview", undefined, ["full", "change", "triage"], 1]);
+  // A request too vague to plan starts nothing: the person is asked to say more.
+  triaged = says({ kind: "change", path: "talk" });
+  const before = readFileSync(join(dir, "factory/planning.json"), "utf8");
+  await f.factory("new make it better", c);
+  assert.equal(lastNote(f), "factory: the request is not clear enough to plan yet. Say more about it, or name a path yourself.");
+  assert.deepEqual([readFileSync(join(dir, "factory/planning.json"), "utf8"), last()], [before, ["talk", "change", "triage"]]);
+  // No usable answer: the careful path.
+  useFakeWorker([{ match: TRIAGE, text: "I cannot say." }], dir);
+  await f.factory("new something", c);
+  assert.deepEqual([planning(dir).stage, last()[0], last()[2]], ["interview", "full", "triage"]);
+  // A flag names the path: no triage runs.
+  triaged = says({ kind: "change", path: "full" });
+  await f.factory("new --full a second product", c);
+  assert.deepEqual([planning(dir).stage, planning(dir).light], ["interview", undefined]);
+  await f.factory("new --light add a button", c);
+  assert.deepEqual([planning(dir).stage, planning(dir).light, last()], ["light", true, ["light", undefined, "person"]]);
+  await f.factory("new --fix the button is red", c);
+  assert.match(lastNote(f), /^factory: the fix path is for a bug in an existing project/);
+  assert.deepEqual(last(), ["fix", undefined, "person"]);
+  await f.factory("new --change add a page", c);
+  assert.equal(triaged(), 0);
+});
+
+test("triage in a project with tests of its own: a small change has no light path there, and with nobody to talk to a vague request is planned in full", { timeout: 120_000 }, async () => {
+  const dir = repo(NODE_PROJECT);
+  useFakeWorker([{ match: TRIAGE, times: 1, text: answer({ kind: "change", path: "light" }) }, { match: TRIAGE, times: 1, text: answer({ kind: "defect", path: "light" }) }, { match: TRIAGE, text: answer({ kind: "change", path: "talk" }) }], join(dir, "..", "scratch"));
+  const f = await loadHarness(); const c = f.ctx(dir, { hasUI: true });
+  await f.emit("session_start", { reason: "startup" }, c);
+  await f.factory("new rename the greeting", c);
+  assert.equal(events(dir, "triage").at(-1).forced, "the light path writes its test as a plain Node file in factory/acceptance/, and this project has tests of its own");
+  assert.deepEqual([planning(dir).stage, planning(dir).mode, planning(dir).light], ["discovery", "change", undefined]);
+  await f.factory(`new ${BUG}`, c);
+  assert.equal(events(dir, "triage").at(-1).forced, "a defect in a project with tests of its own takes the fix path");
+  assert.deepEqual([planning(dir).stage, planning(dir).fix], ["light", true]);
+  await f.factory("new --autopilot make it better", c);
+  assert.equal(events(dir, "triage").at(-1).forced, "it found the request too vague to plan, and nobody is here to talk to");
+  assert.deepEqual([planning(dir).stage, planning(dir).fix, events(dir, "path").at(-1).path], ["discovery", undefined, "full"]);
+  await f.factory("autopilot off", c);
+});
+
+test("a folder with no product in it is planned in full, without triage", async () => {
+  const dir = project({});
+  const w = useFakeWorker([], dir);
+  const f = await loadHarness();
+  await f.factory("new a clock", f.ctx(dir));
+  assert.deepEqual([planning(dir).stage, w.log().length, events(dir, "path").length], ["interview", 0, 0]);
+});
+
+const SMALL = "A script greet.mjs that prints Hello, <name>!";
+const LIGHT = { "factory/CONTRACT.md": `## Task\nGreet by name.\n## Not doing\nNo colours.\n## Requirements\n- R1. \`node greet.mjs Ann\` prints \`Hello, Ann!\`. From the request: "${SMALL}"\n`,
+  "factory/acceptance/greet.test.mjs": '// [R1]\nimport { execFileSync } from "node:child_process";\nimport { existsSync } from "node:fs";\nif (!existsSync("greet.mjs")) { console.log("FAIL R1: greet.mjs is missing"); process.exit(1); }\nconst out = execFileSync("node", ["greet.mjs", "Ann"], { encoding: "utf8" }).trim();\nconsole.log(out === "Hello, Ann!" ? "PASS R1" : "FAIL R1: " + out); process.exit(out === "Hello, Ann!" ? 0 : 1);\n' };
+const lightPlan = (dir: string) => { const pj = planOf(dir); write(dir, { "factory/plan.json": JSON.stringify({ ...pj, name: "greet", milestones: [{ id: "M1", goal: "greet by name", gate: "node factory/acceptance/greet.test.mjs", steps: [{ id: "greet", goal: "write greet.mjs", files: ["greet.mjs"] }] }] }, null, 2) }); };
+
+test("a small change on autopilot takes the light path that triage chose: one stage, one approval, delivered", { timeout: 200_000 }, async () => {
+  const dir = project({ "README.md": "# greet\n" });
+  useFakeWorker([
+    { match: TRIAGE, text: answer({ kind: "change", path: "light" }) },
+    { match: "^You decide in place of the person", text: "ACCEPT" },
+    { match: "^Step M1/greet:", write: { "greet.mjs": 'console.log(`Hello, ${process.argv[2]}!`);\n' }, text: "DONE" },
+    { match: "^You are the reviewer", text: "NOTE: fine" },
+  ], join(dir, "..", "scratch"));
+  const f = await loadHarness(); const c = f.ctx(dir, { hasUI: true });
+  await f.emit("session_start", { reason: "startup" }, c);
+  await f.factory(`new --autopilot ${SMALL}`, c);
+  const seen: string[] = [];
+  seen.push(...await drive(f, dir, [[/^# Light plan|light plan/i, LIGHT]], () => { if (existsSync(join(dir, "factory/CONTRACT.md")) && !planOf(dir).milestones.length) lightPlan(dir); return false; }));
+  const ended = events(dir).filter((e) => /^autopilot-(done|gave-up|off)$/.test(e.event));
+  assert.deepEqual(ended.map((e) => e.event), ["autopilot-done"], JSON.stringify([ended, events(dir, "autopilot").map((e) => `${e.point}:${e.choice}`), planning(dir).problems, seen.map((t) => t.slice(0, 80))]));
+  assert.deepEqual(events(dir, "path").map((e) => [e.path, e.kind, e.by]), [["light", "change", "triage"]]);
+  assert.deepEqual(events(dir, "planning").map((e) => e.stage), ["light"]);
+  assert.match(seen[0], /Nobody is at the keyboard/);
+  assert.equal(readFileSync(join(dir, "greet.mjs"), "utf8"), 'console.log(`Hello, ${process.argv[2]}!`);\n');
+});
+
+test("a light task that outgrows its path while it is built goes up to the full path on autopilot, with the same request", { timeout: 200_000 }, async () => {
+  const dir = project({ "README.md": "# greet\n" });
+  useFakeWorker([
+    { match: TRIAGE, text: answer({ kind: "change", path: "light" }) },
+    { match: "^You decide in place of the person", text: "ACCEPT" },
+    { match: "^Step M1/greet:", write: { "greet.mjs": 'console.log("Hi");\n' }, text: "DONE", tokens: 200000 },
+  ], join(dir, "..", "scratch"));
+  const f = await loadHarness(); const c = f.ctx(dir, { hasUI: true });
+  await f.emit("session_start", { reason: "startup" }, c);
+  await f.factory(`new --autopilot ${SMALL}`, c);
+  await drive(f, dir, [[/^# Light plan|light plan/i, LIGHT]], () => { if (existsSync(join(dir, "factory/CONTRACT.md")) && existsSync(join(dir, "factory/plan.json")) && !planOf(dir).milestones.length && planning(dir).light) lightPlan(dir); return f.sent.some((m) => /^# Planning stage 1 of/.test(m.text)); });
+  assert.deepEqual(events(dir).filter((e) => /^autopilot-(done|gave-up|off)$/.test(e.event)), []);
+  assert.deepEqual(events(dir, "path-left").map((e) => [e.from, e.to, e.why]), [["light", "full", "it used up the token cap of its path"]]);
+  assert.deepEqual(events(dir, "autopilot").filter((e) => e.point === "path").map((e) => e.choice), ["leave the light path for the full path"]);
+  // The attempt left a repository behind (the run commits on its own branch), so the same request is planned in full as a change to it.
+  assert.deepEqual([planning(dir).stage, planning(dir).mode, planning(dir).light, planning(dir).idea], ["discovery", "change", undefined, SMALL]);
+  assert.equal(events(dir, "autopilot-on").length, 1);
+  await f.factory("autopilot off", c);
+});
+
+test("triage suggests and the person chooses: with somebody at the keyboard nothing starts until a path is picked, and the log says who chose", { timeout: 120_000 }, async () => {
+  const dir = repo(NODE_PROJECT);
+  useFakeWorker([{ match: TRIAGE, text: answer({ kind: "defect", path: "fix" }) }], join(dir, "..", "scratch"));
+  const f = await loadHarness(); const asked: [string, string[]][] = [];
+  const ctx = (pick: (o: string[]) => string | undefined) => { const c = f.ctx(dir, { hasUI: true }); c.ui.select = async (q: string, o: string[]) => { asked.push([q, o]); return pick(o); }; return c; };
+  await f.emit("session_start", { reason: "startup" }, ctx(() => undefined));
+  // No choice: nothing starts.
+  await f.factory(`new ${BUG}`, ctx(() => undefined));
+  assert.deepEqual(asked.at(-1), ["Triage suggests the fix path. Which path do you take?", ["fix: one failing test, a short note, the fix, one review", "full: the interview, the contract, the tests and the plan"]]);
+  assert.equal(lastNote(f), "factory: no path chosen, nothing started");
+  assert.deepEqual([existsSync(join(dir, "factory/planning.json")), events(dir, "path")], [false, []]);
+  // The person overrules the suggestion.
+  await f.factory(`new ${BUG}`, ctx((o) => o[1]));
+  assert.deepEqual(events(dir, "path").map((e) => [e.path, e.by, e.suggested]), [["full", "person", "fix"]]);
+  assert.deepEqual([planning(dir).stage, planning(dir).fix], ["discovery", undefined]);
+  // The person takes it.
+  await f.factory(`new ${BUG}`, ctx((o) => o[0]));
+  assert.deepEqual(events(dir, "path").at(-1).by, "triage");
+  assert.deepEqual([planning(dir).stage, planning(dir).fix], ["light", true]);
+  // In a product the factory built the choice is light or full.
+  const built = makeProject(plan(), { "src/app.js": "x" });
+  useFakeWorker([{ match: TRIAGE, text: answer({ kind: "change", path: "full" }) }], built);
+  const g = await loadHarness(); const c = g.ctx(built, { hasUI: true }); let offered: string[] = [];
+  c.ui.select = async (_q: string, o: string[]) => { offered = o; return o[1]; };
+  await g.factory("new add a button", c);
+  assert.deepEqual(offered.map((x) => x.split(":")[0]), ["full", "light"]);
+  assert.deepEqual([planning(built).light, events(built, "path").at(-1).by, events(built, "path").at(-1).suggested], [true, "person", "full"]);
+});

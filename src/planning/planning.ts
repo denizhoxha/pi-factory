@@ -4,7 +4,7 @@ import { runMinutes, runMinutesFaults } from "../plan/clock.ts";
 import { tooBigNote } from "../plan/sizing.ts";
 import { policyFaults } from "../context/context.ts";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { ROOT } from "../core/paths.ts";
 import { tryoutFaults } from "../plan/tryout.ts";
@@ -14,7 +14,7 @@ import { milestoneGraph, stageGraph } from "../plan/graph.ts";
 import { type Flow, INSTALLED_FLOWS, RESOLVED, cmd, flowFor, flowPipeline, projectFlow } from "../flow/flow.ts";
 import { deriveBundle, deriveFaults, scaffoldFaults } from "../project/scaffold.ts";
 import { TOOLS_DIR, VENV, bundleFaults, bundlePrompt, catalog, installBundles, installedBundles, offlineOf, selfTest, toolchainFaults } from "../project/bundles.ts";
-import { type Mode, COMMAND_KEYS, DISCOVERY_HEADS, baselineFaults, changeContractFaults, changePlanFaults, changeSupportFiles, changeTestFiles, checkChangeTests, checkDiscovery, moduleOf, planningStrays, projectMode, readTests, runTest, takesTest } from "../project/brownfield.ts";
+import { type Mode, COMMAND_KEYS, DISCOVERY_HEADS, FIX_HEADS, baselineFaults, changeContractFaults, changePlanFaults, changeSupportFiles, changeTestFiles, checkChangeTests, checkDiscovery, moduleOf, planningStrays, projectMode, readTests, runTest, takesTest } from "../project/brownfield.ts";
 
 const TESTS_FILE = "factory/tests.json";
 const here = ROOT;   // the package root: the shipped folders are there, not next to this file (#211)
@@ -60,6 +60,8 @@ export const PROMPTS = [
     origin: "Acceptance tests and characterisation tests in the project's own folder and runner. Characterisation tests: Michael Feathers, Working Effectively with Legacy Code." },
   { file: "5-plan-change.md", kind: "instruction", title: "Plan (change)", agent: "main pi session", when: "Change to an existing project: planning stage 6",
     origin: "The plan, with a baseline gate (the existing suite) and the commands a change may allow." },
+  { file: "bugfix.md", kind: "instruction", title: "Bug fix", agent: "main pi session", when: "The fix path: /factory fix, or a bug report that triage sends there",
+    origin: "Own design (#241), from the first benchmark tasks: a bug needs a test that reproduces it and a short note, not an interview and a plan. The harness writes the plan." },
   { file: "1-interview.md", kind: "instruction", title: "Interview", agent: "main pi session", when: "Planning stage 1: /factory new, or Start planning",
     origin: "Written for pi-factory. Idea of one question at a time with a recommended answer: Matt Pocock's grill-me / grilling skills. Next / Later / Never and anti-goals: Gojko Adzic's lights-on /impact-analysis." },
   { file: "2-contract.md", kind: "instruction", title: "Contract", agent: "main pi session", when: "Planning stage 2",
@@ -325,6 +327,25 @@ export function requirementSourceFaults(contract: string, request: string): stri
     return inRequest(request, m[1]) ? [] : [`${id} quotes nothing from the request (${m[1].trim().slice(0, 120)} is not in it, word for word). ${tail}`];
   });
 }
+/**
+ * The request as the person gave it (#244): the idea, and the text of each file of the project the idea names. An issue
+ * kept in a file (`Resolve the issue described in ISSUE.md`) is the request too, so a quote from it counts. Files of the
+ * factory's own folder do not count: they are what planning wrote. A file over 200 KB or outside the project is left out.
+ */
+export function fullRequest(idea: string, root: string): string {
+  const texts: string[] = [];
+  for (const name of new Set(idea.match(/[\w./-]+\.(?:md|txt|rst)\b/gi) || [])) {
+    const rel = relative(root, resolve(root, name));
+    if (!root || rel.startsWith("..") || isAbsolute(rel) || rel.split(/[\\/]/)[0] === "factory") continue;
+    try { if (statSync(join(root, rel)).size <= 200_000) texts.push(readFileSync(join(root, rel), "utf8")); } catch { /* no such file: a word that looks like one */ }
+  }
+  return [idea, ...texts].join("\n\n");
+}
+/** The same for the note of a fix (#241): its "## Bug" quotes the report, so the bug that is fixed is the one that was reported. */
+export function fixSourceFaults(note: string, request: string): string[] {
+  const m = /From the request:\s*(.+)$/im.exec(section(note, "Bug") || "");
+  return m && inRequest(request, m[1]) ? [] : [`The note's "## Bug" quotes nothing from the request${m ? ` (${m[1].trim().slice(0, 120)} is not in it, word for word)` : ""}. End it with a line ${SOURCE_MARK} "<the sentence of the report that describes the bug, word for word>".`];
+}
 /** What autopilot left out because the request does not ask for it, written into the contract by code: under "Not doing", else "Out of scope", else a new "Not doing" section. */
 export function withNotDoing(contract: string, items: string[]): string {
   const lines = items.map((x) => `- Not in the request, left out: ${x.replace(/\s+/g, " ").trim()}`).filter((l) => !contract.includes(l));
@@ -534,9 +555,24 @@ const planExampleText = (mode: Mode) => `${JSON.stringify(planExample(mode), nul
  * What is added to the message that sends a stage back: for each of the four files its problems name, the file's expected
  * shape as a filled example. "" when the problems name none of them.
  */
-export function shapeText(problems: string[], mode: Mode, o: { light?: boolean; request?: string } = {}): string {
-  const shapes = [...new Set(problems.map(shapeOf).filter((x): x is Shape => !!x))];
-  const example = (sh: Shape) => (sh === "plan" ? planExampleText(mode) : sh === "tests" ? testsExample() : sh === "contract" ? contractExample(mode, o) : discoveryExample());
+/** The note of a fix (#241), filled: the headings its check reads, and under Bug the quote autopilot's check asks for. */
+export function fixNoteExample(request = ""): string {
+  const s: Record<string, string[]> = {
+    Bug: ['`shout("a1")` returns `"A"`: the digit is lost. It should return `"A1"`.', ...(sourceOf(request) ? [sourceOf(request).trim()] : [])],
+    Cause: ["`shout` in `src/text.mjs` filters the text with `/[a-z]/g` before it upper-cases it, so every character that is not a letter is dropped."],
+    Files: ["- `src/text.mjs`"],
+    "Must not change": ['- `shout("ab")` still returns `"AB"`.'],
+    "Nearby tests": ["`node test/text.test.mjs`"],
+    "New dependencies": ["none"],
+    "Open decisions": ["none"],
+  };
+  return ["# Fix: shout drops digits", "", ...FIX_HEADS.flatMap((h) => [`## ${h}`, ...s[h], ""])].join("\n");
+}
+/** factory/tests.json of a fix: the one new test that reproduces the bug. */
+export const fixTestsExample = (): string => JSON.stringify({ run: "node {file}", acceptance: ["test/shout-digits.test.mjs"], characterisation: [], support: [] }, null, 2) + "\n";
+export function shapeText(problems: string[], mode: Mode, o: { light?: boolean; fix?: boolean; request?: string } = {}): string {
+  const shapes = [...new Set(problems.map(shapeOf).filter((x): x is Shape => !!x))].filter((sh) => !o.fix || sh === "contract" || sh === "tests");   // the plan of a fix is code's
+  const example = (sh: Shape) => (o.fix ? (sh === "tests" ? fixTestsExample() : fixNoteExample(o.request)) : sh === "plan" ? planExampleText(mode) : sh === "tests" ? testsExample() : sh === "contract" ? contractExample(mode, o) : discoveryExample());
   return shapes.map((sh) => `This is the shape the check expects of ${SHAPE_FILE[sh]}, filled with an example of another task. Keep the shape; the content is this task's:\n\`\`\`\n${example(sh).trimEnd()}\n\`\`\``).join("\n\n");
 }
 

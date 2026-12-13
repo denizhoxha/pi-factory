@@ -26,6 +26,12 @@ test("options: defaults, values, numbers and refusals", () => {
   assert.throws(() => L.parseArgs(["--model", "--gold"]), /--model needs a value/);
   assert.throws(() => L.parseArgs(["--run-id", "a/b"]), /--run-id may hold only/);
   assert.throws(() => L.parseArgs(["--fast"]), /unknown option --fast/);
+  // #243: the factory chooses the path unless one is named.
+  assert.deepEqual([o.path, o.compare, L.parseArgs(["--path", "fix"]).path, L.parseArgs(["--compare", "a, b"]).compare], ["", [], "fix", ["a", "b"]]);
+  assert.throws(() => L.parseArgs(["--path", "quick"]), /--path must be one of fix, light, full, not quick/);
+  assert.equal(L.startCommand({ path: "" }), `/factory new --autopilot ${L.IDEA}`);
+  assert.deepEqual(["fix", "light", "full"].map((path) => L.startCommand({ path }).slice(0, 34)), ["/factory new --fix --autopilot Res", "/factory new --light --autopilot R", "/factory new --change --autopilot "]);
+  assert.match(L.helpText(), /--path <fix\|light\|full>[^]*--compare <a,b,c>/);
   assert.match(L.helpText(), /--hours-per-task/);
 });
 
@@ -83,8 +89,11 @@ test("#233 #234 #239 AGENTS.md says what the planning documents name: a part of 
   assert.match(django, /The `install`, `build` and `lint` lines are `none` \(the word, without backticks\)/);
   assert.match(django, /"run": "python tests\/runtests\.py \{module\}"` with `"moduleRoot": "tests"`[^]*`__init__\.py`[^]*under `"support"`[^]*Never change tests\/runtests\.py\./);
   const sphinx = L.planningHint({ repo: "sphinx-doc/sphinx" });
-  assert.equal(sphinx.length, 3);
-  assert.match(sphinx[0], /`python -m pytest -q tests\/<file>\.py tests\/<file>\.py`/); assert.match(sphinx[2], /"run": "python -m pytest -q \{file\}"`\. List a `conftest\.py`/);
+  assert.equal(sphinx.length, 4);
+  // #241: on the fix path there is no Discovery; the note's nearby tests are a part of the suite too.
+  assert.equal(sphinx[1], "On the fix path, the note's `## Nearby tests` command is those test modules too (`python -m pytest -q tests/<file>.py`), and the new test is listed in factory/tests.json as below.");
+  assert.match(django, /On the fix path, the note's `## Nearby tests` command is those test modules too \(`python tests\/runtests\.py <module>`\)/);
+  assert.match(sphinx[0], /`python -m pytest -q tests\/<file>\.py tests\/<file>\.py`/); assert.match(sphinx[3], /"run": "python -m pytest -q \{file\}"`\. List a `conftest\.py`/);
 });
 
 test("the files a task folder gets: the issue, AGENTS.md per project, the shims", () => {
@@ -126,19 +135,64 @@ test("predictions, the task list from Hugging Face and the summary", () => {
   assert.deepEqual(L.idsFromRows({ rows: [{ row: { instance_id: "a" } }, { row: {} }, {}] }), ["a"]);
   assert.deepEqual(L.idsFromRows({ error: "x" }), []);
   const results = [
-    { instance_id: "a", ended: "done", why: "", seconds: 600, tokens: { in: 1200, out: 30 }, files: ["x.py"] },
+    { instance_id: "a", ended: "done", why: "", seconds: 600, tokens: { in: 1200, out: 30 }, files: ["x.py"], path: { kind: "defect", started: "fix", by: "triage", taken: "fix" } },
     { instance_id: "b", ended: "gave-up", why: "the | plan", seconds: 120, files: [] },
   ];
   const graded = L.summary({ runId: "r", model: "q", decider: "d" }, results, { resolved_ids: ["a"] });
   assert.match(graded, /Model: q, decisions by d\. Tasks: 2\./);
   assert.match(graded, /\*\*Resolved: 1 of 2 \(50\.0%\)\.\*\*/);
-  assert.match(graded, /\| a \| done \| 10 \| 1,200 \/ 30 \| 1 \| yes \|/);
-  assert.match(graded, /\| b \| gave-up: the \/ plan \| 2 \| 0 \/ 0 \| 0 \| no \|/);
+  assert.match(graded, /\| a \| fix \(triage\) \| done \| 10 \| 1,200 \/ 30 \| 1 \| yes \|/);
+  assert.match(graded, /\| b \|  \| gave-up: the \/ plan \| 2 \| 0 \/ 0 \| 0 \| no \|/);
+  assert.match(graded, /\| Path \| Tasks \| Resolved \| Minutes per task \| Tokens in \/ out per task \|\n\|---\|---\|---\|---\|---\|\n\| fix \| 1 \| 1 \| 10 \| 1,200 \/ 30 \|\n/);
   assert.match(graded, /Runs: 1 done, 1 gave-up\. Time: 12 minutes\./);
   assert.match(graded, /73\.4%/);
   const open = L.summary({ runId: "r", gold: true }, [], null);
   assert.match(open, /the reference patches \(gold\)[^]*Not graded yet[^]*Runs: none/);
   assert.match(L.summary({ runId: "r" }, [], { resolved_ids: [] }), /Resolved: 0 of 0 \(0\.0%\)/);
+  // Not graded: the path table says so; paths in the factory's order.
+  const two = L.summary({ runId: "r" }, [{ ...results[0], instance_id: "c", path: { started: "fix", by: "forced", taken: "full" } }, results[0]], null);
+  assert.match(two, /\| c \| fix, then full \| done[^]*\| fix \| 1 \| \? \| 10 \| 1,200 \/ 30 \|\n\| full \| 1 \| \? \| 10 \| 1,200 \/ 30 \|/);
+});
+
+test("#243 the path a task took and what each stage cost, read from the factory's log and its session records", () => {
+  const at = (s: number) => new Date(Date.UTC(2026, 11, 13, 10, 0, s)).toISOString();
+  const byTriage = [{ at: at(0), event: "autopilot-on" }, { at: at(5), event: "triage", kind: "defect", path: "fix" }, { at: at(5), event: "path", path: "fix", kind: "defect", by: "triage" },
+    { at: at(6), event: "planning", stage: "light", path: "fix" }, { at: at(126), event: "run" }, { at: at(306), event: "stop", reason: "finished" }, { at: at(307), event: "autopilot-done" }];
+  assert.deepEqual(L.pathOf(byTriage), { kind: "defect", started: "fix", by: "triage", taken: "fix" });
+  assert.deepEqual(L.stageMinutes(byTriage), [{ stage: "fix note", minutes: 2 }, { stage: "build", minutes: 3 }]);
+  // A fix that outgrew its path: the full path's stages follow, a second run adds to the build, and a stage left open ends with autopilot.
+  const left = [...byTriage.slice(0, 4), { at: at(66), event: "path-left", from: "fix", to: "full", why: "a design decision is not settled" }, { at: at(66), event: "planning", stage: "discovery" }, { at: at(96), event: "planning", stage: "interview" },
+    { at: "no time", event: "planning", stage: "skipped" }, { at: at(156), event: "run" }, { at: at(216), event: "stop" }, { at: at(216), event: "planning", stage: "plan" }, { at: at(246), event: "run" }, { at: at(336), event: "autopilot-gave-up" }];
+  assert.deepEqual(L.pathOf(left), { kind: "defect", started: "fix", by: "triage", taken: "full", left: ["fix: a design decision is not settled"] });
+  assert.deepEqual(L.stageMinutes(left), [{ stage: "fix note", minutes: 1 }, { stage: "discovery", minutes: 0.5 }, { stage: "interview", minutes: 1 }, { stage: "build", minutes: 2.5 }, { stage: "plan", minutes: 0.5 }]);
+  // A forced path: --fix and --light log who chose, --change starts the full path with no path line.
+  assert.deepEqual(L.pathOf([{ event: "path", path: "light", by: "person" }, { event: "planning", stage: "light" }]), { kind: "", started: "light", by: "forced", taken: "light" });
+  assert.deepEqual(L.stageMinutes([{ at: at(0), event: "planning", stage: "light" }, { at: at(60), event: "run" }]), [{ stage: "light plan", minutes: 1 }, { stage: "build", minutes: 0 }]);
+  assert.deepEqual(L.pathOf([{ event: "planning", stage: "discovery" }]), { kind: "", started: "full", by: "forced", taken: "full" });
+  assert.deepEqual(L.pathOf([{ event: "planning", stage: "light", path: "fix" }]).started, "fix");
+  assert.deepEqual(L.pathOf([{ event: "planning", stage: "light" }]).started, "light");
+  assert.deepEqual(L.pathOf([]), { kind: "", started: "", by: "", taken: "" });
+  assert.deepEqual(L.stageMinutes([{ event: "planning" , at: at(0) }, { t: at(30), event: "stop" }, { at: at(40), event: "stop" }]), [{ stage: "planning", minutes: 0.5 }]);
+  assert.equal(L.pathText(undefined), ""); assert.equal(L.pathText({ started: "full", by: "forced", taken: "full" }), "full (forced)");
+  // Tokens by the stage each session record names, last record per session, and the main session's own.
+  const recs = [{ id: "t", stage: "triage", tokensIn: 10, tokensOut: 1 }, { id: "w", stage: "build", tokensIn: 5, tokensOut: 5 }, { id: "w", stage: "build", tokensIn: 100, tokensOut: 20 }, { id: "w2", stage: "build", tokensIn: 1 }, { id: "d", role: "decider" }, { id: "x" }, null, {}];
+  assert.deepEqual(L.stageTokens(recs, { in: 7, out: 3 }), { triage: { in: 10, out: 1, sessions: 1 }, build: { in: 101, out: 20, sessions: 2 }, decider: { in: 0, out: 0, sessions: 1 }, other: { in: 0, out: 0, sessions: 1 }, "main session": { in: 7, out: 3, sessions: 1 } });
+  assert.deepEqual(L.stageTokens([]), {});
+});
+
+test("#243 one table compares runs of the same tasks: resolved, the path, minutes and tokens", () => {
+  const r = (id: string, over: Record<string, unknown> = {}) => ({ instance_id: id, ended: "done", seconds: 600, tokens: { in: 1000, out: 200 }, path: { started: "fix", by: "forced", taken: "fix" }, ...over });
+  const text = L.compareText([
+    { id: "f1", label: "f1 (fix)", results: [r("a"), r("b", { seconds: 60, path: { started: "fix", by: "forced", taken: "full" } })], report: { resolved_ids: ["a", "zzz"] } },
+    { id: "u1", label: "u1 (full)", results: [r("a", { seconds: 3000, tokens: { in: 9000, out: 4000 }, path: { started: "full", by: "forced", taken: "full" } }), r("c", { ended: "gave-up", path: undefined, tokens: undefined, seconds: undefined })], report: null },
+    { id: "e", label: "e (triage)", results: [], report: {} },
+  ]);
+  assert.equal(text, ["# SWE-bench runs compared", "", "Each cell: resolved, the path, minutes, tokens out.", "",
+    "| Task | f1 (fix) | u1 (full) | e (triage) |", "|---|---|---|---|",
+    "| a | yes, fix (forced), 10 min, 200 out | ?, full (forced), 50 min, 4,000 out | not run |",
+    "| b | no, fix, then full, 1 min, 200 out | not run | not run |",
+    "| c | not run | ?, gave-up, 0 min, 0 out | not run |",
+    "| **Resolved** | 1 of 2 | not graded | 0 of 0 |", "| **Minutes** | 11 | 50 | 0 |", "| **Tokens in / out** | 2,000 / 400 | 9,000 / 4,000 | 0 / 0 |", ""].join("\n"));
 });
 
 /** A made-up task: a tiny git-free project and its row, as the task repo would give it (repo_dir stands in for the image). */
@@ -165,6 +219,13 @@ test("a whole run without Docker: the task folder, pi on autopilot, the predicti
   // #238: the factory's lines in .gitignore are not in the prediction, and the project keeps them after the patch is made.
   assert.match(readFileSync(join(src, ".gitignore"), "utf8"), /^\.worktrees\nnode_modules\n[^]*factory\/planning\.json\n$/);
   assert.deepEqual([result.ended, result.files, result.tokens], ["done", ["pkg/calc.py"], { in: 1000 + 7 + 200, out: 100 + 3 + 20, sessions: 2 }], "workers by their last record, plus the main session");
+  // #243: no path is forced, so the factory's triage chose; the result says which path, and what each stage cost.
+  assert.match(readFileSync(join(src, "factory/progress.jsonl"), "utf8"), /"event":"planning","idea":"\/factory new --autopilot Resolve the issue described in SWE_ISSUE\.md/);
+  assert.deepEqual(result.path, { kind: "defect", started: "fix", by: "triage", taken: "fix" });
+  assert.deepEqual(result.stages.map((s: any) => s.stage), ["fix note", "build"]);
+  assert.deepEqual(result.tokensByStage, { build: { in: 1000, out: 100, sessions: 1 }, autopilot: { in: 7, out: 3, sessions: 1 }, "main session": { in: 200, out: 20, sessions: 1 } });
+  assert.match(readFileSync(join(root, "home/t1/summary.md"), "utf8"), /\| demo__calc-1 \| fix \(triage\) \| done: the run[^]*\| fix \| 1 \| \? \|/);
+  assert.equal(JSON.parse(readFileSync(join(root, "home/t1/run.json"), "utf8")).path, "triage");
   // The model saw one commit of the project and one with the issue, nothing of its history.
   assert.deepEqual(execFileSync("git", ["log", "--format=%s"], { cwd: src, encoding: "utf8" }).trim().split("\n"), ["The issue to resolve", "demo/calc at 0123456789ab"]);
   assert.match(readFileSync(join(src, "SWE_ISSUE.md"), "utf8"), /```\nadd\(1, 2\) == -1\n```/);
@@ -200,6 +261,20 @@ test("a whole run without Docker: the task folder, pi on autopilot, the predicti
   assert.equal(over.status, 0, over.stderr);
   assert.match(over.stdout, /Stopping: the run reached its time limit of 1e-7 h \(--hours\) after 1 of 2 tasks\. A rerun with the same --run-id goes on with the rest\./);
   assert.match(over.stdout, /1 done, 1 not-run/);
+
+  // #243: --path forces one path for every task, and --compare puts finished runs side by side.
+  const full = runScript([...common, "--run-id", "t6", "--path", "full"], { FAKE_PI_PATCH: join(root, "fix.patch") });
+  assert.equal(full.status, 0, full.stderr);
+  const fr = JSON.parse(readFileSync(join(root, "home/t6/tasks/demo__calc-1/result.json"), "utf8"));
+  assert.deepEqual([fr.path, fr.stages.map((s: any) => s.stage)], [{ kind: "", started: "full", by: "forced", taken: "full" }, ["discovery", "build"]]);
+  assert.match(readFileSync(join(root, "home/t6/tasks/demo__calc-1/rpc.jsonl"), "utf8"), /"event":"planning"|"disposition"/);
+  assert.match(readFileSync(join(root, "home/t6/tasks/demo__calc-1/repo/factory/progress.jsonl"), "utf8"), /"idea":"\/factory new --change --autopilot /);
+  const cmp = runScript(["--home", join(root, "home"), "--compare", "t1,t6"]);
+  assert.equal(cmp.status, 0, cmp.stderr);
+  assert.match(cmp.stdout, /\| Task \| t1 \(triage\) \| t6 \(full\) \|\n\|---\|---\|---\|\n\| demo__calc-1 \| \?, fix \(triage\), 0 min, 123 out \| \?, full \(forced\), 0 min, 123 out \|\n\| \*\*Resolved\*\* \| not graded \| not graded \|/);
+  assert.ok(existsSync(join(root, "home/compare-t1-t6.md")));
+  const none = runScript(["--home", join(root, "home"), "--compare", "t1,nope"]);
+  assert.notEqual(none.status, 0); assert.match(none.stderr + none.stdout, /No run nope in .*home \(no run\.json there\)\./);
 
   const gold = runScript([...common, "--run-id", "t3", "--gold"]);
   assert.equal(gold.status, 0, gold.stderr);
