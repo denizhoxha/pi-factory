@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 // @ts-expect-error plain JavaScript without types
@@ -89,11 +89,46 @@ test("#233 #234 #239 AGENTS.md says what the planning documents name: a part of 
   assert.match(django, /The `install`, `build` and `lint` lines are `none` \(the word, without backticks\)/);
   assert.match(django, /"run": "python tests\/runtests\.py \{module\}"` with `"moduleRoot": "tests"`[^]*`__init__\.py`[^]*under `"support"`[^]*Never change tests\/runtests\.py\./);
   const sphinx = L.planningHint({ repo: "sphinx-doc/sphinx" });
-  assert.equal(sphinx.length, 4);
+  assert.equal(sphinx.length, 5);
+  // #256: the planner must not bring the whole suite back as baseline.full.
+  assert.equal(sphinx[1], "In factory/plan.json, `baseline` has `run` only, never `full`: the test modules of DISCOVERY.md are the whole check here, and the plan check refuses a `full` that is another command (#256).");
+  assert.match(django, /`baseline` has `run` only, never `full`/);
   // #241: on the fix path there is no Discovery; the note's nearby tests are a part of the suite too.
-  assert.equal(sphinx[1], "On the fix path, the note's `## Nearby tests` command is those test modules too (`python -m pytest -q tests/<file>.py`), and the new test is listed in factory/tests.json as below.");
+  assert.equal(sphinx[2], "On the fix path, the note's `## Nearby tests` command is those test modules too (`python -m pytest -q tests/<file>.py`), and the new test is listed in factory/tests.json as below.");
   assert.match(django, /On the fix path, the note's `## Nearby tests` command is those test modules too \(`python tests\/runtests\.py <module>`\)/);
-  assert.match(sphinx[0], /`python -m pytest -q tests\/<file>\.py tests\/<file>\.py`/); assert.match(sphinx[3], /"run": "python -m pytest -q \{file\}"`\. List a `conftest\.py`/);
+  assert.match(sphinx[0], /`python -m pytest -q tests\/<file>\.py tests\/<file>\.py`/); assert.match(sphinx[4], /"run": "python -m pytest -q \{file\}"`\. List a `conftest\.py`/);
+});
+
+test("#256 Docker's memory: 4 GB or more before a run starts, and a task's container gets less than all of it", () => {
+  const GIB = 1024 ** 3;
+  // What the Mac reported with Docker Desktop at 3 GB, where one test run took the VM down.
+  assert.equal(L.dockerMemoryFault(String(Math.round(2.84 * GIB))), "Docker has 2.84 GiB of memory; a task needs it set to 4 GB or more (Docker Desktop: Settings > Resources > Memory, then Apply & restart). With less, one test run can take all of it and stop every other container.");
+  assert.equal(L.dockerMemoryFault(Math.round(3.83 * GIB)), "", "Docker Desktop at 4 GB reports a little less than 4 GiB");
+  assert.equal(L.dockerMemoryFault(16 * GIB), "");
+  assert.notEqual(L.dockerMemoryFault(3.49 * GIB), "");
+  assert.deepEqual([L.dockerMemoryFault(""), L.dockerMemoryFault("<no value>"), L.dockerMemoryFault(0)], ["", "", ""], "a Docker that does not say is not judged");
+  assert.deepEqual(L.taskMemoryArgs(String(4 * GIB)), ["--memory", "3072m", "--memory-swap", "3072m"], "1 GiB stays for the other containers, and no swap on top");
+  assert.deepEqual(L.taskMemoryArgs(16 * GIB), ["--memory", "15360m", "--memory-swap", "15360m"]);
+  assert.deepEqual(L.taskMemoryArgs(1.5 * GIB), ["--memory", "768m", "--memory-swap", "768m"], "never less than half");
+  assert.deepEqual([L.taskMemoryArgs(""), L.taskMemoryArgs("x")], [[], []]);
+});
+
+test("#256 Django's runner gets two processes from the python shims, unless the command names a number", () => {
+  assert.deepEqual([L.testProcesses({ repo: "django/django" }), L.testProcesses({ repo: "sphinx-doc/sphinx" })], [2, 0]);
+  assert.doesNotMatch(L.shimText("c", "python"), /parallel/);
+  const dir = mkdtempSync(join(tmpdir(), "pf-shim-"));
+  try {
+    // The shim with `docker` replaced by a script that prints the arguments it would pass on.
+    writeFileSync(join(dir, "docker"), '#!/bin/sh\nwhile [ "$1" != python ]; do shift; done\nshift; shift\necho "$@"\n'); chmodSync(join(dir, "docker"), 0o755);
+    writeFileSync(join(dir, "python"), L.shimText("c", "python", {}, 2)); chmodSync(join(dir, "python"), 0o755);
+    const run = (...args: string[]) => spawnSync(join(dir, "python"), args, { cwd: dir, encoding: "utf8", env: { ...process.env, PATH: `${dir}:${process.env.PATH}` } }).stdout.trim();
+    assert.equal(run("tests/runtests.py", "delete", "delete_regress"), "tests/runtests.py delete delete_regress --parallel=2");
+    assert.equal(run("tests/runtests.py"), "tests/runtests.py --parallel=2", "the whole suite too");
+    assert.equal(run("tests/runtests.py", "--parallel", "1", "delete"), "tests/runtests.py --parallel 1 delete");
+    assert.equal(run("tests/runtests.py", "delete", "--parallel=4"), "tests/runtests.py delete --parallel=4");
+    assert.equal(run("-m", "pytest", "-q", "tests/test_x.py"), "-m pytest -q tests/test_x.py", "nothing else is touched");
+    assert.equal(run("-c", "print(1)"), "-c print(1)");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("the files a task folder gets: the issue, AGENTS.md per project, the shims", () => {

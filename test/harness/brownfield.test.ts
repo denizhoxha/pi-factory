@@ -275,6 +275,12 @@ test("a change whose baseline is red before the run does not start; a red full s
   assert.match(lastNote(g), /every gate is green, but the whole existing suite \(`echo slow suite red; exit 1`\) is red, so it needs the human/);
   assert.equal(existsSync(join(done, "factory/CHANGE.md")), false);
 
+  // #256: a whole suite that was ended from outside (a signal, as when its container goes away: the shell reports 128 + the signal) is not called red.
+  const cut = makeProject(mainPlan({ baseline: { run: "true", full: "sh -c 'kill -HUP $$'; exit $?" } }), { "a.js": "A\n", "b.js": "B\n" });
+  const k = await loadHarness();
+  await approveAndRun(k, cut);
+  assert.match(lastNote(k), /every gate is green, but the whole existing suite \(`sh -c 'kill -HUP \$\$'; exit \$\?`\) was ended from outside before it finished \(exit 129\): it is not known whether it is green, so it needs the human/);
+
   const ok = makeProject(mainPlan({ baseline: { run: "true" } }), { "a.js": "A\n", "b.js": "B\n" });
   const h = await loadHarness();
   await approveAndRun(h, ok);

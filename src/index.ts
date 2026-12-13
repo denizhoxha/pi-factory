@@ -111,7 +111,7 @@ export type Plan = {
   /** Filled in by withBundles: the bundles' architecture checks, run after every green gate. */
   architecture?: { bundle: string; run: string }[];
 };
-export type GateResult = { pass: boolean; code: number; output: string; ms: number };
+export type GateResult = { pass: boolean; code: number; output: string; ms: number; /** The command outlived its limit and was ended: not a red test. */ late?: boolean };
 export type Planning = { active: boolean; idea: string; mode?: Mode; flow?: string; stage: StageId | "light"; light?: boolean; /** The fix path (#241): the light path's stage, with a reproducing test and a technical note in place of the light plan. */ fix?: boolean; /** What a smaller path tried before this planning, and why it was not enough (#254). */ tried?: string; /** Why this task is more than its path, read from its files by code: the full path is offered, or taken on autopilot. */ leaves?: string; problems: string[]; testcheck?: any; quick?: any; rework?: { milestone: string }; autostart?: boolean; autoFix?: { stage: string; n: number }; /** Interview answers the person gave and did not take back (#118). */ answers?: number; accepted?: Record<string, string>; ran?: { stage: string; state: "running" | "done"; why?: string } };
 /** The last model call that failed (#119). */
 export type ModelError = { text: string; model: string; who: string; note: string; retry: "" | "run" | "main" | "testcheck"; at: string };
@@ -371,7 +371,7 @@ export default async function (rawPi: any) {
     const t = Date.now();
     const r = await withBeat<any>({ what: "the existing suite (baseline)", cmd, limitMs: BASELINE_MS }, { log }, () => pi.exec("bash", ["-c", cmd], { cwd: dir, timeout: BASELINE_MS }));
     const late = wasLate(r, t, Date.now(), BASELINE_MS); if (late) log("late", { what: "baseline", limitMs: BASELINE_MS });
-    const res = { pass: r.code === 0 && !late, code: r.code, output: `${tail(`${r.stdout || ""}${r.stderr || ""}`.trim(), 40)}${late ? `\n\n${lateNote(`The existing suite (\`${cmd}\`)`, BASELINE_MS)}.` : ""}`.trim(), ms: Date.now() - t };
+    const res: GateResult = { pass: r.code === 0 && !late, code: r.code, late, output: `${tail(`${r.stdout || ""}${r.stderr || ""}`.trim(), 40)}${late ? `\n\n${lateNote(`The existing suite (\`${cmd}\`)`, BASELINE_MS)}.` : ""}`.trim(), ms: Date.now() - t };
     // The last lines of a suite are often teardown (#236): the lines that name what failed are kept beside them.
     const failed = res.pass ? [] : failureLines(`${r.stdout || ""}${r.stderr || ""}`);
     if (failed.length) res.output = `${res.output}\n\nFailing:\n${failed.join("\n")}`;
@@ -1632,7 +1632,12 @@ export default async function (rawPi: any) {
   /** A change ends with factory/CHANGE.md (fit for a pull request), after the whole existing suite, when the plan names one, is green. Returns why to stop, or "". */
   async function finishChange(): Promise<string> {
     if (plan!.mode !== "change") return "";
-    if (plan!.baseline?.full && !(await baseline(plan!.baseline.full)).pass) return `every gate is green, but the whole existing suite (\`${plan!.baseline.full}\`) is red, so it needs the human`;
+    if (plan!.baseline?.full) {
+      const b = await baseline(plan!.baseline.full);
+      // #256: a suite that was ended (its limit, or a signal such as the container going away) is not a red suite, and the reason says so.
+      const ended = b.late ? `did not finish within ${Math.round(BASELINE_MS / 60_000)} minutes and was ended` : b.code > 128 ? `was ended from outside before it finished (exit ${b.code})` : "";
+      if (!b.pass) return `every gate is green, but the whole existing suite (\`${plan!.baseline.full}\`) ${ended ? `${ended}: it is not known whether it is green` : "is red"}, so it needs the human`;
+    }
     const g = sinceApproved().find((e) => e.event === "git" && e.on); const start = G.on ? g?.commit || "" : "";
     const lines = async (args: string[]) => (start ? (await git(args)).out.split("\n").filter(Boolean) : []);
     const files = await lines(["diff", "--name-only", start, "HEAD", "--", ".", ":(exclude)factory"]);
