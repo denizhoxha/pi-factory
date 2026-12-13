@@ -71,7 +71,7 @@ async function fileTools(id, files) {
   for (const [name, f] of Object.entries(files)) {
     const dest = join(dir, name); const sum = (b) => createHash('sha256').update(b).digest('hex');
     if (existsSync(dest) && sum(readFileSync(dest)) === f.sha256) { console.log(`${id}: ${name} already there`); continue; }
-    execFileSync('curl', ['-fsSL', '-o', dest, f.url], { stdio: 'inherit' });
+    execFileSync('curl', ['-fsSL', '--retry', '5', '--retry-delay', '5', '--retry-all-errors', '-o', dest, f.url], { stdio: 'inherit' });
     if (sum(readFileSync(dest)) !== f.sha256) throw new Error(`${id}: ${name} from ${f.url} has sha256 ${sum(readFileSync(dest))}, the bundle names ${f.sha256}`);
     console.log(`${id}: fetched ${name}`);
   }
