@@ -794,7 +794,7 @@ export default async function (rawPi: any) {
     try { writeFileSync(abs("factory/.run.lock"), JSON.stringify({ pid: process.pid, at: new Date().toISOString() })); } catch { /* no folder */ }
     await gitSetup();
     // An empty project gets its starting files from the bundle, written and proven by the harness, as the run's first commit (#135).
-    const sc = await runScaffold(root, plan, shell);
+    const sc = await runScaffold(root, plan, shell, undefined, (written) => fetchDependencies(written));
     if (sc) {
       log("scaffold", { ok: !sc.why, bundles: sc.record.bundles, files: sc.record.files.length, kept: sc.record.kept.length, checks: sc.record.checks, summary: sc.why ? sc.why.split("\n")[0] : `${sc.record.files.length} starting files of ${sc.record.bundles.join(", ")}, ${sc.record.checks.length} checks green` });
       if (sc.why) { scanning = false; return stop(ctx, sc.why, "error", "other"); }
@@ -1958,11 +1958,12 @@ export default async function (rawPi: any) {
    * files: then what is downloaded is what a person approved. After that the bundle's variables are set for the whole run,
    * so a worker's build, a gate and the test check cannot download anything. Returns why the run cannot start, or "".
    */
-  async function fetchDependencies(): Promise<string> {
+  async function fetchDependencies(fromScaffold: string[] = []): Promise<string> {
     for (const [k, v] of Object.entries(offlineSet)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
     offlineSet = {};
     const off = offlineOf(installedBundles(root, plan)); const here = off.manifests.filter((f) => existsSync(abs(f)));
-    const approved = new Set(Object.keys(readApprovals().files || {}));
+    // A manifest the scaffold step has just written comes unchanged from the approved bundle, so it counts as approved (#135).
+    const approved = new Set([...Object.keys(readApprovals().files || {}), ...fromScaffold]);
     if (off.fetch.length && here.length && here.every((f) => approved.has(f))) {
       for (const cmd of off.fetch) {
         const t0 = Date.now(); const r = await shell(cmd, root, DEPS_MS);
