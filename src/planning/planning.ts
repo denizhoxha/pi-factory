@@ -146,6 +146,8 @@ export function stageHint(st: { id: string; title: string; kind: string; prompt?
 export type TestcheckResult = { ok?: boolean; rate?: number; mutants?: number; killed?: number; failing?: string[]; survivors?: string[]; skipped?: string[]; interrupted?: boolean; state?: string;
   required?: number; acceptFloor?: number; reach?: "coverage" | "all" | "changed"; unreached?: Unreached[]; slow?: SlowPass; reference?: { kept: boolean; round: number }; accepted?: unknown;
   /** Set when every test passed on the reference and no bug could be planted (#126): why, in one sentence. */ noPlant?: string;
+  /** "structure" when the changed lines held none of the small patterns and the bugs are of the code's shape (#258). */ planted?: "structure";
+  /** The test files that passed on the reference, each with the hash it had then (#258): proof that a correct product can pass them. */ green?: GreenTests;
   /** Set when the reference worker wrote nothing (#180): how it ended. No test was judged. */ notBuilt?: string;
   /** Set when the reference worker was stopped at a limit (#199, point 7): how. The work is too big for one session of this model. */ tooBig?: string };
 export type SlowPass = { tests: number; mutants: number; killed: number; survivors: string[]; note?: string };
@@ -154,6 +156,18 @@ export const slowLine = (slow: SlowPass) => slow.note && !slow.mutants ? `slow t
   : `slow tests: caught ${slow.killed} of ${slow.mutants} bugs planted in code the fast tests do not run${slow.note ? ` (${slow.note})` : ""}`;
 /** One line per file the fast tests do not fully run: "js/main.js: 212 of 240 code lines". */
 export const unreachedLines = (rows: Unreached[]) => rows.map((u) => `${u.file}: ${u.missed === u.lines ? `none of its ${u.lines} code lines` : `${u.missed} of ${u.lines} code lines`}`);
+/** Test files that passed on the reference: the hash of each, and one hash over the support files they ran with. */
+export type GreenTests = { files: Record<string, string>; support: string };
+/**
+ * Why no bug could be planted in a change (#258), from what the reference changed: `lines` per file are the lines of code
+ * it wrote that the check can read (its tests, the factory's folders and other languages left out).
+ */
+export function noPlantInChange(lines: Record<string, number[]>): string {
+  const files = Object.keys(lines); const n = files.reduce((a, f) => a + lines[f].length, 0);
+  if (!n) return "The reference changed no line of code outside the tests that the check can read (JavaScript, TypeScript, Python, Go or Java).";
+  const some = files.slice(0, 4).join(", ") + (files.length > 4 ? ` and ${files.length - 4} more` : "");
+  return `The reference changed ${n} line${n === 1 ? "" : "s"} of code in ${some}, and none of them holds a pattern the check can plant a bug in: no comparison, no and/or, no number, no statement, loop or condition of one line.`;
+}
 /** What the reference is made of when no bug could be planted in it (#126): its own script files, its HTML, and the files the harness fetched. */
 export type NoPlant = { own: number; html: string[]; fetched: string[] };
 /** Why the check could plant no bug, in one sentence. The window and the terminal say the same one. */
@@ -186,6 +200,7 @@ function testcheckNoteOf(mode: string, quick: { findings?: string[]; state?: str
     + (full.reference?.kept ? `\nSame reference as round ${full.reference.round}: the same bugs were planted, so the rate compares with that round.` : "")
     + (full.reach === "all" ? "\nNode's coverage saw no product file run by the fast tests, so bugs were planted in every file." : "")
     + (full.reach === "changed" ? "\nBugs were planted only in the lines the reference change wrote." : "")
+    + (full.planted === "structure" ? "\nThose lines hold no comparison, no and/or and no number, so the bugs are of the code's shape: a statement left out, a loop that makes no round, a condition turned around." : "")
     + (full.slow ? `\nNot counted in the rate: ${slowLine(full.slow)}.` : "")
     + (full.unreached?.length ? `\nNot checked by planted bugs: reached only by slow tests or by no test:\n- ${unreachedLines(full.unreached).join("\n- ")}` : "");
   if (full.noPlant && !full.failing?.length) return { level: "warning", text: `factory: the test check could plant no bug, so it says nothing about the tests. Every fast test passes on the reference. ${full.noPlant} `
@@ -196,6 +211,25 @@ function testcheckNoteOf(mode: string, quick: { findings?: string[]; state?: str
   return { text: `factory: the test check did not pass (${full.rate ?? 0}% of ${full.mutants ?? 0} mutants caught; ${need}% needed)${why.length ? `:\n- ${why.join("\n- ")}` : ""}${left}\nStrengthen the tests,${accept} or /factory next skip.`, level: "warning" };
 }
 
+/**
+ * Which findings of the quick check stand against what code measured (#258). The quick check is a model reading the tests
+ * for one that "no correct product could pass"; a test file that passed on the reference, and has not changed since, is
+ * passed by a product, so such a finding about it is wrong and is dropped. `now` are today's hashes, in the form of `green`.
+ * A finding that names no test file is dropped only when every test file is proven.
+ */
+export function quickFindings(findings: string[], green: GreenTests | undefined, now: GreenTests): { stand: string[]; dropped: { finding: string; why: string }[] } {
+  const proven = Object.keys(now.files).filter((f) => green && green.support === now.support && green.files[f] === now.files[f]);
+  const all = proven.length > 0 && proven.length === Object.keys(now.files).length;
+  const stand: string[] = []; const dropped: { finding: string; why: string }[] = [];
+  for (const x of findings) {
+    const named = Object.keys(now.files).filter((f) => x.includes(f) || x.includes(f.slice(f.lastIndexOf("/") + 1)));
+    if (named.length ? named.every((f) => proven.includes(f)) : all) dropped.push({ finding: x, why: `${named.length ? named.join(", ") : "every test file"} passed on the reference of the test check, unchanged since` });
+    else stand.push(x);
+  }
+  return { stand, dropped };
+}
+/** Whether the reference proves every test file passable as it is now (#258): then the quick check has nothing to ask a model. */
+export const allProven = (green: GreenTests | undefined, now: GreenTests) => !!green && Object.keys(now.files).length > 0 && green.support === now.support && Object.keys(now.files).every((f) => green.files[f] === now.files[f]);
 /** The events since planning was last started over (#179): the rounds of an earlier attempt are not this attempt's. */
 export const sinceRestart = <T extends { event?: string }>(events: T[]): T[] => events.slice(events.map((e) => e.event).lastIndexOf("planning-restart") + 1);
 
@@ -760,31 +794,76 @@ export function pyStringLines(body: string): Set<number> {
  * every other line. A file it does not name has no line inside.
  */
 export function listMutants(root: string, files: string[], max: number, seed = 1, skipped: string[] = [], reach?: { lines: Record<string, number[]>; outside?: boolean }): Mutant[] {
+  return pickMutants(collectMutants(root, files, skipped, reach, (text, masked, lang) => {
+    const out: { name: string; after: string }[] = [];
+    for (const [name, re, to] of lang === "py" ? PY_MUTATORS : lang === "c" ? C_MUTATORS : MUTATORS) {
+      const m = re.exec(masked); if (!m) continue;
+      const piece = to === "$INC" ? String(+m[0] + 1) : m[0].replace(re, to);
+      out.push({ name, after: text.slice(0, m.index) + piece + text.slice(m.index + m[0].length) });
+    }
+    return out;
+  }), max, seed);
+}
+type Lang = "js" | "py" | "ts" | "c";
+/** The lines of `files` a bug may be planted in, each given to `plant` with its strings and comments masked: what it returns are the bugs of that line. */
+function collectMutants(root: string, files: string[], skipped: string[], reach: { lines: Record<string, number[]>; outside?: boolean } | undefined,
+  plant: (text: string, masked: string, lang: Lang, file: string, depth: number) => { name: string; after: string }[]): Mutant[] {
   const all: Mutant[] = [];
   for (const file of files) {
     const body = read(root, file); const inside = reach ? new Set(reach.lines[file] || []) : null;
     if (body.length > MAX_MUTANT_FILE) { skipped.push(`${file}: larger than ${MAX_MUTANT_FILE / 1000} kB`); continue; }
-    const lang = mutationLanguage(file); const py = lang === "py"; const docs = py ? pyStringLines(body) : file.endsWith(".go") ? rawStringLines(body) : null;
-    let long = 0;
+    const lang: Lang = mutationLanguage(file) || "js";
+    const py = lang === "py"; const docs = py ? pyStringLines(body) : file.endsWith(".go") ? rawStringLines(body) : null;
+    let long = 0, depth = 0;   // depth: the brackets still open when the line starts (a line inside a call of several lines is no statement)
     body.split("\n").forEach((text, i) => {
       if (text.length > MAX_MUTANT_LINE) { long++; return; }
-      if (inside && inside.has(i + 1) === !!reach!.outside) return;
-      if (docs?.has(i + 1)) return;
-      const code = py ? pyCodeOf(text) : lang === "ts" ? tsCodeOf(text) : lang === "c" ? cCodeOf(text) : codeOf(text); if (!code) return;
+      const code = docs?.has(i + 1) ? "" : py ? pyCodeOf(text) : lang === "ts" ? tsCodeOf(text) : lang === "c" ? cCodeOf(text) : codeOf(text);
       // Mask string literals and comments, so a mutant changes code, never the text of a message.
-      const masked = (py ? maskPyStrings(code) : maskStrings(code)).padEnd(text.length, " ");
-      for (const [name, re, to] of py ? PY_MUTATORS : lang === "c" ? C_MUTATORS : MUTATORS) {
-        const m = re.exec(masked); if (!m) continue;
-        const piece = to === "$INC" ? String(+m[0] + 1) : m[0].replace(re, to);
-        const after = text.slice(0, m.index) + piece + text.slice(m.index + m[0].length);
-        if (after !== text) all.push({ file, line: i + 1, name, before: text.trim(), after });
-      }
+      const masked = code ? (py ? maskPyStrings(code) : maskStrings(code)).padEnd(text.length, " ") : "";
+      const before = depth; depth = Math.max(0, depth + brackets(masked));
+      if (!code || (inside && inside.has(i + 1) === !!reach!.outside)) return;
+      for (const m of plant(text, masked, lang, file, before)) if (m.after !== text) all.push({ file, line: i + 1, name: m.name, before: text.trim(), after: m.after });
     });
     if (long) skipped.push(`${file}: ${long} line${long > 1 ? "s" : ""} longer than ${MAX_MUTANT_LINE} characters`);
   }
+  return all;
+}
+/** Brackets a piece of masked code opens, minus those it closes. */
+const brackets = (masked: string) => (masked.match(/[([{]/g) || []).length - (masked.match(/[)\]}]/g) || []).length;
+/** At most `max` of the bugs, in an order that depends only on the seed. */
+function pickMutants(all: Mutant[], max: number, seed: number): Mutant[] {
   let a = seed; const rnd = () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   for (let i = all.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [all[i], all[j]] = [all[j], all[i]]; }
   return all.slice(0, max);
+}
+/**
+ * Bugs in the shape of the code, for lines that hold none of the small patterns (#258: a change of 37 lines of Python with
+ * no `==`, no `and`, no number): a statement that is left out, a loop that makes no round, a condition that is turned
+ * around. Used by the test check of a change when `listMutants` finds nothing in the lines the reference wrote. A bug
+ * that no longer parses or compiles is thrown away by the check, as for the small patterns.
+ */
+export function listStructureMutants(root: string, files: string[], max: number, seed = 1, skipped: string[] = [], reach?: { lines: Record<string, number[]>; outside?: boolean }): Mutant[] {
+  return pickMutants(collectMutants(root, files, skipped, reach, (text, masked, lang, file, depth) => {
+    const out: { name: string; after: string }[] = []; const indent = /^\s*/.exec(text)![0]; const code = masked.trimEnd(); const go = file.endsWith(".go");
+    const cut = (from: number, to: number, put: string) => text.slice(0, from) + put + text.slice(to);
+    if (lang === "py") {
+      if (depth) return out;
+      const loop = /^(\s*for\s+.+?\s+in\s+)(.+):$/.exec(code);
+      if (loop && !brackets(code)) out.push({ name: "loop → no rounds", after: cut(loop[1].length, code.length - 1, "()") });
+      const cond = /^(\s*(?:el)?if\s+|\s*while\s+)(.+):$/.exec(code);
+      if (cond && !brackets(code)) out.push({ name: "condition → turned around", after: cut(cond[1].length, code.length - 1, `not (${text.slice(cond[1].length, code.length - 1)})`) });
+      // A whole statement on one line: not a block's first line, not a line that goes on, not one that is nothing already.
+      if (code.trim() && !brackets(code) && !/[:,\\]$/.test(code) && !/^\s*(pass|def|class|global|nonlocal|else|try|finally|except)\b/.test(code)) out.push({ name: "statement → left out", after: `${indent}pass` });
+      return out;
+    }
+    const cond = go ? /^(\s*(?:\}\s*else\s+)?if\s+)([^;{]+?)(\s*\{)$/.exec(code) : /^(\s*(?:\}\s*else\s+)?(?:if|while)\s*\()(.*)(\)\s*\{?)$/.exec(code);
+    if (cond && !brackets(cond[2])) { const from = cond[1].length, to = from + cond[2].length; out.push({ name: "condition → turned around", after: cut(from, to, `!(${text.slice(from, to)})`) }); }
+    const loop = go ? null : /^(\s*for\s*\(.*\s+of\s+)(.+)(\)\s*\{?)$/.exec(code);
+    if (loop && !brackets(loop[2])) out.push({ name: "loop → no rounds", after: cut(loop[1].length, loop[1].length + loop[2].length, "[]") });
+    // A call or an assignment that is a statement of its own. A declaration is left alone: without it the file would not compile.
+    if (!brackets(code) && (go ? /^\s*[A-Za-z_][\w.\[\]]*\s*(\(.*\)|[-+*\/]?=(?!=)\s*.+|\+\+|--)$/ : /^\s*(await\s+)?[A-Za-z_$][\w$.\[\]]*\s*(\(.*\)|[-+*\/]?=(?![=>])\s*.+|\+\+|--);$/).test(code)) out.push({ name: "statement → left out", after: indent });
+    return out;
+  }), max, seed);
 }
 /** A test file by its name, in any of the languages a change may be written in: these are never planted in (#134). */
 export const isTestPath = (f: string) => /(^|\/)(tests?|testing|__tests__)\//.test(f) || /(^|\/)(test_[^/]*\.py|[^/]*_test\.py|conftest\.py)$/.test(f) || /\.(test|spec)\.[cm]?[jt]sx?$/.test(f)

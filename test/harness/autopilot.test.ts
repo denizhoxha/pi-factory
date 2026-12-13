@@ -451,3 +451,92 @@ test("a step too big for one session: autopilot approves the split the harness c
   assert.ok(!ap(dir).some((e) => e.point === "plan-health" && e.model), "no decision model was asked");
   assert.ok(events(dir, "delivered").some((e) => e.milestone === "M1"));
 });
+
+// #259: found on SWE-bench task django__django-11951. The fix was built, the reviewer of a local model ended without its
+// verdict line, the stop said "Run starts it again", and autopilot gave the task up after 151 seconds.
+test("#259: a review that gave no verdict is not the end: the run is started again, twice, and only then autopilot gives up", { timeout: 200_000 }, async () => {
+  const OK = [{ match: "^Step M1/a:", write: { "a.js": "A\n" }, text: "DONE" }, { match: "^Step M1/b:", write: { "b.js": "B\n" }, text: "DONE" }, { match: DECIDE, text: "ACCEPT" }];
+  const withReview = () => { const dir = makeProject(); const pj = JSON.parse(readFileSync(join(dir, "factory/plan.json"), "utf8")); pj.pipeline = [{ ...review, rounds: 2 }]; writeFileSync(join(dir, "factory/plan.json"), JSON.stringify(pj, null, 2)); return dir; };
+  // Each run asks the reviewer twice (the look, and once more with the shape). Two runs end without a verdict, the third has one.
+  let dir = withReview();
+  useFakeWorker([...OK, { match: "^You are the reviewer", times: 4, text: "It looks fine." }, { match: "^You are the reviewer", text: "VERDICT: no findings" }], dir);
+  let f = await loadHarness(); await f.factory("autopilot on", f.ctx(dir, { hasUI: true }));
+  await drive(f, dir, []);
+  const choices = (d: string) => ap(d).map((e) => `${e.point}:${e.choice}`);
+  assert.deepEqual(ended(dir).map((e) => e.event), ["autopilot-done"], JSON.stringify([ended(dir), choices(dir)]));
+  assert.deepEqual(events(dir, "stop").map((e) => e.kind), ["review gave no verdict", "review gave no verdict", "finished"]);
+  assert.equal(choices(dir).filter((x) => x === "review gave no verdict:one more try").length, 2, choices(dir).join(", "));
+  assert.equal(events(dir, "review-again").length, 2);
+  assert.ok(events(dir, "delivered").some((e) => e.milestone === "M1"));
+
+  // A reviewer that never gives one: after the two starts it ends, and says how often it tried.
+  dir = withReview();
+  useFakeWorker([...OK, { match: "^You are the reviewer", text: "It looks fine." }], dir);
+  f = await loadHarness(); await f.factory("autopilot on", f.ctx(dir, { hasUI: true }));
+  await drive(f, dir, []);
+  assert.deepEqual(ended(dir).map((e) => e.event), ["autopilot-gave-up"]);
+  assert.match(ended(dir)[0].why, /^the run was started again 2 times and the review still gave no verdict: M1: Review did not run to a verdict \(the reviewer ended without a verdict/);
+  assert.equal(events(dir, "stop").length, 3);
+});
+
+// #258: the quick check is a model reading the tests. What it says is not the end of a task: a look without an answer is
+// repeated, and a finding goes back to pi, which fixes the test or says why the finding is wrong.
+test("#258: a quick check without an answer is repeated, its finding goes back to pi, and the task goes on to a delivered milestone", { timeout: 200_000 }, async () => {
+  const dir = project();
+  const w = useFakeWorker([
+    { match: DECIDE, text: "ACCEPT" },
+    // The reference is never built (#180), so there is no proof from a reference and the skip costs a look by a model.
+    { match: "^You are writing a reference implementation", text: "BLOCKED: I could not decide" },
+    { match: "^You check acceptance tests", times: 1, text: "I am not sure about these." },
+    { match: "^You check acceptance tests", times: 1, text: 'CANNOT-PASS: factory/acceptance/m1-greet.test.mjs:6 - greet("") is asserted as "Hello, stranger!" and R3 says "Hello, you!"' },
+    { match: "^You check acceptance tests", text: "NONE" },
+    { match: "^Step M1/greet:", write: { "src/greet.mjs": GREET }, text: "DONE" },
+    { match: "^Step M1/shout:", write: { "src/shout.mjs": SHOUT }, text: "DONE" },
+    { match: "^You are the reviewer", text: "NOTE: fine" },
+  ], dir);
+  process.env.PI_FACTORY_NO_WINDOW = "1"; delete (globalThis as any).__fakeWindow;   // no window is left open to keep this process alive
+  const f = await loadHarness();
+  await f.factory("new --autopilot a greeting module", f.ctx(dir, { hasUI: true }));
+  const out = await drive(f, dir, [
+    [/^# Planning stage 1 of 5: Interview/, { write: { "factory/draft/DECISIONS.md": DECISIONS } }],
+    [/^# Planning stage 2 of 5: Contract/, { write: { "factory/CONTRACT.md": CONTRACT } }],
+    [/^# Planning stage 3 of 5/, { write: { "factory/acceptance/m1-greet.test.mjs": TEST } }],
+    [/no correct product could pass these/, { write: { "factory/acceptance/m1-greet.test.mjs": TEST.replace("// [R1] [R2] [R3]", "// [R1] [R2] [R3] (R3 checked against the contract)") }, text: "The finding is wrong: R3 says stranger. I only added a comment." }],
+    [/^# Planning stage 5 of 5: Plan/, () => {
+      const pj = JSON.parse(readFileSync(join(dir, "factory/plan.json"), "utf8"));
+      Object.assign(pj, { name: "greet", tryout: { kind: "none" }, milestones: [{ id: "M1", goal: "greet and shout", gate: "node factory/acceptance/m1-greet.test.mjs",
+        steps: [{ id: "greet", goal: "write greet", files: ["src/greet.mjs"] }, { id: "shout", goal: "write shout", files: ["src/shout.mjs"] }] }] });
+      writeFileSync(join(dir, "factory/plan.json"), JSON.stringify(pj, null, 2));
+    }],
+  ]);
+  const choices = ap(dir).map((e) => `${e.point}:${e.choice}`);
+  assert.deepEqual(ended(dir).map((e) => e.event), ["autopilot-done"], JSON.stringify([ended(dir), choices]));
+  assert.equal(choices.filter((x) => x === "test check:repeat the quick check: it gave no answer").length, 1, choices.join(", "));
+  assert.equal(choices.filter((x) => x === "test check:ask pi to look at the tests the quick check doubts").length, 1, choices.join(", "));
+  const told = out.seen.find((t) => /no correct product could pass these/.test(t))!;
+  assert.match(told, /^A read-only look at the tests says that no correct product could pass these:\n- factory\/acceptance\/m1-greet\.test\.mjs:6 - greet\(""\) is asserted[^\n]*\nCheck each one against the test file and the contract\. Where it is right, fix the test \(or the contract, when that is what is wrong\)\. Where it is wrong, leave the test as it is and say why in one line\. Then stop\.$/);
+  assert.equal(w.log().filter((x) => /^You check acceptance tests/.test(x.first)).length, 3, "no answer, a finding, none");
+  assert.equal(events(dir, "testcheck-skipped").length, 1);
+  assert.ok(events(dir, "delivered").some((e) => e.milestone === "M1"));
+  delete process.env.PI_FACTORY_NO_WINDOW;
+});
+
+test("#258: a quick check that keeps its finding ends the task only after the finding went back to pi twice, and says so", { timeout: 200_000 }, async () => {
+  const dir = project();
+  useFakeWorker([{ match: DECIDE, text: "ACCEPT" }, { match: "^You are writing a reference implementation", text: "BLOCKED: I could not decide" },
+    { match: "^You check acceptance tests", text: "CANNOT-PASS: factory/acceptance/m1-greet.test.mjs:6 - it contradicts R3" }], dir);
+  process.env.PI_FACTORY_NO_WINDOW = "1"; delete (globalThis as any).__fakeWindow;   // no window is left open to keep this process alive
+  const f = await loadHarness();
+  await f.factory("new --autopilot a greeting module", f.ctx(dir, { hasUI: true }));
+  const out = await drive(f, dir, [
+    [/^# Planning stage 1 of 5: Interview/, { write: { "factory/draft/DECISIONS.md": DECISIONS } }],
+    [/^# Planning stage 2 of 5: Contract/, { write: { "factory/CONTRACT.md": CONTRACT } }],
+    [/^# Planning stage 3 of 5/, { write: { "factory/acceptance/m1-greet.test.mjs": TEST } }],
+    [/no correct product could pass these/, { text: "The finding is wrong: the test says what R3 says." }],
+  ]);
+  assert.deepEqual(ended(dir).map((e) => e.event), ["autopilot-gave-up"]);
+  assert.match(ended(dir)[0].why, /^the test check could not be passed or skipped \(its findings went back to pi 2 times\): the skip is refused, the quick check found tests that cannot pass:\n- factory\/acceptance\/m1-greet\.test\.mjs:6 - it contradicts R3/);
+  assert.equal(out.seen.filter((t) => /no correct product could pass these/.test(t)).length, 2);
+  assert.equal(events(dir, "quickcheck").filter((e) => e.findings === 1).length, 3, "each time a new look, not the remembered answer");
+  delete process.env.PI_FACTORY_NO_WINDOW;
+});

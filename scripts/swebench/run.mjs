@@ -4,7 +4,7 @@
 // container. The prediction is the diff of the project's code (no factory files, no tests). Then the official grader.
 // `node scripts/swebench/run.mjs --help` lists the options. The parts without side effects are in lib.mjs.
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import * as L from "./lib.mjs";
 
@@ -199,7 +199,8 @@ function diffOf(src, setup, baseFiles) {
 
 async function runTask(o, row, run, repo, py) {
   const tdir = join(run, "tasks", row.instance_id); const t0 = Date.now();
-  const save = (r) => { writeFileSync(join(tdir, "patch.diff"), r.patch); const { patch, ...rest } = r; writeFileSync(join(tdir, "result.json"), JSON.stringify({ ...rest, patchBytes: patch.length }, null, 2) + "\n"); return { ...rest, patch }; };
+  // Each result names the pi-factory commit that made it: a run that goes on after an update holds results of several.
+  const save = (r) => { writeFileSync(join(tdir, "patch.diff"), r.patch); const { patch, ...rest } = r; writeFileSync(join(tdir, "result.json"), JSON.stringify({ ...rest, patchBytes: patch.length, factory: o.factory }, null, 2) + "\n"); return { ...rest, patch }; };
   if (o.gold) { mkdirSync(tdir, { recursive: true }); return save({ instance_id: row.instance_id, ended: "gold", why: "", seconds: 0, tokens: { in: 0, out: 0, sessions: 0 }, files: L.patchFiles(row.patch), patch: row.patch }); }
   let prep = null;
   try {
@@ -254,14 +255,21 @@ async function main() {
   let ids = await instanceIds(o, run); if (o.limit) ids = ids.slice(0, o.limit);
   const py = o.noDocker && !o.grade ? null : venv(o);
   const repo = o.dataset ? "" : taskRepo(o, ids, meta);
-  Object.assign(meta, { model: o.model, decider: o.decider, path: o.path || "triage", hours: o.hours, stallMinutes: o.stallMinutes, runHours: o.runHours, gold: o.gold, ids: ids.length, factory: sh("git", ["rev-parse", "--short", "HEAD"], { cwd: new URL("../..", import.meta.url).pathname }).stdout.trim() });
+  o.factory = sh("git", ["rev-parse", "--short", "HEAD"], { cwd: new URL("../..", import.meta.url).pathname }).stdout.trim();
+  Object.assign(meta, { model: o.model, decider: o.decider, path: o.path || "triage", hours: o.hours, stallMinutes: o.stallMinutes, runHours: o.runHours, gold: o.gold, ids: ids.length, factory: o.factory });
   writeFileSync(join(run, "run.json"), JSON.stringify(meta, null, 2) + "\n");
   const rows = dataset(o, run, ids, repo, py);
   const t0 = Date.now(); let cut = "";
   if (!o.gradeOnly) {
     for (const [i, row] of rows.entries()) {
       if (L.runOver(t0, Date.now(), o.runHours)) { cut = `the run reached its time limit of ${o.runHours} h (--hours) after ${i} of ${rows.length} tasks`; say(`Stopping: ${cut}. A rerun with the same --run-id goes on with the rest.`); break; }
-      if (existsSync(join(run, "tasks", row.instance_id, "result.json"))) { say(`[${i + 1}/${rows.length}] ${row.instance_id}: done before, skipped`); continue; }
+      const tdir = join(run, "tasks", row.instance_id); const before = readJson(join(tdir, "result.json"));
+      if (L.redoTask(o.redo, before, o.factory)) {
+        // The earlier attempt is evidence: it moves out of tasks/ (the summary and --compare read only tasks/), and the task starts again.
+        let n = 1; while (existsSync(join(run, "redone", `${row.instance_id}-${n}`))) n++;
+        mkdirSync(join(run, "redone"), { recursive: true }); renameSync(tdir, join(run, "redone", `${row.instance_id}-${n}`));
+        say(`[${i + 1}/${rows.length}] ${row.instance_id}: ended ${before.ended} before${before.factory ? ` (pi-factory ${before.factory})` : ""}; run again, the old folder is redone/${row.instance_id}-${n}`);
+      } else if (before) { say(`[${i + 1}/${rows.length}] ${row.instance_id}: done before, skipped`); continue; }
       say(`[${i + 1}/${rows.length}] ${row.instance_id} …`);
       const r = await runTask(o, row, run, repo, py);
       say(`  ${r.ended}${r.why ? ` (${r.why})` : ""}, ${Math.round(r.seconds / 60)} min, ${r.files.length} file(s) in the patch`);

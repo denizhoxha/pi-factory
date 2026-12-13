@@ -42,6 +42,13 @@ export type StagesHost = {
   told: (role: string, w: Where) => Context;
 };
 
+/** What a reviewer is told when its first answer had no verdict (#259): what was missing, and the shape of an answer the harness reads (#246). */
+export const NO_VERDICT_AGAIN = `You answered this once already, and your answer was not a review: it had no MUST-FIX line, no NOTE line, and it did not end with the line \`${NO_FINDINGS}\`. Answer again. The harness reads only these shapes:
+MUST-FIX: <file>:<line> — <what is wrong and why>
+NOTE: <file>:<line> — <what you saw>
+or, when you have neither, the single last line:
+${NO_FINDINGS}`;
+
 export function makeStages(h: StagesHost) {
   const { budgetLeft, changeRange, commandsLine, dropOffList, dropWorktree, evDir, hasPast, home, log, makeWorktree, mergeWorktree, overCap, pi, runPi, rv, sessionBudget, tail, told } = h;
   /** One read-only look by the stage's agent. `extra` tells it what kind of look this is. */
@@ -55,9 +62,16 @@ export function makeStages(h: StagesHost) {
     const prompt = stagePrompt(st.prompt || "review.md", { id: m.id, goal: m.goal, contract: h.plan!.contract, gate: m.gate, range: changeRange(m, pl) }, h.root) + (decided ? `\n\n${decided}` : "") + (past ? `\n\n${past.ask}` : "")
       // One rule, said once both ways: a model that had a NOTE wondered whether it still owed the verdict line (#165).
       + `\n\nIf your answer has a MUST-FIX or NOTE line, those lines are your verdict: write no VERDICT line. Only when it has neither, end with the line \`${NO_FINDINGS}\`. An answer with neither and without that line counts as no review.`;
-    const r = await h.slots.run(() => runPi(prompt, { PI_FACTORY_READONLY: "1" }, `${m.id}/${st.id}`, 15, pl.dir, { role: "reviewer", milestone: m.id, stage: st.id, step: label, skills: st.skills, context }));
-    h.tokensOut += r.tokensOut; sessionBudget(m.id);
-    const v = reviewVerdict(r.text); const must = v.must.length, notes = v.notes.length;
+    const ask = (text: string) => h.slots.run(() => runPi(text, { PI_FACTORY_READONLY: "1" }, `${m.id}/${st.id}`, 15, pl.dir, { role: "reviewer", milestone: m.id, stage: st.id, step: label, skills: st.skills, context }));
+    let r = await ask(prompt); h.tokensOut += r.tokensOut; sessionBudget(m.id);
+    let v = reviewVerdict(r.text);
+    // #259: a reviewer that ended by itself without a line the harness can read is asked once more, and told what was missing
+    // and its shape. A session that failed, or that the run's stop or a limit ended, is not asked again here.
+    if (!r.why && !v.verdict && h.running && !overCap()) {
+      r.rec.verdict = "no verdict"; saveRec(h.root, r.rec); log("review-again", { milestone: m.id, stage: st.id, step: label, session: r.rec.id });
+      r = await ask(`${prompt}\n\n${NO_VERDICT_AGAIN}`); h.tokensOut += r.tokensOut; sessionBudget(m.id); v = reviewVerdict(r.text);
+    }
+    const must = v.must.length, notes = v.notes.length;
     const why = r.why || (v.verdict ? "" : "the reviewer ended without a verdict: no findings, and no line that says there are none");
     r.rec.verdict = why ? (r.end === "stopped" ? "interrupted" : r.end === "self" ? "no verdict" : r.rec.verdict || "failed") : must ? `${must} must-fix` : notes ? `${notes} note${notes > 1 ? "s" : ""}` : "ok"; saveRec(h.root, r.rec);
     return { why, text: r.text, must: v.must, notes: v.notes };

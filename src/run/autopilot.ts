@@ -124,6 +124,8 @@ export function situation(point: Point, d: Record<string, any>): string {
   if (point === "rework") return [`Planning was opened again because the build of ${d.milestone || "a milestone"} went wrong. pi was asked to propose the smallest change to the contract, the tests or the plan, and wrote:`, "", quote(d.text), "",
     "Say whether pi should make that change, or what it should do instead.", files].join("\n");
   if (point === "stage") return [`The planning stage "${d.title}" is written and its checks pass. Accept it, or ask for changes.`, STAGE_LOOK[d.stage] || "", "Ask for a change only for a real fault; style and wording are not faults.",
+    // #258: what code measured is not open to a second opinion. The decider twice called a test impossible that code had just seen pass.
+    d.stage === "tests" && d.mode === "change" ? "Code has run every test on the project as it is today: each characterisation test passes, and each acceptance test fails because the change is not built yet. So do not say that a characterisation test cannot pass: it does." : "",
     d.round ? `You asked for changes ${d.round} time${d.round === 1 ? "" : "s"} already at this stage.` : "", files].filter(Boolean).join("\n");
   if (point === "approach") return [`Before building ${d.milestone}, pi wrote an approach note (${d.file}). Approve it, or send it back once with what is wrong.`, files].join("\n");
   if (point === "plan-health") return [`The build of ${d.milestone} paused: the plan may be wrong, not the work. Signals:`, ...(d.signals || []).map((x: any) => `- ${x.title}: ${x.detail}`), "",
@@ -141,6 +143,10 @@ export function readState(root: string): AutopilotState | null { try { return JS
 export function writeState(root: string, s: AutopilotState) { mkdirSync(join(root, "factory"), { recursive: true }); writeFileSync(join(root, AUTOPILOT_FILE), JSON.stringify(s, null, 1) + "\n"); }
 
 // ---------- the policy for a stop of the run ----------
+/** How often autopilot starts the run again after a review that gave no verdict (#259). */
+export const NO_VERDICT_RUNS = 2;
+/** How often a finding of the quick check goes back to the author of the tests, and how often a quick check without an answer is repeated (#258). */
+export const QUICK_ROUNDS = 2;
 export type StopAction = { act: "done" } | { act: "run" } | { act: "full"; why: string } | { act: "rework"; milestone: string } | { act: "add-tokens"; tokens: number } | { act: "ask"; point: "plan-health" | "findings" | "approach" }
   | { act: "retry-model" } | { act: "signoff" } | { act: "approve-split" } | { act: "give-up"; why: string } | { act: "off"; why: string };
 /**
@@ -167,6 +173,8 @@ export function stopAction(kind: string, x: { reason: string; milestone: string;
   if (kind === "plan health" && x.split) return { act: "approve-split" };
   if (kind === "plan health") return x.tries < 2 ? { act: "ask", point: "plan-health" } : rework("the plan was doubted again");
   if (kind === "review findings left") return x.notRun ? (x.tries < limits.retries ? { act: "run" } : { act: "give-up", why: "a review gave no verdict again and again" }) : x.tries < 2 ? { act: "ask", point: "findings" } : { act: "give-up", why: "the review findings stayed open" };
+  // A stage's agent ended without the line the harness reads (#259): the stop itself says that Run starts it again. Twice, then it ends.
+  if (kind === "review gave no verdict") return x.tries < NO_VERDICT_RUNS ? { act: "run" } : { act: "give-up", why: `the run was started again ${x.tries} time${x.tries === 1 ? "" : "s"} and the review still gave no verdict: ${x.reason}` };
   if (kind === "approach approval") return x.tries < 2 ? { act: "ask", point: "approach" } : { act: "give-up", why: "the approach note was sent back and is not approved" };
   if (kind === "approach too long" || kind === "contract conflict") return rework(kind === "contract conflict" ? "the task conflicts with the contract" : "the approach note took too long");
   if (x.modelError) return x.tries < limits.retries ? { act: "retry-model" } : { act: "give-up", why: `the model did not answer ${x.tries} times: ${x.reason}` };
@@ -224,6 +232,8 @@ export type AutopilotHost = {
   toFull: (ctx: any, why: string) => Promise<string>;
   /** Write what was left out under "Not doing" of the contract, when there is a contract (#244). */
   notDoing: (items: string[]) => void;
+  /** Forget the quick check's last answer, so the next skip looks again (#258). */
+  dropQuick: () => void;
   /** Take away the window's notice of a stop autopilot handles. */
   clearNotice: () => void;
   firstOpenMilestone: () => string;
@@ -391,7 +401,7 @@ export function makeAutopilot(h: AutopilotHost) {
     // The stage is written and its checks pass: the decision model reviews it like the person would, then it is accepted.
     const round = count(`stage:${st}`);
     if (round < l.stageChanges) {
-      const d = await ask("stage", { stage: st === "light" && p.fix ? "fix" : st, title: h.stageTitle(st), round, files: [...h.stageFiles(st), ...knownFiles()].filter((f, i, a) => a.indexOf(f) === i) }, ctx, fallback("stage"));
+      const d = await ask("stage", { stage: st === "light" && p.fix ? "fix" : st, mode: p.mode, title: h.stageTitle(st), round, files: [...h.stageFiles(st), ...knownFiles()].filter((f, i, a) => a.indexOf(f) === i) }, ctx, fallback("stage"));
       if (d.choice === "change") { count(`stage:${st}`, 1); h.say(`I reviewed this stage and it needs a change before I accept it:\n${d.text}\nChange only that, then stop.`, ctx); return; }
     } else did("planning", `accept ${h.stageTitle(st)} after ${round} changes asked`);
     if (st === "light") return approveAndRun(ctx);   // one approval covers the note, the test and the plan code wrote
@@ -434,10 +444,24 @@ export function makeAutopilot(h: AutopilotHost) {
     if (tc.rate >= h.testcheckFloor()) { const no = await h.acceptTestcheck(ctx, `autopilot: accepted after ${fixes} rounds of closing gaps`, "autopilot"); if (!no) { did("test check", `accept ${tc.rate}%`); return poke(ctx); } }
     did("test check", "skip it"); await h.nextStage(ctx, true); return skipped(ctx);
   }
-  /** After leaving the test check: still there means the harness refused, and autopilot has nothing more to try. */
+  /**
+   * After leaving the test check: still there means the harness refused. What the quick check said is not the end (#258):
+   * a look without an answer is repeated, and a finding goes back to the author of the tests, each twice. A finding about a
+   * test that passed on the reference never gets here: code dropped it. Only then autopilot has nothing more to try.
+   */
   function skipped(ctx: any) {
-    if (h.planning?.active && h.planning.stage === "testcheck" && !h.busy && !h.turnPending) return end("gave-up", `the test check could not be passed or skipped: ${lastSaid.replace(/^factory: /, "").slice(0, 300)}`);
-    poke(ctx);
+    const p = h.planning;
+    if (!(p?.active && p.stage === "testcheck" && !h.busy && !h.turnPending)) return poke(ctx);
+    const q = p.quick; const tc = p.testcheck;
+    if (q?.state === "failed" && count("quick-again", 1) <= QUICK_ROUNDS) { did("test check", "repeat the quick check: it gave no answer", { why: String(q.findings?.[0] || "").slice(0, 300) }); h.dropQuick(); return poke(ctx, 50); }
+    if (q?.state === "done" && q.findings?.length && count("quick-fixed", 1) <= QUICK_ROUNDS) {
+      did("test check", "ask pi to look at the tests the quick check doubts", { findings: q.findings.slice(0, 6) });
+      // The next look is a new one, and where a reference exists the tests run on it again first: a test that passes there is proven.
+      h.dropQuick(); if (tc && !tc.notBuilt && !tc.tooBig) count("tc-need", 1);
+      h.say(`A read-only look at the tests says that no correct product could pass these:\n- ${q.findings.join("\n- ")}\nCheck each one against the test file and the contract. Where it is right, fix the test (or the contract, when that is what is wrong). Where it is wrong, leave the test as it is and say why in one line. Then stop.`, ctx); return;
+    }
+    const tried = [count("quick-fixed") > QUICK_ROUNDS ? `its findings went back to pi ${QUICK_ROUNDS} times` : "", count("quick-again") > QUICK_ROUNDS ? `the quick check was repeated ${QUICK_ROUNDS} times` : ""].filter(Boolean).join(", ");
+    return end("gave-up", `the test check could not be passed or skipped${tried ? ` (${tried})` : ""}: ${lastSaid.replace(/^factory: /, "").slice(0, 300)}`);
   }
 
   /** Up to the full path, with the reason on the record. A full path that cannot start ends the task. */

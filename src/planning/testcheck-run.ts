@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { type Mutant, type SlowPass, type TestcheckAccepted, type V8Report, acceptRefusal, acceptedLine, changedCodeLines, sinceRestart, htmlFiles, isSlow, listMutants, mutationLanguage, runFile, syntaxLimit, syntaxCheck, noPlantWhy, reachedLines, sourceFiles, stagePrompt, testFiles, testList, testcheckNote, testcheckSettings, unreachedCode } from "./planning.ts";
+import { type Mutant, type SlowPass, type TestcheckAccepted, type V8Report, acceptRefusal, acceptedLine, allProven, changedCodeLines, sinceRestart, htmlFiles, isSlow, listMutants, listStructureMutants, noPlantInChange, quickFindings, type GreenTests, mutationLanguage, runFile, syntaxLimit, syntaxCheck, noPlantWhy, reachedLines, sourceFiles, stagePrompt, testFiles, testList, testcheckNote, testcheckSettings, unreachedCode } from "./planning.ts";
 import { referenceTooBig } from "../plan/sizing.ts";
 import { declaredDownloads } from "../plan/downloads.ts";
 import { readEvents } from "../view/ui.ts";
@@ -55,20 +55,35 @@ export function makeTestcheckRun(h: TestcheckRunHost) {
     const files = [...testFiles(h.root), "factory/CONTRACT.md"].filter((f) => existsSync(abs(f)));
     const hash = createHash("sha256").update(files.map((f) => hashFile(f)).join()).digest("hex");
     if (h.planning.quick?.state === "done" && h.planning.quick.hash === hash) return h.planning.quick;
+    // What code measured comes first (#258): tests that passed on the reference, unchanged since, can be passed. No model is asked.
+    const green: GreenTests | undefined = h.planning.testcheck?.green; const now = greenNow(testFiles(h.root).filter((f) => existsSync(abs(f))));
+    if (allProven(green, now)) {
+      h.planning.quick = { state: "done", hash, findings: [], by: "reference", tokensOut: 0, seconds: 0 };
+      log("quickcheck", { ok: true, findings: 0, by: "reference", tests: Object.keys(now.files).length }); savePlanning();
+      return h.planning.quick;
+    }
     h.planning.quick = { state: "running" }; h.checking++; savePlanning(); log("quickcheck", { phase: "start" });
     h.modelArg = ctx.model?.provider && ctx.model?.id ? `${ctx.model.provider}/${ctx.model.id}` : "";
     const r = await runPi(stagePrompt("testsanity.md", { tests: testList(h.root) }, h.root), { PI_FACTORY_READONLY: "1" }, "quick test check", 8, h.root, { role: "testsanity", stage: "triage" }).finally(() => { h.checking--; });
     const lines = String(r.text || "").split("\n").map((l) => l.replace(/^[\s>*`-]+/, "").replace(/[*`]+/g, "").trim());
-    const findings = lines.filter((l) => /^CANNOT-PASS:/i.test(l)).map((l) => l.replace(/^CANNOT-PASS:\s*/i, "").slice(0, 400));
-    const clear = findings.length > 0 || lines.some((l) => /^NONE\.?$/i.test(l));
+    const said = lines.filter((l) => /^CANNOT-PASS:/i.test(l)).map((l) => l.replace(/^CANNOT-PASS:\s*/i, "").slice(0, 400));
+    const clear = said.length > 0 || lines.some((l) => /^NONE\.?$/i.test(l));
     if (!h.planning) return null;
-    h.planning.quick = clear ? { state: "done", hash, findings, tokensOut: r.tokensOut, seconds: Math.round(r.ms / 1000) }
+    // A finding about a test that passed on the reference is wrong, whoever wrote it: it is dropped, with the reason on the record.
+    const { stand: findings, dropped } = quickFindings(said, green, now);
+    for (const d of dropped) log("quickcheck-overruled", { finding: d.finding, why: d.why });
+    h.planning.quick = clear ? { state: "done", hash, findings, ...(dropped.length ? { dropped } : {}), tokensOut: r.tokensOut, seconds: Math.round(r.ms / 1000) }
       : { state: "failed", findings: [r.end === "model-error" ? `The quick check did not run: ${r.why}. Repeat it when the model answers.` : "The quick check gave no clear answer. Skip again to repeat it, or run the full check."], tokensOut: r.tokensOut, seconds: Math.round(r.ms / 1000) };
-    log("quickcheck", { ok: clear && !findings.length, findings: findings.length, tokensOut: r.tokensOut, seconds: h.planning.quick.seconds }); savePlanning();
+    log("quickcheck", { ok: clear && !findings.length, findings: findings.length, ...(dropped.length ? { dropped: dropped.length } : {}), tokensOut: r.tokensOut, seconds: h.planning.quick.seconds }); savePlanning();
     return h.planning.quick;
   }
+  /** The hashes of the test files and of the support files they run with, as the project has them now. */
+  const greenNow = (files: string[], dir = h.root): GreenTests => {
+    const sum = (f: string) => createHash("sha256").update(readFileSync(join(dir, f))).digest("hex");
+    return { files: Object.fromEntries(files.map((f) => [f, sum(f)])), support: createHash("sha256").update(changeSupportFiles(h.root).filter((f) => existsSync(join(dir, f))).map((f) => `${f}:${sum(f)}`).join()).digest("hex") };
+  };
   // ---------- the reference of the test check, kept between rounds (#120) ----------
-  type RefMeta = { contract: string; round: number; at: number; verdict: string; reach: "coverage" | "all" | "changed"; mutants: Mutant[]; slowMutants: Mutant[]; skipped: string[] };
+  type RefMeta = { contract: string; round: number; at: number; verdict: string; reach: "coverage" | "all" | "changed"; mutants: Mutant[]; slowMutants: Mutant[]; skipped: string[]; /** A change: the lines of code the reference wrote, per file. */ changed?: Record<string, number[]>; planted?: "structure" };
   /** Where this project's reference is kept: in the person's settings folder, under a hash of the project's path. Never in the project. */
   const refHome = () => join(userHome(), "refs", createHash("sha256").update(h.root).digest("hex").slice(0, 16));
   const refMeta = (): RefMeta | null => { try { return JSON.parse(readFileSync(join(refHome(), "meta.json"), "utf8")); } catch { return null; } };
@@ -170,6 +185,8 @@ export function makeTestcheckRun(h: TestcheckRunHost) {
     p.testcheck = { state: "running the tests on the reference", startedAt: tcStart, done: 0, total: files.length, kept: !!kept }; save();
     for (const f of files) { const t = await shell(runFile(f, tmp), tmp, 120_000); p.testcheck.done++; pushState(); if (t.code !== 0) res.failing.push(`${f}: ${(t.out.split("\n").filter((l) => /^\s*(FAIL|not ok|✗)/.test(l)).slice(0, 3).join(" | ") || tail(t.out.trim(), 2)).slice(0, 400)}`); }
     let meta: RefMeta | null = kept;
+    // Every fast test passed on the reference: that is the proof that a product can pass them as they are (#258).
+    if (!res.failing.length && !slowFiles.length) res.green = greenNow(files, tmp);
     if (!res.failing.length) {
       // Listing is the harness's own code: say so first, and let the window draw it before the work starts (#112).
       p.testcheck = { state: "listing the bugs to plant", startedAt: tcStart, kept: !!kept }; save(); pushState(); await new Promise((r) => setImmediate(r));
@@ -291,14 +308,19 @@ export function makeTestcheckRun(h: TestcheckRunHost) {
     p.testcheck = { state: "running the tests on the reference", startedAt: tcStart, done: 0, total: tests.length, kept: !!kept }; save();
     for (const f of tests) { const t = await shell(runTest(spec, f), tmp, TEST_MS); p.testcheck.done++; pushState(); if (t.code !== 0) res.failing.push(`${f}: ${(t.out.split("\n").filter((l) => /^\s*(FAIL|not ok|✗|E\s|ERROR)/.test(l)).slice(0, 3).join(" | ") || tail(t.out.trim(), 2)).slice(0, 400)}`); }
     let meta: RefMeta | null = kept;
+    // Every test passed on the reference: that is the proof that a product can pass them as they are (#258).
+    if (!res.failing.length) res.green = greenNow(tests, tmp);
     if (!res.failing.length) {
       p.testcheck = { state: "listing the bugs to plant", startedAt: tcStart, kept: !!kept }; save(); pushState(); await new Promise((r) => setImmediate(r));
       if (!meta) {
         const diff = await shell("git add -A && git diff --cached -U0 --no-color --no-renames --no-ext-diff", tmp, 300_000);
         const changed = changedCodeLines(diff.out, [...tests, ...given]); const skipped: string[] = [];
-        meta = { contract, round, at: Date.now(), verdict: res.verdict, reach: "changed", skipped, mutants: listMutants(tmp, Object.keys(changed), 24, 1, skipped, { lines: changed }), slowMutants: [] };
+        let mutants = listMutants(tmp, Object.keys(changed), 24, 1, skipped, { lines: changed }); let planted: "structure" | undefined;
+        // #258: lines without one of the small patterns still hold statements, loops and conditions: bugs of that shape are planted then.
+        if (!mutants.length) { mutants = listStructureMutants(tmp, Object.keys(changed), 24, 1, [], { lines: changed }); if (mutants.length) planted = "structure"; }
+        meta = { contract, round, at: Date.now(), verdict: res.verdict, reach: "changed", skipped, mutants, slowMutants: [], changed, ...(planted ? { planted } : {}) };
       }
-      res.reach = meta.reach;
+      res.reach = meta.reach; if (meta.planted) res.planted = meta.planted;
       if (meta.skipped.length) { res.skipped = meta.skipped; log("testcheck", { phase: "mutants", skipped: meta.skipped }); }
       const py = (await shell("command -v python3", tmp, 10_000)).code === 0;
       const parses = async (file: string) => (mutationLanguage(file) === "py" && !py) || (await shell(syntaxCheck(file), tmp, syntaxLimit(file))).code === 0;
@@ -315,11 +337,11 @@ export function makeTestcheckRun(h: TestcheckRunHost) {
     }
     if (!kept && (res.failing.length || !meta)) dropReference(); else if (!kept) writeFileSync(join(refHome(), "meta.json"), JSON.stringify(meta));
     res.rate = res.mutants ? Math.round((100 * res.killed) / res.mutants) : 0;
-    if (!res.failing.length && !res.mutants) res.noPlant = "The reference changed no line of code outside the tests that the check could plant a bug in (JavaScript, TypeScript, Python, Go or Java).";
+    if (!res.failing.length && !res.mutants) res.noPlant = noPlantInChange(meta?.changed || {});
     res.ok = !res.failing.length && res.mutants > 0 && res.rate >= cfg.required; res.at = Date.now();
     h.checking--; p.testcheck = res;
     if (h.planning !== p) { log("testcheck", { phase: "dropped", round, why: "planning was started over while it ran" }); return; }
-    log("testcheck", { ok: res.ok, rate: res.rate, mutants: res.mutants, failing: res.failing.length, tokensOut: res.tokensOut, round, required: cfg.required, reference: kept ? "same" : "new", refRound: res.reference.round, reach: "changed", ...(res.noPlant ? { noPlant: res.noPlant } : {}) });
+    log("testcheck", { ok: res.ok, rate: res.rate, mutants: res.mutants, failing: res.failing.length, tokensOut: res.tokensOut, round, required: cfg.required, reference: kept ? "same" : "new", refRound: res.reference.round, reach: "changed", ...(res.planted ? { planted: res.planted } : {}), ...(res.noPlant ? { noPlant: res.noPlant } : {}) });
     save(); await refreshProblems();
     const note = testcheckNote("change", null, res); ctx.ui.notify(note.text, note.level);
   }

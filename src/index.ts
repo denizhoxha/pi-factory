@@ -1733,7 +1733,7 @@ export default async function (rawPi: any) {
         // A stage without a verdict is not a finding the build could not fix: say what happened, and that Run starts it again.
         const noVerdict = cut.length ? `${names(cut)} did not run to a verdict (${notRun[cut[0]]}). Run starts ${cut.length > 1 ? "them" : "it"} again` : "";
         pause(!found.length ? `${m.id}: ${noVerdict}` : (budgetLeft(m) ? `${m.id}: ${titles} after ${first.fixCycles ?? 3} fix cycles, so it needs the human` : budgetStop(m, titles)) + (noVerdict ? `. ${noVerdict}` : ""),
-          !found.length ? "other" : budgetLeft(m) ? "review findings left" : "budget used up");
+          !found.length ? "review gave no verdict" : budgetLeft(m) ? "review findings left" : "budget used up");
         return false;
       }
       // The flow's sign-offs (#113): a person decides, after every engine check and before the hooks and the commit.
@@ -2584,7 +2584,7 @@ export default async function (rawPi: any) {
     stageTitle: (id) => (id === "light" ? (planning?.fix ? "Fix note" : "Light plan") : projectFlow(root, modeNow()).stages.find((x) => x.id === id)?.title || id),
     stageFiles: (id) => (id === "light" ? ["factory/CONTRACT.md", ...(existsSync(abs(TESTS)) ? [TESTS] : []), ...testFiles(root), PLAN] : stageFiles(id)),
     toFull: (ctx, why) => toFullPath(ctx, why), piAsks: () => piAsksHuman(), interviewOpen: () => interviewOpen(planning?.problems || []), events: () => readEvents(root),
-    nextStage: (ctx, skip) => nextStage(ctx, skip), runTestcheck: (ctx, o) => runTestcheck(ctx, o), acceptTestcheck: (ctx, note, by) => acceptTestcheck(ctx, note, false, by),
+    nextStage: (ctx, skip) => nextStage(ctx, skip), dropQuick: () => { if (planning?.quick && planning.quick.state !== "running") { planning.quick = undefined; savePlanning(); } }, runTestcheck: (ctx, o) => runTestcheck(ctx, o), acceptTestcheck: (ctx, note, by) => acceptTestcheck(ctx, note, false, by),
     testcheckFloor: () => testcheckSettings(settings().testcheck).acceptFloor, approveRefusal: () => approveRefusal(), approvalsOk: () => existsSync(abs(APPROVALS)) && checkApprovals().ok,
     approve: (by) => doApprove(by), run: (ctx) => doRun(ctx), reworkPlan: (ctx, id) => reworkPlan(ctx, id), reopenPlanning: (st) => reopenPlanning(st), healthOpen: () => healthOpen(),
     healthProceed: (ctx, id, by) => healthProceed(ctx, id, by), splitsOpen: (id) => openSplits(id).length, approveSplit: (ctx, id, by) => approveSplit(ctx, id, by), acceptFindings: (ctx, id, st, by) => acceptFindings(ctx, id, st, by), addTokens: (ctx, n, by) => addTokens(ctx, n, by),
