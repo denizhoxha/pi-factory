@@ -83,7 +83,7 @@ for (const id of without) console.log(`– ${id}: no spec in ${specsDir}/ (its n
 for (const spec of specs) {
   const r = await sh(e2e.run.split("{spec}").join(`'${spec}'`).split("{url}").join(url), { E2E_URL: url, E2E_SPEC: spec }, SPEC_MS);
   if (r.code === 0) console.log(`✓ ${spec}`);
-  else { bad++; console.log(`✗ ${spec}`); console.log(r.out.trim().split("\n").slice(-15).map((l) => `  ${l}`).join("\n")); }
+  else { bad++; console.log(`✗ ${spec}`); console.log(r.out.trim().split("\n").slice(-30).map((l) => `  ${l}`).join("\n")); }
 }
 if (!specs.length) console.log(`end to end: no spec to run for ${upTo.join(", ") || "this plan"}`);
 stop();

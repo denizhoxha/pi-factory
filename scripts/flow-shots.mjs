@@ -166,6 +166,9 @@ sent('56-step-too-big', 'stops', 'split', build('M1', 'g:build'));
 sent('61-go-layers', 'go', 'layers', build('M1', 'g:gate'));
 // 62. The same with the java-service bundle (#137): a Maven project from the scaffold, the domain uses an adapter's class.
 sent('62-java-layers', 'java', 'layers', build('M1', 'g:gate'));
+// 63. A React app with the react-spa bundle (#138): the cart feature imports the search feature. The Vitest gate passes,
+// the layer check says that one feature may not use another.
+sent('63-react-slices', 'react', 'layers', build('M1', 'g:gate'));
 // 57. Lessons from the run (#200): the same refusals in several sessions, proposed by the harness with their evidence; Accept or Not now.
 sent('57-lessons', 'stops', 'lessons', `${build('M2', 'g:build')} setTimeout(() => { const e = document.getElementById('lessons'); if (e) { e.querySelector('details').open = true; e.scrollIntoView({ block: 'start' }); } }, 0);`);
 console.log('pages written to', out);

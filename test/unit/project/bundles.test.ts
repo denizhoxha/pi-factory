@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import {
   BASE, BUILTIN, INSTALLED, bundleDirs, bundleFaults, bundlePrompt, bundleView, catalog, catalogText, conflicts, detected, globToRegex, layerDir,
-  installBundles, installedBundles, manifestFaults, missingTools, parseRef, selfTest, starterKeys, toolsCommand, withBundles, type Installed,
+  browserInstalled, installBundles, installedBundles, manifestFaults, missingTools, parseRef, selfTest, starterKeys, toolsCommand, withBundles, type Installed,
   TOOLCHAINS, TOOLS_DIR, atLeast, goBinary, offlineOf, toolchainFaults,
 } from "../../../src/project/bundles.ts";
 import { REPO, project, write } from "../../helpers.ts";
@@ -40,7 +40,7 @@ test("glob patterns: ** crosses folders, * does not", () => {
 
 test("the shipped bundles are well-formed and listed", () => {
   const cat = catalog();
-  assert.deepEqual(cat.map((b) => [b.id, b.source, b.faults]), [["go-service", "built-in", []], ["java-service", "built-in", []], ["js-plain", "built-in", []], ["py-service", "built-in", []], ["ts-three-tier", "built-in", []]]);
+  assert.deepEqual(cat.map((b) => [b.id, b.source, b.faults]), [["go-service", "built-in", []], ["java-service", "built-in", []], ["js-plain", "built-in", []], ["py-service", "built-in", []], ["react-spa", "built-in", []], ["ts-three-tier", "built-in", []]]);
   assert.deepEqual(bundleDirs({}), [{ dir: BUILTIN, source: "built-in" }]);
   assert.deepEqual(starterKeys().commands.lint.description, "Lint every source file");
 });
@@ -83,7 +83,7 @@ test("catalog: external folders, built-in ids win, broken manifests are skipped"
     "broken/bundle.json": "{", "loose.txt": "", "noid/bundle.json": JSON.stringify({ version: "x" }) });
   const dirs = bundleDirs({ PI_FACTORY_BUNDLES: [ext, "/no/such/folder"].join(delimiter) });
   const cat = catalog(dirs);
-  assert.deepEqual(cat.map((b) => `${b.id}:${b.source}`), ["go-service:built-in", "java-service:built-in", "js-plain:built-in", "py-service:built-in", "ts-three-tier:built-in", "mine:external", "noid:external"]);
+  assert.deepEqual(cat.map((b) => `${b.id}:${b.source}`), ["go-service:built-in", "java-service:built-in", "js-plain:built-in", "py-service:built-in", "react-spa:built-in", "ts-three-tier:built-in", "mine:external", "noid:external"]);
   assert.equal(cat.find((b) => b.id === "noid")!.title, "noid");
   const root = project({ "go.mod": "", "package.json": "{}" });
   assert.deepEqual(detected(root, cat), ["mine"]);
@@ -100,7 +100,7 @@ test("catalog: external folders, built-in ids win, broken manifests are skipped"
 test("install: copies the chosen bundle once, records where it came from, removes what the plan dropped", () => {
   const root = project({ [`${INSTALLED}/old/bundle.json`]: "{}" });
   const plan = { bundles: ["ts-three-tier@1.1.0", "nope@1.0.0", "js-plain@9.9.9", "bad"] };
-  assert.deepEqual(installBundles(root, plan), ['bundle "nope" does not exist. Bundles: go-service, java-service, js-plain, py-service, ts-three-tier', "bundle js-plain is available in version 1.0.0, not 9.9.9"]);
+  assert.deepEqual(installBundles(root, plan), ['bundle "nope" does not exist. Bundles: go-service, java-service, js-plain, py-service, react-spa, ts-three-tier', "bundle js-plain is available in version 1.0.0, not 9.9.9"]);
   assert.ok(existsSync(join(root, INSTALLED, "ts-three-tier/arch.mjs")));
   assert.ok(!existsSync(join(root, INSTALLED, "old")));
   assert.deepEqual(JSON.parse(readFileSync(join(root, INSTALLED, "ts-three-tier/.origin.json"), "utf8")), { source: "built-in", from: "pi-factory/bundles/ts-three-tier" });
@@ -211,12 +211,15 @@ test("self-test: a rule that misses its bad example, or flags its good one, is a
     ['x example "r": no rule with that id', 'x example "l": no lint entry of the bundle covers a.js'], "a bundle with no rules and no lint");
 });
 
-for (const [id, version] of [["js-plain", "1.0.0"], ["ts-three-tier", "1.1.0"], ["py-service", "1.0.0"], ["go-service", "1.0.0"], ["java-service", "1.0.0"]]) {
+for (const [id, version] of [["js-plain", "1.0.0"], ["ts-three-tier", "1.1.0"], ["py-service", "1.0.0"], ["go-service", "1.0.0"], ["java-service", "1.0.0"], ["react-spa", "1.0.0"]]) {
   test(`shipped bundle ${id}: every rule is reported on its bad example and quiet on its good one`, { timeout: 300_000 }, async () => {
     const root = tsProject();
     // Go tools and fetched files (#136): the ones `node scripts/bundle-tools.mjs` built, linked as a project's .tools.
     assert.ok(existsSync(GO_TOOLS), "run `node scripts/bundle-tools.mjs` first: it builds the Go tools of go-service (needs go 1.24 or newer) and fetches the jars of java-service");
     rmSync(join(root, TOOLS_DIR), { recursive: true }); symlinkSync(GO_TOOLS, join(root, TOOLS_DIR), "dir");
+    // A bundle with npm tools of its own (react-spa) is tested with those, not with the tools of ts-three-tier.
+    const own = join(REPO, ".cache/bundle-tools", id, "node_modules");
+    if (existsSync(own)) { rmSync(join(root, "node_modules")); symlinkSync(own, join(root, "node_modules"), "dir"); }
     assert.deepEqual(installBundles(root, { bundles: [`${id}@${version}`] }), []);
     assert.deepEqual(bundleFaults(root, { bundles: [`${id}@${version}`] }), []);
     const [b] = installedBundles(root, { bundles: [`${id}@${version}`] });
@@ -224,6 +227,70 @@ for (const [id, version] of [["js-plain", "1.0.0"], ["ts-three-tier", "1.1.0"], 
     assert.deepEqual(await selfTest(root, b, exec), []);
   });
 }
+
+test("#138: the TypeScript bundles share one layer check, the same file in each", () => {
+  const one = readFileSync(join(BUILTIN, "ts-three-tier/arch.mjs"), "utf8");
+  for (const id of readdirSync(BUILTIN)) if (id !== "ts-three-tier" && existsSync(join(BUILTIN, id, "arch.mjs")) && existsSync(join(BUILTIN, id, "eslint.config.mjs")))
+    assert.equal(readFileSync(join(BUILTIN, id, "arch.mjs"), "utf8"), one, `bundles/${id}/arch.mjs differs from bundles/ts-three-tier/arch.mjs: change one, copy it to the others`);
+  assert.equal(readFileSync(join(BUILTIN, "react-spa/arch.mjs"), "utf8"), one);
+});
+
+test("#138: isolate, ignore and browsers are checked in the manifest", () => {
+  const dir = project({ "bundle.json": "{}" });
+  const faults = (over: Record<string, unknown>) => manifestFaults(good({ layers: { f: "src/f/**", s: "src/s.ts" }, ...over }), dir);
+  const arch = { architecture: { run: "true" }, examples: [{ check: "architecture", rule: "f-to-s", bad: ".", good: ".", expect: "x" }] };
+  assert.deepEqual(faults({ isolate: ["f"], ...arch }), ['b: examples: "isolate" has no bad and good example with the rule "f-isolated"']);
+  assert.deepEqual(faults({ isolate: ["f"], architecture: arch.architecture, examples: [{ check: "architecture", rule: "f-isolated", bad: ".", good: ".", expect: "x" }] }), []);
+  const list = "b: isolate must list layers of the bundle whose pattern ends with /**: each folder directly inside such a layer may not import another";
+  for (const bad of [["nope"], ["s"], "f", [7]]) assert.deepEqual(faults({ isolate: bad, ...arch }), [list], JSON.stringify(bad));
+  assert.deepEqual(faults({ isolate: ["f"] }), ['b: isolate has no "architecture" check to enforce it', 'b: examples: "isolate" has no bad and good example with the rule "f-isolated"']);
+  assert.deepEqual(faults({ isolate: [] }), []);
+  const ign = 'b: ignore must list what the build writes, as .gitignore lines (like "target/" or "dist/"), and nothing under factory/ or tools/';
+  assert.deepEqual(faults({ ignore: ["target/", "dist", ".next/", "build/*.map"] }), []);
+  for (const bad of [["factory/plan.json"], ["tools/"], ["a b"], ["/abs"], "dist", [1]]) assert.deepEqual(faults({ ignore: bad }), [ign], JSON.stringify(bad));
+  const br = 'b: requires: "browsers" must list chromium, firefox, webkit, and devDependencies must pin playwright-core, which installs them';
+  assert.deepEqual(faults({ requires: { devDependencies: { "playwright-core": "1.63.0" }, browsers: ["chromium"] }, tested: { p: "1" } }), []);
+  for (const bad of [{ browsers: ["chromium"] }, { devDependencies: { "playwright-core": "1.63.0" }, browsers: ["edge"] }, { devDependencies: { "playwright-core": "1.63.0" }, browsers: "chromium" }])
+    assert.deepEqual(faults({ requires: bad, tested: { p: "1" } }), [br], JSON.stringify(bad));
+});
+
+test("#138: a browser is installed when the folder of the pinned revision is complete, and bundle-tools installs it", () => {
+  const root = project({ "node_modules/playwright-core/package.json": "{}", "node_modules/playwright-core/browsers.json": JSON.stringify({ browsers: [{ name: "chromium", revision: "77" }] }) });
+  const home = project(); const was = process.env.PLAYWRIGHT_BROWSERS_PATH; process.env.PLAYWRIGHT_BROWSERS_PATH = home;
+  try {
+    const b = [inst({ requires: { devDependencies: { "playwright-core": "1.63.0" }, browsers: ["chromium"] } }), inst({ id: "c", requires: { browsers: ["chromium"] } })];
+    assert.equal(toolsCommand(b), "npm install --save-dev --save-exact --no-audit --no-fund playwright-core@1.63.0 && node_modules/.bin/playwright-core install chromium");
+    assert.equal(browserInstalled(project(), "chromium"), false, "no playwright-core in the project");
+    assert.equal(browserInstalled(root, "firefox"), false, "a browser the pinned version does not name");
+    assert.equal(browserInstalled(root, "chromium"), false); assert.deepEqual(missingTools(root, b), ["chromium (browser)"]);
+    write(home, { "chromium-77/chrome": "" }); assert.equal(browserInstalled(root, "chromium"), false, "an install that did not finish");
+    write(home, { "chromium-77/INSTALLATION_COMPLETE": "" }); assert.equal(browserInstalled(root, "chromium"), true); assert.deepEqual(missingTools(root, b), []);
+    for (const v of ["0", undefined]) {   // no folder named: the cache folder of the system, which has no revision 77
+      if (v === undefined) delete process.env.PLAYWRIGHT_BROWSERS_PATH; else process.env.PLAYWRIGHT_BROWSERS_PATH = v;
+      assert.equal(browserInstalled(root, "chromium"), false);
+    }
+    write(root, { "node_modules/playwright-core/browsers.json": "{}" }); assert.equal(browserInstalled(root, "chromium"), false);
+  } finally { if (was === undefined) delete process.env.PLAYWRIGHT_BROWSERS_PATH; else process.env.PLAYWRIGHT_BROWSERS_PATH = was; }
+});
+
+test("react-spa: every ESLint rule it turns on and every rule of its own has an example", async () => {
+  const cfg = readFileSync(join(BUILTIN, "react-spa/eslint.config.mjs"), "utf8");
+  const on = [...cfg.matchAll(/'([@\w/-]+)': 'error'/g)].map((m) => m[1]);
+  const m = JSON.parse(readFileSync(join(BUILTIN, "react-spa/bundle.json"), "utf8"));
+  assert.ok(on.length >= 5);
+  for (const r of on.filter((x) => x !== "@typescript-eslint/no-unused-vars")) assert.ok(m.examples.some((e: any) => e.check === "lint" && e.rule === r), `${r} has no example`);
+  const rules = (await import(join(BUILTIN, "react-spa/lint-rules.mjs"))).default;
+  assert.equal(rules.length, 3);
+  for (const r of rules) {
+    const e = m.examples.find((x: any) => x.check === "lint" && x.rule === r.name); assert.ok(e, `${r.name} has no example`);
+    assert.ok(r.files.test(e.file)); assert.equal(r.check(e.bad, e.file).length, 1, r.name); assert.deepEqual(r.check(e.good, e.file), [], r.name);
+  }
+  // Where the rule does not apply: the api client may fetch, shared may use storage, and a method named fetch is not the global.
+  const by = (n: string) => rules.find((r: any) => r.name === n);
+  assert.deepEqual(by("fetch-only-in-api").check("export const get = () => fetch('/x');\n", "src/shared/api/x.ts"), []);
+  assert.deepEqual(by("fetch-only-in-api").check("export const get = (c: Client) => c.fetch('/x'); // fetch(\n", "src/features/a/x.ts"), []);
+  assert.deepEqual(by("storage-only-in-shared").check("export const t = () => localStorage.getItem('t');\n", "src/shared/lib/stored.ts"), []);
+});
 
 test("ts-three-tier: every ESLint rule it turns on has an example", async () => {
   const cfg = readFileSync(join(BUILTIN, "ts-three-tier/eslint.config.mjs"), "utf8");

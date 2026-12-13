@@ -7,7 +7,7 @@
  * the bundle cannot change an approved run. The plan's own keys always win over a bundle's.
  */
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, join, sep } from "node:path";
 import { ROOT } from "../core/paths.ts";
 import { tryoutFaults } from "../plan/tryout.ts";
@@ -32,6 +32,10 @@ export type Example = { check: "lint" | "architecture" | "command"; rule: string
 export type Manifest = {
   id: string; version: string; title: string; description?: string; detect?: string[];
   layers?: Record<string, string>; allow?: [string, string][];
+  /** Layers whose direct folders are slices that may not import each other (#138): features in a feature-sliced app. */
+  isolate?: string[];
+  /** What the stack's build writes and git must not track (#227): "target/", "dist/". The harness adds the lines to .gitignore with its own. */
+  ignore?: string[];
   lint?: { files: string; run: string }[]; lintRules?: string;
   architecture?: { run: string; after?: "milestone" };
   rules?: { id: string; match: string; decision: "deny" | "allow"; reason?: string }[];
@@ -43,7 +47,9 @@ export type Manifest = {
    * is only checked: installing a compiler is the person's machine setup.
    */
   requires?: { devDependencies?: Record<string, string>; pip?: Record<string, string>; dependencies?: Record<string, string>; go?: Record<string, string>;
-    files?: Record<string, { url: string; sha256: string }>; toolchain?: Record<string, string> };
+    files?: Record<string, { url: string; sha256: string }>; toolchain?: Record<string, string>;
+    /** Browsers for end-to-end specs (#138), installed by `bundle-tools` with the pinned playwright-core, at the revision that version names. */
+    browsers?: string[] };
   tested?: Record<string, string>;
   /** The end-to-end stage the bundle adds after the plan's pipeline (#134 E): how one spec is run ({spec}, {url}), and whether the product is started first. */
   e2e?: { run: string; serve?: boolean; specs?: string };
@@ -105,6 +111,10 @@ export function manifestFaults(m: any, dir: string): string[] {
   for (const pair of m.allow === undefined ? [] : Array.isArray(m.allow) ? m.allow : [null])
     if (!Array.isArray(pair) || pair.length !== 2 || !pair.every((x) => typeof x === "string" && x in layers)) p.push(`${at("allow")}: ${JSON.stringify(pair)} must be a pair of layer names, [from, to]`);
   if (m.allow !== undefined && !m.architecture) p.push(`${at("allow")} has no "architecture" check to enforce it`);
+  const isolated = Array.isArray(m.isolate) && m.isolate.every((x: unknown) => typeof x === "string" && x in layers && /\/\*\*$/.test(String(layers[x])));
+  if (m.isolate !== undefined && !isolated) p.push(`${at("isolate")} must list layers of the bundle whose pattern ends with /**: each folder directly inside such a layer may not import another`);
+  else if (m.isolate?.length && !m.architecture) p.push(`${at("isolate")} has no "architecture" check to enforce it`);
+  if (m.ignore !== undefined && !(Array.isArray(m.ignore) && m.ignore.every((x: unknown) => typeof x === "string" && /^[\w.][\w./*-]*$/.test(x) && !x.startsWith("factory") && !x.startsWith("tools")))) p.push(`${at("ignore")} must list what the build writes, as .gitignore lines (like "target/" or "dist/"), and nothing under factory/ or tools/`);
   for (const l of m.lint === undefined ? [] : Array.isArray(m.lint) ? m.lint : [null]) if (!l?.files || !l?.run) p.push(`${at("lint")}: every entry needs "files" and "run"`);
   if (m.lintRules !== undefined) file("lintRules", m.lintRules);
   if (m.architecture !== undefined && (!m.architecture?.run || ![undefined, "milestone"].includes(m.architecture.after))) p.push(`${at("architecture")} needs "run" (and "after": "milestone", the only moment there is)`);
@@ -122,6 +132,8 @@ export function manifestFaults(m: any, dir: string): string[] {
   for (const [k, v] of Object.entries(m.requires?.go || {})) if (!GO_PKG.test(k) || !VERSION.test(String(v))) p.push(`${at("requires")}: go tool ${k} must be a package path with an exact version (x.y.z)`);
   for (const [k, v] of Object.entries((m.requires?.files || {}) as Record<string, any>)) if (!/^[\w][\w.-]*$/.test(k) || !/^https:\/\/\S+$/.test(String(v?.url)) || !/^[0-9a-f]{64}$/.test(String(v?.sha256))) p.push(`${at("requires")}: file ${k} needs a plain file name, an https "url" and its "sha256" (64 hex digits)`);
   for (const [k, v] of Object.entries(m.requires?.toolchain || {})) if (!(k in TOOLCHAINS) || !/^\d+(\.\d+)?$/.test(String(v))) p.push(`${at("requires")}: toolchain ${k} must be one of ${Object.keys(TOOLCHAINS).join(", ")} with the lowest version that works (such as 21 or 1.24)`);
+  if (m.requires?.browsers !== undefined && !(Array.isArray(m.requires.browsers) && m.requires.browsers.every((b: unknown) => BROWSERS.includes(String(b))) && m.requires.devDependencies?.["playwright-core"]))
+    p.push(`${at("requires")}: "browsers" must list ${BROWSERS.join(", ")}, and devDependencies must pin playwright-core, which installs them`);
   if (m.e2e !== undefined && (typeof m.e2e?.run !== "string" || !m.e2e.run.includes("{spec}") || (m.e2e.specs !== undefined && typeof m.e2e.specs !== "string"))) p.push(`${at("e2e")} needs "run", the command for one spec with {spec} in it (and may say "serve": true and "specs", a folder)`);
   if (m.tests !== undefined && typeof m.tests !== "string") p.push(`${at("tests")} must be text: how a product of this kind writes its tests`);
   const off = m.offline;
@@ -150,6 +162,7 @@ export function manifestFaults(m: any, dir: string): string[] {
   const has = (check: string, rule?: string) => ex.some((e) => e?.check === check && (!rule || e.rule === rule));
   for (const r of Array.isArray(m.rules) ? m.rules : []) if (r?.id && !has("command", r.id)) p.push(`${at("examples")}: rule "${r.id}" has no bad and good example`);
   if (m.architecture && !has("architecture")) p.push(`${at("examples")}: the architecture check has no bad and good example`);
+  for (const l of isolated ? m.isolate : []) if (!ex.some((e) => e.check === "architecture" && e.rule === `${l}-isolated`)) p.push(`${at("examples")}: "isolate" has no bad and good example with the rule "${l}-isolated"`);
   if ((m.lint || m.lintRules) && !has("lint")) p.push(`${at("examples")}: the lint has no bad and good example`);
   return p;
 }
@@ -283,10 +296,12 @@ export function toolsCommand(bundles: Installed[]): string {
   const all = (k: "devDependencies" | "dependencies" | "pip" | "go") => { const m = new Map<string, string>(); for (const b of bundles) for (const [n, v] of Object.entries(b.m.requires?.[k] || {})) m.set(n, v); return m; };
   const dev = all("devDependencies"), deps = all("dependencies"), pip = all("pip"), go = all("go");
   const files = new Map<string, { url: string; sha256: string }>(); for (const b of bundles) for (const [n, v] of Object.entries(b.m.requires?.files || {})) files.set(n, v);
+  const browsers = [...new Set(bundles.flatMap((b) => b.m.requires?.browsers || []))];
   return [dev.size ? `npm install --save-dev --save-exact --no-audit --no-fund ${[...dev].map(([k, v]) => `${k}@${v}`).join(" ")}` : "",
     deps.size ? `npm install --save-exact --no-audit --no-fund ${[...deps].map(([k, v]) => `${k}@${v}`).join(" ")}` : "",
     pip.size ? `python3 -m venv ${VENV} && ${VENV}/bin/python -m pip install --no-input --disable-pip-version-check -q ${[...pip].map(([k, v]) => `${k}==${v}`).join(" ")}` : "",
     ...[...go].map(([k, v]) => `GOBIN="$PWD/${TOOLS_DIR}/bin" GOFLAGS= GOPROXY="\${PI_FACTORY_GOPROXY:-https://proxy.golang.org,direct}" go install ${k}@v${v}`),
+    ...(browsers.length ? [`node_modules/.bin/playwright-core install ${browsers.join(" ")}`] : []),
     ...[...files].map(([n, f]) => `mkdir -p ${TOOLS_DIR}/lib && curl -fsSL --retry 3 -o ${TOOLS_DIR}/lib/${n} '${f.url}' && ${SHA_CHECK} ${TOOLS_DIR}/lib/${n} ${f.sha256}`)].filter(Boolean).join(" && ");
 }
 /** A pip package is installed in .venv at its version when its dist-info folder is there (names compared as pip does). */
@@ -295,13 +310,28 @@ const pipInstalled = (root: string, name: string, version: string) => {
   const hit = (d: string) => { const m = /^(.+?)-(\d[^-]*)\.dist-info$/.exec(d); return !!m && norm(m[1]) === norm(name) && m[2] === version; };
   return existsSync(lib) && readdirSync(lib).some((py) => { const sp = join(lib, py, "site-packages"); return existsSync(sp) && readdirSync(sp).some(hit); });
 };
+const BROWSERS = ["chromium", "firefox", "webkit"];
+/** Where Playwright keeps its browsers on this machine: PLAYWRIGHT_BROWSERS_PATH, or the cache folder of the system. */
+const browsersDir = () => { const set = process.env.PLAYWRIGHT_BROWSERS_PATH; return set && set !== "0" ? set : systemCache(); };
+/* node:coverage ignore next */ // why: which cache folder there is depends on the system, and a test machine is one system
+const systemCache = () => process.platform === "darwin" ? join(homedir(), "Library/Caches/ms-playwright") : process.platform === "win32" ? join(process.env.LOCALAPPDATA || join(homedir(), "AppData/Local"), "ms-playwright") : join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "ms-playwright");
+/**
+ * Whether a browser is installed for the project's pinned playwright-core: its browsers.json names the revision, and a
+ * finished install leaves the folder <name>-<revision> with a marker file. Read from files, so no program is started.
+ */
+export function browserInstalled(root: string, name: string): boolean {
+  const list = join(root, "node_modules/playwright-core/browsers.json"); if (!existsSync(list)) return false;
+  const rev = (readJson(list).browsers || []).find((b: any) => b.name === name)?.revision;
+  return !!rev && existsSync(join(browsersDir(), `${name}-${rev}`, "INSTALLATION_COMPLETE"));
+}
 /** Tools a bundle needs that are not installed in the project. */
 export function missingTools(root: string, bundles: Installed[]): string[] {
   const npm = [...new Set(bundles.flatMap((b) => Object.keys({ ...b.m.requires?.devDependencies, ...b.m.requires?.dependencies })))].filter((k) => !existsSync(join(root, "node_modules", k, "package.json")));
   const pip = [...new Map(bundles.flatMap((b) => Object.entries(b.m.requires?.pip || {}))).entries()].filter(([k, v]) => !pipInstalled(root, k, v)).map(([k, v]) => `${k}==${v} (pip)`);
   const go = [...new Set(bundles.flatMap((b) => Object.keys(b.m.requires?.go || {})))].filter((k) => !existsSync(join(root, TOOLS_DIR, "bin", goBinary(k)))).map((k) => `${goBinary(k)} (go)`);
   const files = [...new Set(bundles.flatMap((b) => Object.keys(b.m.requires?.files || {})))].filter((n) => !existsSync(join(root, TOOLS_DIR, "lib", n))).map((n) => `${n} (file)`);
-  return [...npm, ...pip, ...go, ...files];
+  const browsers = [...new Set(bundles.flatMap((b) => b.m.requires?.browsers || []))].filter((n) => !browserInstalled(root, n)).map((n) => `${n} (browser)`);
+  return [...npm, ...pip, ...go, ...files, ...browsers];
 }
 /** Two bundles that set the same key. The plan itself may override any key of a bundle; two bundles may not disagree. */
 export function conflicts(bundles: Installed[]): string[] {
