@@ -647,6 +647,17 @@ describe("on autopilot a requirement quotes the request (#244)", () => {
     assert.equal(text, [`This is the shape the check expects of ${SHAPE_FILE.contract}, filled with an example of another task. Keep the shape; the content is this task's:\n\`\`\`\n${note.trimEnd()}\n\`\`\``,
       `This is the shape the check expects of ${SHAPE_FILE.tests}, filled with an example of another task. Keep the shape; the content is this task's:\n\`\`\`\n${fixTestsExample().trimEnd()}\n\`\`\``].join("\n\n"));
   });
+  test("#254 on autopilot an existing test that asserts the bug quotes the request too", () => {
+    const bug = '## Bug\nDigits are lost.\nFrom the request: "It must keep digits as they are."\n';
+    const entry = (f: string, q: string) => `- \`${f}\`: \`assert shout("a1") == "A"\` is wrong.${q ? ` From the request: "${q}"` : ""}`;
+    const note = (...lines: string[]) => `${bug}## Tests that assert the bug\n${lines.join("\n")}\n## Cause\nx\n`;
+    assert.deepEqual(fixSourceFaults(note(entry("tests/test_a.py", "It must keep digits as they are."), entry("tests/test_b.py", "returns its text in capitals")), request), []);
+    assert.deepEqual(fixSourceFaults(note("none"), request), []);
+    assert.deepEqual(fixSourceFaults(note(entry("tests/test_a.py", ""), entry("tests/test_b.py", "returns its text in capitals")), request),
+      ['The note\'s "## Tests that assert the bug" lists tests/test_a.py without a quote from the request. An existing test changes only where the request says today\'s behaviour is wrong: end its entry with From the request: "<that sentence, word for word>", or take the test out of the section.']);
+    assert.match(fixSourceFaults(note(entry("tests/test_a.py", "It must keep digits as they are."), `${entry("tests/test_b.py", "")}\n  From the request: "digits should be dropped here"`), request)[0],
+      /lists tests\/test_b\.py without a quote from the request \("digits should be dropped here" is not in it, word for word\)/);
+  });
   test("fullRequest: the idea and the text of the project's files it names, so an issue kept in a file can be quoted", () => {
     const dir = project({ "SWE_ISSUE.md": "# The issue\n\nThe validator accepts a trailing newline.\n", "docs/more.txt": "second file", "factory/CONTRACT.md": "what planning wrote", "big.md": "x".repeat(200_001) });
     assert.equal(fullRequest("Resolve the issue described in SWE_ISSUE.md: fix it. See docs/more.txt, SWE_ISSUE.md again, gone.md, factory/CONTRACT.md, big.md and ../outside.md.", dir),

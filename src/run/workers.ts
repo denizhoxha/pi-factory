@@ -3,6 +3,7 @@
  * by wave, each in its own worktree; what stays red goes back to them with the gate's evidence, then to the main session.
  * Also the final checker, and advance(), which finds the next milestone to build. What it needs comes in as a WorkersHost.
  */
+import { redLines } from "../project/brownfield.ts";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { deriveWaves, stagePrompt } from "../planning/planning.ts";
@@ -273,8 +274,10 @@ export function makeWorkers(h: WorkersHost) {
     if (overCap()) { log("cap", { tokensOut: h.tokensOut, cap: capNow() }); stop(h.lastCtx, `the run reached its cap of ${capNow()} output tokens, so it needs the human`, "warning", "token cap"); return { state: "halt" }; }
     if (!green && h.plan!.light) {
       // A light plan promised a small change. It did not hold: stop here and offer the full plan, instead of growing the task.
-      const reasons = [...lightTriggers(m), { title: "The gate is still red", detail: `after the build${rounds ? " and one rework" : ""}: ${counts[counts.length - 1] ?? 0} test${counts[counts.length - 1] === 1 ? "" : "s"} passing` }];
-      log("escalate", { milestone: m.id, reasons }); stop(h.lastCtx, `${m.id}: this is bigger than a light task (${reasons.map((x) => x.title).join("; ")}), so it needs the human`, "warning", "light task escalated"); return { state: "halt" };
+      // #254: the reason names what is red (the milestone's own test, or an existing test the change broke), not only that something is.
+      const red = redLines(last?.output || "");
+      const reasons = [...lightTriggers(m), { title: "The gate is still red", detail: `after the build${rounds ? " and one rework" : ""}: ${counts[counts.length - 1] ?? 0} test${counts[counts.length - 1] === 1 ? "" : "s"} passing${red ? `. Red: ${red}` : ""}` }];
+      log("escalate", { milestone: m.id, reasons }); stop(h.lastCtx, `${m.id}: this is bigger than a light task (${reasons.map((x) => x.title).join("; ")}${red ? `: ${red}` : ""}), so it needs the human`, "warning", "light task escalated"); return { state: "halt" };
     }
     if (!green && !budgetLeft(m)) { pause(budgetStop(m, "its gate is still red"), "budget used up"); return { state: "halt" }; }
     if (!green) {

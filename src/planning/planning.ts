@@ -14,7 +14,7 @@ import { milestoneGraph, stageGraph } from "../plan/graph.ts";
 import { type Flow, INSTALLED_FLOWS, RESOLVED, cmd, flowFor, flowPipeline, projectFlow } from "../flow/flow.ts";
 import { deriveBundle, deriveFaults, scaffoldFaults } from "../project/scaffold.ts";
 import { TOOLS_DIR, VENV, bundleFaults, bundlePrompt, catalog, installBundles, installedBundles, offlineOf, selfTest, toolchainFaults } from "../project/bundles.ts";
-import { type Mode, COMMAND_KEYS, DISCOVERY_HEADS, FIX_HEADS, baselineFaults, changeContractFaults, changePlanFaults, changeSupportFiles, changeTestFiles, checkChangeTests, checkDiscovery, moduleOf, planningStrays, projectMode, readTests, runTest, takesTest } from "../project/brownfield.ts";
+import { type Mode, COMMAND_KEYS, DISCOVERY_HEADS, FIX_HEADS, FIX_ASSERTS, readFixNote, baselineFaults, changeContractFaults, changePlanFaults, changeSupportFiles, changeTestFiles, checkChangeTests, checkDiscovery, moduleOf, planningStrays, projectMode, readTests, runTest, takesTest } from "../project/brownfield.ts";
 
 const TESTS_FILE = "factory/tests.json";
 const here = ROOT;   // the package root: the shipped folders are there, not next to this file (#211)
@@ -344,7 +344,15 @@ export function fullRequest(idea: string, root: string): string {
 /** The same for the note of a fix (#241): its "## Bug" quotes the report, so the bug that is fixed is the one that was reported. */
 export function fixSourceFaults(note: string, request: string): string[] {
   const m = /From the request:\s*(.+)$/im.exec(section(note, "Bug") || "");
-  return m && inRequest(request, m[1]) ? [] : [`The note's "## Bug" quotes nothing from the request${m ? ` (${m[1].trim().slice(0, 120)} is not in it, word for word)` : ""}. End it with a line ${SOURCE_MARK} "<the sentence of the report that describes the bug, word for word>".`];
+  const p = m && inRequest(request, m[1]) ? [] : [`The note's "## Bug" quotes nothing from the request${m ? ` (${m[1].trim().slice(0, 120)} is not in it, word for word)` : ""}. End it with a line ${SOURCE_MARK} "<the sentence of the report that describes the bug, word for word>".`];
+  // #254: an existing test may change only where the request says its assertion is wrong, so each such test quotes the request too.
+  const asserts = section(note, FIX_ASSERTS) || "";
+  for (const f of readFixNote(note).asserts) {
+    const from = asserts.slice(asserts.indexOf(f)); const next = readFixNote(note).asserts.map((o) => (o === f ? -1 : from.indexOf(o))).filter((i) => i > 0);
+    const q = /From the request:\s*(.+)$/im.exec(next.length ? from.slice(0, Math.min(...next)) : from);
+    if (!q || !inRequest(request, q[1])) p.push(`The note's "## ${FIX_ASSERTS}" lists ${f} without a quote from the request${q ? ` (${q[1].trim().slice(0, 120)} is not in it, word for word)` : ""}. An existing test changes only where the request says today's behaviour is wrong: end its entry with ${SOURCE_MARK} "<that sentence, word for word>", or take the test out of the section.`);
+  }
+  return p;
 }
 /** What autopilot left out because the request does not ask for it, written into the contract by code: under "Not doing", else "Out of scope", else a new "Not doing" section. */
 export function withNotDoing(contract: string, items: string[]): string {
@@ -560,7 +568,7 @@ export function fixNoteExample(request = ""): string {
   const s: Record<string, string[]> = {
     Bug: ['`shout("a1")` returns `"A"`: the digit is lost. It should return `"A1"`.', ...(sourceOf(request) ? [sourceOf(request).trim()] : [])],
     Cause: ["`shout` in `src/text.mjs` filters the text with `/[a-z]/g` before it upper-cases it, so every character that is not a letter is dropped."],
-    Files: ["- `src/text.mjs`"],
+    Files: ["- `src/text.mjs`: `shout` keeps every character and upper-cases the letters."],
     "Must not change": ['- `shout("ab")` still returns `"AB"`.'],
     "Nearby tests": ["`node test/text.test.mjs`"],
     "New dependencies": ["none"],
