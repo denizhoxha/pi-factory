@@ -31,7 +31,7 @@
 
 <h2 id="run">Running it</h2>
 <pre><code>node scripts/swebench/run.mjs --model litellm/qwen-35b --run-id qwen-1</code></pre>
-<p>That is the whole run: 50 tasks, one after the other, then grading. It takes long: each task is a full factory change (discovery, interview, contract, tests, test check, plan, build, reviews) with the time limit of <code>--hours-per-task</code> (1 hour by default). Nothing in it waits for hours on something that went silent: a task whose pi and whose factory log wrote nothing for <code>--stall-minutes</code> (15) is ended as <code>stalled</code>, with the last event that was seen, and the whole run stops starting tasks after <code>--hours</code> (12). What is done by then is graded, the tasks that did not start are listed as <code>not-run</code> with that reason, and the same command goes on with them. Start small to see it work:</p>
+<p>That is the whole run: 50 tasks, one after the other, then grading. Each task takes the path the factory's triage chooses for it, as it would for a person: nearly always the fix path (a reproducing test, a short note, the fix, one review), and the full path (discovery, interview, contract, tests, test check, plan, build, reviews) when a task turns out to be more than a fix. <code>--path</code> forces one path for every task. Each task has the time limit of <code>--hours-per-task</code> (1 hour by default). Nothing in it waits for hours on something that went silent: a task whose pi and whose factory log wrote nothing for <code>--stall-minutes</code> (15) is ended as <code>stalled</code>, with the last event that was seen, and the whole run stops starting tasks after <code>--hours</code> (12). What is done by then is graded, the tasks that did not start are listed as <code>not-run</code> with that reason, and the same command goes on with them. Start small to see it work:</p>
 <pre><code>node scripts/swebench/run.mjs --model litellm/qwen-35b --run-id try --limit 2</code></pre>
 <p>Everything goes to <code>~/.pi-factory/swebench/&lt;run-id&gt;/</code>. Stop it with Ctrl-C whenever you like: a task that has a <code>result.json</code> is skipped when you start the same command again, so the run continues where it was. <code>--grade-only</code> grades what is there without running anything.</p>
 
@@ -40,7 +40,7 @@
   <li><b>The project.</b> The task's image is pulled (or built from the task repo with <code>--build-images</code>, and when a pull fails). Its <code>/testbed</code>, the project at the issue's base commit, is copied out into <code>tasks/&lt;id&gt;/repo</code>, with a new history of <b>one commit</b>: the model never sees the project's later history, where the real fix is.</li>
   <li><b>The issue.</b> The issue text goes into <code>SWE_ISSUE.md</code>, a second commit. Nothing else from the task reaches the model: not the hints, not the tests that grade it.</li>
   <li><b>The environment.</b> A container of the task's image starts with the task folder mounted at the same path. <code>python</code>, <code>python3</code>, <code>pip</code> and <code>pytest</code> are small scripts first on pi's PATH that run in that container, in the same folder, with the folder's code first on the import path. So the workers' commands, the gates, the test check's copy and the worktrees all use the project's own Python and dependencies. The scripts set what the task's own eval script sets before it runs the tests (the UTF-8 locale it generates, and the variables it exports such as <code>LANG</code> and <code>LC_ALL</code>), so a suite is not red here for a reason the grader does not have. An <code>AGENTS.md</code> beside the project (pi reads it from parent folders) says how the project runs its tests, that Discovery's test command is the modules near the issue and not the whole suite, and how <code>factory/tests.json</code> names tests for the project's runner.</li>
-  <li><b>The factory.</b> <code>pi --mode rpc</code> starts in the project with <code>PI_FACTORY_AUTOPILOT=1</code> and <code>PI_FACTORY_NO_WINDOW=1</code>, and gets <code>/factory new --change --autopilot</code> with the idea "resolve the issue described in SWE_ISSUE.md". From there nobody types anything: the decision model answers every question (<code>--decider</code>, else the workers' model). A dialog that still comes is answered with yes or the first option, and kept in the transcript.</li>
+  <li><b>The factory.</b> <code>pi --mode rpc</code> starts in the project with <code>PI_FACTORY_AUTOPILOT=1</code> and <code>PI_FACTORY_NO_WINDOW=1</code>, and gets <code>/factory new --autopilot</code> with the idea "resolve the issue described in SWE_ISSUE.md" (with <code>--path</code>: <code>--fix</code>, <code>--light</code> or <code>--change</code> before it). The issue file is part of the request: what autopilot may quote as "from the request" is checked against it. From there nobody types anything: the decision model answers every question (<code>--decider</code>, else the workers' model). A dialog that still comes is answered with yes or the first option, and kept in the transcript.</li>
   <li><b>The end.</b> The task ends when the factory's log says <code>autopilot-done</code> or <code>autopilot-gave-up</code>, when pi ends, or at the time limit, where the run is stopped with <code>/factory stop</code> like a person would.</li>
   <li><b>The prediction.</b> The diff of the project's files against the setup commit, leaving out what the factory added (<code>factory/</code>, worktrees, <code>scratch/</code>, new files in <code>tools/</code>, the issue file, the lines the factory adds to <code>.gitignore</code>), caches and every test file: the grader applies its own tests. A task that delivered nothing gets an empty patch. It still counts, as unresolved.</li>
 </ol>
@@ -53,16 +53,25 @@ Model: litellm/qwen-35b. Tasks: 50.
 
 **Resolved: … of 50 (…%).** Graded by swebench==5.0.2; every task counts, an empty patch as unresolved.
 
-| Task | Run ended | Minutes | Tokens in / out | Files in patch | Resolved |
-|---|---|---|---|---|---|
-| django__django-11099 | done | 74 | 2,310,455 / 61,204 | 1 | yes |
-…</code></pre>
+| Task | Path | Run ended | Minutes | Tokens in / out | Files in patch | Resolved |
+|---|---|---|---|---|---|---|
+| django__django-11099 | fix (triage) | done | … | … / … | 1 | yes |
+| django__django-11133 | fix, then full | done | … | … / … | 2 | no |
+…
+
+| Path | Tasks | Resolved | Minutes per task | Tokens in / out per task |
+|---|---|---|---|---|
+| fix | … | … | … | … / … |
+| full | … | … | … | … / … |</code></pre>
+<p>The <b>Path</b> column says which path the task took and who chose it (<code>triage</code>, or <code>forced</code> with <code>--path</code>); "fix, then full" is a task that started as a fix and turned out to be more. The second table is the run by the path each task ended on. <code>result.json</code> of a task holds the same and more: <code>path</code> (the kind of request triage read, the path that started, the path it ended on and why it left), <code>stages</code> (minutes per stage, by the clock of the factory's log) and <code>tokensByStage</code> (tokens by the stage each session names).</p>
 <p>Next to it, per task in <code>tasks/&lt;id&gt;/</code>: the project with the factory's whole record (<code>repo/factory/</code>: the log, the sessions, the plan, the evidence), the transcript of pi's RPC stream (<code>rpc.jsonl</code>), <code>patch.diff</code> and <code>result.json</code>. The grader's own report and logs are in the run folder too (<code>&lt;model&gt;.&lt;run-id&gt;.json</code>, <code>logs/</code>). Tokens are the workers', reviewers' and decider's (<code>factory/agents.jsonl</code>) plus the main session's.</p>
 
 <h2 id="options">Options</h2>
 <table class="wrapfirst">
   <tr><th>Option</th><th>What it does</th></tr>
   <tr><td><code>--model &lt;provider/id&gt;</code></td><td>The model of pi and of the workers. Default: pi's own default.</td></tr>
+  <tr><td><code>--path &lt;fix|light|full&gt;</code></td><td>Forces one path for every task. Default: triage chooses per task. Run the same tasks once per path, each with its own <code>--run-id</code>, to compare what each path delivers and costs.</td></tr>
+  <tr><td><code>--compare &lt;a,b,c&gt;</code></td><td>Runs nothing: prints one table from finished runs (their run ids), task by task: resolved, the path, minutes and tokens, then the totals. Also written to <code>compare-&lt;ids&gt;.md</code> in the home folder.</td></tr>
   <tr><td><code>--decider &lt;provider/id&gt;</code></td><td>The model that answers the factory's questions. Default: the workers' model, so the score is about one model in the factory.</td></tr>
   <tr><td><code>--limit &lt;n&gt;</code></td><td>Only the first n tasks.</td></tr>
   <tr><td><code>--instances &lt;a,b&gt;</code></td><td>Only these instance ids; any task of the task repo, and no Hugging Face needed.</td></tr>

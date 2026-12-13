@@ -20,6 +20,8 @@ Runs SWE-bench Verified Mini (or the tasks you name) through the factory on auto
 official harness and prints a summary. Results: ~/.pi-factory/swebench/<run-id>/. A rerun skips finished tasks.
 
   --model <provider/id>    the model of pi and of the workers (default: pi's own default)
+  --path <fix|light|full>  force one path for every task (default: the factory's triage chooses per task)
+  --compare <a,b,c>        print one table that compares finished runs (their run ids) task by task, and run nothing
   --decider <provider/id>  the model that answers the factory's questions (default: the workers' model)
   --limit <n>              only the first n tasks
   --instances <a,b>        only these instance ids (no Hugging Face needed)
@@ -39,7 +41,7 @@ official harness and prints a summary. Results: ~/.pi-factory/swebench/<run-id>/
 /** The options, with defaults. Throws with a message for a wrong one; `help` is set for -h. */
 export function parseArgs(argv, now = new Date()) {
   const o = { model: "", decider: "", limit: 0, instances: [], hours: 1, stallMinutes: 15, runHours: 12, runId: now.toISOString().slice(0, 16).replace(/[-:]/g, "").replace("T", "-"),
-    gradeOnly: false, gold: false, grade: true, buildImages: false, workers: 2, pi: "pi", home: join(homedir(), ".pi-factory", "swebench"), dataset: "", noDocker: false, help: false };
+    path: "", compare: [], gradeOnly: false, gold: false, grade: true, buildImages: false, workers: 2, pi: "pi", home: join(homedir(), ".pi-factory", "swebench"), dataset: "", noDocker: false, help: false };
   const val = (i, name) => { const v = argv[i + 1]; if (v === undefined || v.startsWith("--")) throw new Error(`${name} needs a value`); return v; };
   const num = (v, name) => { const n = Number(v); if (!Number.isFinite(n) || n <= 0) throw new Error(`${name} must be a number above 0, not ${v}`); return n; };
   for (let i = 0; i < argv.length; i++) {
@@ -47,6 +49,8 @@ export function parseArgs(argv, now = new Date()) {
     if (a === "-h" || a === "--help") o.help = true;
     else if (a === "--model") o.model = val(i++, a);
     else if (a === "--decider") o.decider = val(i++, a);
+    else if (a === "--path") { o.path = val(i++, a); if (!PATHS.includes(o.path)) throw new Error(`--path must be one of ${PATHS.join(", ")}, not ${o.path}`); }
+    else if (a === "--compare") o.compare = val(i++, a).split(",").map((s) => s.trim()).filter(Boolean);
     else if (a === "--limit") o.limit = Math.floor(num(val(i++, a), a));
     else if (a === "--instances") o.instances = val(i++, a).split(",").map((s) => s.trim()).filter(Boolean);
     else if (a === "--hours-per-task") o.hours = num(val(i++, a), a);
@@ -68,6 +72,8 @@ export function parseArgs(argv, now = new Date()) {
   return o;
 }
 export const helpText = () => HELP;
+/** The factory's paths (#241, #242): a bug fix, a small change, the full plan. */
+export const PATHS = ["fix", "light", "full"];
 
 // ---------- time limits (#216): nothing here waits for hours on something that went silent ----------
 /** Why a task is ended as stalled, or "": neither pi nor the factory log wrote anything for the limit. */
@@ -135,6 +141,11 @@ export function evalEnvironment(evalScript) {
 export const issueText = (row) => `# The issue to resolve (${row.repo})\n\n${String(row.problem_statement).trim()}\n`;
 /** The idea the factory plans from. The issue is in a file: a command line keeps no line breaks, and code in an issue needs them. */
 export const IDEA = "Resolve the issue described in SWE_ISSUE.md: change the project's code so the problem it reports is fixed, and keep everything else working as it does today.";
+/**
+ * The command that starts a task (#243). Without --path the factory's triage reads the issue and chooses the path, as it
+ * does for a person; with it every task takes that path, so the same tasks can be run on each path and compared.
+ */
+export const startCommand = (o) => `/factory new ${o.path === "full" ? "--change " : o.path ? `--${o.path} ` : ""}--autopilot ${IDEA}`;
 
 /** How tests are run in this project, for AGENTS.md. */
 export function testHint(row) {
@@ -150,6 +161,7 @@ export function planningHint(row) {
   const django = row.repo === "django/django";
   return [
     `In factory/DISCOVERY.md, the \`test\` command is the test modules near the issue (${django ? "`python tests/runtests.py <module> <module>`" : "`python -m pytest -q tests/<file>.py tests/<file>.py`"}), never the whole suite: the whole suite takes longer than this task has. Say under \`## Test suite\` that it is a part.`,
+    `On the fix path, the note's \`## Nearby tests\` command is those test modules too (${django ? "`python tests/runtests.py <module>`" : "`python -m pytest -q tests/<file>.py`"}), and the new test is listed in factory/tests.json as below.`,
     "The `install`, `build` and `lint` lines are `none` (the word, without backticks): the environment is fixed and nothing is to install or build.",
     django
       ? 'In factory/tests.json, Django\'s runner takes dotted modules: `"run": "python tests/runtests.py {module}"` with `"moduleRoot": "tests"`. Put new tests in a new folder under tests/ and list its `__init__.py` (and a `models.py`, if the tests need one) under `"support"`. Gates name tests the same way: `python tests/runtests.py <folder>.<file>`. Never change tests/runtests.py.'
@@ -216,6 +228,41 @@ export function tokensOf(recs, main = { in: 0, out: 0 }) {
   let tin = main.in, tout = main.out; for (const r of last.values()) { tin += Number(r.tokensIn) || 0; tout += Number(r.tokensOut) || 0; }
   return { in: tin, out: tout, sessions: last.size };
 }
+/**
+ * The path a task took (#243), from the factory's log: the kind of request triage read, the path that started and who
+ * chose it (triage, or `--path`), and the path it ended on (a task that outgrew the fix or the light path goes up to full).
+ */
+export function pathOf(events) {
+  const triage = events.find((e) => e.event === "triage"); const first = events.find((e) => e.event === "path"); const planning = events.find((e) => e.event === "planning");
+  const started = first?.path || (planning ? (planning.path === "fix" ? "fix" : planning.stage === "light" ? "light" : "full") : "");
+  const left = events.filter((e) => e.event === "path-left");
+  return { kind: triage?.kind || first?.kind || "", started, by: first?.by === "triage" ? "triage" : started ? "forced" : "", taken: left.length ? String(left.at(-1).to || "full") : started,
+    ...(left.length ? { left: left.map((e) => `${e.from}: ${String(e.why || "").slice(0, 200)}`) } : {}) };
+}
+/**
+ * Minutes per stage (#243), by the clock of the factory's log: each planning stage from its start to the next stage or
+ * the run, the build from a run's start to its stop. Stages come in the order they were first entered; a stage entered
+ * twice (a plan reopened, a second run) adds up.
+ */
+export function stageMinutes(events) {
+  const ms = new Map(); let open = null;
+  const close = (at) => { if (open && at >= open.at) ms.set(open.name, (ms.get(open.name) || 0) + at - open.at); open = null; };
+  for (const e of events) {
+    const at = Date.parse(e.at || e.t || ""); if (!Number.isFinite(at)) continue;
+    const name = e.event === "planning" ? (e.path === "fix" ? "fix note" : e.stage === "light" ? "light plan" : String(e.stage || "planning")) : e.event === "run" ? "build" : "";
+    if (name) { close(at); open = { name, at }; if (!ms.has(name)) ms.set(name, 0); }
+    else if (e.event === "stop" || /^autopilot-(done|gave-up|off)$/.test(e.event)) close(at);
+  }
+  return [...ms].map(([stage, v]) => ({ stage, minutes: Math.round(v / 6000) / 10 }));
+}
+/** Tokens per stage (#243): the session records by the stage each names (last record per session), and the main session's own. */
+export function stageTokens(recs, main = { in: 0, out: 0 }) {
+  const last = new Map(); for (const r of recs) if (r && r.id) last.set(r.id, r);
+  const by = {}; const add = (k, i, o) => { by[k] ||= { in: 0, out: 0, sessions: 0 }; by[k].in += i; by[k].out += o; by[k].sessions++; };
+  for (const r of last.values()) add(String(r.stage || r.role || "other"), Number(r.tokensIn) || 0, Number(r.tokensOut) || 0);
+  if (main.in || main.out) add("main session", main.in, main.out);
+  return by;
+}
 export const readJsonlText = (text) => String(text || "").split("\n").filter((l) => l.trim()).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
 
 /** One line of the predictions file, as the grader reads it. */
@@ -225,6 +272,26 @@ export const modelName = (o) => (o.gold ? "gold" : `pi-factory_${(o.model || "de
 /** The instance ids in a datasets-server answer (`/rows?dataset=…`). */
 export const idsFromRows = (json) => (Array.isArray(json?.rows) ? json.rows.map((r) => r?.row?.instance_id).filter((x) => typeof x === "string") : []);
 
+const avg = (xs) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0);
+/** A task's path in a table cell: "fix (triage)", "full (forced)", "fix, then full". */
+export const pathText = (p) => (!p?.started ? "" : p.taken !== p.started ? `${p.started}, then ${p.taken}` : `${p.taken} (${p.by})`);
+/**
+ * One table that compares runs of the same tasks (#243), one run per column: for each task whether it was resolved, its
+ * minutes and its tokens out; then the totals. `runs`: [{ id, label, results, report }], report null when not graded.
+ */
+export function compareText(runs) {
+  const ids = [...new Set(runs.flatMap((r) => r.results.map((x) => x.instance_id)))];
+  const cell = (run, id) => { const x = run.results.find((r) => r.instance_id === id); if (!x) return "not run";
+    const ok = run.report ? ((run.report.resolved_ids || []).includes(id) ? "yes" : "no") : "?";
+    return `${ok}, ${pathText(x.path) || x.ended}, ${((x.seconds || 0) / 60).toFixed(0)} min, ${(x.tokens?.out || 0).toLocaleString("en")} out`; };
+  const lines = ["# SWE-bench runs compared", "", "Each cell: resolved, the path, minutes, tokens out.", "", `| Task | ${runs.map((r) => r.label).join(" | ")} |`, `|---|${runs.map(() => "---").join("|")}|`];
+  for (const id of ids) lines.push(`| ${id} | ${runs.map((r) => cell(r, id)).join(" | ")} |`);
+  const sum = (run, f) => run.results.reduce((s, x) => s + f(x), 0);
+  lines.push(`| **Resolved** | ${runs.map((r) => (r.report ? `${(r.report.resolved_ids || []).filter((id) => r.results.some((x) => x.instance_id === id)).length} of ${r.results.length}` : "not graded")).join(" | ")} |`,
+    `| **Minutes** | ${runs.map((r) => (sum(r, (x) => x.seconds || 0) / 60).toFixed(0)).join(" | ")} |`,
+    `| **Tokens in / out** | ${runs.map((r) => `${sum(r, (x) => x.tokens?.in || 0).toLocaleString("en")} / ${sum(r, (x) => x.tokens?.out || 0).toLocaleString("en")}`).join(" | ")} |`, "");
+  return lines.join("\n");
+}
 /** The summary: score, how each task went, and what it is compared with. `report` is the grader's JSON, or null. */
 export function summary(o, results, report) {
   const resolved = new Set(report?.resolved_ids || []);
@@ -234,8 +301,14 @@ export function summary(o, results, report) {
     `Model: ${o.gold ? "the reference patches (gold)" : o.model || "pi's default"}${o.decider ? `, decisions by ${o.decider}` : ""}. Tasks: ${total}.`, ""];
   if (report) lines.push(`**Resolved: ${resolved.size} of ${total} (${total ? ((100 * resolved.size) / total).toFixed(1) : "0.0"}%).** Graded by ${SWEBENCH}; every task counts, an empty patch as unresolved.`, "");
   else lines.push("Not graded yet: run again with --grade-only.", "");
-  lines.push("| Task | Run ended | Minutes | Tokens in / out | Files in patch | Resolved |", "|---|---|---|---|---|---|");
-  for (const r of results) lines.push(`| ${r.instance_id} | ${r.ended}${r.why ? `: ${String(r.why).replace(/\|/g, "/").slice(0, 80)}` : ""} | ${mins(r.seconds || 0)} | ${(r.tokens?.in || 0).toLocaleString("en")} / ${(r.tokens?.out || 0).toLocaleString("en")} | ${r.files?.length || 0} | ${report ? (resolved.has(r.instance_id) ? "yes" : "no") : "-"} |`);
+  lines.push("| Task | Path | Run ended | Minutes | Tokens in / out | Files in patch | Resolved |", "|---|---|---|---|---|---|---|");
+  for (const r of results) lines.push(`| ${r.instance_id} | ${pathText(r.path)} | ${r.ended}${r.why ? `: ${String(r.why).replace(/\|/g, "/").slice(0, 80)}` : ""} | ${mins(r.seconds || 0)} | ${(r.tokens?.in || 0).toLocaleString("en")} / ${(r.tokens?.out || 0).toLocaleString("en")} | ${r.files?.length || 0} | ${report ? (resolved.has(r.instance_id) ? "yes" : "no") : "-"} |`);
+  // By the path each task ended on (#243): what each path delivered, and at what cost.
+  const paths = [...new Set(results.map((r) => r.path?.taken).filter(Boolean))].sort((a, b) => PATHS.indexOf(a) - PATHS.indexOf(b));
+  if (paths.length) {
+    lines.push("", "| Path | Tasks | Resolved | Minutes per task | Tokens in / out per task |", "|---|---|---|---|---|");
+    for (const p of paths) { const rs = results.filter((r) => r.path?.taken === p); lines.push(`| ${p} | ${rs.length} | ${report ? rs.filter((r) => resolved.has(r.instance_id)).length : "?"} | ${avg(rs.map((r) => (r.seconds || 0) / 60)).toFixed(0)} | ${Math.round(avg(rs.map((r) => r.tokens?.in || 0))).toLocaleString("en")} / ${Math.round(avg(rs.map((r) => r.tokens?.out || 0))).toLocaleString("en")} |`); }
+  }
   const ends = {}; for (const r of results) ends[r.ended] = (ends[r.ended] || 0) + 1;
   lines.push("", `Runs: ${Object.entries(ends).map(([k, n]) => `${n} ${k}`).join(", ") || "none"}. Time: ${mins(results.reduce((s, r) => s + (r.seconds || 0), 0))} minutes.`, "", "Compare with:", ...PUBLISHED.map((p) => `- ${p}`), "");
   return lines.join("\n");

@@ -89,12 +89,13 @@ test("what autopilot does after a stop, by kind", () => {
   assert.equal(stopAction("you stopped it", x, L).act, "off");
   assert.equal(stopAction("pi was closed", x, L).act, "off");
   assert.match((stopAction("locked file changed", x, L) as any).why, /never overrides a lock/);
-  assert.equal(stopAction("light task escalated", x, L).act, "give-up");
+  assert.deepEqual(stopAction("light task escalated", { ...x, reason: "it grew" }, L), { act: "full", why: "it grew" }, "a task that outgrew its path goes up to the full path (#242)");
   assert.deepEqual(stopAction("gate still red", x, L), { act: "run" });
   assert.deepEqual(stopAction("budget used up", { ...x, tries: 1 }, L), { act: "rework", milestone: "M1" });
   assert.match((stopAction("gate still red", { ...x, tries: 1, reworks: 2 }, L) as any).why, /still red after one more try, and the plan was reworked 2 times already/);
   assert.match((stopAction("gate still red", { ...x, tries: 1, reworks: 1, milestone: "" }, { ...L, reworks: 1 }) as any).why, /a milestone is still red[\s\S]*1 time already/);
   assert.deepEqual(stopAction("token cap", x, L), { act: "add-tokens", tokens: 100_000 });
+  assert.deepEqual(stopAction("token cap", { ...x, light: true }, L), { act: "full", why: "it used up the token cap of its path" }, "a fix or a light plan gets no more tokens: it goes up (#242)");
   // #216: the time cap is never extended by autopilot; a main session that went silent is taken up again, a few times
   assert.deepEqual(stopAction("time cap", { ...x, reason: "the run worked for 120 min, its time cap" }, L), { act: "give-up", why: "the run worked for 120 min, its time cap" });
   assert.deepEqual(stopAction("other", { ...x, stalled: true }, L), { act: "run" });
@@ -123,6 +124,7 @@ test("what a stage is told on autopilot: the question limit in the interview, th
   assert.match(autopilotNote("interview", { questions: 3 }), /^## Nobody is at the keyboard\n[\s\S]*at most 3 questions are answered[\s\S]*with its reason in DECISIONS\.md/);
   assert.match(autopilotNote("interview", { questions: 1 }), /at most 1 question is answered/);
   assert.match(autopilotNote("contract", { questions: 3 }), /From the request: "<the sentence[\s\S]*move such a requirement to Out of scope\./);
-  for (const st of ["light", "fix"]) assert.match(autopilotNote(st, { questions: 3 }), /move such a requirement to Not doing\./);
+  assert.match(autopilotNote("light", { questions: 3 }), /move such a requirement to Not doing\./);
+  assert.match(autopilotNote("fix", { questions: 3 }), /^## Nobody is at the keyboard\nThe bug that is fixed must be the one that was reported\. End the note's `## Bug` with a line `From the request: "<the sentence of the report that describes the bug, word for word>"`/);
   assert.equal(autopilotNote("plan", { questions: 3 }), "");
 });

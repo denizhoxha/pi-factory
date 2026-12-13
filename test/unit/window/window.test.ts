@@ -11,7 +11,7 @@ import { analyze } from "../../../src/sessions/metrics.ts";
 function host(root: string, over: Record<string, any> = {}) {
   const calls: any[] = []; const pushed: any[] = [];
   const spy = (name: string, ret?: (...a: any[]) => any) => (...a: any[]) => { calls.push([name, ...a]); return ret ? ret(...a) : undefined; };
-  const names = ["log", "promptsPayload", "doRun", "say", "savePlanning", "tellPi", "startPlanning", "sessionMetrics", "runTestcheck", "reworkPlan", "recordMetrics", "loadPlanOnly", "gate", "approvalDiff", "adaptWork", "adaptRefusal", "adaptCommand", "stopByHuman", "startLight", "settings", "setLimits", "runTriage", "runCommand", "reopenPlanning", "refreshProblems", "publishFromWindow", "pinCheck", "nextStage", "liveState", "lastEvent", "humanPlanChange", "healthProceed", "hashFile", "evidenceText", "doApprove", "diffFor", "changesText", "autoFix", "approveRefusal", "approveApproach", "approveAdapt", "answerSignoff", "addTokens", "addChat", "adaptVersion", "acceptTestcheck", "acceptFindings", "tryAgent", "rejectApproach"];
+  const names = ["log", "promptsPayload", "doRun", "say", "savePlanning", "tellPi", "startPlanning", "sessionMetrics", "runTestcheck", "reworkPlan", "recordMetrics", "loadPlanOnly", "gate", "approvalDiff", "adaptWork", "adaptRefusal", "adaptCommand", "stopByHuman", "startLight", "startFix", "toFullPath", "settings", "setLimits", "runTriage", "runCommand", "reopenPlanning", "refreshProblems", "publishFromWindow", "pinCheck", "nextStage", "liveState", "lastEvent", "humanPlanChange", "healthProceed", "hashFile", "evidenceText", "doApprove", "diffFor", "changesText", "autoFix", "approveRefusal", "approveApproach", "approveAdapt", "answerSignoff", "addTokens", "addChat", "adaptVersion", "acceptTestcheck", "acceptFindings", "tryAgent", "rejectApproach"];
   const answers: Record<string, (...a: any[]) => any> = { liveState: () => ({}), sessionMetrics: () => ({ signals: [] }), gate: () => ({ pass: true, ms: 1, output: "ok" }), runCommand: () => ({ text: "ran" }), humanPlanChange: () => [], settings: () => ({}), ...over.answers };
   const ops = Object.fromEntries(names.map((n) => [n, spy(n, answers[n])]));
   const execs: any[] = [];
@@ -132,11 +132,18 @@ test("new, triage, start-light and escalate-full", async () => {
   await t.send({ type: "triage", idea: "x" }); await t.send({ type: "triage" }); assert.deepEqual(t.called("runTriage").map((c) => c[1]), ["x", ""]);
   t.h.triage = 1; await t.send({ type: "triage-clear" }); assert.equal(t.h.triage, null);
   await t.send({ type: "start-light", idea: "y" }); await t.send({ type: "start-light" }); assert.deepEqual(t.called("startLight").map((c) => c[1]), ["y", ""]);
+  await t.send({ type: "start-fix", idea: "a bug" }); await t.send({ type: "start-fix" }); assert.deepEqual(t.called("startFix").map((c) => c[1]), ["a bug", ""]);
+  assert.deepEqual(t.called("log").filter((c) => c[1] === "path").map((c) => c[2]), [{ path: "fix", by: "person" }]);
   await t.send({ type: "escalate-full" });
   assert.equal(existsSync(join(dir, "factory/plan.json")), false); assert.equal(existsSync(join(dir, "factory/evidence")), false);
   assert.equal(t.called("startPlanning").at(-1)[1], "the plan\n\n(A light attempt at this was stopped: big (5 files). Plan it fully.)");
   const idea = host(project(), { planning: { active: true, stage: "light", idea: "from planning", problems: [] }, answers: { lastEvent: () => null } });
   await idea.send({ type: "escalate-full" }); assert.equal(idea.called("startPlanning")[0][1], "from planning\n\n(A light attempt at this was stopped: . Plan it fully.)");
+  // #241: a fix whose note says it is more than a fix goes to the full path, with the note's reason; a refusal is shown.
+  const fix = host(project(), { planning: { active: true, stage: "light", fix: true, leaves: "5 files" } }); await fix.send({ type: "full-path" });
+  assert.deepEqual([fix.called("toFullPath")[0][2], fix.notes], ["5 files", []]);
+  const no = host(project(), { planning: null, answers: { toFullPath: () => "Nothing to take further." } }); await no.send({ type: "full-path" });
+  assert.deepEqual([no.called("toFullPath")[0][2], no.notes], ["you chose the full path", [["Nothing to take further.", "warning"]]]);
   const running = host(project(), { running: true, plan: plan() }); await running.send({ type: "escalate-full" }); assert.equal(running.called("startPlanning").length, 0);
   const nothing = host(project()); await nothing.send({ type: "escalate-full" }); assert.equal(nothing.called("startPlanning").length, 0);
 });
