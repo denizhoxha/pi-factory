@@ -87,6 +87,14 @@ export const isCache = (f: string) => f.split("/").slice(0, -1).some((d) => CACH
 /** Folders the factory and its tools make in a project, outside factory/: git ignores them (run/git.ts), and they are nobody's uncommitted work. */
 export const FACTORY_FOLDERS = [".worktrees", "node_modules", ".venv", ".tools", "scratch"];
 /**
+ * Folders where the factory keeps its own papers in a project (#263): its records, the approach notes, the checks a bundle
+ * brings. What is in them is not the product: no bug is planted there, and a delivery that is only the product (the
+ * benchmark's patch, scripts/swebench/lib.mjs, which holds the same list) leaves out what the factory put there.
+ */
+export const FACTORY_PAPERS = ["factory", "approach", "tools"];
+/** Whether a path lies in one of the factory's paper folders. */
+export const isFactoryPaper = (f: string) => FACTORY_PAPERS.some((d) => f.startsWith(`${d}/`));
+/**
  * What planning left in the project that is neither a test nor the factory's (#239). A change starts on a clean tree, so every
  * uncommitted file outside factory/ was written while planning. Planning writes the tests (factory/tests.json: the test files
  * and their support files) and what the plan approves (tools/); it never changes the project's code. A file it changed is

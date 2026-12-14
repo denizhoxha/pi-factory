@@ -146,7 +146,7 @@ function runPi(o, tdir, src) {
     const record = L.lineSplitter((r) => {
       writeFileSync(transcript, JSON.stringify(r) + "\n", { flag: "a" }); lastSign = Date.now(); lastEvent = `pi: ${r.type || "a line"}`;
       if (r.type === "extension_ui_request") { const a = L.uiAnswer(r); if (a) send(a); }
-      if (r.type === "message_end" && r.message?.role === "assistant" && r.message.usage) { main.in += Number(r.message.usage.input) || 0; main.out += Number(r.message.usage.output) || 0; }
+      const used = L.mainTokens([r]); main.in += used.in; main.out += used.out;
       if (r.type === "response" && r.id === "start") {
         if (!r.success) finish("error", `pi refused the start: ${r.error || "no reason"}`);
         else if (o.decider && !decided) { decided = true; const f = join(src, "factory/settings.json"); const s = readJson(f) || {}; s.models = { ...(s.models || {}), decider: o.decider }; mkdirSync(join(src, "factory"), { recursive: true }); writeFileSync(f, JSON.stringify(s, null, 2) + "\n"); }
@@ -217,6 +217,18 @@ async function runTask(o, row, run, repo, py) {
   } finally { if (prep && !o.noDocker) sh("docker", ["rm", "-f", prep.container]); }
 }
 
+/**
+ * A task's result, with its tokens counted again from the files of the task folder (#266): results made before the fix
+ * hold the main session twice. A result that changes is written back, so --compare reads the same figures.
+ */
+function recounted(tdir) {
+  const f = join(tdir, "result.json"); const before = readJson(f); if (!before) return null;
+  const text = (p) => (existsSync(join(tdir, p)) ? readFileSync(join(tdir, p), "utf8") : "");
+  const after = L.recount(before, L.readJsonlText(text("repo/factory/agents.jsonl")), L.readJsonlText(text("rpc.jsonl")));
+  if (JSON.stringify(after) !== JSON.stringify(before)) writeFileSync(f, JSON.stringify(after, null, 2) + "\n");
+  return after;
+}
+
 /** The official grader on every prediction; returns its report, or null when it did not run. */
 function grade(o, run, rows, repo, py) {
   const preds = join(run, "preds.jsonl"); const model = L.modelName(o);
@@ -275,7 +287,7 @@ async function main() {
       say(`  ${r.ended}${r.why ? ` (${r.why})` : ""}, ${Math.round(r.seconds / 60)} min, ${r.files.length} file(s) in the patch`);
     }
   }
-  const results = rows.map((r) => readJson(join(run, "tasks", r.instance_id, "result.json")) || { instance_id: r.instance_id, ended: "not-run", why: cut, seconds: 0, files: [] });
+  const results = rows.map((r) => recounted(join(run, "tasks", r.instance_id)) || { instance_id: r.instance_id, ended: "not-run", why: cut, seconds: 0, files: [] });
   const report = o.grade ? grade(o, run, rows, repo, py) : null;
   const text = L.summary(o, results, report); writeFileSync(join(run, "summary.md"), text);
   say(`\n${text}\nWritten to ${join(run, "summary.md")}`);

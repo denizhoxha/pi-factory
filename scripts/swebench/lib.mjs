@@ -102,12 +102,18 @@ export function isTestFile(path) {
   return parts.slice(0, -1).some((p) => p === "tests" || p === "test" || p === "testing") || /^test_.*\.py$/.test(base) || /_tests?\.py$/.test(base) || base === "conftest.py";
 }
 /**
+ * The folders of the factory's own papers (#263), the same list as FACTORY_PAPERS in src/project/brownfield.ts (a test
+ * holds the two equal): its records, the approach notes, the checks of a bundle.
+ */
+export const FACTORY_PAPERS = ["factory", "approach", "tools"];
+/**
  * Whether a changed file belongs in the prediction. Left out: what the factory and this script add (factory/, worktrees,
- * scratch, the issue file, tools/ files that were not in the project), caches, and test files.
+ * scratch, the issue file, files in approach/ and tools/ that were not in the project), caches, and test files.
  */
 export function keepInPatch(path, baseFiles) {
   if (/^(factory|\.worktrees|scratch|node_modules|\.venv|\.cache)\//.test(path) || path === "SWE_ISSUE.md") return false;
-  if (!baseFiles.has(path) && (path.startsWith("tools/") || path === "AGENTS.md")) return false;
+  // A file the project had itself in approach/ or tools/ is the project's, and a change to it is part of the fix.
+  if (!baseFiles.has(path) && (FACTORY_PAPERS.some((d) => path.startsWith(`${d}/`)) || path === "AGENTS.md")) return false;
   if (/(^|\/)__pycache__\//.test(path) || /\.py[co]$/.test(path)) return false;
   return !isTestFile(path);
 }
@@ -263,11 +269,44 @@ export function endOf(events) {
   }
   return null;
 }
-/** Tokens of the workers, reviewers and the decider (factory/agents.jsonl, last record per session) and of the main session. */
-export function tokensOf(recs, main = { in: 0, out: 0 }) {
+/**
+ * The session records of a task (factory/agents.jsonl, last record per session), in two groups (#266): the sessions the
+ * factory started (workers, reviewers, the decider), and the factory's own records of pi's main session (`role: "main"`:
+ * its planning, its share of each milestone). The main session is one session, and the RPC stream counts all of it.
+ */
+function sessionsOf(recs, main) {
   const last = new Map(); for (const r of recs) if (r && r.id) last.set(r.id, r);
-  let tin = main.in, tout = main.out; for (const r of last.values()) { tin += Number(r.tokensIn) || 0; tout += Number(r.tokensOut) || 0; }
-  return { in: tin, out: tout, sessions: last.size };
+  const num = (r) => ({ in: Number(r.tokensIn) || 0, out: Number(r.tokensOut) || 0 });
+  const started = [...last.values()].filter((r) => r.role !== "main"); const parts = [...last.values()].filter((r) => r.role === "main");
+  const known = parts.reduce((s, r) => ({ in: s.in + num(r).in, out: s.out + num(r).out }), { in: 0, out: 0 });
+  // The stream is the whole main session; where it counted less than the records (a run without a stream), the records count.
+  const whole = { in: Math.max(Number(main?.in) || 0, known.in), out: Math.max(Number(main?.out) || 0, known.out) };
+  return { started, parts, known, whole, num, any: parts.length > 0 || whole.in > 0 || whole.out > 0 };
+}
+/**
+ * Tokens of the workers, reviewers and the decider (factory/agents.jsonl, last record per session) and of the main
+ * session. The main session is counted once (#266): `main` is what the RPC stream counted for it, and the factory's own
+ * records of it (`role: "main"`) are parts of the same tokens, not added on top. It is one session.
+ */
+export function tokensOf(recs, main = { in: 0, out: 0 }) {
+  const s = sessionsOf(recs, main);
+  let tin = s.whole.in, tout = s.whole.out; for (const r of s.started) { tin += s.num(r).in; tout += s.num(r).out; }
+  return { in: tin, out: tout, sessions: s.started.length + (s.any ? 1 : 0) };
+}
+/** What the RPC stream of a task (rpc.jsonl) counted for the main session: the usage of every answer of the model. */
+export function mainTokens(records) {
+  const main = { in: 0, out: 0 };
+  for (const r of records) if (r?.type === "message_end" && r.message?.role === "assistant" && r.message.usage) { main.in += Number(r.message.usage.input) || 0; main.out += Number(r.message.usage.output) || 0; }
+  return main;
+}
+/**
+ * A result with its tokens counted again from the task's files (#266), for results made while the main session was
+ * counted twice. Unchanged when the result has no tokens by stage (gold, a failed setup) or the files hold nothing.
+ */
+export function recount(result, recs, rpc) {
+  if (!result?.tokensByStage || (!recs.length && !rpc.length)) return result;
+  const main = mainTokens(rpc);
+  return { ...result, tokens: tokensOf(recs, main), tokensByStage: stageTokens(recs, main) };
 }
 /**
  * The path a task took (#243), from the factory's log: the kind of request triage read, the path that started and who
@@ -296,12 +335,20 @@ export function stageMinutes(events) {
   }
   return [...ms].map(([stage, v]) => ({ stage, minutes: Math.round(v / 6000) / 10 }));
 }
-/** Tokens per stage (#243): the session records by the stage each names (last record per session), and the main session's own. */
+/** The key of the main session's tokens that no record of the factory places in a stage. */
+export const MAIN_REST = "main session";
+/**
+ * Tokens per stage (#243): the session records by the stage each names (last record per session). The main session's
+ * tokens go to the stages its own records name (planning, build), and what the RPC stream counted beyond them (#266)
+ * to "main session", which also carries the one session the main session is. So the stages add up to `tokensOf`, in
+ * tokens and in sessions.
+ */
 export function stageTokens(recs, main = { in: 0, out: 0 }) {
-  const last = new Map(); for (const r of recs) if (r && r.id) last.set(r.id, r);
-  const by = {}; const add = (k, i, o) => { by[k] ||= { in: 0, out: 0, sessions: 0 }; by[k].in += i; by[k].out += o; by[k].sessions++; };
-  for (const r of last.values()) add(String(r.stage || r.role || "other"), Number(r.tokensIn) || 0, Number(r.tokensOut) || 0);
-  if (main.in || main.out) add("main session", main.in, main.out);
+  const s = sessionsOf(recs, main);
+  const by = {}; const add = (k, i, o, n) => { by[k] ||= { in: 0, out: 0, sessions: 0 }; by[k].in += i; by[k].out += o; by[k].sessions += n; };
+  for (const r of s.started) add(String(r.stage || r.role || "other"), s.num(r).in, s.num(r).out, 1);
+  for (const r of s.parts) add(String(r.stage || "other"), s.num(r).in, s.num(r).out, 0);
+  if (s.any) add(MAIN_REST, s.whole.in - s.known.in, s.whole.out - s.known.out, 1);
   return by;
 }
 export const readJsonlText = (text) => String(text || "").split("\n").filter((l) => l.trim()).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });

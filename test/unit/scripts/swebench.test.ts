@@ -9,6 +9,8 @@ import { join } from "node:path";
 // @ts-expect-error plain JavaScript without types
 import * as L from "../../../scripts/swebench/lib.mjs";
 import { IGNORE } from "../../../src/run/git.ts";
+import { FACTORY_PAPERS, isFactoryPaper } from "../../../src/project/brownfield.ts";
+import { changedCodeLines } from "../../../src/planning/planning.ts";
 
 const REPO = join(import.meta.dirname, "../../..");
 const FAKE = join(REPO, "test/fixtures/fake-pi-rpc.mjs");
@@ -57,6 +59,20 @@ test("the prediction keeps the project's code and leaves out factory files, cach
   for (const p of kept) assert.equal(L.keepInPatch(p, base), true, p);
   for (const p of dropped) assert.equal(L.keepInPatch(p, base), false, p);
   assert.equal(L.keepInPatch("AGENTS.md", new Set()), false, "an AGENTS.md the project did not have is not part of the fix");
+});
+
+test("#263 the factory's own papers are no part of the prediction: one list of folders, the same in the script and the harness", () => {
+  assert.deepEqual(L.FACTORY_PAPERS, FACTORY_PAPERS, "scripts/swebench/lib.mjs and src/project/brownfield.ts name the same folders");
+  const base = new Set(["django/db/models/deletion.py", "approach/README.md", "tools/release.py"]);
+  // The patch of django__django-11885 in the run mini-triage1: the approach note of M1 was half of it.
+  for (const d of FACTORY_PAPERS) assert.equal(L.keepInPatch(`${d}/M1.md`, base), false, `${d}/ as the factory made it`);
+  assert.deepEqual(["approach/M1.md", "django/db/models/deletion.py"].filter((f) => L.keepInPatch(f, base)), ["django/db/models/deletion.py"]);
+  assert.equal(L.keepInPatch("approach/README.md", base), true, "a file the project had in approach/ is the project's");
+  assert.equal(L.keepInPatch("approaches/x.py", new Set()), true, "only the folder itself");
+  assert.deepEqual([isFactoryPaper("approach/M1.md"), isFactoryPaper("factory/plan.json"), isFactoryPaper("tools/lint.mjs"), isFactoryPaper("src/approach/x.ts"), isFactoryPaper("toolsmith.py")], [true, true, true, false, false]);
+  // The test check plants no bug in them either: the same list decides.
+  const diff = FACTORY_PAPERS.map((d) => `+++ b/${d}/x.py\n@@ -0,0 +1,2 @@\n+a = 1\n+b = 2`).join("\n") + "\n+++ b/pkg/x.py\n@@ -1 +1 @@\n+a = 1\n";
+  assert.deepEqual(changedCodeLines(diff), { "pkg/x.py": [1] });
 });
 
 test("#238 the factory's lines in .gitignore are not part of a prediction", () => {
@@ -160,7 +176,9 @@ test("pi's RPC stream: records split on LF only, dialogs answered, the end read 
   assert.deepEqual(L.endOf([{ event: "autopilot-done", why: "all" }]), { ended: "done", why: "all" });
   assert.deepEqual(L.endOf([{ event: "autopilot-gave-up" }]), { ended: "gave-up", why: "" });
   assert.deepEqual(L.endOf([{ event: "autopilot-off", why: "stopped" }]), { ended: "off", why: "stopped" });
-  assert.deepEqual(L.tokensOf([{ id: "a", tokensIn: 1, tokensOut: 1 }, { id: "a", tokensIn: 10, tokensOut: 2 }, { id: "b", tokensIn: "x" }, null], { in: 5, out: 1 }), { in: 15, out: 3, sessions: 2 });
+  assert.deepEqual(L.tokensOf([{ id: "a", tokensIn: 1, tokensOut: 1 }, { id: "a", tokensIn: 10, tokensOut: 2 }, { id: "b", tokensIn: "x" }, null], { in: 5, out: 1 }), { in: 15, out: 3, sessions: 3 }, "two sessions the factory started, and the main session");
+  assert.deepEqual(L.tokensOf([{ id: "a", tokensIn: 10, tokensOut: 2 }]), { in: 10, out: 2, sessions: 1 }, "no main session, no session counted for it");
+  assert.deepEqual(L.mainTokens([{ type: "message_end", message: { role: "assistant", usage: { input: 5, output: 2 } } }, { type: "message_end", message: { role: "assistant", usage: { input: "x" } } }, { type: "message_end", message: { role: "user", usage: { input: 9, output: 9 } } }, { type: "message_end", message: { role: "assistant" } }, { type: "message_update" }, null]), { in: 5, out: 2 });
   assert.deepEqual(L.tokensOf([]), { in: 0, out: 0, sessions: 0 });
   assert.deepEqual(L.readJsonlText('{"a":1}\nbad\n\n'), [{ a: 1 }]);
   assert.deepEqual(L.readJsonlText(undefined), []);
@@ -219,6 +237,35 @@ test("#243 the path a task took and what each stage cost, read from the factory'
   assert.deepEqual(L.stageTokens([]), {});
 });
 
+test("#266 the main session is counted once: its own records are parts of what the RPC stream counted", () => {
+  // sphinx-doc__sphinx-8056 in the run mini-triage1: triage, the decider, and a main session that only planned.
+  const recs = [{ id: "a3520a9c", role: "triage", stage: "triage", tokensIn: 4383, tokensOut: 460 }, { id: "2b8f3b57", role: "decider", stage: "autopilot", tokensIn: 23494, tokensOut: 11021 },
+    { id: "main-plan-01a27243", role: "main", stage: "planning", label: "main session", tokensIn: 473837, tokensOut: 440961 }];
+  const main = { in: 473837, out: 440961 };
+  assert.deepEqual(L.tokensOf(recs, main), { in: 501714, out: 452442, sessions: 3 }, "not 975,551 / 893,403");
+  assert.deepEqual(L.stageTokens(recs, main), { triage: { in: 4383, out: 460, sessions: 1 }, autopilot: { in: 23494, out: 11021, sessions: 1 }, planning: { in: 473837, out: 440961, sessions: 0 }, "main session": { in: 0, out: 0, sessions: 1 } });
+  // django__django-11885: the main session went on after planning, and built a part of M1 itself.
+  const more = [{ id: "w", role: "worker", stage: "build", tokensIn: 100, tokensOut: 10 }, { id: "main-plan-s", role: "main", stage: "planning", tokensIn: 79871, tokensOut: 87600 }, { id: "main-1-M1", role: "main", stage: "build", tokensIn: 30000, tokensOut: 20000 }];
+  const stream = { in: 124508, out: 122147 };
+  const total = L.tokensOf(more, stream); const by = L.stageTokens(more, stream);
+  assert.deepEqual(total, { in: 124608, out: 122157, sessions: 2 });
+  assert.deepEqual(by, { build: { in: 30100, out: 20010, sessions: 1 }, planning: { in: 79871, out: 87600, sessions: 0 }, "main session": { in: 14637, out: 14547, sessions: 1 } });
+  // The stages add up to the total, in tokens and in sessions.
+  const sum = (k: "in" | "out" | "sessions") => Object.values(by).reduce((s: number, x: any) => s + x[k], 0);
+  assert.deepEqual({ in: sum("in"), out: sum("out"), sessions: sum("sessions") }, total);
+  // Without a stream (or one that counted less than the factory's records), the records are the main session.
+  assert.deepEqual(L.tokensOf(more), { in: 109971, out: 107610, sessions: 2 });
+  assert.deepEqual(L.stageTokens(more)[L.MAIN_REST], { in: 0, out: 0, sessions: 1 });
+  // A result made with the fault is counted again from the task's files; one without tokens by stage stays as it is.
+  const rpc = [{ type: "message_end", message: { role: "assistant", usage: { input: 473837, output: 440961 } } }];
+  const old = { instance_id: "sphinx-doc__sphinx-8056", ended: "time-limit", tokens: { in: 975551, out: 893403, sessions: 3 }, tokensByStage: { planning: {}, "main session": {} }, files: [] };
+  const again = L.recount(old, recs, rpc);
+  assert.deepEqual([again.tokens, again.tokensByStage.planning, again.instance_id, again.ended], [{ in: 501714, out: 452442, sessions: 3 }, { in: 473837, out: 440961, sessions: 0 }, "sphinx-doc__sphinx-8056", "time-limit"]);
+  assert.deepEqual(L.recount(again, recs, rpc), again, "counting again changes nothing more");
+  const gold = { instance_id: "g", ended: "gold", tokens: { in: 0, out: 0, sessions: 0 } };
+  assert.equal(L.recount(gold, recs, rpc), gold); assert.equal(L.recount(old, [], []), old, "the task's files are gone: the result stays"); assert.equal(L.recount(null, recs, rpc), null);
+});
+
 test("#243 one table compares runs of the same tasks: resolved, the path, minutes and tokens", () => {
   const r = (id: string, over: Record<string, unknown> = {}) => ({ instance_id: id, ended: "done", seconds: 600, tokens: { in: 1000, out: 200 }, path: { started: "fix", by: "forced", taken: "fix" }, ...over });
   const text = L.compareText([
@@ -257,7 +304,7 @@ test("a whole run without Docker: the task folder, pi on autopilot, the predicti
   const result = JSON.parse(readFileSync(join(tdir, "result.json"), "utf8"));
   // #238: the factory's lines in .gitignore are not in the prediction, and the project keeps them after the patch is made.
   assert.match(readFileSync(join(src, ".gitignore"), "utf8"), /^\.worktrees\nnode_modules\n[^]*factory\/planning\.json\n$/);
-  assert.deepEqual([result.ended, result.files, result.tokens], ["done", ["pkg/calc.py"], { in: 1000 + 7 + 200, out: 100 + 3 + 20, sessions: 2 }], "workers by their last record, plus the main session");
+  assert.deepEqual([result.ended, result.files, result.tokens], ["done", ["pkg/calc.py"], { in: 1000 + 7 + 200, out: 100 + 3 + 20, sessions: 3 }], "workers by their last record, plus the main session");
   // #243: no path is forced, so the factory's triage chose; the result says which path, and what each stage cost.
   assert.match(readFileSync(join(src, "factory/progress.jsonl"), "utf8"), /"event":"planning","idea":"\/factory new --autopilot Resolve the issue described in SWE_ISSUE\.md/);
   assert.deepEqual(result.path, { kind: "defect", started: "fix", by: "triage", taken: "fix" });

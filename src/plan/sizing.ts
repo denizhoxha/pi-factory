@@ -90,6 +90,12 @@ export type Split = { schema: 1; milestone: string; step: { id: string; goal: st
 export type PlanStepLike = { id: string; goal: string; files: string[]; needs?: string[]; check?: string; /** The step this stage is a part of (a split). */ of?: string };
 export const SPLITS = "factory/splits";
 export const MIN_STAGES = 2, MAX_STAGES = 6;
+/**
+ * How long a stage's goal and its check may be, in characters (#265). The split prompt names both numbers (`{goalMax}`,
+ * `{checkMax}` in stages/split.md), and a refusal says how long the text was, so the planner can meet them. The goal's
+ * limit only keeps a whole document out of a stage: a goal of a few sentences is what a worker needs.
+ */
+export const GOAL_MAX = 1200, CHECK_MAX = 400;
 const safe = (s: string) => s.replace(/[^\w.-]/g, "-");
 export const splitKey = (milestone: string, step: string) => `${milestone}.${step}`;
 export const splitFile = (milestone: string, step: string) => `${SPLITS}/${safe(splitKey(milestone, step))}.json`;
@@ -120,11 +126,13 @@ export function stageFaults(stages: unknown, step: { id: string; files: string[]
     if (typeof s.id !== "string" || !/^[a-z0-9][a-z0-9-]{0,30}$/.test(s.id)) p.push(`${name}: "id" must be a short name of lower-case letters, digits and "-"`);
     else if (ids.has(s.id)) p.push(`${name}: another stage has the same id`);
     else ids.add(s.id);
-    if (typeof s.goal !== "string" || !s.goal.trim() || s.goal.length > 400) p.push(`${name}: "goal" must say in at most 400 characters what this stage builds`);
+    if (typeof s.goal !== "string" || !s.goal.trim()) p.push(`${name}: "goal" must say what this stage builds`);
+    else if (s.goal.trim().length > GOAL_MAX) p.push(`${name}: "goal" has ${s.goal.trim().length} characters; say in at most ${GOAL_MAX} what this stage builds`);
     const files = Array.isArray(s.files) && s.files.every((f) => typeof f === "string" && f) ? (s.files as string[]) : null;
     if (!files?.length) p.push(`${name}: "files" must list the files this stage writes`);
     for (const f of files || []) { if (!mayWrite(f, step.files)) p.push(`${name}: ${f} is not a file of step ${step.id} (${step.files.join(", ")}); a split may not widen what is written`); else covered.add(f); }
-    if (typeof s.check !== "string" || !s.check.trim() || s.check.length > 400 || /\n/.test(s.check)) p.push(`${name}: "check" must be one command line (at most 400 characters) that fails now and passes when the stage is done`);
+    if (typeof s.check !== "string" || !s.check.trim() || /\n/.test(s.check.trim())) p.push(`${name}: "check" must be one command line (at most ${CHECK_MAX} characters) that fails now and passes when the stage is done`);
+    else if (s.check.trim().length > CHECK_MAX) p.push(`${name}: "check" has ${s.check.trim().length} characters; it must be one command line of at most ${CHECK_MAX}. Put what does not fit into the stage's "test" file and run that`);
     else { const no = refusedBy(s.check, rules); if (no) p.push(`${name}: its check is refused by the plan's rule "${no}"; use a command a worker may run`); }
     if (s.test !== undefined) p.push(...stageTestFaults(s.test, name, typeof s.check === "string" ? s.check : "", milestone, step.id));
   });

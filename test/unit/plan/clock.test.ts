@@ -1,7 +1,7 @@
 // Time limits that hold whatever a model does (#216): the pure part, read by the harness's clock.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ANNOUNCE_MS, BEAT_MS, MAIN_STALL_MINUTES, RUN_MINUTES, withBeat, lateNote, mainStallText, runMinutes, runMinutesFaults, stallLimits, timeCapText, timeUp, wasLate, whereTimeWent } from "../../../src/plan/clock.ts";
+import { ANNOUNCE_MS, BEAT_MS, MAIN_STALL_MINUTES, RUN_MINUTES, sessionBeat, withBeat, lateNote, mainStallText, runMinutes, runMinutesFaults, stallLimits, timeCapText, timeUp, wasLate, whereTimeWent } from "../../../src/plan/clock.ts";
 
 test("a run's time cap is the plan's number, else the default; 0 turns it off", () => {
   assert.equal(runMinutes(null), RUN_MINUTES);
@@ -120,4 +120,23 @@ test("#233 withBeat: with the real clock and timer a quick command leaves no tim
   const logged: string[] = [];
   assert.deepEqual(await withBeat({ what: "a check", cmd: "true", limitMs: 1000 }, { log: (e) => { logged.push(e); } }, async () => ({ code: 0 })), { code: 0 });
   assert.deepEqual(logged, []);
+});
+
+// ---------- #264: a session the factory started gives signs of life ----------
+test("#264 sessionBeat: a session at work says so once a minute with its turns and tokens; a silent one writes nothing", () => {
+  const r = beatRig(); const s = { lastEvent: 1000, turns: 0, tokensIn: 0, tokensOut: 0 };
+  // The reference of sphinx-doc__sphinx-7985 worked for 15 min 3 s, and the log held nothing of it.
+  const stop = sessionBeat({ session: "0eb2fcb9", role: "reference", label: "reference", stage: "tests" }, r.b, () => s);
+  assert.equal(r.everyMs(), BEAT_MS);
+  r.pass(60_000); r.beat();
+  assert.deepEqual(r.logged, [], "nothing came from it yet");
+  Object.assign(s, { lastEvent: 1000 + 61_000, turns: 3, tokensIn: 900, tokensOut: 70 }); r.pass(60_000); r.beat();
+  r.pass(60_000); r.beat(); r.pass(60_000); r.beat();
+  assert.deepEqual(r.logged, [{ event: "session-running", session: "0eb2fcb9", role: "reference", label: "reference", stage: "tests", seconds: 120, turns: 3, tokensIn: 900, tokensOut: 70 }], "one line for the work, none for the silence after it");
+  Object.assign(s, { lastEvent: 1000 + 250_000, turns: 9 }); r.pass(60_000); r.beat();
+  assert.deepEqual(r.logged.at(-1), { event: "session-running", session: "0eb2fcb9", role: "reference", label: "reference", stage: "tests", seconds: 300, turns: 9, tokensIn: 900, tokensOut: 70 });
+  stop(); assert.equal(r.stopped(), 1);
+  const m = beatRig(); const w = { lastEvent: 5000, turns: 1, tokensIn: 1, tokensOut: 1 };
+  sessionBeat({ session: "s", role: "worker", label: "M1/a", milestone: "M1" }, { ...m.b, beatMs: 500 }, () => w); m.pass(500); m.beat();
+  assert.deepEqual([m.everyMs(), m.logged[0].milestone, "stage" in m.logged[0]], [500, "M1", false]);
 });
