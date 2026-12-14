@@ -11,6 +11,7 @@ import { events, loadHarness, openWindow, useFakeWorker } from "./fake-pi.ts";
 // The clock ticks fast here, and a gate may run for 1.5 s. Both are read when the harness loads.
 process.env.PI_FACTORY_BEAT_MS = "40";
 process.env.PI_FACTORY_GATE_MS = "1500";
+process.env.PI_FACTORY_SESSION_BEAT_MS = "60";
 
 const lastNote = (f: any) => f.notes.at(-1)!.text;
 const until = async (ok: () => boolean, ms = 8000) => { const t = Date.now(); while (!ok() && Date.now() - t < ms) await new Promise((r) => setTimeout(r, 25)); return ok(); };
@@ -119,4 +120,20 @@ test("on autopilot in planning, a silent main session is told to go on twice, th
   assert.ok(await until(() => events(dir, "autopilot-gave-up").length === 1));
   assert.match(events(dir, "autopilot-gave-up")[0].why, /^pi's own session went silent 3 times: pi's own session gave no sign of life for \d+ s \(planning, stage \w+\)/);
   assert.deepEqual(events(dir, "autopilot").filter((e) => e.point === "main session silent").map((e) => e.choice), ["tell pi to go on", "tell pi to go on"]);
+});
+
+test("#264 a session the factory started says in the log that it is at work, and stops saying so when it has ended", async () => {
+  const dir = makeProject(plan());
+  const h = hold(dir);
+  useFakeWorker([{ ...OK[0], waitFor: h }, OK[1]], dir);
+  const f = await loadHarness();
+  const run = approveAndRun(f, dir);
+  assert.ok(await until(() => events(dir, "session-running").length > 0), "the log has a sign of life while the worker works");
+  const first = events(dir, "session-running")[0];
+  assert.deepEqual([first.role, first.label, first.milestone, typeof first.session, typeof first.seconds, typeof first.tokensOut], ["worker", "M1/a", "M1", "string", "number", "number"]);
+  writeFileSync(h, ""); await run;
+  assert.equal(events(dir, "delivered").length, 1);
+  const n = events(dir, "session-running").length;
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(events(dir, "session-running").length, n, "no line after the sessions ended");
 });

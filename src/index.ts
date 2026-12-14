@@ -56,7 +56,7 @@ import { type WindowHost, handleWindowMessage } from "./window/window.ts";
 import { autopilotNote, autopilotSettings, makeAutopilot } from "./run/autopilot.ts";
 import { BASH_WRITES, type GuardDeps, type Session, WRITE_TOOLS, toolCallVerdict, tryCurlFor, whyCommand, within } from "./run/guard.ts";
 import { thinkLimits, thinkWatch } from "./sessions/thinking.ts";
-import { lateNote, mainStallText, runMinutes, stallLimits, timeCapText, timeUp, wasLate, whereTimeWent, withBeat } from "./plan/clock.ts";
+import { lateNote, mainStallText, runMinutes, stallLimits, timeCapText, timeUp, wasLate, sessionBeat, whereTimeWent, withBeat } from "./plan/clock.ts";
 import { tooBigLine } from "./plan/sizing.ts";
 import { MAX_STAGES, MIN_STAGES, SPLITS, STAGE_BULLET, type Split, TOO_BIG, applySplits, fileMarks, noProgress, noteStageFaults, noteStages, progressLimits, readSplits, splitFile, splitHash, splitKey, stageFaults, watched, wroteAny } from "./plan/sizing.ts";
 import { type Ready as SearchReady, type Runner, SERVER as SEARCH_SERVER, getsSearch, prepare as prepareSearch } from "./sessions/codesearch.ts";
@@ -166,6 +166,7 @@ const runProgram: Runner = (command, args, { env, timeoutMs }) => new Promise((d
 const REPORT_MAX = 4000;
 /** How much of the evidence against one step a `blame` event keeps. */
 const BLAME_MAX = 2000;
+const SESSION_BEAT_MS = Number(process.env.PI_FACTORY_SESSION_BEAT_MS) || 60_000;   // how often a working session says so in the log (#264)
 const STALL_MS = Number(process.env.PI_FACTORY_STALL_MS) || 240_000;        // silence from a worker before it counts as hung
 
 /** How long the harness may take to fetch a project's dependencies at the start of a run (#134 B). */
@@ -1617,12 +1618,14 @@ export default async function (rawPi: any) {
       proc.stderr.on("data", (d: Buffer) => { err += d.toString(); });
       // pi exits with code 0 when it is terminated, so the time limit must be remembered here or a killed worker looks finished.
       let timedOut = false;
+      // #264: the log says once a minute that this session is at work, as long as something comes from it.
+      const stopBeat = sessionBeat({ session: id, role: meta.role, label, stage: meta.stage, milestone: meta.milestone }, { log, beatMs: SESSION_BEAT_MS }, () => ({ lastEvent, turns: rec.turns, tokensIn: rec.tokensIn, tokensOut: rec.tokensOut }));
       const watch = setInterval(() => { const quiet = Date.now() - lastEvent; if (quiet > STALL_MS) stopFor("hung", `nothing came from it for ${Math.round(quiet / 60000)} min; the last thing it did: ${rec.now.slice(0, 120)}`); }, 10_000);
       const timer = setTimeout(() => { timedOut = true; if (!rec.verdict) rec.verdict = "timed out"; note(`stopped: reached its time limit of ${timeoutMin} min`); proc.kill("SIGTERM"); }, timeoutMin * 60_000);
-      proc.on("close", (code: number) => { clearTimeout(timer); clearInterval(watch); procs.delete(proc); procOf.delete(proc); procLabel.delete(proc); if (buf) onLine(buf); const c = timedOut ? 124 : guard ? 125 : code ?? 1;
+      proc.on("close", (code: number) => { clearTimeout(timer); clearInterval(watch); stopBeat(); procs.delete(proc); procOf.delete(proc); procLabel.delete(proc); if (buf) onLine(buf); const c = timedOut ? 124 : guard ? 125 : code ?? 1;
         const end: End = lastErr ? "model-error" : timedOut ? "timeout" : guard ? "guard" : killed.has(proc) ? "stopped" : rec.verdict === "over budget" ? "budget" : c !== 0 ? "exit" : "self";
         finish(c, timedOut ? `stopped at its time limit of ${timeoutMin} min` : guard ? `stopped: ${rec.guard}` : end === "model-error" ? `the model did not answer: ${lastErr}` : end === "stopped" ? "stopped before it finished" : c === 0 ? "finished" : `ended with code ${c}`, end); });
-      proc.on("error", (e: any) => { clearTimeout(timer); clearInterval(watch); procs.delete(proc); procOf.delete(proc); procLabel.delete(proc); err += String(e?.message || e); finish(1, "could not start", "exit"); });
+      proc.on("error", (e: any) => { clearTimeout(timer); clearInterval(watch); stopBeat(); procs.delete(proc); procOf.delete(proc); procLabel.delete(proc); err += String(e?.message || e); finish(1, "could not start", "exit"); });
     });
   }
 

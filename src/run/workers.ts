@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { deriveWaves, stagePrompt } from "../planning/planning.ts";
 import { type Rec, checkerVerdict, gatePassCount, healthSignals, saveRec } from "../view/build.ts";
 import { type Context, NOTE_MAX, type Where, renderContext } from "../context/context.ts";
-import { type Split, TOO_BIG, TOO_MUCH, cleanStages, dropStageTests, parseStages, readSplits, splitFile, stageFaults, stageTestDir, stageTestPath, writeStageTests } from "../plan/sizing.ts";
+import { type Split, CHECK_MAX, GOAL_MAX, TOO_BIG, TOO_MUCH, cleanStages, dropStageTests, parseStages, readSplits, splitFile, stageFaults, stageTestDir, stageTestPath, writeStageTests } from "../plan/sizing.ts";
 import { type StopKind } from "../store/db.ts";
 import { type Ready as SearchReady, searchLine } from "../sessions/codesearch.ts";
 import { type Worktree } from "./git.ts";
@@ -184,7 +184,7 @@ export function makeWorkers(h: WorkersHost) {
     const why = last?.guard || "it wrote none of its files";
     const note = m.approach && existsSync(abs(`approach/${m.id}.md`)) ? `The approach the human approved for this milestone (approach/${m.id}.md); stages it names are a good split:\n${readFileSync(abs(`approach/${m.id}.md`), "utf8")}\n` : "";
     const known = note + (last?.notes ? `What the worker wrote down before it was stopped (its own words, not checked):\n${last.notes}\n` : "");
-    const vars = { id: `${m.id}/${st.id}`, key: stageTestDir(m.id, st.id).split("/").pop()!, why, goal: st.goal, files: st.files.join(", "), gate: m.gate, contract: h.plan!.contract, known, commands: commandsLine() };
+    const vars = { id: `${m.id}/${st.id}`, key: stageTestDir(m.id, st.id).split("/").pop()!, why, goal: st.goal, files: st.files.join(", "), gate: m.gate, contract: h.plan!.contract, known, commands: commandsLine(), goalMax: String(GOAL_MAX), checkMax: String(CHECK_MAX) };
     let faults: string[] = []; let session = "";
     for (let attempt = 1; attempt <= 2 && h.running; attempt++) {
       const prompt = stagePrompt("split.md", vars, h.root) + (faults.length ? `\n\nYour last answer was refused by the harness. Fix exactly this and answer again in the same form:\n- ${faults.join("\n- ")}` : "");

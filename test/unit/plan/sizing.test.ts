@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CUT_ENDS, referenceTooBig, tooBigLine, tooBigNote } from "../../../src/plan/sizing.ts";
+import { CHECK_MAX, GOAL_MAX, MAX_STAGES, MIN_STAGES, CUT_ENDS, referenceTooBig, tooBigLine, tooBigNote } from "../../../src/plan/sizing.ts";
 import { STAGE_TEST_MAX, dropStageTests, stageTestDir, stageTestFaults, stageTestPath, writeStageTests } from "../../../src/plan/sizing.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { PROGRESS_DEFAULTS, type Split, type Stage, applySplits, cleanStages, fileMarks, inForce, noProgress, noteStageFaults, noteStages, parseStages, progressLimits, readSplits, refusedBy, splitFile, splitHash, splitKey,
@@ -73,21 +73,31 @@ test("a split is refused unless it only changes the order and size of the work",
   const one = stageFaults([stage({ files: ["src/solve.ts", "src/tables/x.ts"] })], STEP);
   assert.deepEqual(one, ["a split has 2 to 6 stages, this one has 1"]);
   assert.match(stageFaults(Array.from({ length: 7 }, (_, i) => stage({ id: `s${i}` })), STEP)[0], /this one has 7/);
-  const bad = stageFaults([null, { id: "Bad Id", goal: "", files: [], check: "" }, stage(), stage({ files: ["src/solve.ts", "other.ts"], check: "npm install x" }), stage({ id: "nl", check: "a\nb" }), stage({ id: "nofiles", files: [1] as any }), stage({ id: "nogoal", goal: "x".repeat(401) })], { id: "solver", files: ["src/solve.ts", "src/b.ts"] }, RULES);
+  const bad = stageFaults([null, { id: "Bad Id", goal: "", files: [], check: "" }, stage(), stage({ files: ["src/solve.ts", "other.ts"], check: "npm install x" }), stage({ id: "nl", check: "a\nb" }), stage({ id: "nofiles", files: [1] as any }), stage({ id: "nogoal", goal: "x".repeat(1201) })], { id: "solver", files: ["src/solve.ts", "src/b.ts"] }, RULES);
   assert.deepEqual(bad, [
     "a split has 2 to 6 stages, this one has 7",
-    'stage 1: "id" must be a short name of lower-case letters, digits and "-"', 'stage 1: "goal" must say in at most 400 characters what this stage builds', 'stage 1: "files" must list the files this stage writes',
+    'stage 1: "id" must be a short name of lower-case letters, digits and "-"', 'stage 1: "goal" must say what this stage builds', 'stage 1: "files" must list the files this stage writes',
     'stage 1: "check" must be one command line (at most 400 characters) that fails now and passes when the stage is done',
-    'Bad Id: "id" must be a short name of lower-case letters, digits and "-"', 'Bad Id: "goal" must say in at most 400 characters what this stage builds', 'Bad Id: "files" must list the files this stage writes',
+    'Bad Id: "id" must be a short name of lower-case letters, digits and "-"', 'Bad Id: "goal" must say what this stage builds', 'Bad Id: "files" must list the files this stage writes',
     'Bad Id: "check" must be one command line (at most 400 characters) that fails now and passes when the stage is done',
     "one: another stage has the same id",
     "one: other.ts is not a file of step solver (src/solve.ts, src/b.ts); a split may not widen what is written",
     'one: its check is refused by the plan\'s rule "no-network"; use a command a worker may run',
     'nl: "check" must be one command line (at most 400 characters) that fails now and passes when the stage is done',
     'nofiles: "files" must list the files this stage writes',
-    'nogoal: "goal" must say in at most 400 characters what this stage builds',
+    'nogoal: "goal" has 1201 characters; say in at most 1200 what this stage builds',
     "no stage writes src/b.ts, a file of step solver",
   ]);
+});
+
+test("#265 a goal of a few sentences is no reason to throw a split away, and the split prompt names every length the harness holds", () => {
+  // sphinx-doc__sphinx-11510 in the run mini-triage1: a goal of 415 characters was refused twice, and the split with it.
+  assert.deepEqual(stageFaults([stage({ goal: "x".repeat(415) }), stage({ id: "two", goal: ` ${"y".repeat(GOAL_MAX)}\n`, check: ` ${"c".repeat(CHECK_MAX)} ` })], STEP, RULES), []);
+  assert.deepEqual(stageFaults([stage(), stage({ id: "two", check: "c".repeat(CHECK_MAX + 1) })], STEP, RULES),
+    ['two: "check" has 401 characters; it must be one command line of at most 400. Put what does not fit into the stage\'s "test" file and run that']);
+  const raw = readFileSync(join(import.meta.dirname, "../../../stages/split.md"), "utf8");
+  assert.match(raw, /`goal`: [^\n]*at most \{goalMax\} characters/); assert.match(raw, /`check`: one command line of at most \{checkMax\} characters/);
+  assert.match(raw, new RegExp(`${MIN_STAGES} to ${MAX_STAGES} stages`), "and the number of stages");
 });
 
 test("a check is judged like a worker's command: the first rule that matches a form of it decides", () => {

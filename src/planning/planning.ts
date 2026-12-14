@@ -14,7 +14,7 @@ import { milestoneGraph, stageGraph } from "../plan/graph.ts";
 import { type Flow, INSTALLED_FLOWS, RESOLVED, cmd, flowFor, flowPipeline, projectFlow } from "../flow/flow.ts";
 import { deriveBundle, deriveFaults, scaffoldFaults } from "../project/scaffold.ts";
 import { TOOLS_DIR, VENV, bundleFaults, bundlePrompt, catalog, installBundles, installedBundles, offlineOf, selfTest, toolchainFaults } from "../project/bundles.ts";
-import { type Mode, COMMAND_KEYS, DISCOVERY_HEADS, FIX_HEADS, FIX_ASSERTS, readFixNote, baselineFaults, changeContractFaults, changePlanFaults, changeSupportFiles, changeTestFiles, checkChangeTests, checkDiscovery, moduleOf, planningStrays, projectMode, readTests, runTest, takesTest } from "../project/brownfield.ts";
+import { type Mode, COMMAND_KEYS, isFactoryPaper, DISCOVERY_HEADS, FIX_HEADS, FIX_ASSERTS, readFixNote, baselineFaults, changeContractFaults, changePlanFaults, changeSupportFiles, changeTestFiles, checkChangeTests, checkDiscovery, moduleOf, planningStrays, projectMode, readTests, runTest, takesTest } from "../project/brownfield.ts";
 
 const TESTS_FILE = "factory/tests.json";
 const here = ROOT;   // the package root: the shipped folders are there, not next to this file (#211)
@@ -876,7 +876,7 @@ export function changedCodeLines(diff: string, skip: string[] = []): Record<stri
   const out: Record<string, number[]> = {}; let file = "";
   for (const line of diff.split("\n")) {
     const f = /^\+\+\+ (?:b\/(.*)|\/dev\/null)$/.exec(line);
-    if (f) { const p = f[1] || ""; file = p && mutationLanguage(p) && !/^(factory|tools|approach)\//.test(p) && !isTestPath(p) && !skip.includes(p) ? p : ""; continue; }
+    if (f) { const p = f[1] || ""; file = p && mutationLanguage(p) && !isFactoryPaper(p) && !isTestPath(p) && !skip.includes(p) ? p : ""; continue; }
     const h = /^@@ -\S+ \+(\d+)(?:,(\d+))? @@/.exec(line);
     if (h && file) { const start = +h[1]; const n = h[2] === undefined ? 1 : +h[2]; for (let i = 0; i < n; i++) (out[file] ||= []).push(start + i); }
   }

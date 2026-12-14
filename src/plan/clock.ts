@@ -8,6 +8,7 @@
  * - A command the harness runs (a gate, the baseline, a check) that outlives its limit says so in its output.
  * - While such a command runs, the log says so once a minute (`withBeat`, #233): a suite that takes ten minutes is
  *   work, and whoever watches the log for a hang can tell the two apart.
+ * - While a session the factory started is at work, the log says so once a minute too (`sessionBeat`, #264).
  *
  * Every such stop says why in words a person can act on, and where the time went (`whereTimeWent`), so nobody has to
  * read the log to find out. This module is pure: the clock, the timer and the stop are the caller's.
@@ -99,4 +100,24 @@ export async function withBeat<T>(o: { what: string; cmd: string; limitMs: numbe
   stop();
   if (known) b.log("command-done", { what: o.what, cmd, code: (r as { code?: number } | null)?.code, ms: now() - start });
   return r;
+}
+
+/**
+ * Signs of life from a session the factory started (#264): the reference of the test check, the quick check, a planner, a
+ * worker, a reviewer. Such a session writes nothing to the log while it works, so a watcher of the log took fifteen
+ * minutes of work for silence. Once a minute the log gets `session-running` with the role, the seconds and the turns and
+ * tokens so far, but only when something came from the session since the last line: a session that went silent writes
+ * nothing, and is still found by whoever watches for a hang. Returns what stops the lines.
+ */
+export function sessionBeat(o: { session: string; role: string; label: string; stage?: string; milestone?: string }, b: Beat,
+  state: () => { lastEvent: number; turns: number; tokensIn: number; tokensOut: number }): () => void {
+  const now = b.now || Date.now;
+  /* node:coverage ignore next */ // why: the real timer; tests pass their own `every`
+  const every = b.every || ((fn: () => void, ms: number) => { const t = setInterval(fn, ms); (t as any).unref?.(); return () => clearInterval(t); });
+  const start = now(); let seen = start;
+  return every(() => {
+    const s = state(); if (s.lastEvent <= seen) return;
+    seen = now();
+    b.log("session-running", { session: o.session, role: o.role, label: o.label, ...(o.stage ? { stage: o.stage } : {}), ...(o.milestone ? { milestone: o.milestone } : {}), seconds: Math.round((seen - start) / 1000), turns: s.turns, tokensIn: s.tokensIn, tokensOut: s.tokensOut });
+  }, b.beatMs || BEAT_MS);
 }
