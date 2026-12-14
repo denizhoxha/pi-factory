@@ -128,8 +128,10 @@ test("#264 a session the factory started says in the log that it is at work, and
   useFakeWorker([{ ...OK[0], waitFor: h }, OK[1]], dir);
   const f = await loadHarness();
   const run = approveAndRun(f, dir);
-  assert.ok(await until(() => events(dir, "session-running").length > 0), "the log has a sign of life while the worker works");
-  const first = events(dir, "session-running")[0];
+  // The held worker is M1/a. M1/b runs beside it and, on a loaded machine, can write a line of its own before it ends.
+  const ofA = () => events(dir, "session-running").find((e) => e.label === "M1/a");
+  assert.ok(await until(() => !!ofA()), "the log has a sign of life while the worker works");
+  const first = ofA()!;
   assert.deepEqual([first.role, first.label, first.milestone, typeof first.session, typeof first.seconds, typeof first.tokensOut], ["worker", "M1/a", "M1", "string", "number", "number"]);
   writeFileSync(h, ""); await run;
   assert.equal(events(dir, "delivered").length, 1);

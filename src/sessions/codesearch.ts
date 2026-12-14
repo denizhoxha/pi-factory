@@ -46,21 +46,26 @@ export type Outcome = { ok: true; ready: Ready } | { ok: false; why: string; qui
 const tail = (s: string, n = 400) => s.trim().split("\n").slice(-6).join(" | ").slice(-n);
 
 /**
- * Find Semble: `semble` on the PATH, else `uvx` with the pinned version. PI_FACTORY_SEMBLE names a program to use as `semble`,
- * or "off". Null when there is none.
+ * Look for Semble: an installed `semble` at the pinned version, else `uvx` with the pinned version. Another version of Semble
+ * keeps other models under other names (0.5 has one model, 0.9 has two), so an installed one that is not the pinned version is
+ * left alone and named in `installed`. PI_FACTORY_SEMBLE names a program to use as `semble` whatever its version, or "off".
  */
-export async function findSemble(run: Runner, env: Record<string, string | undefined>): Promise<Launch | null> {
+export async function lookFor(run: Runner, env: Record<string, string | undefined>): Promise<{ launch: Launch | null; installed?: string }> {
   const pick = env.PI_FACTORY_SEMBLE || "";
-  if (pick === "off") return null;
+  if (pick === "off") return { launch: null };
   const bare = { env: env as Record<string, string>, timeoutMs: 20_000 };
   const own = await run(pick || "semble", ["--version"], bare);
-  if (own.code === 0) return { command: pick || "semble", args: [], fetchArgs: [], version: own.out.trim().split(/\s+/).pop() || "?", via: "semble" };
-  if (pick) return null;
+  const version = own.code === 0 ? own.out.trim().split(/\s+/).pop() || "?" : "";
+  if (version && (pick || version === SEMBLE_VERSION)) return { launch: { command: pick || "semble", args: [], fetchArgs: [], version, via: "semble" } };
+  if (pick) return { launch: null };
+  const installed = version ? { installed: version } : {};
   const uv = await run("uvx", ["--version"], bare);
-  if (uv.code !== 0) return null;
+  if (uv.code !== 0) return { launch: null, ...installed };
   const from = ["--from", `semble[mcp]==${SEMBLE_VERSION}`, "semble"];
-  return { command: "uvx", args: ["--offline", ...from], fetchArgs: from, version: SEMBLE_VERSION, via: "uvx" };
+  return { launch: { command: "uvx", args: ["--offline", ...from], fetchArgs: from, version: SEMBLE_VERSION, via: "uvx" }, ...installed };
 }
+/** The way Semble is started, or null when there is none (see `lookFor`). */
+export const findSemble = async (run: Runner, env: Record<string, string | undefined>): Promise<Launch | null> => (await lookFor(run, env)).launch;
 
 /** The snapshot folder pip's Hugging Face cache keeps for a model under `hf`, and its commit, or null when it has none. */
 export function snapshotOf(hf: string, name: string): { commit: string; dir: string } | null {
@@ -118,7 +123,8 @@ export async function prepare(root: string, run: Runner, opts: { plan: any; proj
   if (opts.plan?.codeSearch === false) return { ok: false, why: 'the plan turns code search off ("codeSearch": false)', quiet: true };
   const mine = [OWN, SERVER].find((n) => opts.projectServers?.[n]);
   if (mine) return { ok: false, why: `factory/mcp.json defines its own "${mine}" server: the plan's capabilities decide who gets it`, quiet: true };
-  const launch = await findSemble(run, opts.env);
+  const found = await lookFor(run, opts.env); const launch = found.launch;
+  if (!launch && found.installed) return { ok: false, why: `the installed Semble is ${found.installed} and the factory needs ${SEMBLE_VERSION} (another version keeps other models), and uvx is not on the PATH to run ${SEMBLE_VERSION} beside it (uv tool install 'semble[mcp]==${SEMBLE_VERSION}')` };
   if (!launch) return { ok: false, why: `Semble is not installed: neither semble nor uvx is on the PATH (uv tool install 'semble[mcp]==${SEMBLE_VERSION}')` };
   const hf = join(root, DIR, "hf"); mkdirSync(join(root, DIR, "index"), { recursive: true });
   // Semble unpacks its tree-sitter grammars into ~/.cache unless told otherwise: they go into the project too.
@@ -134,7 +140,7 @@ export async function prepare(root: string, run: Runner, opts: { plan: any; proj
       if (r.code !== 0) return { ok: false, why: `could not fetch Semble's models (the first run needs the network): ${tail(r.out)}` };
     } finally { rmSync(tmp, { recursive: true, force: true }); }
     models = onDisk(hf); fetched = true;
-    if (!models) return { ok: false, why: `Semble ran, but its models are not in ${DIR}/hf` };
+    if (!models) return { ok: false, why: `Semble ran, but its models are not in ${DIR}/hf${launch.version !== SEMBLE_VERSION ? ` (it is Semble ${launch.version}; the factory looks for the models of ${SEMBLE_VERSION}: ${Object.values(MODELS).join(", ")})` : ""}` };
     if (lock && !same(models, lock.models)) {
       const changed = Object.keys(models).filter((k) => JSON.stringify(models![k]) !== JSON.stringify(lock.models[k])).map((k) => `${models![k].name} (${lock.models[k]?.commit.slice(0, 10) || "none"} -> ${models![k].commit.slice(0, 10)})`);
       return { ok: false, why: `Semble's model changed against ${LOCK}: ${changed.join(", ")}. Delete ${LOCK} to accept it` };
@@ -159,3 +165,10 @@ export const getsSearch = (ready: Ready | null, role: string) => !!ready && SEAR
 /** The line a worker's or fixer's task gets, so it knows the tools and what to pass as `repo` (its own folder). */
 export const searchLine = (ready: Ready | null, role: string) => !getsSearch(ready, role) ? "" :
   `\nCode search: the ${SERVER} MCP tools mcp__${SERVER}__search (find code by what it does or by name) and mcp__${SERVER}__find_related (code like a place you found). Pass repo: ".". Search before you read files one by one. Where AGENTS.md or another file names the ${OWN} MCP server (mcp__${OWN}__search, mcp__${OWN}__find_related), it means these tools here.`;
+
+/**
+ * The line the main session gets when it plans a change to an existing project (the session that reads the request and decides
+ * what to change): the same server, and what to use it for before it writes anything down.
+ */
+export const planningLine = (ready: Ready | null) => !ready ? "" :
+  `\n\nCode search: you have the ${SERVER} MCP tools mcp__${SERVER}__search (find code by what it does or by name) and mcp__${SERVER}__find_related (code like a place you found, by file_path and line). Pass repo: ".". Before you decide what to change: search for where the behaviour lives, then call find_related on the place you want to change. Code like it elsewhere (a sibling class, a second copy, an override) may need the same change: say for each such place whether it does. Where AGENTS.md or another file names the ${OWN} MCP server (mcp__${OWN}__search), these are the tools it means here.`;

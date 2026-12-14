@@ -300,6 +300,17 @@ export function mainTokens(records) {
   return main;
 }
 /**
+ * Code search in a task, from the factory's log and the main session's stream: whether Semble was on for the session that
+ * planned and for the run's workers, why not, and how often the main session called it. A setup that fails must be seen here:
+ * the factory goes on without search, so a run can lose it in every task and nothing else would say so.
+ */
+export function searchOf(events, rpc = []) {
+  const all = events.filter((e) => e?.event === "code-search"); const of = (planning) => all.filter((e) => (e.for === "planning") === planning).at(-1);
+  const plan = of(true); const run = of(false); const off = [plan, run].find((e) => e && e.on === false);
+  const calls = rpc.filter((r) => r?.type === "tool_execution_start" && String(r.toolName || "").startsWith("mcp__factory_semble__")).length;
+  return { planning: plan ? plan.on === true : null, run: run ? run.on === true : null, ...(off?.why ? { why: String(off.why).slice(0, 200) } : {}), calls };
+}
+/**
  * A result with its tokens counted again from the task's files (#266), for results made while the main session was
  * counted twice. Unchanged when the result has no tokens by stage (gold, a failed setup) or the files hold nothing.
  */
@@ -389,6 +400,12 @@ export function summary(o, results, report) {
     `Model: ${o.gold ? "the reference patches (gold)" : o.model || "pi's default"}${o.decider ? `, decisions by ${o.decider}` : ""}. Tasks: ${total}.`, ""];
   if (report) lines.push(`**Resolved: ${resolved.size} of ${total} (${total ? ((100 * resolved.size) / total).toFixed(1) : "0.0"}%).** Graded by ${SWEBENCH}; every task counts, an empty patch as unresolved.`, "");
   else lines.push("Not graded yet: run again with --grade-only.", "");
+  // Code search per task: a run where it failed to start in every task must not look like a run that had it.
+  const searched = results.filter((r) => r.search); const withSearch = searched.filter((r) => r.search.planning || r.search.run);
+  if (searched.length) {
+    const whys = [...new Set(searched.filter((r) => !(r.search.planning || r.search.run) && r.search.why).map((r) => r.search.why))];
+    lines.push(`Code search (Semble): on in ${withSearch.length} of ${searched.length} tasks, ${searched.reduce((n, r) => n + (r.search.calls || 0), 0)} calls by the planning sessions.${whys.length ? ` Off because: ${whys.slice(0, 3).join("; ")}.` : ""}`, "");
+  }
   lines.push("| Task | Path | Run ended | Minutes | Tokens in / out | Files in patch | Resolved |", "|---|---|---|---|---|---|---|");
   for (const r of results) lines.push(`| ${r.instance_id} | ${pathText(r.path)} | ${r.ended}${r.why ? `: ${String(r.why).replace(/\|/g, "/").slice(0, 80)}` : ""} | ${mins(r.seconds || 0)} | ${(r.tokens?.in || 0).toLocaleString("en")} / ${(r.tokens?.out || 0).toLocaleString("en")} | ${r.files?.length || 0} | ${report ? (resolved.has(r.instance_id) ? "yes" : "no") : "-"} |`);
   // By the path each task ended on (#243): what each path delivered, and at what cost.

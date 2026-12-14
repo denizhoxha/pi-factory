@@ -203,6 +203,17 @@ test("predictions, the task list from Hugging Face and the summary", () => {
   assert.match(graded, /\| Path \| Tasks \| Resolved \| Minutes per task \| Tokens in \/ out per task \|\n\|---\|---\|---\|---\|---\|\n\| fix \| 1 \| 1 \| 10 \| 1,200 \/ 30 \|\n/);
   assert.match(graded, /Runs: 1 done, 1 gave-up\. Time: 12 minutes\./);
   assert.match(graded, /73\.4%/);
+  assert.doesNotMatch(graded, /Code search/, "results made before code search was recorded say nothing about it");
+  // Code search per task: from the factory's log and the main session's stream; a run that lost it in every task says so.
+  const call = (toolName: string) => ({ type: "tool_execution_start", toolName });
+  assert.deepEqual(L.searchOf([], []), { planning: null, run: null, calls: 0 });
+  assert.deepEqual(L.searchOf([{ event: "code-search", on: true, for: "planning" }, { event: "code-search", on: false, why: "w" }], [call("mcp__factory_semble__search"), call("bash"), call("mcp__factory_semble__find_related"), { type: "tool_execution_end", toolName: "mcp__factory_semble__search" }]),
+    { planning: true, run: false, why: "w", calls: 2 });
+  assert.deepEqual(L.searchOf([{ event: "code-search", on: false, why: "old" }, { event: "code-search", on: true }]), { planning: null, run: true, calls: 0 }, "the last line of each kind counts");
+  const off = { planning: false, run: false, why: "Semble ran, but its models are not in factory/.semble/hf", calls: 0 };
+  assert.match(L.summary({ runId: "r" }, [{ ...results[0], search: off }, { ...results[1], search: off }], null), /\nCode search \(Semble\): on in 0 of 2 tasks, 0 calls by the planning sessions\. Off because: Semble ran, but its models are not in factory\/\.semble\/hf\.\n/);
+  assert.match(L.summary({ runId: "r" }, [{ ...results[0], search: { planning: true, run: true, calls: 3 } }, { ...results[1], search: off }, results[1]], null), /Code search \(Semble\): on in 1 of 2 tasks, 3 calls by the planning sessions\. Off because: /);
+  assert.match(L.summary({ runId: "r" }, [{ ...results[0], search: { planning: true, run: null, calls: 1 } }], null), /on in 1 of 1 tasks, 1 calls by the planning sessions\.\n/);
   const open = L.summary({ runId: "r", gold: true }, [], null);
   assert.match(open, /the reference patches \(gold\)[^]*Not graded yet[^]*Runs: none/);
   assert.match(L.summary({ runId: "r" }, [], { resolved_ids: [] }), /Resolved: 0 of 0 \(0\.0%\)/);

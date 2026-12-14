@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DIR, LOCK, MODELS, SEMBLE_VERSION, SERVER, type Runner, findSemble, getsSearch, hashDir, prepare, readLock, searchLine, serverFor, snapshotOf, userServers } from "../../../src/sessions/codesearch.ts";
+import { DIR, LOCK, MODELS, SEMBLE_VERSION, SERVER, type Runner, findSemble, getsSearch, hashDir, lookFor, planningLine, prepare, readLock, searchLine, serverFor, snapshotOf, userServers } from "../../../src/sessions/codesearch.ts";
 
 const temp = (p = "pf-cs-") => mkdtempSync(join(tmpdir(), p));
 
@@ -20,11 +20,11 @@ function putModel(hf: string, name: string, commit: string, content = `weights o
 
 type Call = { command: string; args: string[]; env: Record<string, string> };
 /** A runner that answers by what is asked: `--version`, a search (which "downloads" the models), or the server itself. */
-function runner(o: { semble?: number; uvx?: number; search?: number; serve?: number | null; commit?: string; serveOut?: string; noModels?: boolean } = {}): Runner & { calls: Call[] } {
+function runner(o: { semble?: number; uvx?: number; search?: number; serve?: number | null; commit?: string; serveOut?: string; noModels?: boolean; version?: string } = {}): Runner & { calls: Call[] } {
   const calls: Call[] = [];
   const r: any = async (command: string, args: string[], { env }: { env: Record<string, string> }) => {
     calls.push({ command, args, env });
-    if (args.at(-1) === "--version") return command === "uvx" ? { code: o.uvx ?? 1, out: "uv 0.9.0" } : { code: o.semble ?? 0, out: "0.9.0\n" };
+    if (args.at(-1) === "--version") return command === "uvx" ? { code: o.uvx ?? 1, out: "uv 0.9.0" } : { code: o.semble ?? 0, out: `${o.version ?? "0.9.0"}\n` };
     if (args.includes("search")) {
       if (!o.noModels && (o.search ?? 0) === 0) for (const name of Object.values(MODELS)) putModel(env.HF_HOME, name, o.commit || "c0ffee");
       return { code: o.search ?? 0, out: o.search ? "Traceback\nRuntimeError: Could not download model" : "start.py:1" };
@@ -48,7 +48,31 @@ describe("finding Semble", () => {
     assert.equal(r.calls[0].command, "/opt/semble");
     assert.equal(await findSemble(runner({ semble: 1, uvx: 0 }), { PI_FACTORY_SEMBLE: "/opt/semble" }), null, "a named program that does not run is not replaced by uvx");
     assert.equal(await findSemble(runner(), { PI_FACTORY_SEMBLE: "off" }), null);
-    assert.equal((await findSemble(async () => ({ code: 0, out: "" }), {}))!.version, "?");
+    assert.equal((await findSemble(async () => ({ code: 0, out: "" }), { PI_FACTORY_SEMBLE: "/opt/semble" }))!.version, "?");
+  });
+  test("an installed semble of another version is left alone: uvx runs the pinned one, and without uvx the reason names both versions", async () => {
+    // Semble 0.5 keeps one model under another name: the factory would look for the pinned version's two and find none.
+    const old = await lookFor(runner({ version: "semble 0.5.5", uvx: 0 }), {});
+    assert.equal(old.installed, "0.5.5"); assert.equal(old.launch!.via, "uvx"); assert.equal(old.launch!.version, SEMBLE_VERSION);
+    assert.deepEqual(await lookFor(runner({ version: "0.5.5", uvx: 127 }), {}), { launch: null, installed: "0.5.5" });
+    assert.deepEqual(await lookFor(runner({ semble: 127, uvx: 127 }), {}), { launch: null });
+    assert.equal((await lookFor(runner({ version: `semble ${SEMBLE_VERSION}` }), {})).launch!.via, "semble");
+    // The program the user names is used whatever its version.
+    assert.equal((await findSemble(runner({ version: "0.5.5" }), { PI_FACTORY_SEMBLE: "/opt/semble" }))!.version, "0.5.5");
+    const root = temp();
+    const r = await base(root, runner({ version: "0.5.5", uvx: 127 })); assert.equal(r.ok, false);
+    assert.match((r as any).why, /^the installed Semble is 0\.5\.5 and the factory needs 0\.9\.0 \(another version keeps other models\), and uvx is not on the PATH/);
+    const named = await base(root, runner({ version: "0.5.5", noModels: true }), { env: { PATH: "/bin", PI_FACTORY_SEMBLE: "/opt/semble" } });
+    assert.equal((named as any).why, "Semble ran, but its models are not in factory/.semble/hf (it is Semble 0.5.5; the factory looks for the models of 0.9.0: minishlab/blink-code-16M-int8, minishlab/shimmer)");
+    const same = await base(temp(), runner({ noModels: true })); assert.equal((same as any).why, "Semble ran, but its models are not in factory/.semble/hf");
+  });
+  test("the planning session's line names the tools and what to look for; without search there is none", async () => {
+    assert.equal(planningLine(null), "");
+    const r = await base(temp(), runner()); assert.equal(r.ok, true);
+    const line = planningLine((r as any).ready);
+    assert.match(line, /^\n\nCode search: you have the factory_semble MCP tools mcp__factory_semble__search /);
+    assert.match(line, /call find_related on the place you want to change\. Code like it elsewhere \(a sibling class, a second copy, an override\) may need the same change: say for each such place whether it does\./);
+    assert.match(line, /names the semble MCP server \(mcp__semble__search\), these are the tools it means here\.$/);
   });
 });
 
