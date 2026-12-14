@@ -2,10 +2,11 @@
 // gives workers and fixers the "factory_semble" MCP server, which pi starts and stops with their sessions. Reviewers do not get it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { REPO } from "../helpers.ts";
+import { REPO, project } from "../helpers.ts";
 import { approveAndRun, makeProject, plan } from "./setup.ts";
 import { events, loadHarness, useFakeWorker } from "./fake-pi.ts";
 
@@ -74,4 +75,37 @@ test("without Semble the run goes on as before, and the log says why there is no
   assert.equal(cs.on, false); assert.match(cs.summary, /^no code search: Semble is not installed/);
   assert.ok(events(dir, "delivered").length, "delivered without it");
   assert.ok(w.log().every((x) => !x.allowed.mcp.length && !x.allowed.servers));
+});
+
+test("the session that plans a fix gets the factory_semble server too, and its first prompt says what to look for", async () => {
+  const dir = project({ "package.json": JSON.stringify({ name: "greet", type: "module", scripts: { test: "node test/greet.test.mjs" } }) + "\n",
+    "src/greet.mjs": "export const greet = (name) => `Hello, ${name}!`;\n", "test/greet.test.mjs": 'import "../src/greet.mjs";\n' });
+  for (const a of [["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "start"]]) execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd: dir });
+  process.env.PI_FACTORY_SEMBLE = join(REPO, "test/fixtures/fake-semble.mjs"); process.env.PI_FACTORY_NO_WINDOW = "1";
+  const agentDir = mkdtempSync(join(tmpdir(), "pf-agent-")); process.env.PI_CODING_AGENT_DIR = agentDir;
+  try {
+    useFakeWorker([], join(dir, "..", "scratch"));
+    const f = await loadHarness(); const c = f.ctx(dir);
+    await f.emit("session_start", { reason: "startup" }, c);
+    await f.factory('fix greet("") returns "Hello, !" but it should return "Hello, stranger!"', c);
+    const [cs] = events(dir, "code-search");
+    assert.deepEqual([cs.on, cs.for, cs.via, cs.fetched], [true, "planning", "semble", true]);
+    assert.equal(cs.summary, "Semble 0.9.0 for the session that plans the change");
+    const [name, server] = f.mcp.at(-1)!;
+    assert.equal(name, "factory_semble"); assert.equal(server.env.HF_HUB_OFFLINE, "1"); assert.equal(server.env.SEMBLE_CACHE_LOCATION, join(dir, "factory/.semble/index"));
+    assert.match(f.sent.at(-1)!.text, /\n\nCode search: you have the factory_semble MCP tools mcp__factory_semble__search /);
+    // Said once: a later message to pi in the same planning does not repeat it.
+    const before = f.sent.length; await f.factory("check", c);
+    for (const m of f.sent.slice(before)) assert.doesNotMatch(m.text, /Code search: you have/);
+    // Without Semble planning starts as before, and the log says why.
+    process.env.PI_FACTORY_SEMBLE = "off";
+    const dir2 = project({ "package.json": JSON.stringify({ name: "greet", scripts: { test: "node test/a.test.mjs" } }) + "\n", "src/a.mjs": "export const a = 1;\n", "test/a.test.mjs": 'import "../src/a.mjs";\n' });
+    for (const a of [["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "start"]]) execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd: dir2 });
+    const f2 = await loadHarness(); const c2 = f2.ctx(dir2);
+    await f2.emit("session_start", { reason: "startup" }, c2);
+    await f2.factory("fix a is 1 but it should be 2", c2);
+    const [none] = events(dir2, "code-search");
+    assert.deepEqual([none.on, none.for], [false, "planning"]); assert.match(none.summary, /^no code search while planning: Semble is not installed/);
+    assert.equal(f2.mcp.length, 0); assert.doesNotMatch(f2.sent.at(-1)!.text, /Code search/);
+  } finally { process.env.PI_FACTORY_SEMBLE = "off"; delete process.env.PI_CODING_AGENT_DIR; }
 });

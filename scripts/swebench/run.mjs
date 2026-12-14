@@ -210,7 +210,7 @@ async function runTask(o, row, run, repo, py) {
     const recs = L.readJsonlText(existsSync(join(prep.src, "factory/agents.jsonl")) ? readFileSync(join(prep.src, "factory/agents.jsonl"), "utf8") : "");
     // #243: the path the task took, and minutes and tokens per stage, from the factory's own log and session records.
     const events = L.readJsonlText(existsSync(join(prep.src, "factory/progress.jsonl")) ? readFileSync(join(prep.src, "factory/progress.jsonl"), "utf8") : "");
-    return save({ instance_id: row.instance_id, ended: end.ended, why: end.why, seconds: Math.round((Date.now() - t0) / 1000), path: L.pathOf(events), stages: L.stageMinutes(events), tokens: L.tokensOf(recs, end.main), tokensByStage: L.stageTokens(recs, end.main), files, patch });
+    return save({ instance_id: row.instance_id, ended: end.ended, why: end.why, seconds: Math.round((Date.now() - t0) / 1000), path: L.pathOf(events), stages: L.stageMinutes(events), tokens: L.tokensOf(recs, end.main), tokensByStage: L.stageTokens(recs, end.main), search: L.searchOf(events, L.readJsonlText(existsSync(join(tdir, "rpc.jsonl")) ? readFileSync(join(tdir, "rpc.jsonl"), "utf8") : "")), files, patch });
   } catch (e) {
     mkdirSync(tdir, { recursive: true });
     return save({ instance_id: row.instance_id, ended: "setup-failed", why: String(e.message || e).slice(0, 300), seconds: Math.round((Date.now() - t0) / 1000), tokens: { in: 0, out: 0, sessions: 0 }, files: [], patch: "" });

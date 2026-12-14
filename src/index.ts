@@ -59,7 +59,7 @@ import { thinkLimits, thinkWatch } from "./sessions/thinking.ts";
 import { lateNote, mainStallText, runMinutes, stallLimits, timeCapText, timeUp, wasLate, sessionBeat, whereTimeWent, withBeat } from "./plan/clock.ts";
 import { tooBigLine } from "./plan/sizing.ts";
 import { MAX_STAGES, MIN_STAGES, SPLITS, STAGE_BULLET, type Split, TOO_BIG, applySplits, fileMarks, noProgress, noteStageFaults, noteStages, progressLimits, readSplits, splitFile, splitHash, splitKey, stageFaults, watched, wroteAny } from "./plan/sizing.ts";
-import { type Ready as SearchReady, type Runner, SERVER as SEARCH_SERVER, getsSearch, prepare as prepareSearch } from "./sessions/codesearch.ts";
+import { type Ready as SearchReady, type Runner, SERVER as SEARCH_SERVER, getsSearch, planningLine, prepare as prepareSearch } from "./sessions/codesearch.ts";
 import { type StageState, blockedBy, limiter, milestoneGraph, nextInLine, readyToStart, stageGraph, stagesReady } from "./plan/graph.ts";
 
 /** `needs`: steps of the same milestone that must finish first. `check`: a command that tells whether this step alone is done. */
@@ -969,8 +969,23 @@ export default async function (rawPi: any) {
   }
 
   // ---------- chat and planning ----------
+  /**
+   * Code search for the session that plans a change to an existing project: the server is made ready as for a run and
+   * registered in this session, so pi connects it right away. The next message to pi says so, once. A help, never a condition.
+   */
+  let planSearch: SearchReady | null = null; let planSearchTold = true;
+  async function readyPlanSearch() {
+    let projectServers: Record<string, any> | null = null; try { projectServers = mcpServers(root); } catch { /* the plan check says it */ }
+    const cs = await prepareSearch(root, runProgram, { plan, projectServers, env: process.env });
+    try { if (planSearch) pi.unregisterMcpServer?.(SEARCH_SERVER); } catch { /* it was not connected */ }
+    planSearch = null;
+    if (cs.ok) { try { pi.registerMcpServer(SEARCH_SERVER, cs.ready.server); planSearch = cs.ready; planSearchTold = false; } catch (e: any) { log("code-search", { on: false, for: "planning", why: String(e?.message || e).slice(0, 200), summary: "no code search while planning: pi did not take the server" }); return; } }
+    log("code-search", cs.ok ? { on: true, for: "planning", via: cs.ready.launch.via, version: cs.ready.launch.version, fetched: cs.ready.fetched, summary: `Semble ${cs.ready.launch.version} for the session that plans the change` }
+      : { on: false, for: "planning", why: cs.why, summary: `no code search while planning: ${cs.why}` });
+  }
   function say(text: string, ctx: any) {
     if (!text.trim()) return;
+    if (planSearch && !planSearchTold && planning?.active && planning.mode === "change") { text += planningLine(planSearch); planSearchTold = true; }
     turnPending = true;   // autopilot waits for the turn this message starts (#190)
     if (ctx.isIdle?.() === false) pi.sendUserMessage(text, { deliverAs: "steer" }); else pi.sendUserMessage(text);
   }
@@ -1371,6 +1386,7 @@ export default async function (rawPi: any) {
     planning = { active: true, idea: idea.trim(), mode, flow: ref, stage: first.id, problems: [`the ${first.id} has not finished yet`], ...(carried ? { tried: carried } : {}) }; carried = "";
     savePlanning(); noteSession(ctx, "planning"); log("planning", { stage: first.id, mode, flow: ref, session: session.id });
     if (autopilotWanted(auto) && !autopilot.on()) autopilot.start(ctx, auto ? "--autopilot" : "settings");   // a task that changes its path keeps its autopilot and its counts (#242)
+    if (mode === "change") await readyPlanSearch();
     await enterStage(first, ctx, { idea: planning.idea, summary: repoSummary(repo.tracked) });
     if (autopilot.on()) autopilot.poke(ctx, 50);   // a first stage that sends pi nothing (a command or agent stage) is looked at now
   }
@@ -1970,6 +1986,7 @@ export default async function (rawPi: any) {
     installStarter(); writeFixPlan(); loadPlanOnly();
     triage = null; savePlanning(); noteSession(ctx, "fix"); log("planning", { stage: "light", path: "fix", mode: "change", session: session.id, archived: had ? dest : undefined });
     if (autopilotWanted(auto) && !autopilot.on()) autopilot.start(ctx, auto ? "--autopilot" : "settings");
+    await readyPlanSearch();
     say(stagePrompt("bugfix.md", { idea: planning.idea, howto: fixHowTo(root), lines: String(FIX_MAX_LINES), files: String(FIX_MAX_FILES) }, root) + unattendedNote("fix"), ctx);
   }
   /** The plan of a fix is written by code from the note and factory/tests.json, each time they are checked: the model writes none. */
