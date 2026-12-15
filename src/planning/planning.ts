@@ -14,7 +14,7 @@ import { milestoneGraph, stageGraph } from "../plan/graph.ts";
 import { type Flow, INSTALLED_FLOWS, RESOLVED, cmd, flowFor, flowPipeline, projectFlow } from "../flow/flow.ts";
 import { deriveBundle, deriveFaults, scaffoldFaults } from "../project/scaffold.ts";
 import { TOOLS_DIR, VENV, bundleFaults, bundlePrompt, catalog, installBundles, installedBundles, offlineOf, selfTest, toolchainFaults } from "../project/bundles.ts";
-import { type Mode, COMMAND_KEYS, isFactoryPaper, DISCOVERY_HEADS, FIX_HEADS, FIX_ASSERTS, readFixNote, baselineFaults, changeContractFaults, changePlanFaults, changeSupportFiles, changeTestFiles, checkChangeTests, checkDiscovery, moduleOf, planningStrays, projectMode, readTests, runTest, takesTest } from "../project/brownfield.ts";
+import { type Mode, COMMAND_KEYS, brokenTest, isFactoryPaper, DISCOVERY_HEADS, FIX_HEADS, FIX_ASSERTS, readFixNote, baselineFaults, changeContractFaults, changePlanFaults, changeSupportFiles, changeTestFiles, checkChangeTests, checkDiscovery, moduleOf, planningStrays, projectMode, readTests, runTest, takesTest } from "../project/brownfield.ts";
 
 const TESTS_FILE = "factory/tests.json";
 const here = ROOT;   // the package root: the shipped folders are there, not next to this file (#211)
@@ -536,7 +536,7 @@ export async function checkLight(root: string, exec: Exec): Promise<string[]> {
   if (m.gate && !p.length) {
     const r = await exec(m.gate, root, 120_000);
     if (r.code === 0) p.push("The gate already passes. The new test must fail until the behaviour is built");
-    else if (/SyntaxError|Cannot find module .*acceptance/.test(r.out)) p.push(`The gate fails because the test itself is broken, not because the behaviour is missing: ${r.out.trim().split("\n").slice(-2).join(" ").slice(0, 200)}`);
+    else { const broken = brokenTest(r.out) || (/Cannot find module .*acceptance.*/.exec(r.out)?.[0] || "").slice(0, 200); if (broken) p.push(`The gate fails because the test itself is broken, not because the behaviour is missing. Its run printed: ${broken}`); }
   }
   return p;
 }

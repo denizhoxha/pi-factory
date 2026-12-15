@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { CONTRACT, fakeExec, project, read, write } from "../../helpers.ts";
-import {
+import { brokenTest,
   ownCommands, FIX_HEADS, FIX_LEAVES, FIX_MAX_FILES, FIX_MAX_LINES, checkFix, fixHowTo, fixLeaves, fixPlan, readFixNote, CHANGE, DISCOVERY, TESTS, ignoredFolders, suiteFiles, baselineFaults, changeContractFaults, changePlanFaults, changeStarter, wholeSuiteFault, changeSummary, changeTestFiles, checkChangeTests, checkDiscovery,
   discoveryBlock, discoveryCommands, escapeRe, failureLines, failureNames, fillRun, isCache, knownFailuresFault, maskedExit, moduleOf, planningStrays, changeSupportFiles, takesTest, FACTORY_FOLDERS, inspectRepo, keepIds, matchesPattern, porcelainPaths, projectMode, readTests, repoSummary, runTest, section, strangers,
   pathsIn, redLines, FIX_ASSERTS, FIX_MAX_ASSERTS,
@@ -52,6 +52,11 @@ describe("the repository", () => {
     assert.deepEqual((await inspectRepo(dir, sh)).dirty, ["src/a.js", "notes.txt"]);
     write(dir, { "src/b.js": "1" }); git(dir, "add", "-A"); git(dir, "commit", "-q", "-m", "more"); git(dir, "checkout", "-q", "--detach");
     assert.equal((await inspectRepo(dir, sh)).reason, "a git repository on a detached HEAD with 3 tracked files");
+  });
+  test("#274: untracked files in scratch/ and a test run's caches do not make the tree dirty; a tracked file there does", async () => {
+    const dir = repo({ "src/a.js": "1", "scratch/kept.txt": "1" });
+    write(dir, { "scratch/am_out/.buildinfo": "x", "scratch/issue_file.py": "x", "tests/__pycache__/t.pyc": "x", ".venv/bin/python": "x", "scratch/kept.txt": "2", "scratchpad/a": "x" });
+    assert.deepEqual((await inspectRepo(dir, sh)).dirty.sort(), ["scratch/kept.txt", "scratchpad/a"]);
   });
   test("strangers: what is not the factory's own", () => {
     assert.deepEqual(strangers([".gitignore", "factory/x", "tools/lint.mjs", "tests/t.py", "src/a.js"], ["tools/**", "tests/t.py"]), ["src/a.js"]);
@@ -563,8 +568,14 @@ describe("the fix path (#241): a reproducing test, a technical note, a plan writ
     // The test must reproduce the bug, and the nearby tests are the baseline.
     assert.deepEqual(await checkFix(project(files()), fakeExec({ "greet": { code: 0, out: "" } })), ["test/greet-empty.test.mjs passes although nothing is changed yet, so it does not reproduce the bug. It must fail now and pass once the bug is fixed"]);
     assert.deepEqual(await checkFix(project(files()), fakeExec({ "greet-empty": { code: 1, out: "x\nSyntaxError: Unexpected token" }, "test/greet.test.mjs": { code: 2, out: "a\n1 failing" } })), [
-      "test/greet-empty.test.mjs fails because the test itself is broken, not because of the bug: x\nSyntaxError: Unexpected token",
+      "test/greet-empty.test.mjs fails because the test file itself cannot be read, not because of the bug. Its run printed: SyntaxError: Unexpected token",
       "The nearby tests `node --test test/greet.test.mjs` fail now (exit 2): a\n1 failing. They are the baseline of the fix, so they must pass today: name tests that are green now, and leave the new reproducing test out of the command"]);
+  });
+  test("#271: only the language's own syntax error says a test is broken", async () => {
+    assert.deepEqual([brokenTest("x\nSyntaxError: invalid syntax\ny"), brokenTest("E   IndentationError: unexpected indent"), brokenTest("    TabError: mixed"), brokenTest("")], ["SyntaxError: invalid syntax", "IndentationError: unexpected indent", "TabError: mixed", ""]);
+    const django = "django.template.exceptions.TemplateSyntaxError: 'tag' received unexpected keyword argument 'kwarg'\nAssertionError: 'SyntaxError: x' != 'y'\nFAILED (failures=2)";
+    assert.equal(brokenTest(django), "");
+    assert.deepEqual(await checkFix(project(files()), fakeExec({ "greet-empty": { code: 1, out: django }, "test/greet.test.mjs": { code: 0, out: "" } })), []);
   });
   test("fixPlan: one milestone, the reproducing test as the gate, the note's files, the nearby tests as the baseline, one review", () => {
     const base = { name: "demo", approved: ["factory/CONTRACT.md", "factory/plan.json", "factory/acceptance/**", "tools/**", "factory/DISCOVERY.md", 7], locked: ["factory/**", "tools/**"], lint: [{ files: "**", run: "x" }], budget: { tokens: 1 } };

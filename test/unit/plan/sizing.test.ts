@@ -132,6 +132,16 @@ test("the stages become a chain named after the step; what waited for the step w
   assert.equal(inForce(split, { milestones: plan.milestones }, approved), true, "a plan without rules");
 });
 
+test("a split step that needs another split step waits for that one's last stage (#270)", () => {
+  const page = { id: "page", goal: "p", files: ["ui.ts", "ui2.ts"], needs: ["solver"] };
+  const plan = { milestones: [{ id: "M4", steps: [STEP, page] }] };
+  const stages = [stage({ id: "a", files: ["ui.ts"] }), stage({ id: "b", files: ["ui2.ts"] })];
+  const splits: Split[] = [{ schema: 1, milestone: "M4", step: STEP, source: "too-big", why: "w", stages: TWO, at: "t" }, { schema: 1, milestone: "M4", step: page, source: "too-big", why: "w", stages, at: "t" }];
+  const approved = Object.fromEntries(splits.map((s) => [splitKey("M4", s.step.id), splitHash(s)]));
+  assert.deepEqual(applySplits(plan, splits, approved).milestones[0].steps!.map((s: any) => [s.id, s.needs]),
+    [["solver.one", undefined], ["solver.two", ["solver.one"]], ["page.a", ["solver.two"]], ["page.b", ["page.a"]]]);
+});
+
 test("only the four keys of a stage are kept, and the files of a project's splits are read", () => {
   assert.deepEqual(cleanStages([{ id: "a", goal: " g ", files: ["f"], check: " c ", extra: 1 }]), [{ id: "a", goal: "g", files: ["f"], check: "c" }]);
   const dir = tmp(); assert.deepEqual(readSplits(dir), []);

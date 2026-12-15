@@ -1,7 +1,8 @@
 // The parts of the SWE-bench script (#191) that need no Docker, no model and no network: options, what goes into a
 // prediction, the files a task folder gets, reading pi's RPC stream, and the summary. run.mjs does the rest.
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join, resolve } from "node:path";
+import { KEEP_OUT_ENV, KEEP_OUT_MARK, keptOut } from "../../src/core/keepout.ts";
 
 /** The grading harness, pinned: a newer one may grade differently, and runs are compared with each other. */
 export const SWEBENCH = "swebench==5.0.2";
@@ -311,6 +312,30 @@ export function searchOf(events, rpc = []) {
   return { planning: plan ? plan.on === true : null, run: run ? run.on === true : null, ...(off?.why ? { why: String(off.why).slice(0, 200) } : {}), calls };
 }
 /**
+ * The folders a task's sessions must not read (#272): the script's home (the task repo with the reference patches and the
+ * grading tests, every run's dataset, predictions and other tasks) and pi's transcripts of earlier runs. The task's own
+ * project lies inside the home and stays open (src/core/keepout.ts).
+ */
+/** The environment that closes them for pi and every session it starts. */
+export const closedEnv = (o) => ({ [KEEP_OUT_ENV]: closedFolders(o).join(delimiter) });
+export const closedFolders = (o, env = process.env, home = homedir()) => [resolve(o.home), join(env.PI_CODING_AGENT_DIR || join(home, ".pi", "agent"), "sessions")];
+/** The tool calls of a saved pi session (a worker's, a reviewer's), in the form of the main session's stream. */
+export const sessionCalls = (entries) => entries.flatMap((e) => { const m = e?.message || {};
+  if (m.role === "toolResult") return [{ type: "tool_execution_end", toolCallId: m.toolCallId, result: m.content }];
+  return (Array.isArray(m.content) ? m.content : []).filter((c) => c?.type === "toolCall").map((c) => ({ type: "tool_execution_start", toolCallId: c.id, toolName: c.name, args: c.arguments })); });
+/**
+ * The tool calls of a task that named a closed path and were not refused: what the task may have seen that it should not.
+ * With the folders closed the factory refuses such a call, so this stays empty; a result from before, or a call the check
+ * of the text missed and a later one shows, is found here. `records`: the stream's records, of every session.
+ */
+export function outsideCalls(records, keepOut, root, home = homedir()) {
+  const refused = new Set(records.filter((r) => r?.type === "tool_execution_end" && r.toolCallId && JSON.stringify(r.result ?? "").includes(KEEP_OUT_MARK)).map((r) => r.toolCallId));
+  return records.filter((r) => r?.type === "tool_execution_start" && !refused.has(r.toolCallId)).flatMap((r) => {
+    const path = keptOut({ toolName: String(r.toolName), input: r.args }, keepOut, [root], home);
+    return path ? [{ path, call: String(r.args?.command || r.toolName).slice(0, 200) }] : [];
+  });
+}
+/**
  * A result with its tokens counted again from the task's files (#266), for results made while the main session was
  * counted twice. Unchanged when the result has no tokens by stage (gold, a failed setup) or the files hold nothing.
  */
@@ -406,8 +431,11 @@ export function summary(o, results, report) {
     const whys = [...new Set(searched.filter((r) => !(r.search.planning || r.search.run) && r.search.why).map((r) => r.search.why))];
     lines.push(`Code search (Semble): on in ${withSearch.length} of ${searched.length} tasks, ${searched.reduce((n, r) => n + (r.search.calls || 0), 0)} calls by the planning sessions.${whys.length ? ` Off because: ${whys.slice(0, 3).join("; ")}.` : ""}`, "");
   }
+  // #272: a task that read outside its folder may have seen the answer; its result is shown, and the score is given without it too.
+  const out = results.filter((r) => r.outside?.length);
+  if (out.length) lines.push(`Read outside the task folder: ${out.length} task(s) (${out.map((r) => r.instance_id).join(", ")}); the calls are in their result.json.${report ? ` Resolved without them: ${[...resolved].filter((id) => !out.some((r) => r.instance_id === id)).length} of ${total}.` : ""}`, "");
   lines.push("| Task | Path | Run ended | Minutes | Tokens in / out | Files in patch | Resolved |", "|---|---|---|---|---|---|---|");
-  for (const r of results) lines.push(`| ${r.instance_id} | ${pathText(r.path)} | ${r.ended}${r.why ? `: ${String(r.why).replace(/\|/g, "/").slice(0, 80)}` : ""} | ${mins(r.seconds || 0)} | ${(r.tokens?.in || 0).toLocaleString("en")} / ${(r.tokens?.out || 0).toLocaleString("en")} | ${r.files?.length || 0} | ${report ? (resolved.has(r.instance_id) ? "yes" : "no") : "-"} |`);
+  for (const r of results) lines.push(`| ${r.instance_id} | ${pathText(r.path)} | ${r.ended}${r.why ? `: ${String(r.why).replace(/\|/g, "/").slice(0, 80)}` : ""} | ${mins(r.seconds || 0)} | ${(r.tokens?.in || 0).toLocaleString("en")} / ${(r.tokens?.out || 0).toLocaleString("en")} | ${r.files?.length || 0} | ${report ? (resolved.has(r.instance_id) ? "yes" : "no") : "-"}${r.outside?.length ? " (read outside)" : ""} |`);
   // By the path each task ended on (#243): what each path delivered, and at what cost.
   const paths = [...new Set(results.map((r) => r.path?.taken).filter(Boolean))].sort((a, b) => PATHS.indexOf(a) - PATHS.indexOf(b));
   if (paths.length) {

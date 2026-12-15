@@ -7,7 +7,8 @@
  */
 import { realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
+import { keepOutReason, keptOut } from "../core/keepout.ts";
 import { DOWNLOADS, DOWNLOAD_LOCK } from "../plan/downloads.ts";
 import { DISK_SCAN, type Judged, bareWait, explain, judged, notAllowed, outsideDelete, redirectTargets, segments } from "../core/regulator.ts";
 import { discoveryBlock } from "../project/brownfield.ts";
@@ -45,6 +46,8 @@ export type Session = {
   cmdLimitS: number;
   /** The test check's reference worker, the one session that works in the reference folder (PI_FACTORY_REFERENCE). */
   reference: boolean;
+  /** Folders closed to every session (PI_FACTORY_KEEP_OUT, #272). */
+  keepOut?: string[];
   /** An explorer may send requests to the running product and nowhere else, and may not save what comes back (PI_FACTORY_TRY_ORIGIN). */
   tryOrigin: string;
 };
@@ -130,6 +133,9 @@ export function toolCallVerdict(event: { toolName: string; input?: any }, d: Gua
   const homeLessons = join(userHome(), "lessons");
   if ((WRITE_TOOLS.has(event.toolName) && early.path && within(homeLessons, resolve(root, String(early.path)))) || (event.toolName === "bash" && typeof early.command === "string" && (early.command.includes(".pi-factory/lessons") || early.command.includes(homeLessons)) && (BASH_WRITES.test(early.command) || />/.test(early.command.replace(/2>&1|2>\/dev\/null/g, "")))))
     return { block: true, reason: `${homeLessons} holds the lessons a human accepted, for every project that works with a model. You cannot change it; the harness writes it when the human accepts or drops a lesson.` };
+  // A folder the person closed is closed to every session, for reading too (#272).
+  const closed = keptOut({ toolName: event.toolName, input: early }, d.session.keepOut || [], [root, PROJECT_ROOT], homedir());
+  if (closed) { log("regulated", { rule: "keep-out", path: closed, ...(typeof early.command === "string" ? { command: early.command.slice(0, 160) } : { tool: event.toolName }) }); return { block: true, reason: keepOutReason(closed) }; }
   if (READ_ONLY && WRITE_TOOLS.has(event.toolName)) return { block: true, reason: "You read and report; you write nothing." };
   // An adapt session reads only from the hosts the person named, and saves nothing it fetched (#50).
   if (FETCH_HOSTS && event.toolName === "bash" && typeof early.command === "string") {
