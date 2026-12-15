@@ -17,7 +17,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { ROOT } from "./core/paths.ts";
 import { APPROVED_COPY, SNAPSHOTS, approvalView, buildHtml, buildState, docsFor, projectStageDocs, readDoc, runAlive, snapshot, snapshotNames } from "./view/ui.ts";
-import { designDerive, fullRequest, fixSourceFaults, planningOwn, requirementSourceFaults, withNotDoing, shapeText, shapeOf, SHAPE_FILE, type Shape, CHECKS, PLANNING, STAGES, sinceRestart, type StageId, packPrompt, promptPath, checkStage, stageAfter, deriveWaves, nextRequirement, flowPreview, isSlow, listMutants, clearStaleChecks, acceptRefusal, acceptedLine, reachedLines, testcheckSettings, unreachedCode, type Mutant, type SlowPass, type TestcheckAccepted, type V8Report, promptList, PROMPTS, reviewRounds, TOOLS, sourceFiles, htmlFiles, noPlantWhy, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinks } from "./planning/planning.ts";
+import { designDerive, leaveOf, fullRequest, fixSourceFaults, planningOwn, requirementSourceFaults, withNotDoing, shapeText, shapeOf, SHAPE_FILE, type Shape, CHECKS, PLANNING, STAGES, sinceRestart, type StageId, packPrompt, promptPath, checkStage, stageAfter, deriveWaves, nextRequirement, flowPreview, isSlow, listMutants, clearStaleChecks, acceptRefusal, acceptedLine, reachedLines, testcheckSettings, unreachedCode, type Mutant, type SlowPass, type TestcheckAccepted, type V8Report, promptList, PROMPTS, reviewRounds, TOOLS, sourceFiles, htmlFiles, noPlantWhy, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinks } from "./planning/planning.ts";
 import { mkdtempSync, renameSync } from "node:fs";
 import { DOWNLOADS, DOWNLOAD_LOCK, DRAFT_DOWNLOADS, declaredDownloads, downloadFaults, downloadsOf, draftFaults, fetchDownloads, mergeDraft, readRecords, writeRecords } from "./plan/downloads.ts";
 import { analyze, figuresOnly, signalsText } from "./sessions/metrics.ts";
@@ -30,7 +30,7 @@ import { MCP_FILE, allowedFor, allowedPaths, mcpServers, piArgs, serverOf, toolV
 import { FACTORY_HELP, fillCommand } from "./plan/commands.ts";
 import { DISK_SCAN, bareWait, judged, notAllowed, outsideDelete, redirectTargets, segments } from "./core/regulator.ts";
 import { agentBrief, tryExample, tryOrigin, tryStart, tryState, tryStop, tryoutOf } from "./plan/tryout.ts";
-import { ownCommands, FIX_LEAVES, fixHowTo, planningStrays, CHANGE, DISCOVERY, SELF_REFUSAL, holdsSelf, type Mode, type Repo, TESTS, changeStarter, changeSummary, changeSupportFiles, changeTestFiles, testsCommands, discoveryBlock, failureLines, inspectRepo, readTests, repoSummary, strangers } from "./project/brownfield.ts";
+import { ownCommands, LEAVES, leavesIn, type Leave, fixHowTo, planningStrays, CHANGE, DISCOVERY, SELF_REFUSAL, holdsSelf, type Mode, type Repo, TESTS, changeStarter, changeSummary, changeSupportFiles, changeTestFiles, testsCommands, discoveryBlock, failureLines, inspectRepo, readTests, repoSummary, strangers } from "./project/brownfield.ts";
 import { DERIVED_REF, runScaffold, scaffoldView } from "./project/scaffold.ts";
 import { DESIGN, DESIGN_DOC } from "./project/design.ts";
 import { BASE, BUILTIN, bundleView, catalogText, installedBundles, offlineOf, parseRef, starterKeys, withBundles } from "./project/bundles.ts";
@@ -38,7 +38,7 @@ import { NO_FINDINGS, type Rec, type StageDef, STAGE_TEMPLATES, buildResult, bui
 import { flowView, layersFor, refusalView } from "./view/flowview.ts";
 import { mayWrite, restoreOutside, snapshot as guardTree } from "./core/treeguard.ts";
 import { adaptForm, adaptView, answerAdapt, continueAdapt, editMapping, fetchBlock, fetchPage, nextVersion, parseAdapt, pinAdapted, questionsText, readAdapt, refOf, runAdapt, skipQuestions, sourcesRead, type AdaptDeps, type AdaptState } from "./adapt/adapt.ts";
-import { type Command, type Flow, type FlowStage, HOOK_EVENTS, INSTALLED_FLOWS, MODE_FLOWS, PROJECT_FLOW, RESOLVED, onProject, pathFlows, pathOf, profileOf, flowFor, type Profile, type Signoff, type SignoffField, askFlowText, cmd as asCommand, faultsWithFiles, flowBrief, flowFileOf, flowPick, flowPipeline, projectFlow, projectRaw, startFlow, validateFlow } from "./flow/flow.ts";
+import { type Command, type Flow, type FlowStage, HOOK_EVENTS, INSTALLED_FLOWS, MODE_FLOWS, PROJECT_FLOW, RESOLVED, byNote, onProject, pathFlows, pathHere, pathOf, pathsAbove, profileOf, flowFor, type Profile, type Signoff, type SignoffField, askFlowText, cmd as asCommand, faultsWithFiles, flowBrief, flowFileOf, flowPick, flowPipeline, projectFlow, projectRaw, startFlow, validateFlow } from "./flow/flow.ts";
 import { installIfEndsAt, installPacks, installedPack, newerPacks, newerText, newerThan, sourceVersion, testPacks } from "./flow/packs.ts";
 import { adaptedPacks, publish, publishPlan, publishPreview, publishedText } from "./adapt/publish.ts";
 import { addUserSource, flowOrigin, knownSources, readUserConfig, setUserDefault, sourcesText, userConfigFile, userHome, userOffers } from "./flow/userconfig.ts";
@@ -115,7 +115,7 @@ export type Plan = {
   architecture?: { bundle: string; run: string }[];
 };
 export type GateResult = { pass: boolean; code: number; output: string; ms: number; /** The command outlived its limit and was ended: not a red test. */ late?: boolean };
-export type Planning = { active: boolean; idea: string; mode?: Mode; flow?: string; stage: StageId; /** What a smaller path tried before this planning, and why it was not enough (#254). */ tried?: string; /** Why this task is more than its path, read from its files by code: the full path is offered, or taken on autopilot. */ leaves?: string; problems: string[]; testcheck?: any; quick?: any; rework?: { milestone: string }; autostart?: boolean; autoFix?: { stage: string; n: number }; /** Interview answers the person gave and did not take back (#118). */ answers?: number; accepted?: Record<string, string>; ran?: { stage: string; state: "running" | "done"; why?: string } };
+export type Planning = { active: boolean; idea: string; mode?: Mode; flow?: string; stage: StageId; /** What a smaller path tried before this planning, and why it was not enough (#254). */ tried?: string; /** Why this task is more than its path, read from its files by code: the full path is offered, or taken on autopilot. */ leaves?: string; /** The same as a fact code routes on (#278): what was too much, and how much. */ leave?: Leave; problems: string[]; testcheck?: any; quick?: any; rework?: { milestone: string }; autostart?: boolean; autoFix?: { stage: string; n: number }; /** Interview answers the person gave and did not take back (#118). */ answers?: number; accepted?: Record<string, string>; ran?: { stage: string; state: "running" | "done"; why?: string } };
 /** The last model call that failed (#119). */
 export type ModelError = { text: string; model: string; who: string; note: string; retry: "" | "run" | "main" | "testcheck"; at: string };
 /** A question the model asked with ask_human, waiting for an answer in the window. */
@@ -1054,8 +1054,15 @@ export default async function (rawPi: any) {
       else if (stage === "contract" || stage === "light") found.push(...requirementSourceFaults(at < 0 ? c : c.slice(at), request));
     }
     // A task that is more than its path (#241): nothing is sent back to pi for it. The person is told once; autopilot takes the bigger path.
-    const leaves = found.find((x: string) => x.startsWith(FIX_LEAVES))?.slice(FIX_LEAVES.length).replace(/\. It needs the full path$/, "");
-    if (planning.stage === stage && leaves !== planning.leaves) { planning.leaves = leaves; if (leaves) { log("path-exit", { from: profileNow(), why: leaves }); if (!autopilot.on()) { try { (lastCtx || tap(latestCtx))?.ui.notify(`factory: ${FIX_LEAVES.toLowerCase()}${leaves}. Take the full path with /factory full, or change the note.`, "warning"); } catch { /* no terminal */ } } } }
+    const leave = leavesIn(found) ? leaveOf(root, flowNow()?.limits) : null; const leaves = leave?.text;
+    if (planning.stage === stage && leaves !== planning.leaves) {
+      planning.leaves = leaves; planning.leave = leave || undefined;
+      if (leave) {
+        const to = pathsAbove(pathFlows(), flowNow()!, await folderNow(), leave);
+        log("path-exit", { from: profileNow(), kind: leave.kind, why: leave.text, to });
+        if (!autopilot.on()) { try { (lastCtx || tap(latestCtx))?.ui.notify(`factory: ${LEAVES[profileNow() === "fix" ? "fix" : "light"].toLowerCase()}${leave.text}. ${to.length > 1 ? `Take the ${to[0]} path with /factory bigger, or the full path with /factory full` : "Take the full path with /factory full"}, or change the note.`, "warning"); } catch { /* no terminal */ } }
+      }
+    }
     // The checks take time. What they found belongs to the stage they looked at, and to no stage opened meanwhile.
     if (!planning || planning.stage !== stage) return;
     planning.problems = found;
@@ -1948,7 +1955,7 @@ export default async function (rawPi: any) {
   /** The flow whose stages the window lists the planning documents under: the project's full flow (a shorter path adds to its documents). */
   const docsFlow = () => { try { const f = fullFlow(); return flowView(layersFor(root, f), flowWhere(f)); } catch { return null; } };
   /** Planning as the window reads it: with what kind of path it is on. */
-  const planningView = () => (planning ? { ...planning, light: profileNow() !== "full", fix: profileNow() === "fix" } : planning);
+  const planningView = () => (planning ? { ...planning, light: profileNow() !== "full", fix: profileNow() === "fix", note: byNote(flowNow()) } : planning);
   /** What a path tells triage and the person about itself, with its numbers filled in. */
   const about = (f: Flow) => Object.entries(f.limits || {}).reduce((t, [k, v]) => t.split(`{limits.${k}}`).join(String(v)), f.entry?.about || f.description || "");
   /** What a folder is, for the paths' own conditions: product code is here, and the project has tests of its own (a product the factory built has factory/acceptance/). */
@@ -2005,10 +2012,11 @@ export default async function (rawPi: any) {
    * the path (a command, a flag, a button), which the log says once the path may start; triage and an exit log their own.
    */
   async function startPath(path: string, idea: string, ctx: any, auto = false, named = true) {
-    const flow = pathFlows().find((f) => f.id === path);
+    // A path's name starts the flow of that kind of path that can run in this folder (#278): `light` in a project with tests of its own is light-change.
+    const flow = pathHere(pathFlows(), path, await folderNow());
     if (!flow) return startPlanning(idea, ctx, undefined, undefined, auto);
     const ok = await mayStart(idea, ctx, flow); if (!ok) return;
-    if (named) log("path", { path, by: "person" });
+    if (named) log("path", { path: flow.id, by: "person" });
     // The build stages, hooks and sign-offs of the flow the project was planned with still run (#95), and the plan keeps
     // naming that flow: the person approves a plan that says which flow it runs under.
     const ref: string | undefined = existsSync(abs(RESOLVED)) ? plan?.flow || planning?.flow : undefined; const on = onProject(flow, flowNow());
@@ -2034,10 +2042,14 @@ export default async function (rawPi: any) {
    * starts on a clean tree), and the same request is planned on the bigger path. Returns why not, or "".
    */
   let carried = "";   // what an attempt on a smaller path leaves for the planning that follows it (#254)
-  async function leavePath(ctx: any, why: string): Promise<string> {
+  async function leavePath(ctx: any, why: string, full = false): Promise<string> {
     if (running || scanning) return "factory: stop the run before you change the path";
-    const idea = planning?.idea || ""; const flow = flowNow(); const from = profileNow(); const to = flow?.exits?.bigger;
-    if (!idea || !flow || !to) return "factory: no fix or light plan is open here whose task could take the full path";
+    const idea = planning?.idea || ""; const flow = flowNow(); const from = profileNow();
+    if (!idea || !flow || !flow.exits?.bigger) return "factory: no fix or light plan is open here whose task could take a bigger path";
+    // #278: code walks up. The smallest path that can run here and takes the reason the task left for; a person may name the
+    // full path instead. A build that did not hold (no reason from a check) goes one path up.
+    const reason: Leave = planning?.leave || { kind: "red", text: why };
+    const to = full ? "full" : pathsAbove(pathFlows(), flow, await folderNow(), reason)[0];
     // #254: what the attempt built is taken out of the project before the same request is planned again. The run's work
     // stays on a branch of its own; the factory's branch goes back to the commit the run started from; files the build left
     // untracked go (the run started on a committed tree, so they are the attempt's).
@@ -2058,7 +2070,7 @@ export default async function (rawPi: any) {
     // A light change only added to the contract, which stays.
     const dest = archive(attemptFiles(flow).filter((f) => flow.mode === "change" || f !== "factory/CONTRACT.md")) || `factory/.archive/${new Date().toISOString().replace(/[:.]/g, "-")}`;
     const before = planning; planning = null; loadPlanOnly();
-    log("path-left", { from, to, why, archived: dest, ...(kept ? { kept, back: String(g!.commit) } : {}) });
+    log("path-left", { from, to, kind: reason.kind, why, archived: dest, ...(kept ? { kept, back: String(g!.commit) } : {}) });
     // The next path is told what was tried and why it was not enough.
     carried = `A ${from} attempt at this request was stopped: ${why}.${kept ? ` What it changed is kept on the branch ${kept} for reference; the project is back as it was before it.` : ""} Plan from the project as it is now.`;
     let said = "";
@@ -2070,15 +2082,20 @@ export default async function (rawPi: any) {
   }
   /** The documents the flow's stages wrote outside factory/ (BMad's stories and PRD), which a light plan leaves as they are (#95). */
   const lightBehind = (): string[] => flowDocs().map((p) => p.replace(/\*\*$/, "")).filter((p) => existsSync(abs(p)));
+  /** The paths the task of the shorter path taken here can go up to (#278), for the reason its planning left for, or for a build that did not hold. A path that plans a change runs in an existing project. */
+  const aboveNow = (): string[] => { const f = flowNow(); return f?.exits?.bigger ? pathsAbove(pathFlows(), f, { files: 1, existing: f.mode === "change" }, planning?.leave || { kind: "red" }) : []; };
   /** The one-screen plan of a shorter path, in the human's words: what, what not, which files, which test, which limits. */
   function lightView() {
     const profile = profileNow(); if (!plan || profile === "full") return null;
     const c = existsSync(abs("factory/CONTRACT.md")) ? readFileSync(abs("factory/CONTRACT.md"), "utf8").split("\n") : [];
     const sec = (h: string) => { let at = -1; c.forEach((l, i) => { if (new RegExp(`^#{2,3}\\s+${h}\\b`).test(l)) at = i; }); if (at < 0) return ""; const out: string[] = []; for (let i = at + 1; i < c.length && !/^#{1,3}\s/.test(c[i]); i++) out.push(c[i]); return out.join("\n").trim(); };
     const m = plan.milestones[0];
-    // A fix (#241): the note's own sections, the command for the tests nearby, and why the task leaves the path when it does.
-    const fix = profile === "fix" ? { fix: true, bug: sec("Bug"), cause: sec("Cause"), keep: sec("Must not change"), nearby: plan.baseline?.run || "", leaves: planning?.leaves || "" } : {};
-    return { ...fix, task: sec("Task"), notDoing: sec("Not doing"), requirements: sec("Requirements"), goal: m?.goal || "", gate: m?.gate || "",
+    // A note (#241, #278): its own sections and the command for the tests nearby.
+    const flow = flowNow();
+    const note = byNote(flow) ? { note: true, fix: profile === "fix", bug: sec("Bug"), cause: sec("Cause"), change: sec("Change"), keep: sec("Must not change"), nearby: plan.baseline?.run || "" } : {};
+    // Why the task leaves the path when it does, and where it can go from here, the smallest path first.
+    const leaves = { leaves: planning?.leaves || "", above: aboveNow(), limits: flow?.limits || {} };
+    return { ...note, ...leaves, task: sec("Task"), notDoing: sec("Not doing"), requirements: sec("Requirements"), goal: m?.goal || "", gate: m?.gate || "",
       files: [...new Set((m?.steps || []).flatMap((x) => x.files || []))], steps: (m?.steps || []).map((x) => ({ id: x.id, goal: x.goal })), budget: plan.budget || {}, cap: plan.cap?.runTokens || 0,
       tests: testFiles(root), ready: !!planning?.active && !planning.problems.length,
       behind: lightBehind() };
@@ -2405,7 +2422,7 @@ export default async function (rawPi: any) {
     a.n++; planning.autoFix = a; autoFixOpen = true; savePlanning(); log("auto-fix", { stage: planning.stage, try: a.n, problems: planning.problems.slice(0, 6) });
     const unfinished = planning.problems.length === 1 && /has not finished this stage/.test(planning.problems[0]);
     // The second time a check fails, the refusal comes with what it was looking for (#246): the file's shape, as a filled example.
-    const shape = a.n >= 2 ? shapeText(planning.problems, planning.mode || modeNow(), { light: profileNow() === "light", fix: profileNow() === "fix", request: autopilot.on() ? fullRequest(planning.idea, root) : "" }) : "";
+    const shape = a.n >= 2 ? shapeText(planning.problems, planning.mode || modeNow(), { light: profileNow() === "light", ...(byNote(flowNow()) ? { note: profileNow() === "fix" ? "fix" as const : "light" as const } : {}), request: autopilot.on() ? fullRequest(planning.idea, root) : "" }) : "";
     if (shape) log("shape-shown", { stage: planning.stage, try: a.n, files: [...new Set(planning.problems.map(shapeOf).filter(Boolean))].map((x) => SHAPE_FILE[x as Shape]) });
     say(resume || unfinished
       ? `This planning step is not finished (the harness check says: ${planning.problems.join("; ")}). Continue where you stopped and finish it.`
@@ -2662,7 +2679,7 @@ export default async function (rawPi: any) {
     prompt: (vars) => stagePrompt("decider.md", vars, root),
     stageTitle: (id) => projectFlow(root, modeNow()).stages.find((x) => x.id === id)?.title || id,
     stageFiles: (id) => stageFiles(id),
-    leave: (ctx, why) => leavePath(ctx, why), profile: () => profileNow(), piAsks: () => piAsksHuman(), interviewOpen: () => interviewOpen(planning?.problems || []), events: () => readEvents(root),
+    leave: (ctx, why) => leavePath(ctx, why), above: () => aboveNow()[0] || "", profile: () => profileNow(), piAsks: () => piAsksHuman(), interviewOpen: () => interviewOpen(planning?.problems || []), events: () => readEvents(root),
     nextStage: (ctx, skip) => nextStage(ctx, skip), dropQuick: () => { if (planning?.quick && planning.quick.state !== "running") { planning.quick = undefined; savePlanning(); } }, runTestcheck: (ctx, o) => runTestcheck(ctx, o), acceptTestcheck: (ctx, note, by) => acceptTestcheck(ctx, note, false, by),
     testcheckFloor: () => testcheckSettings(settings().testcheck).acceptFloor, approveRefusal: () => approveRefusal(), approvalsOk: () => existsSync(abs(APPROVALS)) && checkApprovals().ok,
     approve: (by) => doApprove(by), run: (ctx) => doRun(ctx), reworkPlan: (ctx, id) => reworkPlan(ctx, id), reopenPlanning: (st) => reopenPlanning(st), healthOpen: () => healthOpen(),

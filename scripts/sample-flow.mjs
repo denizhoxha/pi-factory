@@ -14,6 +14,9 @@
 //   calc/      one project from the interview to a build (#118 to #123, downloads): the interview's buttons, two rounds of the
 //              test check and an accepted rate, the plan's downloads, a failed model call, a review without a verdict.
 //              Its window/ folder holds what the harness sent the window at six moments
+//   paths/     a bug fix that is more than a fix (#278): a project with tests of its own, where the note names five files.
+//              The harness offers the light plan; taken, the light note with two requirements and two tests is ready to
+//              approve. Its window/ folder holds what the harness sent the window at these two moments
 //   stops/     the moments a run stops for the person (docs/when-it-stops.html): eight runs of one small project, each
 //              ending where the window asks. Its window/ folder holds what the harness sent the window then
 //   go/        a Go service with the go-service bundle (#136) in an empty folder: the scaffold is written and proven, then
@@ -319,6 +322,10 @@ if (want('calc')) {
   await f.factory('next', c);
   write(dir, { 'factory/CONTRACT.md': CONTRACT.replace('# Contract', '# Contract: calculator'), 'factory/draft/downloads.json': JSON.stringify(downloads, null, 2) + '\n' });
   await f.factory('next', c);
+  // The solution design (#277): two modules, and which requirement each one carries.
+  write(dir, { 'factory/design.json': JSON.stringify({ modules: [{ id: 'calc', files: ['src/**'], does: 'adds, subtracts and keeps a result between 0 and 100', uses: [], requirements: ['R1', 'R2', 'R3'] },
+    { id: 'window', files: ['js/**'], does: 'shows the result on the page', uses: ['calc'], requirements: ['R3'] }], external: [], decisions: [] }, null, 2) + '\n' });
+  await f.factory('next', c);
   write(dir, { 'factory/acceptance/m1-calc.test.mjs': WEAK, 'factory/acceptance/m2-window.test.mjs': SLOW });
   await f.factory('next', c);
   // The test check: round 1 builds the reference, round 2 runs the sharper test on the same one.
@@ -331,7 +338,7 @@ if (want('calc')) {
   const gate = (n) => `node factory/acceptance/${n}.test.mjs`;
   const plan = {
     name: 'Calculator', contract: 'factory/CONTRACT.md',
-    approved: ['factory/CONTRACT.md', 'factory/plan.json', 'factory/acceptance/**', 'tools/**'], locked: ['factory/**', 'tools/**'],
+    approved: ['factory/CONTRACT.md', 'factory/plan.json', 'factory/design.json', 'factory/DESIGN.md', 'factory/acceptance/**', 'tools/**'], locked: ['factory/**', 'tools/**'],
     maxAttempts: 2, parallel: 1, budget: { minutes: 15, tokens: 30000, turns: 40, maxOverruns: 2 }, cap: { runTokens: 300000 }, ...starter(), tryout: { kind: 'none' },
     pipeline: [{ id: 'lint', title: 'Lint', kind: 'command', run: 'node --check src/*.mjs', blocking: true }, { id: 'review', title: 'Review', kind: 'agent', prompt: 'review.md', blocking: true }],
     downloads,
@@ -380,6 +387,40 @@ if (want('calc')) {
 //   locked    a person changes an approved test while the main session builds M2
 //   autopilot the cap run again, on autopilot: it starts the run, adds tokens at the cap, and the run is delivered
 // Each run's folder keeps its plan, log, session records, evidence and code; stops/window/ holds what the harness sent the window.
+// A fix that grew (#278). A person starts a bug fix in a project with tests of its own; the scripted note names five files.
+if (want('paths')) {
+  const { execFileSync } = await import('node:child_process');
+  const AS = '~/code/greet';
+  const BUG = 'greet("") returns "Hello, !" but it should return "Hello, stranger!"';
+  const repro = (arg, name) => `import assert from "node:assert/strict";\nimport { greet } from "../src/greet.mjs";\nassert.equal(greet(${arg}), "Hello, stranger!"); console.log("ok ${name}");\n`;
+  const FIVE = ['greet', 'names', 'format', 'cli', 'index'].map((x) => `- \`src/${x}.mjs\``).join('\n');
+  const note = (title, parts) => `# ${title}\n\n` + Object.entries({ ...parts, Files: FIVE, 'Must not change': '- greet("Bob") still returns "Hello, Bob!"', 'Nearby tests': '`node test/greet.test.mjs`', 'New dependencies': 'none', 'Open decisions': 'none' }).map(([h, t]) => `## ${h}\n${t}\n`).join('\n');
+  const tests = (list) => JSON.stringify({ run: 'node {file}', acceptance: list, characterisation: [], support: [] });
+  const dir = project({ 'package.json': JSON.stringify({ name: 'greet', type: 'module', scripts: { test: 'for f in test/*.test.mjs; do node $f || exit 1; done' } }, null, 2) + '\n', 'README.md': '# greet\n',
+    'src/greet.mjs': 'export const greet = (name) => `Hello, ${name}!`;\n',
+    'test/greet.test.mjs': 'import assert from "node:assert/strict";\nimport { greet } from "../src/greet.mjs";\nassert.equal(greet("Bob"), "Hello, Bob!"); console.log("ok greets");\n' });
+  const git = (...a) => execFileSync('git', ['-c', 'user.name=you', '-c', 'user.email=you@example.com', ...a], { cwd: dir });
+  git('init', '-q', '-b', 'main'); git('add', '-A'); git('commit', '-q', '-m', 'start');
+  useFakeWorker([], join(dir, '..', 'scratch'));
+  const f = await loadHarness(); const win = await openWindow(f, dir); const c = win.ctx;
+  await f.factory(`fix ${BUG}`, c);
+  write(dir, { 'test/empty.test.mjs': repro('""', 'empty name'), 'factory/tests.json': tests(['test/empty.test.mjs']),
+    'factory/CONTRACT.md': note('Fix: empty name', { Bug: 'greet("") gives "Hello, !".', Cause: '`greet` in src/greet.mjs puts the name in without looking at it, and four modules pass an empty name on.' }) });
+  await f.factory('next', c);
+  console.log('paths, fix:', f.notes.at(-1)?.text.split('\n')[0]);
+  keepWindow('paths', 'bigger', [{ state: win.state() }], dir, AS);
+  await win.msg({ type: 'full-path' });   // "Take the light plan"
+  write(dir, { 'test/empty.test.mjs': `// [R1] the empty name\n${repro('""', 'empty name')}`, 'test/blank.test.mjs': `// [R2] a name of spaces\n${repro('" "', 'blank name')}`, 'factory/tests.json': tests(['test/empty.test.mjs', 'test/blank.test.mjs']),
+    'factory/CONTRACT.md': note('Change: empty names', { Change: 'An empty name, or one of spaces, is greeted as a stranger, in every module that passes a name on.', Requirements: '- R1. `greet("")` returns `"Hello, stranger!"`.\n- R2. `greet(" ")` returns `"Hello, stranger!"`.' }) });
+  await f.factory('next', c);
+  console.log('paths, light:', f.notes.at(-1)?.text.split('\n')[0]);
+  keepWindow('paths', 'light', [{ state: win.state() }], dir, AS);
+  win.close();
+  keep(dir, 'paths', ['factory', 'src', 'test']);
+  rmSync(join(OUT, 'paths/factory/.archive'), { recursive: true, force: true });   // the fix attempt the harness put aside
+  writeWindows(); scrubFiles(join(OUT, 'paths'), dir, AS);
+}
+
 if (want('stops')) {
   const { fakeWeb } = await import(`${F}/test/helpers.ts`);
   const { sha256 } = await import(`${F}/src/plan/downloads.ts`);

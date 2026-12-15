@@ -81,7 +81,7 @@ pi "/factory ui"</code></pre>
   <img src="img/03-contract.png" alt="The Documents tab showing the contract: Problem, Solution, and a list of numbered requirements with examples." width="2880" height="1800">
   <figcaption><b>You should see</b> the contract in the Documents tab and, on the left, a green box saying the stage is ready for your review. Click any line to comment on it.</figcaption>
 </figure>
-<p>Accept it, and pi writes the <b>design</b>: the modules of the product, the files each one owns, which module uses which, and the requirement each carries. You read it as <b>Design</b> in the Documents tab, a table and a picture that code writes from pi's data. Code checks that every requirement has a module and that no file has two owners; later the plan may only write files that a module owns (<a href="how-it-works.html#design">The design</a>). The pictures on this page were taken before this stage existed, so they count one stage less.</p>
+<p>Accept it, and pi writes the <b>design</b>: the modules of the product, the files each one owns, which module uses which, and the requirement each carries. You read it as <b>Design</b> in the Documents tab, a table and a picture that code writes from pi's data. Code checks that every requirement has a module and that no file has two owners; later the plan may only write files that a module owns (<a href="how-it-works.html#design">The design</a>). The pictures of the Rubik's cube run on this page were taken before this stage existed, so they count one stage less.</p>
 <p>Accept that too, and pi writes the <b>acceptance tests</b>: one or more test files per milestone, where every test names the requirement it proves. Code checks that every requirement has a test and that all tests fail now, because nothing is built yet. Accept that stage too.</p>
 </section>
 
@@ -168,7 +168,7 @@ pi "/factory ui"</code></pre>
 git status          # nothing to commit
 pi "/factory ui"</code></pre>
 <figure>
-  <img src="img/11-change-start.png" alt="The Start tab in an existing project: a card named This folder says it is a git repository on main with 5 tracked files, with the buttons Change to this project (selected) and New product, above the box asking what to change." width="2880" height="1800">
+  <img src="img/11-change-start.png" alt="The Start tab in an existing project: a card named This folder says it is a git repository on main with 5 tracked files, above the box asking what to change. Under the box is the Flow list and the line Or choose yourself with the buttons Bug fix, Light plan and Full plan, and at the bottom what each of the three paths is." width="2880" height="1800">
   <figcaption><b>You should see</b> a card that recognises the folder as an existing project, with <b>Change to this project</b> selected. If it lists uncommitted files, commit or stash them: planning a change does not start on a dirty tree. <b>New product</b> plans in this folder as if it were empty.</figcaption>
 </figure>
 </section>
@@ -183,7 +183,7 @@ pi "/factory ui"</code></pre>
 <h2 id="change-discovery">Read and accept Discovery</h2>
 <p>pi reads the project, read-only: the manifests and CI files first, then a bounded sample of the code. It writes <code>factory/DISCOVERY.md</code>: the stack, the install, build, test and lint commands, the test suite, the layout, the conventions and the areas the change will touch. When pi stops, the harness runs the install, build and test commands itself and records what happened in <code>factory/discovery.json</code>.</p>
 <figure>
-  <img src="img/12-discovery.png" alt="The Documents tab during Discovery: DISCOVERY.md with Stack, Commands, Test suite, Layout, Conventions and Change areas, and the stage list with Discovery first of seven." width="2880" height="1800">
+  <img src="img/12-discovery.png" alt="The Documents tab during Discovery: DISCOVERY.md with Stack, Commands, Test suite, Layout, Conventions and Change areas, and the stage list with Discovery first of eight and Design fourth." width="2880" height="1800">
   <figcaption><b>You should see</b> DISCOVERY.md in the Documents tab and <b>Ready for your review</b> once the commands ran. If the existing suite is red, pi asks you which failures are known and lists them under <code>## Known failures</code>, each by the name of its test as the run printed it; the harness compares the names with the output, so a sentence without a test's name does not close the stage.</figcaption>
 </figure>
 </section>

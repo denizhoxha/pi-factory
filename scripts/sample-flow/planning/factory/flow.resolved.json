@@ -67,6 +67,18 @@
    ]
   },
   {
+   "id": "design",
+   "title": "Design",
+   "kind": "ask",
+   "prompt": "design.md",
+   "produces": "factory/design.json",
+   "checks": [
+    "design-valid",
+    "design-covers-contract",
+    "design-fits-bundle"
+   ]
+  },
+  {
    "id": "tests",
    "title": "Acceptance tests",
    "kind": "ask",
@@ -96,7 +108,11 @@
     "plan-bundles",
     "plan-valid",
     "bundle-self-test",
-    "plan-tryout"
+    "plan-tryout",
+    "design-valid",
+    "design-covers-contract",
+    "design-fits-bundle",
+    "plan-follows-design"
    ],
    "beforeAccept": [
     {

@@ -178,7 +178,9 @@ export async function handleWindowMessage(msg: any, ctx: any, h: WindowHost): Pr
     // reasons the run stopped with are what the next planning is told.
     else if (msg.type === "full-path" || msg.type === "escalate-full") {
       const reasons = msg.type === "escalate-full" ? (lastEvent((x) => x.event === "escalate")?.reasons || []).map((x: any) => `${x.title} (${x.detail})`).join("; ") : "";
-      const no = await leavePath(ctx, String(reasons || h.planning?.leaves || "you chose the full path")); if (no) ctx.ui.notify(no, "warning");
+      // #278: the window names the path it goes to; without a name the smallest path that takes the task is taken.
+      h.notice = null;   // the notice that asked for a bigger path is answered by this click
+      const no = await leavePath(ctx, String(reasons || h.planning?.leaves || "you chose a bigger path"), msg.to === "full"); if (no) ctx.ui.notify(no, "warning");
     }
     else if (msg.type === "model-retry") {
       // Try again after a failed model call (#119): the run starts again, or pi is asked to go on where the call failed.

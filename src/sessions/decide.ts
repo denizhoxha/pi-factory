@@ -39,6 +39,17 @@ export const REQUIRES = Object.keys(NEEDS);
 /** The first thing a path requires that this folder is not, in words; "" when the path can be taken here. */
 export const unmet = (requires: string[] = [], here: Folder): string => { const r = requires.find((x) => NEEDS[x] && !NEEDS[x].ok(here)); return r ? NEEDS[r].why : ""; };
 /**
+ * Whether a path with these limits takes a task that left a smaller one for this reason (#278). More files or more tests
+ * than the smaller path takes go to a path whose own limit is at least that many (a path without the limit takes any). A
+ * dependency, an open decision and a file outside the design need a person and the contract: only the full path, which
+ * has no limits, takes them. A build that stayed red goes one path up.
+ */
+export function takes(limits: { files?: number; assertTests?: number } = {}, reason: { kind: string; count?: number }): boolean {
+  if (reason.kind === "files") return (limits.files ?? Infinity) >= (reason.count ?? 0);
+  if (reason.kind === "assert-tests") return (limits.assertTests ?? Infinity) >= (reason.count ?? 0);
+  return reason.kind === "red";
+}
+/**
  * The path a triage answer leads to in this folder (#242). The model names the kind and a path; what a path needs is
  * checked here, by code, from what the path's flow requires (#269). A path that cannot be taken here gives way to another
  * that takes this kind of request and can, else to the full path. `unattended`: nobody can be talked to. Sets `forced` to

@@ -36,7 +36,7 @@ describe("the shipped flows", () => {
   test("the stages are of the five kinds: four that somebody works on or accepts, and the engine's own (#269)", () => {
     assert.deepEqual(flowFor("change").stages.map((s) => s.kind), ["ask", "ask", "ask", "ask", "ask", "agent", "ask", "human"]);
     assert.deepEqual([...KINDS], ["ask", "agent", "command", "engine", "human"]);
-    assert.deepEqual(resolveFlow(readFlow("fix@1.0.0")).stages.map((s) => [s.id, s.kind, s.action]), [["fix", "ask", undefined], ["plan", "engine", "fix-plan"], ["approve", "human", undefined]]);
+    assert.deepEqual(resolveFlow(readFlow("fix@1.0.0")).stages.map((s) => [s.id, s.kind, s.action]), [["fix", "ask", undefined], ["plan", "engine", "note-plan"], ["approve", "human", undefined]]);
   });
 });
 

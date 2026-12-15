@@ -11,17 +11,17 @@
     "about": "a defect whose cause is in at most {limits.files} files, with no new dependency and no design decision to make. A failing test that reproduces it can be written now."
   },
   "limits": {
-    "files": 4, "noteLines": 60, "assertTests": 2, "attempts": 2, "checker": false,
+    "files": 4, "noteLines": 60, "tests": 1, "assertTests": 2, "attempts": 2, "checker": false,
     "budget": { "minutes": 20, "turns": 30, "tokens": 30000, "maxOverruns": 1 },
     "runTokens": 150000
   },
   "stages": [
     { "id": "fix", "title": "Fix note", "kind": "ask", "prompt": "bugfix.md", "produces": "factory/CONTRACT.md",
-      "checks": ["fix-note", "one-new-test", "fix-size", "in-design", "fix-test-red", "nearby-green"] },
-    { "id": "plan", "title": "Plan", "kind": "engine", "action": "fix-plan", "prompt": "", "produces": "factory/plan.json", "checks": ["plan-valid"] },
+      "checks": ["note", "new-tests", "size", "in-design", "tests-red", "nearby-green"] },
+    { "id": "plan", "title": "Plan", "kind": "engine", "action": "note-plan", "prompt": "", "produces": "factory/plan.json", "checks": ["plan-valid"] },
     { "id": "approve", "title": "Approve", "kind": "human", "prompt": "", "produces": "", "checks": [] }
   ],
-  "exits": { "bigger": "full" },
+  "exits": { "bigger": "light" },
   "pipeline": { "add": [
     { "id": "review", "title": "Review", "kind": "agent", "prompt": "review.md", "blocking": true, "rounds": 1, "fixCycles": 1 }
   ] }

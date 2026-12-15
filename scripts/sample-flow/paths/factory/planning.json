@@ -1,0 +1,16 @@
+{
+ "active": true,
+ "idea": "greet(\"\") returns \"Hello, !\" but it should return \"Hello, stranger!\"",
+ "mode": "change",
+ "stage": "approve",
+ "problems": [],
+ "tried": "A fix attempt at this request was stopped: the note names 5 files to change (src/greet.mjs, src/names.mjs, src/format.mjs, src/cli.mjs, src/index.mjs), and a fix changes at most 4. Plan from the project as it is now.",
+ "accepted": {
+  "factory/CONTRACT.md": "16813e9e575cc5d6291eee2e1b5fcdc430e6ddebc973e6a782e2c411466bc262",
+  "factory/tests.json": "cf4feba106177be36a542abbd2d96bf2d7e7b2c754f390f11cb04b9fd573cf70",
+  "test/empty.test.mjs": "0f44ed4da7621ef70bddfec90c5b9f472a593721304d7012a18825c398ec8bfd",
+  "test/blank.test.mjs": "aa02c6989336a8e207f110d4caababbdde1d63f734684d9f81e3139a6d4662a3",
+  "factory/plan.json": "6e986ae08991f12427a54f86e15694a7895123f7b0ca625bc80db55af3b697c5",
+  "tools/lint.mjs": "3e167e00711425790f6f3cd8a1ada8321627ab34aa2462c1c818164f4ae5252c"
+ }
+}

@@ -73,7 +73,7 @@ export type CommandHost = {
   pathIds: () => string[];
   startPath: (path: string, idea: string, ctx: any, auto?: boolean) => Promise<any>;
   startByTriage: (idea: string, ctx: any, auto?: boolean) => Promise<any>;
-  leavePath: (ctx: any, why: string) => Promise<string>;
+  leavePath: (ctx: any, why: string, full?: boolean) => Promise<string>;
   startPlanning: (idea: string, ctx: any, chosen?: Mode, flowRef?: string, auto?: boolean) => Promise<any>;
   stopByHuman: (ctx: any) => void;
   autopilot: { on: () => boolean; start: (ctx: any, why?: string) => void; off: (why: string) => void; poke: (ctx?: any, ms?: number) => void; state: () => any; deciderModel: (ctx: any) => string };
@@ -116,7 +116,8 @@ export async function factoryCommand(args: string, ctx: any, h: CommandHost): Pr
   }
   if (cmd === "triage") { await runTriage(rest, ctx); return ctx.ui.notify(h.triage?.state === "done" ? `factory: suggested path: ${h.triage.path} (${h.triage.confidence}% sure${h.triage.forced ? `; ${h.triage.forced}` : ""})\n${(h.triage.reasons || []).map((x: any) => `- ${x.label}: ${x.text}`).join("\n")}\nStart it with /factory ${h.triage.path === "light" ? "light" : "new"} <idea>` : "factory: no suggestion", "info"); }
   if (h.pathIds().includes(cmd)) { if (ctx.hasUI && !h.win) { try { await openWindow(ctx); } catch { /* no window */ } } return h.startPath(cmd, rest, ctx); }
-  if (cmd === "full") { const no = await h.leavePath(ctx, "you chose the full path"); return no ? ctx.ui.notify(no, "warning") : undefined; }
+  // #278: `bigger` goes to the smallest path that takes the task, `full` to the full path whatever the reason.
+  if (cmd === "full" || cmd === "bigger") { const no = await h.leavePath(ctx, h.planning?.leaves || `you chose ${cmd === "full" ? "the full" : "a bigger"} path`, cmd === "full"); return no ? ctx.ui.notify(no, "warning") : undefined; }
   if (cmd === "next" && /^accept(\s|$)/.test(rest)) return acceptTestcheck(ctx, rest.slice(6).trim(), true);
   if (cmd === "next") return nextStage(ctx, rest === "skip");
   if (cmd === "adapt") return adaptCommand(rest, ctx);

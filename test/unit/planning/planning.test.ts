@@ -2,10 +2,10 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
-import { FIX_HEADS, fixLeaves, readFixNote } from "../../../src/project/brownfield.ts";
+import { CHANGE_HEADS, FIX_HEADS, noteLeaves, readFixNote } from "../../../src/project/brownfield.ts";
 import { RESOLVED, readFlow, resolveFlow } from "../../../src/flow/flow.ts";
 import { CONTRACT, DESIGN_JSON, REPO, designedProject, fakeExec, project, read, validPlan, validProject, write } from "../../helpers.ts";
-import { CONTRACT_HEADS, LIGHT_HEADS, SHAPE_FILE, contractExample, discoveryExample, planExample, shapeOf, shapeText, testsExample, inRequest, requirementBlocks, requirementSourceFaults, fixSourceFaults, fixNoteExample, fixTestsExample, fullRequest, withNotDoing, decidedBundle, designDerive, CHECKS, PROMPTS, planningOwn, STAGES, promptFor, stagesFor, checkStage, deriveWaves, flowPreview, isSlow, listMutants, maskStrings, clearStaleChecks, MAX_MUTANT_LINE, MAX_MUTANT_FILE, promptList, promptPath, nextRequirement, requirementDefs, requirementIds, reviewRounds, sourceFiles, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinkFaults, worktreeLinks } from "../../../src/planning/planning.ts";
+import { CONTRACT_HEADS, LIGHT_HEADS, SHAPE_FILE, contractExample, discoveryExample, planExample, shapeOf, shapeText, testsExample, inRequest, requirementBlocks, requirementSourceFaults, fixSourceFaults, noteExample, noteTestsExample, fullRequest, withNotDoing, decidedBundle, designDerive, leaveOf, ACTIONS, CHECKS, PROMPTS, planningOwn, STAGES, promptFor, stagesFor, checkStage, deriveWaves, flowPreview, isSlow, listMutants, maskStrings, clearStaleChecks, MAX_MUTANT_LINE, MAX_MUTANT_FILE, promptList, promptPath, nextRequirement, requirementDefs, requirementIds, reviewRounds, sourceFiles, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinkFaults, worktreeLinks } from "../../../src/planning/planning.ts";
 
 const step = (id: string, files: string[], needs?: string[]) => ({ id, goal: `do ${id}`, files, ...(needs ? { needs } : {}) });
 const ids = (w: ReturnType<typeof deriveWaves>) => w.waves.map((wave) => wave.map((s) => s.id));
@@ -637,17 +637,37 @@ describe("on autopilot a requirement quotes the request (#244)", () => {
     assert.match(requirementBlocks(contract)[1].text, /A1"\.\n  From the request/);
     assert.deepEqual(requirementBlocks("## Requirements\nsome words first\n- R1. x"), [{ id: "R1", text: "- R1. x" }]);
   });
+  test("#278 the light change's examples pass the checks they explain: the note with numbered requirements, and its test list", async () => {
+    const note = noteExample(request, "light");
+    for (const h of CHANGE_HEADS) assert.match(note, new RegExp(`^## ${h}$`, "m"));
+    assert.deepEqual(requirementSourceFaults(note, request), [], "each requirement quotes the request");
+    assert.doesNotMatch(noteExample("", "light"), /From the request/);
+    const dir = project({ [RESOLVED]: read(REPO, "flows/light-change/flow.json"), "factory/CONTRACT.md": note, "factory/tests.json": noteTestsExample("light"), "test/shout-marks.test.mjs": "// [R1] two marks\n" });
+    const exec = fakeExec({ "shout-marks": { code: 1, out: "AssertionError" }, "test/text.test.mjs": { code: 0, out: "ok" } });
+    const limits = { files: 8, noteLines: 80, tests: 3 };
+    const stage = async () => { const p: string[] = []; for (const c of ["note", "new-tests", "size", "in-design", "tests-red", "nearby-green"]) p.push(...await CHECKS[c].run({ root: dir, exec, limits } as any)); return p; };
+    assert.deepEqual(await stage(), []);
+    assert.equal(ACTIONS["note-plan"](dir), true);
+    assert.deepEqual(JSON.parse(read(dir, "factory/plan.json")).milestones[0].steps.map((x: any) => [x.id, x.files]), [["change", ["src/text.mjs"]]], "and the plan is written by code from it");
+    assert.equal(leaveOf(dir, { files: 8 }), null);
+    assert.match(shapeText(['CONTRACT.md "## Change" is empty', "factory/tests.json does not exist yet"], "change", { note: "light" }), /# Change: shout adds exclamation marks[^]*"acceptance": \[\n\s+"test\/shout-marks\.test\.mjs"/);
+    // Why the task leaves, as a fact: the note's size first, then the design.
+    write(dir, { "factory/design.json": DESIGN_JSON.replace("src/**", "lib/**") });
+    assert.deepEqual(leaveOf(dir, { files: 8 }), { kind: "design", count: 1, text: "it changes src/text.mjs, which no module of the design (factory/design.json) owns, and a new module is a design decision" });
+    assert.deepEqual(await stage(), ["This is more than a light change: it changes src/text.mjs, which no module of the design (factory/design.json) owns, and a new module is a design decision. It needs a bigger path"]);
+    assert.equal(leaveOf(dir, { files: 0 })?.kind, "files");
+  });
   test("the fix path's examples pass the checks they explain, and a fix is shown no plan or Discovery shape (#241, #246)", () => {
-    const note = fixNoteExample(request);
+    const note = noteExample(request);
     assert.deepEqual(fixSourceFaults(note, request), []);
     const n = readFixNote(note);
-    assert.deepEqual([n.files, n.nearby, fixLeaves(n)], [["src/text.mjs"], "node test/text.test.mjs", ""]);
+    assert.deepEqual([n.files, n.nearby, noteLeaves(n)], [["src/text.mjs"], "node test/text.test.mjs", null]);
     for (const h of FIX_HEADS) assert.match(note, new RegExp(`^## ${h}$`, "m"));
-    assert.doesNotMatch(fixNoteExample(), /From the request/);
-    assert.deepEqual(JSON.parse(fixTestsExample()), { run: "node {file}", acceptance: ["test/shout-digits.test.mjs"], characterisation: [], support: [] });
-    const text = shapeText(['CONTRACT.md "## Cause" is empty', 'factory/tests.json lists 2 files under "acceptance". A fix has exactly one', 'plan.json "commands" lost the starter command "gates"', "factory/DISCOVERY.md is missing"], "change", { light: true, fix: true, request });
+    assert.doesNotMatch(noteExample(), /From the request/);
+    assert.deepEqual(JSON.parse(noteTestsExample()), { run: "node {file}", acceptance: ["test/shout-digits.test.mjs"], characterisation: [], support: [] });
+    const text = shapeText(['CONTRACT.md "## Cause" is empty', 'factory/tests.json lists 2 files under "acceptance". A fix has exactly one', 'plan.json "commands" lost the starter command "gates"', "factory/DISCOVERY.md is missing"], "change", { light: true, note: "fix", request });
     assert.equal(text, [`This is the shape the check expects of ${SHAPE_FILE.contract}, filled with an example of another task. Keep the shape; the content is this task's:\n\`\`\`\n${note.trimEnd()}\n\`\`\``,
-      `This is the shape the check expects of ${SHAPE_FILE.tests}, filled with an example of another task. Keep the shape; the content is this task's:\n\`\`\`\n${fixTestsExample().trimEnd()}\n\`\`\``].join("\n\n"));
+      `This is the shape the check expects of ${SHAPE_FILE.tests}, filled with an example of another task. Keep the shape; the content is this task's:\n\`\`\`\n${noteTestsExample().trimEnd()}\n\`\`\``].join("\n\n"));
   });
   test("#254 on autopilot an existing test that asserts the bug quotes the request too", () => {
     const bug = '## Bug\nDigits are lost.\nFrom the request: "It must keep digits as they are."\n';
@@ -824,9 +844,9 @@ describe("the solution design's checks (#277)", () => {
     const flow = (id: string) => read(REPO, `flows/${id}/flow.json`);
     const note = "## Bug\nx\n## Cause\ny\n## Files\n- `src/a.js`: the sum\n- `scripts/new.js`: a helper\n";
     const fix = project({ [RESOLVED]: flow("fix"), "factory/CONTRACT.md": note, "factory/design.json": DESIGN_JSON, "src/a.js": "", "scripts/new.js": "" });
-    assert.deepEqual(run("in-design", fix), ["This is more than a fix: it changes scripts/new.js, which no module of the design (factory/design.json) owns, and a new module is a design decision. It needs the full path"]);
+    assert.deepEqual(run("in-design", fix), ["This is more than a fix: it changes scripts/new.js, which no module of the design (factory/design.json) owns, and a new module is a design decision. It needs a bigger path"]);
     const light = designedProject({ milestones: [{ ...validPlan().milestones[0], steps: [{ id: "a", goal: "g", files: ["src/a.js", "tools2/x.js"] }] }] }, { [RESOLVED]: flow("light") });
-    assert.deepEqual(run("in-design", light), ["This is more than a light change: it changes tools2/x.js, which no module of the design (factory/design.json) owns, and a new module is a design decision. It needs the full path"]);
+    assert.deepEqual(run("in-design", light), ["This is more than a light change: it changes tools2/x.js, which no module of the design (factory/design.json) owns, and a new module is a design decision. It needs a bigger path"]);
     assert.deepEqual(run("in-design", designedProject({}, { [RESOLVED]: flow("light") })), []);
     // A plan that is not whole yet names no files: nothing to hold, and nothing thrown.
     for (const milestones of [undefined, [{ id: "M1" }], [{ id: "M1", steps: [{ id: "a" }] }]]) assert.deepEqual(run("in-design", designedProject({ milestones }, { [RESOLVED]: flow("light") })), []);
