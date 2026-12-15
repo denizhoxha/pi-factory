@@ -117,7 +117,7 @@ export function stageAt(events: Record<string, any>[]): (t: number) => string {
 }
 
 /**
- * The documents of each stage, by stage id. A stage lists the file it `produces`. A folder (`_bmad-output/`) is listed file by
+ * The documents of each stage, by stage id. A stage lists the file it `produces`. A folder (a pack's output folder) is listed file by
  * file: when several stages write into the same folder, a file belongs to the one of them that was running when the file was
  * made, else to the first of them. A command stage also lists what a later stage produces when it made that file (an import
  * that writes the plan). `extra` adds a stage's other documents (the tests list of a change, the project's own lint rules).

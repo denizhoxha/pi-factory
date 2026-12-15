@@ -33,6 +33,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 import { parseRef } from "../project/bundles.ts";
 import { BUILD_STAGE_KEYS, COMMAND_KEYS, type Flow, FLOWS, FLOW_KEYS, HOOK_KEYS, INSTALLED_FLOWS, SIGNOFF_FIELD_KEYS, SIGNOFF_KEYS, SIGNOFF_WHEN, STAGE_KEYS, cmd, resolveFor, validateFlow } from "../flow/flow.ts";
 import { flowChanges } from "../view/flowview.ts";
+import { readUserConfig } from "../flow/userconfig.ts";
 import { type Exec, FACTORY_VERSION, ORIGIN, PACK, TESTED, type Git, installPacks, newerThan, packFaults, packHash, parseSource, runGit, testPack } from "../flow/packs.ts";
 import { CHECKS, packPrompt, promptPath } from "../planning/planning.ts";
 import { segments } from "../core/regulator.ts";
@@ -56,7 +57,7 @@ export type Step = (typeof STEPS)[number];
 /** `/factory adapt <id> [--version x.y.z] <link…>`: the pack's id, where to read, and the version when the person names one. Returns why not, when it cannot be. */
 export function parseAdapt(args: string, shipped = FLOWS): { id: string; links: string[]; version?: string } | { error: string } {
   const words = args.trim().split(/\s+/).filter(Boolean);
-  const usage = "use /factory adapt <pack id> [--version x.y.z] <link or file> [more links…], for example /factory adapt acme-bmad https://docs.bmad-method.org/ docs/how-we-ship.md";
+  const usage = "use /factory adapt <pack id> [--version x.y.z] <link or file> [more links…], for example /factory adapt acme-way https://docs.example.org/method/ docs/how-we-ship.md";
   const at = words.indexOf("--version"); const version = at < 0 ? undefined : words.splice(at, 2)[1];
   const [id, ...links] = words;
   if (!id || !links.length) return { error: usage };
@@ -92,7 +93,7 @@ export const SOURCE_KINDS = "a link to a git repository (GitHub, GitLab, Bitbuck
  */
 export function adaptForm(id: string, links: string[], shipped = FLOWS): { id: string; links: string[]; faults: { id?: string; links?: string } } {
   const name = id.trim(); const rows = [...new Set(links.map((l) => l.trim()).filter(Boolean))];
-  const no = name ? idFault(name, shipped) : "Give the pack an id: lower-case letters, digits and dashes, for example acme-bmad.";
+  const no = name ? idFault(name, shipped) : "Give the pack an id: lower-case letters, digits and dashes, for example acme-way.";
   return { id: name, links: rows, faults: { ...(no ? { id: no } : {}), ...(rows.length ? {} : { links: `Name at least one source: ${SOURCE_KINDS}.` }) } };
 }
 
@@ -235,7 +236,7 @@ export function draftFaults(m: any, flow: any, id: string, version = ADAPT_VERSI
   const p: string[] = [];
   if (m?.id !== id || flow?.id !== id) p.push(`the pack's id must be ${id} in pack.json and flow.json`);
   if (m?.version !== version || flow?.version !== version) p.push(version === ADAPT_VERSION ? `an adapted pack starts at version ${ADAPT_VERSION} in pack.json and flow.json` : `this run writes version ${version}: pack.json and flow.json must both say so`);
-  if (!m?.extends) p.push("the pack must extend a flow (standard@1.0.0, or a pack such as bmad@7.2.1)");
+  if (!m?.extends) p.push("the pack must extend a flow (standard@1.0.0, or a pack that does)");
   if (!m?.selfTest && !(m?.examples || []).length) p.push("the pack needs a selfTest or examples: a pack proves itself before it is used");
   return p;
 }
@@ -259,7 +260,7 @@ export function flowNames(flow: Flow): { signoffs: string[]; all: string[] } {
   if (flow.hooks?.beforeCommit?.length) out.push("beforeCommit");
   for (const [e, hs] of Object.entries(flow.hooks?.on || {})) { (hs || []).forEach(command); out.push(`on ${e}`); }
   for (const b of flow.pipeline?.add || []) out.push(b.id, b.title, b.prompt, b.run, ...(b.skills || []));
-  // A step the flow leaves to a pack it extends is carried by that pack: the line names it ("the bmad@7.2.1 pack's stages").
+  // A step the flow leaves to a pack it extends is carried by that pack: the line names it ("the <id>@<version> pack's stages").
   for (const ref of flow.chain || []) out.push(ref, ref.split("@")[0]);
   const signoffs = (flow.signoffs || []).flatMap((so) => [so.id, so.title]);
   const names = (list: unknown[]) => [...new Set(list.filter((n): n is string => typeof n === "string").map(plain).filter((n) => n.length > 4))];
@@ -680,7 +681,8 @@ export async function validateDraft(root: string, id: string, exec: Exec, git: G
     rmSync(join(scratch, INSTALLED_FLOWS, id), { recursive: true, force: true });
     cpSync(dir, join(scratch, INSTALLED_FLOWS, id), { recursive: true });
     const ref = `${id}@${version}`;
-    const inst = installPacks(scratch, ref, {}, git);
+    // A pack the draft builds on comes from where the person's settings say (#279), else from the draft's own "flowSources" or pi-factory.
+    const inst = installPacks(scratch, ref, readUserConfig().flowSources, git);
     if (inst.faults.length) return { faults: inst.faults };
     let flow;
     try { flow = resolveFor(scratch, ref); } catch (e: any) { return { faults: [`shape: the pack's flow cannot be resolved: ${e.message}`] }; }

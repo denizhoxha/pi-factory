@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Copies the BMad Method files the bmad pack uses (flows/bmad/pack.json "sources") from their git tag into the pack, and
+// Copies the BMad Method files the bmad pack uses (examples/bmad/pack.json "sources") from their git tag into the pack, and
 // writes each one's sha256 (packs.ts packHash for a folder, the file's own sha256 for a file) into pack.json. The engine
 // checks those hashes whenever the pack is installed (packFaults). Run it when the pack moves to a new BMad version:
 //   node scripts/vendor-bmad.mjs            fetch the tag (needs the network), copy, write the hashes
@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { packFaults, packHash } from "../src/flow/packs.ts";
 
-const pack = join(dirname(fileURLToPath(import.meta.url)), "../flows/bmad");
+const pack = join(dirname(fileURLToPath(import.meta.url)), "../examples/bmad");
 const file = join(pack, "pack.json");
 const m = JSON.parse(readFileSync(file, "utf8"));
 const hash = (p) => statSync(p).isDirectory() ? packHash(p) : createHash("sha256").update(readFileSync(p)).digest("hex");

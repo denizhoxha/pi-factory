@@ -127,7 +127,7 @@ test("fetchPack: from a tag at the repository root or in <id>/, recording the co
   assert.deepEqual(fetchPack(root, "bmad", "7.2.0", `git:${multi}#v1.0.0`, true), [], "an extends takes a later minor");
   assert.equal(installedPack(root, "bmad")!.m.version, "7.2.1");
   assert.deepEqual(fetchPack(root, "acme", "1.0.0", `git:${multi}#v1.0.0`, false), [`git:${multi}#v1.0.0 holds acme version 1.1.0, not 1.0.0`]);
-  assert.deepEqual(fetchPack(root, "nope", "1.0.0", `git:${multi}#v1.0.0`, false), [`git:${multi}#v1.0.0 has no pack "nope" (no pack.json with that id at its root or in nope/)`]);
+  assert.deepEqual(fetchPack(root, "nope", "1.0.0", `git:${multi}#v1.0.0`, false), [`git:${multi}#v1.0.0 has no pack "nope" (no pack.json with that id at its root, in nope/ or in examples/nope/)`]);
   assert.match(fetchPack(root, "acme", "1.0.0", `git:${multi}#v9`, false)[0], new RegExp(`^cannot fetch acme from git:${multi.replace(/[/.]/g, "\\$&")}#v9: .*v9`));
   assert.deepEqual(fetchPack(root, "acme", "1.0.0", "github.com/acme/x", false), ["the source of acme must be git:<repo>#<tag>, for example git:github.com/acme/factory-packs#v1.0.0, not github.com/acme/x"]);
   const broken = repo({ "pack.json": JSON.stringify({ id: "broken", version: "1.0.0", title: "b" }) });

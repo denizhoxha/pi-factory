@@ -70,14 +70,14 @@ const pages = [];
     hasPlan: false, planning: null, flowView: null, adapt: AD.adaptView(dir), adapting: false, spent: { runTokens: 0, cap: 0, msTokens: 0, msCap: 0 }, commands: [], pipeline: [], flow: null, build: null, exists: {} };
   pages.push(page('19-adapt-approve', st, "tab = 'start';"));
 }
-// 20. Planning with the shipped BMad pack (#49), at the Stories stage: the product owner's skill, and the import check green.
+// 20. Planning with the example BMad pack (#49, #279), at the Stories stage: the product owner's skill, and the import check green.
 {
   const dir = join(S, 'bmad'); const { flow, view } = viewOf(dir); const P = JSON.parse(read(dir, 'factory/planning.json'));
   const none = { name: 'tiny-shop', milestones: [], approved: [], locked: [], maxAttempts: 0 };
   const st = { ...ui.buildState(dir, none, { running: false, scanning: false, current: -1, approvals: { ok: false, problems: [] } }), ...common(dir, flow), name: 'tiny-shop', root: '~/code/tiny-shop',
     hasPlan: false, planning: P, flowView: view, spent: { runTokens: 0, cap: 0, msTokens: 0, msCap: 0 }, commands: [], pipeline: [], flow: null, build: null,
     exists: { 'factory/draft/DECISIONS.md': true, 'factory/CONTRACT.md': false, 'factory/plan.json': false, 'factory/IMPROVEMENTS.md': false },
-    chat: [{ role: 'tool', text: 'harness → pi: Planning stage 3 of 9: Stories (product owner)' }, { role: 'assistant', text: 'Wrote the epic and its three stories in **_bmad-output/initiative-tiny-shop/**, with their build order in tickets.toml. Every story has EARS lines and a verification table.' }] };
+    chat: [{ role: 'tool', text: 'harness → pi: Planning stage 3 of 10: Stories (product owner)' }, { role: 'assistant', text: 'Wrote the epic and its three stories in **_bmad-output/initiative-tiny-shop/**, with their build order in tickets.toml. Every story has EARS lines and a verification table.' }] };
   pages.push(page('20-bmad-planning', st, "cache.stageCard = true; tab = 'chat';"));
 }
 // 21. A company pack fetched from a git tag (#51): the chain project → acme-bmad → bmad → standard, and what it changes.

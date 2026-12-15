@@ -286,7 +286,7 @@ export default async function (rawPi: any) {
   // Nothing is locked while the human and the model are still planning: locks protect what was approved.
   // The model may never edit the prompts it is given, in any phase.
   /**
-   * The documents the flow's stages write outside factory/ (#89, #107): for the bmad pack, `_bmad-output/`. They are the source
+   * The documents the flow's stages write outside factory/ (#89, #107): a framework pack's own output folder, for example. They are the source
    * of the contract, so an approval hashes and locks them like the files the plan lists. A folder is written as `folder/**`.
    */
   const flowDocs = (): string[] => [...new Set(fullFlow().stages.map((s) => s.produces)
@@ -1449,7 +1449,7 @@ export default async function (rawPi: any) {
     : stage === "plan" ? [PLAN, ...productFiles().filter((f) => f.startsWith("tools/"))]
     // The one stage of a short path (#241): its note or contract, its test, and the plan.
     : stage === "light" || stage === "fix" ? ["factory/CONTRACT.md", ...(existsSync(abs(TESTS)) ? [TESTS] : []), ...testFiles(root), PLAN]
-    // A stage a flow adds (#89), and what a flow has a known stage write besides (the brief and PRD of BMad's Clarify): what the
+    // A stage a flow adds (#89), and what a flow has a known stage write besides (the brief and PRD of a framework pack's first stage): what the
     // flow lists for the stage, a folder file by file, so these documents are accepted and compared like the others.
     : [];
   function recordAccepted(stage: string) {
@@ -1517,7 +1517,7 @@ export default async function (rawPi: any) {
     // The starter is the base bundle (bundles/js-plain): its linter becomes tools/lint.mjs, its keys go into plan.json.
     mkdirSync(abs("tools"), { recursive: true }); mkdirSync(abs("factory"), { recursive: true });   // a light plan may start in a folder that was never planned in (#88)
     if (!existsSync(abs("tools/lint.mjs"))) cpSync(join(BUILTIN, BASE, "lint.mjs"), abs("tools/lint.mjs"));
-    // A converter stage (#43 slot 9, e.g. the bmad pack's import) may have written plan.json already, with its milestones:
+    // A converter stage (#43 slot 9, e.g. a pack's import script) may have written plan.json already, with its milestones:
     // the starter then fills in only the keys that plan lacks, and never replaces what the converter wrote.
     let own: any = null;
     if (existsSync(abs(PLAN))) { try { own = JSON.parse(readFileSync(abs(PLAN), "utf8")); } catch { own = undefined; } }
@@ -2096,7 +2096,7 @@ export default async function (rawPi: any) {
     if (!now?.active) { planning = before ? { ...before, active: false } : null; savePlanning(); return said || `factory: the ${to} path did not start`; }
     return "";
   }
-  /** The documents the flow's stages wrote outside factory/ (BMad's stories and PRD), which a light plan leaves as they are (#95). */
+  /** The documents the flow's stages wrote outside factory/ (a framework pack's stories and PRD), which a light plan leaves as they are (#95). */
   const lightBehind = (): string[] => flowDocs().map((p) => p.replace(/\*\*$/, "")).filter((p) => existsSync(abs(p)));
   /** The paths the task of the shorter path taken here can go up to (#278), for the reason its planning left for, or for a build that did not hold. A path that plans a change runs in an existing project. */
   const aboveNow = (): string[] => { const f = flowNow(); return f?.exits?.bigger ? pathsAbove(pathFlows(), f, { files: 1, existing: f.mode === "change" }, planning?.leave || { kind: "red" }) : []; };

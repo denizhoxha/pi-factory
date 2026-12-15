@@ -1,5 +1,6 @@
 /** Shared test helpers: temporary project folders and a valid plan to start from. */
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -17,6 +18,24 @@ export function write(dir: string, files: Record<string, string>): void {
   for (const [p, text] of Object.entries(files)) { mkdirSync(dirname(join(dir, p)), { recursive: true }); writeFileSync(join(dir, p), text); }
 }
 export const read = (dir: string, p: string) => readFileSync(join(dir, p), "utf8");
+
+/** The BMad example pack (#279). pi-factory does not ship it: a project names where it comes from, as for any outside pack. */
+export const BMAD = join(REPO, "examples/bmad");
+let withPack = ""; let packRepo = "";
+/** pi-factory's flows/ with a pack beside them (the example one): what a pack the factory ships looks like to the code that serves one. */
+export function shippedWithPack(): string {
+  if (!withPack) { withPack = mkdtempSync(join(tmpdir(), "pf-shipped-")); cpSync(join(REPO, "flows"), withPack, { recursive: true }); cpSync(BMAD, join(withPack, "bmad"), { recursive: true }); }
+  return withPack;
+}
+/** The source to name for the example pack: a git repository made from this clone's examples/, tagged, as a project fetches it. */
+export function bmadSource(): string {
+  if (!packRepo) {
+    packRepo = mkdtempSync(join(tmpdir(), "pf-examples-")); cpSync(BMAD, join(packRepo, "examples/bmad"), { recursive: true });
+    const git = (...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd: packRepo, stdio: "ignore" });
+    git("init", "-q", "-b", "main"); git("add", "-A"); git("commit", "-q", "-m", "examples"); git("tag", "bmad-v7.2.1");
+  }
+  return `git:${packRepo}#bmad-v7.2.1`;
+}
 
 /** The starter part of every plan (lint, rules, commands), as the harness installs it. */
 export const starter = () => { const m = JSON.parse(readFileSync(join(REPO, "bundles/js-plain/bundle.json"), "utf8")); return { lint: m.lint, rules: m.rules, commands: m.commands }; };

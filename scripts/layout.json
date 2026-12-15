@@ -2,7 +2,7 @@
   "about": "The layout of this repository (issue #211), enforced by scripts/check-layout.mjs in `npm run lint`, in `npm test` and in CI. A change to this file changes the architecture: make it only when a person asked for it, and say so in the pull request.",
   "root": [
     ".github", ".gitignore", "AGENTS.md", "CONTRIBUTING.md", "LICENSE", "README.md",
-    "assets", "bundles", "docs", "factory", "flows", "package-lock.json", "package.json",
+    "assets", "bundles", "docs", "examples", "factory", "flows", "package-lock.json", "package.json",
     "scripts", "src", "stages", "test", "tsconfig.json", "web"
   ],
   "srcFiles": ["index.ts", "globals.d.ts"],

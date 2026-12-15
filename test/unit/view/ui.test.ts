@@ -4,7 +4,7 @@ import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, rmSync, sym
 import { join, relative } from "node:path";
 import { spawn } from "node:child_process";
 import { renameSync, utimesSync } from "node:fs";
-import { project, read, REPO, write } from "../../helpers.ts";
+import { BMAD, project, read, REPO, write } from "../../helpers.ts";
 import { APPROVED_COPY, SNAPSHOTS, approvalView, buildHtml, buildState, docsFor, filesUnder, folderName, pins, projectStageDocs, readDoc, readEvents, readJsonl, runAlive, snapshot, snapshotNames } from "../../../src/view/ui.ts";
 import { flowFor, resolveFor } from "../../../src/flow/flow.ts";
 import { flowView, layersFor } from "../../../src/view/flowview.ts";
@@ -178,7 +178,7 @@ test("filesUnder lists a folder's files, sorted, without hidden names; a file is
 /** A project planned with the shipped bmad pack: the pack copied in, its self-test on record, BMad's documents, and a plan whose steps write two files. */
 function bmadProject(over: Record<string, string> = {}) {
   const dir = project(); const T = Date.now(); const at = (s: number) => new Date(T + s * 1000).toISOString();
-  cpSync(join(REPO, "flows/bmad"), join(dir, "tools/flow/bmad"), { recursive: true });
+  cpSync(BMAD, join(dir, "tools/flow/bmad"), { recursive: true });
   const plan = { name: "tip", contract: "factory/CONTRACT.md", approved: ["factory/CONTRACT.md", "factory/plan.json", "factory/acceptance/**", "tools/**"], locked: ["factory/**", "tools/**"],
     milestones: [{ id: "M1", goal: "g", gate: "x", steps: [{ id: "a", files: ["src/calc.js", "src/cli.js"] }, { id: "b", files: ["src/calc.js", "src/later.js"] }] }, { id: "M2", goal: "h", gate: "y" }] };
   // Planning went through the stages a minute apart, an hour ago; every file below is made now, so it was "made" in the last stage logged.

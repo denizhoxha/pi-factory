@@ -7,7 +7,7 @@ import { CORE_STAGES, INSTALLED_FLOWS, PROJECT_FLOW, STAGE_KEYS, askFlowText, fa
 import { flowChanges } from "../../../src/view/flowview.ts";
 import { keysText } from "../../../src/adapt/adapt.ts";
 import { CHECKS } from "../../../src/planning/planning.ts";
-import { project } from "../../helpers.ts";
+import { project, shippedWithPack } from "../../helpers.ts";
 
 const names = Object.keys(CHECKS);
 const flowJson = (id: string, body: any = {}) => JSON.stringify({ id, version: "1.0.0", title: id.toUpperCase(), stages: [], ...body });
@@ -17,11 +17,12 @@ const refs = (xs: { ref: string }[]) => xs.map((x) => x.ref);
 describe("listFlows", () => {
   test("with nothing installed: the mode's shipped flow, then the packs pi-factory ships on top of it", () => {
     const dir = project();
-    assert.deepEqual(listFlows(dir, "new"), [
+    assert.deepEqual(listFlows(dir, "new"), [{ ref: "standard@1.0.0", id: "standard", version: "1.0.0", title: "New product", where: "shipped", head: false }], "#279: pi-factory ships no pack of its own");
+    assert.deepEqual(listFlows(dir, "new", shippedWithPack()), [
       { ref: "standard@1.0.0", id: "standard", version: "1.0.0", title: "New product", where: "shipped", head: false },
       { ref: "bmad@7.2.1", id: "bmad", version: "7.2.1", title: "BMad Method 7.2.1", where: "shipped", extends: "standard@1.0.0", head: false },
     ]);
-    assert.deepEqual(refs(listFlows(dir, "change")), ["standard-change@1.0.0"], "bmad extends the new-product flow, so a change is not offered it");
+    assert.deepEqual(refs(listFlows(dir, "change", shippedWithPack())), ["standard-change@1.0.0"], "bmad extends the new-product flow, so a change is not offered it");
   });
   test("installed flows by folder: id@version, title, what each extends, and whether it is a head", () => {
     const dir = project({ ...pack("acme-bmad", { extends: "bmad@7.2.1" }), ...pack("bmad", { version: "7.2.1", extends: "standard@1.0.0" }), ...pack("lean", { title: "" }),

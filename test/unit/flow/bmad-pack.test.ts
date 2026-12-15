@@ -7,15 +7,15 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 // @ts-ignore: plain ES modules of the pack, which run in projects without TypeScript
-import { CONTRACT, OUT, PLAN, check, contractText, convert, earsLines, frontMatter, main, milestones, parseToml, planText, readStories, section, verification } from "../../../flows/bmad/import.mjs";
+import { CONTRACT, OUT, PLAN, check, contractText, convert, earsLines, frontMatter, main, milestones, parseToml, planText, readStories, section, verification } from "../../../examples/bmad/import.mjs";
 // @ts-ignore
-import { selfTest } from "../../../flows/bmad/pack-check.mjs";
+import { selfTest } from "../../../examples/bmad/pack-check.mjs";
 import { CHECKS, checkStage } from "../../../src/planning/planning.ts";
 import { flowFaults, packPaths, readFlow, resolveFlow, validateFlow } from "../../../src/flow/flow.ts";
-import { packFaults } from "../../../src/flow/packs.ts";
+import { packFaults, sourceVersion } from "../../../src/flow/packs.ts";
 import { REPO, fakeExec, project, read, write } from "../../helpers.ts";
 
-const PACK = join(REPO, "flows/bmad");
+const PACK = join(REPO, "examples/bmad");
 const SAMPLE = join(PACK, "examples/shop/in");
 const EXPECTED = join(PACK, "examples/shop/out/factory");
 
@@ -286,7 +286,7 @@ describe("the pack: vendored skills, self-test, flow", () => {
     assert.match(packFaults(copy).join("\n"), /skills\/bmad-agent-po does not match its sha256/);
   });
   const inProject = (p: string) => existsSync(join(PACK, p.replace(/^tools\/flow\/bmad\//, "")));
-  const bmad = () => resolveFlow(packPaths(readFlow("bmad@7.2.1"), "bmad"));
+  const bmad = () => resolveFlow(packPaths(readFlow("bmad@7.2.1", join(REPO, "examples")), "bmad"));
   test("the flow extends standard: BMad's stages before the contract, every engine check of standard kept, and the rules hold", () => {
     const f = bmad(); const std = resolveFlow(readFlow("standard@1.0.0"));
     assert.deepEqual(f.stages.map((s) => [s.id, s.kind]), [["interview", "ask"], ["architecture", "ask"], ["stories", "ask"], ["import", "command"], ["contract", "ask"], ["design", "ask"], ["tests", "ask"], ["testcheck", "agent"], ["plan", "ask"], ["approve", "human"]]);
@@ -320,4 +320,9 @@ describe("the pack: vendored skills, self-test, flow", () => {
     rmSync(join(d, `${OUT}/initiative-tiny-shop/tickets/epic-cart/tickets/story-shoppers-remove-an-item.md`));
     assert.match((await checkStage(d, "stories", exec))[0], /Every story can be imported.* failed \(exit 1\): ✗ .*has no story file/);
   });
+});
+
+test("the address the moved notice names carries the example pack's version (#279)", () => {
+  const moved = JSON.parse(readFileSync(join(REPO, "flows/moved.json"), "utf8"));
+  assert.equal(sourceVersion(moved.bmad, "bmad"), JSON.parse(readFileSync(join(PACK, "pack.json"), "utf8")).version);
 });

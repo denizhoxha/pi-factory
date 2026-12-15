@@ -39,7 +39,7 @@
    "title": "Clarify (analyst, PM)",
    "kind": "ask",
    "prompt": "acme-interview.md",
-   "produces": "factory/draft/DECISIONS.md",
+   "produces": "_bmad-output/",
    "checks": [
     "decisions"
    ],
@@ -114,6 +114,18 @@
    ]
   },
   {
+   "id": "design",
+   "title": "Design",
+   "kind": "ask",
+   "prompt": "design.md",
+   "produces": "factory/design.json",
+   "checks": [
+    "design-valid",
+    "design-covers-contract",
+    "design-fits-bundle"
+   ]
+  },
+  {
    "id": "tests",
    "title": "Acceptance tests",
    "kind": "ask",
@@ -144,6 +156,10 @@
     "plan-valid",
     "bundle-self-test",
     "plan-tryout",
+    "design-valid",
+    "design-covers-contract",
+    "design-fits-bundle",
+    "plan-follows-design",
     {
      "run": "node tools/flow/bmad/import.mjs --check plan",
      "about": "The plan's milestones (id, gate, needs, requirements) are the ones imported from the stories"

@@ -5,7 +5,7 @@
 //   build/     an approved plan of two milestones, run: M1 delivered, M2 stopped by the company's beforeCommit hook
 //   refused/   a flow that leaves out the test check, refused before planning starts
 //   adapt/     /factory adapt (#50) on BMad docs and a company's way of shipping, waiting for approval
-//   bmad/      planning with the shipped bmad@7.2.1 pack (#49), at the Stories stage, with BMad's sample stories
+//   bmad/      planning with the example pack bmad@7.2.1 (#49, #279), at the Stories stage, with BMad's sample stories
 //   pack/      a company pack fetched from a git tag named in flowSources (#51), on top of bmad@7.2.1
 //   signoff/   a flow with sign-offs (#113): the plan waits for the architect, M1 is delivered with the security engineer's
 //              answer, M2 waits for it. Its window/ folder holds what the harness sent the window at three moments
@@ -31,6 +31,7 @@
 //              service itself, and the layer check turns M1 red although its browser test passes. Needs the bundle's tools
 // Usage: node --experimental-strip-types scripts/sample-flow.mjs [name…]   (then scripts/flow-shots.mjs)
 //   With names, only those samples are made again: node scripts/sample-flow.mjs signoff pinned
+import { execSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -39,9 +40,16 @@ import { fileURLToPath } from 'node:url';
 const F = join(dirname(fileURLToPath(import.meta.url)), '..');
 process.env.PI_FACTORY_DB = join(mkdtempSync(join(tmpdir(), 'pf-db-')), 'metrics.db');   // never the machine's own metrics store
 process.env.PI_FACTORY_HOME = mkdtempSync(join(tmpdir(), 'pf-home-'));   // nor the person's own settings (#110)
+// BMad is an example pack outside the factory (#279): the samples fetch it as a project does, from a git copy of examples/
+// that the settings name. In the samples the copy is written as the repository it stands for.
+const EXAMPLES = mkdtempSync(join(tmpdir(), 'pf-examples-')); const EXAMPLES_AS = 'github.com/denizhoxha/pi-factory';
+cpSync(join(F, 'examples/bmad'), join(EXAMPLES, 'examples/bmad'), { recursive: true });
+execSync('git init -q -b main && git add -A && git -c user.email=you@example.com -c user.name=you commit -qm examples && git tag bmad-v7.2.1', { cwd: EXAMPLES });
 const { project, write, starter, CONTRACT } = await import(`${F}/test/helpers.ts`);
 const { loadHarness, openWindow, useFakeWorker } = await import(`${F}/test/harness/fake-pi.ts`);
 const { startFlow, RESOLVED } = await import(`${F}/src/flow/flow.ts`);
+mkdirSync(process.env.PI_FACTORY_HOME, { recursive: true });   // the settings folder the harness reads, whichever import set it last
+writeFileSync(join(process.env.PI_FACTORY_HOME, 'config.json'), JSON.stringify({ flowSources: { bmad: `git:${EXAMPLES}#bmad-v7.2.1` } }));
 const OUT = join(F, 'scripts/sample-flow');
 const only = process.argv.slice(2); const want = (name) => !only.length || only.includes(name);
 
@@ -71,6 +79,11 @@ const keep = (dir, name, paths) => {
   const out = join(OUT, name); rmSync(out, { recursive: true, force: true }); mkdirSync(out, { recursive: true });
   for (const p of paths) { try { cpSync(join(dir, p), join(out, p), { recursive: true }); } catch { /* not made in this run */ } }
   for (const p of ['factory/.sessions', 'factory/.snapshots', 'factory/.approved', 'factory/.accepted', 'factory/sessions.jsonl']) rmSync(join(out, p), { recursive: true, force: true });
+  // The example pack's stand-in repository is written as the one it stands for (#279).
+  let packs = []; try { packs = readdirSync(join(out, 'tools/flow')); } catch { /* the sample installs no pack */ }
+  for (const id of packs) {
+    const o = join(out, 'tools/flow', id, '.origin.json'); try { writeFileSync(o, readFileSync(o, 'utf8').split(EXAMPLES).join(EXAMPLES_AS)); } catch { /* no origin record */ }
+  }
   // Paths of the temporary folder are not part of the sample.
   for (const p of ['factory/progress.jsonl', 'factory/agents.jsonl', 'factory/planning.json']) {
     try { writeFileSync(join(out, p), readFileSync(join(out, p), 'utf8').split(realpathSync(dir)).join('.').split(dir).join('.')); } catch { /* not there */ }
@@ -81,7 +94,7 @@ const keep = (dir, name, paths) => {
 // The tools of a bundle are linked from this repository's cache: a stack trace names them where a project has node_modules.
 const TOOL_CACHE = new RegExp(`(?:(?:\\.\\./)+|/)${F.replace(/^\//, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/\\.cache/bundle-tools/[\\w-]+/node_modules`, 'g');
 const scrub = (text, dir, as) => text.replace(TOOL_CACHE, 'node_modules').split(realpathSync(dir)).join(as).split(dir).join(as).split(process.env.PI_FACTORY_DB).join('~/.pi-factory/metrics.db')
-  .split(process.env.PI_FACTORY_HOME).join('~/.pi-factory').split(userInfo().username).join('you');
+  .split(EXAMPLES).join(EXAMPLES_AS).split(process.env.PI_FACTORY_HOME).join('~/.pi-factory').split(userInfo().username).join('you');
 const scrubFiles = (at, dir, as) => {
   for (const n of readdirSync(at)) {
     const p = join(at, n); if (statSync(p).isDirectory()) { scrubFiles(p, dir, as); continue; }
@@ -165,7 +178,7 @@ if (want('adapt')) {
 }
 // 5. The BMad pack (#49): Clarify and Architecture accepted, the product owner's stories pass the import check.
 if (want('bmad')) {
-  const shop = join(F, 'flows/bmad/examples/shop/in');
+  const shop = join(F, 'examples/bmad/examples/shop/in');
   const dir = project({});
   cpSync(join(shop, '_bmad-output'), join(dir, '_bmad-output'), { recursive: true });
   const f = await loadHarness(); const c = f.ctx(dir);
@@ -190,7 +203,7 @@ if (want('pack')) {
   await f.factory('new --product A tiny shop: list products, add them to a cart, check out.', c);
   console.log('pack:', f.notes.map((n) => n.text.split('\n')[0]).join(' | '));
   keep(dir, 'pack', ['factory', 'tools']);
-  // The copy of bmad@7.2.1 is the shipped pack, byte for byte: its vendored skills are left out of the sample to keep it small.
+  // The copy of bmad@7.2.1 is the example pack, byte for byte: its vendored skills are left out of the sample to keep it small.
   rmSync(join(OUT, 'pack/tools/flow/bmad/skills'), { recursive: true, force: true });
   rmSync(repo, { recursive: true, force: true });
 }
@@ -262,7 +275,7 @@ if (want('pinned')) {
   keepWindow('pinned', 'publish', [{ state: win.state() }, { adaptPublish: win.pushed().findLast((m) => m.adaptPublish).adaptPublish }], dir, AS);
   console.log('pinned:', f.notes.at(-1)?.text.split('\n')[0]);
   keep(dir, 'pinned', ['factory', 'tools', 'docs']);
-  rmSync(join(OUT, 'pinned/tools/flow/bmad/skills'), { recursive: true, force: true });   // the shipped pack's vendored skills, as in pack/
+  rmSync(join(OUT, 'pinned/tools/flow/bmad/skills'), { recursive: true, force: true });   // the example pack's vendored skills, as in pack/
   rmSync(join(dir, 'factory/adapt'), { recursive: true, force: true });
   await f.factory('ui', win.ctx);
   keepWindow('pinned', 'start', [{ state: win.state() }], dir, AS);

@@ -33,7 +33,7 @@ test("parseAdapt: an id of its own and at least one link", () => {
   assert.match((parseAdapt("acme") as any).error, /^use/);
   assert.match((parseAdapt("Acme x.md") as any).error, /"Acme" is not a pack id/);
   assert.match((parseAdapt("acme.x x.md") as any).error, /not a pack id/);
-  assert.match((parseAdapt("bmad https://docs.bmad-method.org/") as any).error, /is a flow pi-factory ships.*acme-bmad/);
+  assert.match((parseAdapt("standard https://docs.bmad-method.org/") as any).error, /is a flow pi-factory ships.*acme-standard/);
   assert.deepEqual(parseAdapt("  acme  https://a.example/x  docs/how.md "), { id: "acme", links: ["https://a.example/x", "docs/how.md"] });
 });
 

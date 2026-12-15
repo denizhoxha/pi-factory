@@ -1,4 +1,7 @@
-{"at":"2026-12-09T19:56:37.996Z","event":"pack-installed","packs":["bmad"]}
-{"at":"2026-12-09T19:56:38.089Z","event":"planning","stage":"interview","mode":"new","flow":"bmad@7.2.1","session":"main-session"}
-{"at":"2026-12-09T19:56:38.091Z","event":"planning","stage":"architecture"}
-{"at":"2026-12-09T19:56:38.123Z","event":"planning","stage":"stories"}
+{"at":"2026-12-15T21:11:07.092Z","event":"pack-installed","packs":["bmad"]}
+{"at":"2026-12-15T21:11:07.095Z","event":"command","what":"a check","cmd":"node tools/flow/bmad/self-test.mjs","limitMs":300000}
+{"at":"2026-12-15T21:11:07.135Z","event":"command-done","what":"a check","cmd":"node tools/flow/bmad/self-test.mjs","code":0,"ms":40}
+{"at":"2026-12-15T21:11:07.170Z","event":"flow-remembered","flow":"bmad@7.2.1"}
+{"at":"2026-12-15T21:11:07.172Z","event":"planning","stage":"interview","mode":"new","flow":"bmad@7.2.1","session":"main-session"}
+{"at":"2026-12-15T21:11:07.180Z","event":"planning","stage":"architecture"}
+{"at":"2026-12-15T21:11:07.214Z","event":"planning","stage":"stories"}

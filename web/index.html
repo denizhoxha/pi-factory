@@ -722,7 +722,7 @@ function adaptOpenForm(again) {
 /** What is wrong in the form, by field, before anything is sent. The factory checks again, and also that the id is not a shipped flow. */
 function adaptFormFaults(F) {
   const id = F.id.trim(), f = {};
-  if (!id) f.id = 'Give the pack an id: lower-case letters, digits and dashes, for example acme-bmad.';
+  if (!id) f.id = 'Give the pack an id: lower-case letters, digits and dashes, for example acme-way.';
   else if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(id)) f.id = `"${id}" is not a pack id: lower-case letters, digits and dashes.`;
   if (!F.links.some((l) => l.trim())) f.links = 'Name at least one source.';
   return f;
@@ -733,7 +733,7 @@ function adaptFormHtml() {
   return `<div class="bcard" id="adaptForm"><b style="font-size:15px">Adapt the factory to how your team works</b>
     <p class="note" style="margin:2px 0 10px">A model reads a framework and your team's own description of how it delivers, and writes a flow pack: the planning steps, checks and build stages of your way of working. Code checks the pack against the factory's rules. Nothing is used before you approve it.</p>
     <label for="adaptId"><b>Pack id</b></label>
-    <input class="text" id="adaptId" data-ain value="${escA(F.id)}" placeholder="acme-bmad" spellcheck="false" style="display:block;max-width:320px;margin-top:4px">
+    <input class="text" id="adaptId" data-ain value="${escA(F.id)}" placeholder="acme-way" spellcheck="false" style="display:block;max-width:320px;margin-top:4px">
     ${err(f.id) || '<p class="note" style="margin:4px 0 0">Lower-case letters, digits and dashes. The approved pack is kept in <code>tools/flow/&lt;id&gt;/</code>.</p>'}
     <div style="margin:12px 0 4px"><b>Sources</b></div>
     ${F.links.map((l, i) => `<div class="arow"><input class="text" id="adaptSrc${i}" data-ain data-src="${i}" value="${escA(l)}" placeholder="${i ? 'docs/how-we-ship.md' : 'https://github.com/owner/framework'}" spellcheck="false"><button data-srcdel="${i}" title="Remove this source" ${F.links.length < 2 ? 'disabled' : ''}>Remove</button></div>`).join('')}

@@ -6,6 +6,17 @@
  "stage": "stories",
  "problems": [],
  "accepted": {
-  "factory/draft/DECISIONS.md": "ee33451107faf09e3254349e098dcbc0bc968cf4fc55dae5bc425549bead67d7"
+  "factory/draft/DECISIONS.md": "ee33451107faf09e3254349e098dcbc0bc968cf4fc55dae5bc425549bead67d7",
+  "_bmad-output/initiative-tiny-shop/arch-spine-tiny-shop.md": "7ed176fb18c6ab1037990b0eebe2d37cd77026df65f96987068f66ea8ffb5c05",
+  "_bmad-output/initiative-tiny-shop/initiative-tiny-shop.md": "4ee197133ab717e64c291893d9d5515b0c70e73e2c3ce133ba8495563dd1bef4",
+  "_bmad-output/initiative-tiny-shop/tickets/epic-cart/epic-cart.md": "1025ad12c256472cf752a08664e18f36cf82ae9b6ac361a99d761fc04b6ba275",
+  "_bmad-output/initiative-tiny-shop/tickets/epic-cart/tickets/story-shoppers-add-items-to-the-cart.md": "db1a826640a4b38221838e2db3bfde3dd263c6b2650530d5d69291fc6633af8e",
+  "_bmad-output/initiative-tiny-shop/tickets/epic-cart/tickets/story-shoppers-remove-an-item-plan.md": "d70d12a7139912ee4b074f8db36aad7f7e3af54e69e1e5171f01aac294d29bd4",
+  "_bmad-output/initiative-tiny-shop/tickets/epic-cart/tickets/story-shoppers-remove-an-item.md": "a6cca7b9e78d7158b9d80023e7f51c8f6c227cca4b15f204c4fba859caab0ef1",
+  "_bmad-output/initiative-tiny-shop/tickets/epic-cart/tickets/tickets.toml": "27d4cbc0159f544dc7b84e9963a7f8eef487f13bc6a888e55e59f8eef2aa56f9",
+  "_bmad-output/initiative-tiny-shop/tickets/epic-codes/epic-codes.md": "f91b05feed7643933ff0f33cdc5b3d6f1e22c106acc778ed49e08b40c75e5e4c",
+  "_bmad-output/initiative-tiny-shop/tickets/epic-codes/tickets/story-shoppers-pay-less-with-a-code.md": "c00b9333381bf87ade61b0e9dd82fdea4fb6faca60ef1337eac70e93412e707d",
+  "_bmad-output/initiative-tiny-shop/tickets/epic-codes/tickets/tickets.toml": "e817f4b9f78abf8c9002850cf6ad56ff670c3be93c16a7eb459b22f0e8c35cb4",
+  "_bmad-output/initiative-tiny-shop/tickets/tickets.toml": "9911b25efc66f941622d888ae52936450b8456b972f8b79ab3e596d03d29e289"
  }
 }

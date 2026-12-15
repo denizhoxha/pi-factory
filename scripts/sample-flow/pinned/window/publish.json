@@ -2,7 +2,7 @@
  {
   "state": {
    "tryout": null,
-   "name": "pf-test-ZaB4CR",
+   "name": "pf-test-THcwUP",
    "root": "~/code/shop",
    "approvals": {
     "ok": false,
@@ -28,27 +28,37 @@
    "snapshots": [],
    "events": [
     {
-     "at": "2026-12-11T11:40:24.870Z",
+     "at": "2026-12-15T21:11:07.526Z",
      "event": "adapt-start",
      "text": ""
     },
     {
-     "at": "2026-12-11T11:40:24.942Z",
+     "at": "2026-12-15T21:11:07.559Z",
      "event": "adapt-mapping",
      "text": ""
     },
     {
-     "at": "2026-12-11T11:40:25.192Z",
+     "at": "2026-12-15T21:11:07.672Z",
+     "event": "command",
+     "text": ""
+    },
+    {
+     "at": "2026-12-15T21:11:07.697Z",
+     "event": "command-done",
+     "text": ""
+    },
+    {
+     "at": "2026-12-15T21:11:07.716Z",
      "event": "adapt-validate",
      "text": ""
     },
     {
-     "at": "2026-12-11T11:40:25.201Z",
+     "at": "2026-12-15T21:11:07.721Z",
      "event": "adapt-pinned",
      "text": ""
     }
    ],
-   "at": "2026-12-11T11:40:25.205Z",
+   "at": "2026-12-15T21:11:07.725Z",
    "hasPlan": false,
    "planning": null,
    "tcStamp": null,
@@ -66,6 +76,7 @@
    "light": null,
    "build": null,
    "modelError": null,
+   "notice": null,
    "flowView": {
     "chain": [
      "standard@1.0.0"
@@ -131,6 +142,35 @@
       "beforeAccept": []
      },
      {
+      "id": "design",
+      "title": "Design",
+      "kind": "ask",
+      "produces": "factory/design.json",
+      "prompt": "design.md",
+      "run": "",
+      "from": "",
+      "promptFrom": "built-in",
+      "skills": [],
+      "checks": [
+       {
+        "label": "design.json names the modules, the files each owns and what it uses, without two owners of a file or a circle",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "Every requirement and every seam of the contract has a module, and nothing comes from outside that the contract does not name",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "Each module lies in one layer of the bundle and uses only what that layer may use",
+        "engine": true,
+        "from": ""
+       }
+      ],
+      "beforeAccept": []
+     },
+     {
       "id": "tests",
       "title": "Acceptance tests",
       "kind": "ask",
@@ -184,7 +224,7 @@
       "skills": [],
       "checks": [
        {
-        "label": "The plan's bundles exist and are copied into tools/bundle/",
+        "label": "The plan's bundles exist and are copied into tools/bundle/, and the toolchains they need are installed",
         "engine": true,
         "from": ""
        },
@@ -200,6 +240,26 @@
        },
        {
         "label": "plan.json says how a person tries the result",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "design.json names the modules, the files each owns and what it uses, without two owners of a file or a circle",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "Every requirement and every seam of the contract has a module, and nothing comes from outside that the contract does not name",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "Each module lies in one layer of the bundle and uses only what that layer may use",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "Every file a step writes has a module of the design, and the plan's own layer table is the design's",
         "engine": true,
         "from": ""
        }
@@ -253,8 +313,8 @@
       "read": "file, 298 bytes"
      }
     ],
-    "started": "2026-12-11T11:40:24.870Z",
-    "at": "2026-12-11T11:40:25.201Z",
+    "started": "2026-12-15T21:11:07.526Z",
+    "at": "2026-12-15T21:11:07.721Z",
     "changes": [
      "Interview: title Interview → Clarify (analyst, PM)",
      "Interview: prompt 1-interview.md → acme-interview.md",
@@ -305,25 +365,25 @@
     "stop": "pinned"
    },
    "adapting": false,
-   "adaptSince": 1796989224869,
+   "adaptSince": 1797369067525,
    "adaptSessions": [
     {
-     "id": "cd8e7a8f-aded-4fde-ae36-f7fd467a1f24",
+     "id": "b9a9f100-58cd-4f3a-81c2-03e2955d8988",
      "label": "adapt-read",
      "model": "fake/main-model",
-     "started": 1796989224879,
-     "ended": 1796989224939,
+     "started": 1797369067531,
+     "ended": 1797369067557,
      "turns": 1,
      "tokensOut": 50,
      "now": "finished",
      "saved": true
     },
     {
-     "id": "ea3c418c-ea77-47c9-ab8b-a55fda69cfb5",
+     "id": "ba032fdd-ccd1-4861-8d5b-55a06ae56e5f",
      "label": "adapt-generate",
      "model": "fake/main-model",
-     "started": 1796989224947,
-     "ended": 1796989225009,
+     "started": 1797369067563,
+     "ended": 1797369067590,
      "turns": 8,
      "tokensOut": 85,
      "now": "finished",
@@ -346,15 +406,6 @@
        "head": false
       },
       {
-       "ref": "bmad@7.2.1",
-       "id": "bmad",
-       "version": "7.2.1",
-       "title": "BMad Method 7.2.1",
-       "where": "shipped",
-       "extends": "standard@1.0.0",
-       "head": false
-      },
-      {
        "ref": "acme-bmad@1.0.0",
        "id": "acme-bmad",
        "version": "1.0.0",
@@ -362,6 +413,15 @@
        "where": "installed",
        "extends": "bmad@7.2.1",
        "head": true
+      },
+      {
+       "ref": "bmad@7.2.1",
+       "id": "bmad",
+       "version": "7.2.1",
+       "title": "bmad",
+       "where": "settings",
+       "source": "git:github.com/denizhoxha/pi-factory#bmad-v7.2.1",
+       "head": false
       }
      ],
      "standard": "standard@1.0.0",
@@ -388,6 +448,15 @@
        "where": "installed",
        "extends": "bmad@7.2.1",
        "head": true
+      },
+      {
+       "ref": "bmad@7.2.1",
+       "id": "bmad",
+       "version": "7.2.1",
+       "title": "bmad",
+       "where": "settings",
+       "source": "git:github.com/denizhoxha/pi-factory#bmad-v7.2.1",
+       "head": false
       }
      ],
      "standard": "standard-change@1.0.0",
@@ -425,14 +494,14 @@
    "pipeline": [],
    "agents": [
     {
-     "id": "cd8e7a8f-aded-4fde-ae36-f7fd467a1f24",
+     "id": "b9a9f100-58cd-4f3a-81c2-03e2955d8988",
      "run": 0,
      "label": "adapt-read",
      "role": "explorer",
      "milestone": "",
      "stage": "adapt-read",
      "model": "fake/main-model",
-     "started": 1796989224879,
+     "started": 1797369067531,
      "parent": "",
      "allowed": {
       "skills": [],
@@ -447,24 +516,25 @@
      "worktree": "",
      "branch": "",
      "lines": [
-      "12:40:24  says: I read both sources."
+      "21:11:07  says: I read both sources."
      ],
      "now": "finished",
      "cwd": ".",
-     "ended": 1796989224939,
-     "logFile": "factory/.sessions/2026-01-01_cd8e7a8f-aded-4fde-ae36-f7fd467a1f24.jsonl",
+     "ended": 1797369067557,
+     "logFile": "factory/.sessions/2026-01-01_b9a9f100-58cd-4f3a-81c2-03e2955d8988.jsonl",
      "summary": "- The weekly release meeting — a meeting of people, outside pi-factory\n\n## Refused\n- Hotfixes skip code review — R7: a hotfix would be committed while its blocking review is not green — instead: a hotfix runs the same review; a person can waive a stage, and the waiver is recorded",
+     "report": "I read both sources.\n\n# Mapping for acme-bmad\n\n## Covered\n- Analyst and PM clarify the idea; architect; product owner cuts stories — the bmad@7.2.1 pack's stages\n- Every story has an owner — Contract stage, check node {pack}/check.mjs\n- Lint before every commit — beforeCommit hook\n\n## Not covered\n- The weekly release meeting — a meeting of people, outside pi-factory\n\n## Refused\n- Hotfixes skip code review — R7: a hotfix would be committed while its blocking review is not green — instead: a hotfix runs the same review; a person can waive a stage, and the waiver is recorded",
      "seconds": 0
     },
     {
-     "id": "ea3c418c-ea77-47c9-ab8b-a55fda69cfb5",
+     "id": "ba032fdd-ccd1-4861-8d5b-55a06ae56e5f",
      "run": 0,
      "label": "adapt-generate",
      "role": "worker",
      "milestone": "",
      "stage": "adapt-generate",
      "model": "fake/main-model",
-     "started": 1796989224947,
+     "started": 1797369067563,
      "parent": "",
      "allowed": {
       "skills": [],
@@ -479,20 +549,21 @@
      "worktree": "",
      "branch": "",
      "lines": [
-      "12:40:25  write factory/adapt/pack/acme-bmad/pack.json",
-      "12:40:25  write factory/adapt/pack/acme-bmad/flow.json",
-      "12:40:25  write factory/adapt/pack/acme-bmad/stages/acme-interview.md",
-      "12:40:25  write factory/adapt/pack/acme-bmad/stages/2-contract.md",
-      "12:40:25  write factory/adapt/pack/acme-bmad/skills/acme-analyst/SKILL.md",
-      "12:40:25  write factory/adapt/pack/acme-bmad/check.mjs",
-      "12:40:25  write factory/adapt/pack/acme-bmad/self-test.mjs",
-      "12:40:25  says: DONE"
+      "21:11:07  write factory/adapt/pack/acme-bmad/pack.json",
+      "21:11:07  write factory/adapt/pack/acme-bmad/flow.json",
+      "21:11:07  write factory/adapt/pack/acme-bmad/stages/acme-interview.md",
+      "21:11:07  write factory/adapt/pack/acme-bmad/stages/2-contract.md",
+      "21:11:07  write factory/adapt/pack/acme-bmad/skills/acme-analyst/SKILL.md",
+      "21:11:07  write factory/adapt/pack/acme-bmad/check.mjs",
+      "21:11:07  write factory/adapt/pack/acme-bmad/self-test.mjs",
+      "21:11:07  says: DONE"
      ],
      "now": "finished",
      "cwd": ".",
-     "ended": 1796989225009,
-     "logFile": "factory/.sessions/2026-01-01_ea3c418c-ea77-47c9-ab8b-a55fda69cfb5.jsonl",
+     "ended": 1797369067590,
+     "logFile": "factory/.sessions/2026-01-01_ba032fdd-ccd1-4861-8d5b-55a06ae56e5f.jsonl",
      "summary": "DONE",
+     "report": "DONE",
      "seconds": 0
     }
    ],
@@ -519,6 +590,7 @@
    "question": null,
    "flow": null,
    "bundles": [],
+   "scaffold": null,
    "stages": [
     {
      "id": "interview",
@@ -529,6 +601,11 @@
      "id": "contract",
      "title": "Contract",
      "prompt": "2-contract.md"
+    },
+    {
+     "id": "design",
+     "title": "Design",
+     "prompt": "design.md"
     },
     {
      "id": "tests",
@@ -566,14 +643,39 @@
    "chat": [],
    "working": false,
    "awaiting": "",
+   "autopilot": null,
    "approaches": [],
+   "splits": [],
    "spent": {
     "runTokens": 0,
     "cap": 0,
+    "runMinutes": 120,
+    "runSince": 0,
     "msTokens": 0,
     "msCap": 0
    },
    "commands": [],
+   "lessons": {
+    "proposed": [],
+    "more": 0,
+    "accepted": [],
+    "retired": [],
+    "version": "",
+    "refused": []
+   },
+   "knowledge": {
+    "items": [],
+    "roles": [
+     "worker",
+     "fixer",
+     "main",
+     "reviewer"
+    ],
+    "version": "",
+    "changed": false,
+    "proposals": []
+   },
+   "contextPolicy": [],
    "docs": {
     "stages": [
      {
@@ -655,8 +757,47 @@
       ]
      },
      {
-      "id": "tests",
+      "id": "design",
       "n": 3,
+      "title": "Design",
+      "kind": "ask",
+      "from": "",
+      "status": "todo",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [
+       {
+        "path": "factory/design.json",
+        "name": "Design (data)",
+        "locked": false,
+        "since": "",
+        "state": "missing"
+       }
+      ],
+      "checks": [
+       {
+        "label": "design.json names the modules, the files each owns and what it uses, without two owners of a file or a circle",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "Every requirement and every seam of the contract has a module, and nothing comes from outside that the contract does not name",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "Each module lies in one layer of the bundle and uses only what that layer may use",
+        "engine": true,
+        "from": "",
+        "pass": null
+       }
+      ]
+     },
+     {
+      "id": "tests",
+      "n": 4,
       "title": "Acceptance tests",
       "kind": "ask",
       "from": "",
@@ -687,7 +828,7 @@
      },
      {
       "id": "testcheck",
-      "n": 4,
+      "n": 5,
       "title": "Test the tests",
       "kind": "agent",
       "from": "",
@@ -699,7 +840,7 @@
      },
      {
       "id": "plan",
-      "n": 5,
+      "n": 6,
       "title": "Plan",
       "kind": "ask",
       "from": "",
@@ -717,7 +858,7 @@
       ],
       "checks": [
        {
-        "label": "The plan's bundles exist and are copied into tools/bundle/",
+        "label": "The plan's bundles exist and are copied into tools/bundle/, and the toolchains they need are installed",
         "engine": true,
         "from": "",
         "pass": null
@@ -739,12 +880,36 @@
         "engine": true,
         "from": "",
         "pass": null
+       },
+       {
+        "label": "design.json names the modules, the files each owns and what it uses, without two owners of a file or a circle",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "Every requirement and every seam of the contract has a module, and nothing comes from outside that the contract does not name",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "Each module lies in one layer of the bundle and uses only what that layer may use",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "Every file a step writes has a module of the design, and the plan's own layer table is the design's",
+        "engine": true,
+        "from": "",
+        "pass": null
        }
       ]
      },
      {
       "id": "approve",
-      "n": 6,
+      "n": 7,
       "title": "Approve",
       "kind": "human",
       "from": "",

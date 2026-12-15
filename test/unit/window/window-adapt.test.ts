@@ -25,7 +25,7 @@ test("#109 the window offers adapt, and its form says what is wrong before anyth
   assert.match(p.text(), /A source is a link to a git repository \(GitHub, GitLab, Bitbucket, or any link that ends with \.git ; also a branch, folder or file in it\), a link to a web page, or a file or folder of this project\./);
 
   p.click("#adaptStart");
-  assert.match(p.text(), /Give the pack an id: lower-case letters, digits and dashes, for example acme-bmad\./); assert.match(p.text(), /Name at least one source\./);
+  assert.match(p.text(), /Give the pack an id: lower-case letters, digits and dashes, for example acme-way\./); assert.match(p.text(), /Name at least one source\./);
   p.type("#adaptId", "Acme BMad"); p.type("#adaptSrc0", "  "); p.click("#adaptStart");
   assert.match(p.text(), /"Acme BMad" is not a pack id: lower-case letters, digits and dashes\./);
   assert.deepEqual(p.sent, [], "a form with a fault sends nothing");

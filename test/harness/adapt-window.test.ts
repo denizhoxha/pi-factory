@@ -36,8 +36,8 @@ test("#109: the window's form starts adapt; what is wrong is said in the form; e
     await win.msg({ type: "adapt-start", id: "Acme Flow", links: [" "] });
     assert.deepEqual(win.pushed().at(-1).adaptForm.faults, { id: '"Acme Flow" is not a pack id: lower-case letters, digits and dashes.',
       links: "Name at least one source: a link to a git repository (GitHub, GitLab, Bitbucket or any link that ends with .git; also a branch, folder or file in it), a link to a web page, or a file or folder of this project." });
-    await win.msg({ type: "adapt-start", id: "bmad" });
-    assert.match(win.pushed().at(-1).adaptForm.faults.id, /"bmad" is a flow pi-factory ships/);
+    await win.msg({ type: "adapt-start", id: "standard" });
+    assert.match(win.pushed().at(-1).adaptForm.faults.id, /"standard" is a flow pi-factory ships/);
     assert.ok(!existsSync(join(dir, ADAPT_STATE)), "a form with a fault starts nothing");
 
     const run1 = win.msg({ type: "adapt-start", id: " acme ", links: ["how.md", "", "how.md "] });
