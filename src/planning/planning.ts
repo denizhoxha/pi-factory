@@ -3,7 +3,7 @@ import { capabilityFaults } from "../sessions/allowlist.ts";
 import { runMinutes, runMinutesFaults } from "../plan/clock.ts";
 import { tooBigNote } from "../plan/sizing.ts";
 import { policyFaults } from "../context/context.ts";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { ROOT } from "../core/paths.ts";
@@ -11,10 +11,10 @@ import { tryoutFaults } from "../plan/tryout.ts";
 import { downloadFaults, draftFaults } from "../plan/downloads.ts";
 import { pipelineOf } from "../view/build.ts";
 import { milestoneGraph, stageGraph } from "../plan/graph.ts";
-import { type Flow, INSTALLED_FLOWS, RESOLVED, cmd, flowFor, flowPipeline, projectFlow } from "../flow/flow.ts";
+import { type Flow, type Limits, INSTALLED_FLOWS, RESOLVED, cmd, flowFor, flowPipeline, profileOf, projectFlow } from "../flow/flow.ts";
 import { deriveBundle, deriveFaults, scaffoldFaults } from "../project/scaffold.ts";
 import { TOOLS_DIR, VENV, bundleFaults, bundlePrompt, catalog, installBundles, installedBundles, offlineOf, selfTest, toolchainFaults } from "../project/bundles.ts";
-import { type Mode, COMMAND_KEYS, isFactoryPaper, DISCOVERY_HEADS, FIX_HEADS, FIX_ASSERTS, readFixNote, baselineFaults, changeContractFaults, changePlanFaults, changeSupportFiles, changeTestFiles, checkChangeTests, checkDiscovery, moduleOf, planningStrays, projectMode, readTests, runTest, takesTest } from "../project/brownfield.ts";
+import { type Mode, COMMAND_KEYS, isFactoryPaper, DISCOVERY_HEADS, FIX_HEADS, FIX_ASSERTS, readFixNote, baselineFaults, changeContractFaults, changePlanFaults, changeSupportFiles, changeTestFiles, checkChangeTests, checkDiscovery, fixNoteFaults, fixPlan, fixSizeFaults, fixTestRed, moduleOf, nearbyGreen, oneTestFaults, planningStrays, projectMode, readTests, runTest, takesTest } from "../project/brownfield.ts";
 
 const TESTS_FILE = "factory/tests.json";
 const here = ROOT;   // the package root: the shipped folders are there, not next to this file (#211)
@@ -402,7 +402,8 @@ export function withNotDoing(contract: string, items: string[]): string {
 
 type Exec = (cmd: string, cwd: string, timeoutMs: number) => Promise<{ code: number; out: string }>;
 
-type Ctx = { root: string; exec: Exec };
+/** `limits`: the numbers of the flow the stage belongs to (#269). */
+type Ctx = { root: string; exec: Exec; limits?: Limits };
 /**
  * One named check of a stage's output. `halts`: when it finds something, the stage's later checks do not run (they would
  * only repeat it). `ifClean`: it runs only when the checks before it found nothing (it is slow, or needs a valid plan).
@@ -484,6 +485,19 @@ export const CHECKS: Record<string, Check> = {
   // New plans say how a person tries the result; older approved plans without it still run (the harness then goes by the files).
   "plan-tryout": { about: "plan.json says how a person tries the result", run: ({ root }) =>
     (planJson(root) && planJson(root).tryout === undefined ? ['plan.json has no "tryout": say how a person starts and tries the finished product (kind web, api, cli or none)'] : []) },
+  // The fix path (#241): its checks say nothing until the ones before them have nothing left to say, so each can be named alone.
+  "fix-note": { about: "The note of the fix has its sections, is one page, and names the files and the command for the tests nearby", run: ({ root, limits }) => fixNoteFaults(root, limits) },
+  "one-new-test": { about: "factory/tests.json lists exactly one new test, in the project's own runner", run: ({ root }) => oneTestFaults(root) },
+  "fix-size": { about: "The task is no more than a fix: few files, no new dependency, no open design decision", run: ({ root, limits }) => fixSizeFaults(root, limits) },
+  "fix-test-red": { about: "The new test fails now, because of the bug", run: ({ root, exec, limits }) => fixTestRed(root, exec, limits) },
+  "nearby-green": { about: "The existing tests around the fix pass now: they are its baseline", run: ({ root, exec, limits }) => nearbyGreen(root, exec, limits) },
+  "light-plan": { about: "A light plan: a short contract, exactly one milestone, and a file list within the path's limit", run: ({ root, limits }) => lightPlanFaults(root, limits) },
+  "light-gate-red": { about: "The gate of the light plan is red now, because the behaviour is missing", ifClean: true, run: async ({ root, exec }) => {
+    const gate = planJson(root)?.milestones?.[0]?.gate; if (!gate) return [];
+    const r = await exec(gate, root, 120_000);
+    if (r.code === 0) return ["The gate already passes. The new test must fail until the behaviour is built"];
+    return /SyntaxError|Cannot find module .*acceptance/.test(r.out) ? [`The gate fails because the test itself is broken, not because the behaviour is missing: ${r.out.trim().split("\n").slice(-2).join(" ").slice(0, 200)}`] : [];
+  } },
   "plan-baseline": { about: "The existing suite (the baseline) is green before the change", ifClean: true, run: ({ root, exec }) => baselineFaults(root, exec) },
 };
 
@@ -494,7 +508,8 @@ export function planningOwn(root: string): string[] {
 }
 /** Problems that block leaving a stage: the checks of the project's flow (flow.ts projectFlow), in order. An empty list means the output is acceptable to code; the human still decides. */
 export async function checkStage(root: string, stage: StageId, exec: Exec): Promise<string[]> {
-  const st = projectFlow(root, projectMode(root)).stages.find((s) => s.id === stage);
+  const flow = projectFlow(root, projectMode(root)); const limits = flow.limits || {};
+  const at = flow.stages.findIndex((s) => s.id === stage); const st = flow.stages[at];
   // A download declared before the plan exists (factory/draft/downloads.json, written in the contract stage) is checked in every
   // stage and under every flow, by the rules of the plan's own list: the test check fetches from it.
   const p: string[] = draftFaults(root);
@@ -510,18 +525,40 @@ export async function checkStage(root: string, stage: StageId, exec: Exec): Prom
     const c = CHECKS[name];
     if (!c) { p.push(`the flow names the check "${name}", which does not exist`); continue; }
     if (c.ifClean && p.length) continue;
-    const found = await c.run({ root, exec });
+    const found = await c.run({ root, exec, limits });
     p.push(...found);
     if (c.halts && found.length) break;
   }
+  // An engine stage that follows (#269) is code's own work on what this stage wrote: its action runs now, and its checks
+  // count as this stage's once this stage has nothing left to say. Nobody accepts an engine stage on its own.
+  const next = at < 0 ? undefined : flow.stages[at + 1];
+  if (next?.kind === "engine" && next.action && ACTIONS[next.action]?.(root) && !p.length) p.push(...await checkStage(root, next.id, exec));
   return p;
 }
+/** The first stage after `stage` that somebody works on or accepts: engine stages in between are code's (#269). */
+export function stageAfter(flow: Pick<Flow, "stages">, stage: StageId): Flow["stages"][number] {
+  const rest = flow.stages.slice(flow.stages.findIndex((s) => s.id === stage) + 1);
+  return rest.find((s) => s.kind !== "engine") || rest.at(-1) || flow.stages.at(-1)!;
+}
+/**
+ * What an engine stage does (#269), by the name a flow gives it (`ACTIONS` in flow.ts). Each returns whether it ran: an
+ * action whose input is not written yet does nothing, and its stage's checks wait. The numbers of the path (attempts,
+ * budget, cap) are in the plan already: the start of planning writes them from the flow's limits.
+ */
+export const ACTIONS: Record<string, (root: string) => boolean> = {
+  /** The plan of a fix is written by code from the note and factory/tests.json, each time they are checked: the model writes none. */
+  "fix-plan": (root) => {
+    if (!existsSync(join(root, "factory/CONTRACT.md")) || !existsSync(join(root, TESTS_FILE))) return false;
+    writeFileSync(join(root, "factory/plan.json"), JSON.stringify(fixPlan(root, planJson(root) || {}), null, 2) + "\n");
+    return true;
+  },
+};
 
 /** Structural faults of factory/plan.json. The plan's meaning is the human's to judge; its shape is checked here. */
-/** The light path's whole check: a valid plan, one milestone, at most four files, and a gate that is red for the right reason. */
-export async function checkLight(root: string, exec: Exec): Promise<string[]> {
-  const p = validatePlan(root);
-  let plan: any; try { plan = JSON.parse(read(root, "factory/plan.json")); } catch { return p; }
+/** What makes a plan a light one: a short contract, one milestone, and a file list within the path's limit. The plan's own shape is plan-valid's. */
+export function lightPlanFaults(root: string, limits: Limits = {}): string[] {
+  const plan = planJson(root); if (!plan) return [];
+  const p: string[] = [];
   const c = read(root, "factory/CONTRACT.md");
   if (!c) p.push("factory/CONTRACT.md does not exist yet");
   else for (const h of LIGHT_HEADS) if (!new RegExp(`^#{2,3}\\s+${h}\\b`, "m").test(c)) p.push(`CONTRACT.md has no "${h}" section`);
@@ -531,13 +568,7 @@ export async function checkLight(root: string, exec: Exec): Promise<string[]> {
   const m = ms[0]; if (!m) return p;
   const files = [...new Set((m.steps || []).flatMap((x: any) => x.files || []))];
   if (!(m.steps || []).length) p.push("The milestone needs 1 or 2 steps with their files: the file list is what the build may write");
-  if (files.length > 4) p.push(`A light plan may write at most 4 files (this one lists ${files.length}). If it needs more, it is not a light task: say so`);
-  if (plan.light !== true) p.push('plan.json must keep "light": true');
-  if (m.gate && !p.length) {
-    const r = await exec(m.gate, root, 120_000);
-    if (r.code === 0) p.push("The gate already passes. The new test must fail until the behaviour is built");
-    else if (/SyntaxError|Cannot find module .*acceptance/.test(r.out)) p.push(`The gate fails because the test itself is broken, not because the behaviour is missing: ${r.out.trim().split("\n").slice(-2).join(" ").slice(0, 200)}`);
-  }
+  if (limits.files !== undefined && files.length > limits.files) p.push(`A light plan may write at most ${limits.files} files (this one lists ${files.length}). If it needs more, it is not a light task: say so`);
   return p;
 }
 // ---------- the expected shape, as a filled example (#246) ----------
@@ -669,7 +700,7 @@ export function validatePlan(root: string): string[] {
     if (st.kind === "agent" && !(st.prompt && existsSync(promptPath(st.prompt, root)))) p.push(`Pipeline stage "${st.id}" needs a prompt file that exists (factory/stages/${st.prompt || "…"} or a built-in one)`);
     if (st.kind === "command") { if (!st.run) p.push(`Pipeline stage "${st.id}" needs a "run" command`); const f = String(st.run || "").match(/(tools\/[\w.\-/]+)/); if (f && !existsSync(join(root, f[1]))) p.push(`Pipeline stage "${st.id}" runs ${f[1]}, which does not exist. Write it, or remove the stage`); }
   }
-  if (plan.mode === "change") p.push(...changePlanFaults(plan, root));
+  if (plan.mode === "change") p.push(...changePlanFaults(plan, root, profileOf(projectFlow(root, "change")) === "fix"));
   p.push(...deriveFaults(plan, catalog()), ...bundleFaults(root, plan), ...scaffoldFaults(root, plan));
   const listed = changeTestFiles(root);
   const used = new Set<string>(); const ids = new Set<string>();

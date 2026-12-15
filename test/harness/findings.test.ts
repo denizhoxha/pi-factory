@@ -8,7 +8,7 @@ import "./setup.ts";
 import { approveAndRun, makeProject, plan } from "./setup.ts";
 import { CONTRACT, project, write } from "../helpers.ts";
 import { events, loadHarness, useFakeWorker } from "./fake-pi.ts";
-import { PROJECT_FLOW, RESOLVED } from "../../src/flow/flow.ts";
+import { PROJECT_FLOW, RESOLVED, pathOf } from "../../src/flow/flow.ts";
 
 const lastNote = (f: any) => f.notes.at(-1)!.text;
 const json = (dir: string, p: string) => JSON.parse(readFileSync(join(dir, p), "utf8"));
@@ -119,9 +119,9 @@ test("#88: a light plan starts in a folder that was never planned in, and can be
   const f = await loadHarness(); const c = f.ctx(dir);
   await f.factory("light A script greet.mjs that prints Hello, <name>!", c);
   const pj = json(dir, "factory/plan.json");
-  assert.deepEqual([pj.light, pj.cap.runTokens, pj.flow, pj.milestones], [true, 40000, undefined, []]);
+  assert.deepEqual([pathOf(dir), "light" in pj, pj.cap.runTokens, pj.flow, pj.milestones], ["light", false, 40000, undefined, []]);
   assert.ok(pj.lint.length && existsSync(join(dir, "tools/lint.mjs")));
-  assert.deepEqual([planning(dir).stage, planning(dir).light], ["light", true]);
+  assert.deepEqual([planning(dir).stage, "light" in planning(dir)], ["light", false]);
   assert.match(f.sent.at(-1)!.text, /Write it with the sections `## Task`, `## Not doing` and `## Requirements`/);
   assert.match(f.sent.at(-1)!.text, /- Requirements: R1, R2, … each with one concrete example/);
   write(dir, { "factory/CONTRACT.md": "## Task\nGreet by name.\n## Not doing\nNo colours.\n## Requirements\n- R1. `node greet.mjs Ann` → `Hello, Ann!`\n",
@@ -173,7 +173,7 @@ test("#96: a project flow with a key the engine does not know, or a hook that is
   await f.factory("new --product a calculator", f.ctx(dir));
   assert.equal(lastNote(f), "factory: the flow factory/flow.json is refused, it would break the factory's rules:\n"
     + "- shape: hooks.beforeCommit must be a list of commands, each a string or { run, about, timeoutSec }\n"
-    + '- shape: stage "contract" has the key "extraAsk", which the engine does not know; a stage\'s keys are id, before, remove, title, kind, prompt, run, produces, checks, skills, beforeAccept');
+    + '- shape: stage "contract" has the key "extraAsk", which the engine does not know; a stage\'s keys are id, before, remove, title, kind, prompt, run, action, produces, checks, skills, beforeAccept');
   assert.equal(existsSync(join(dir, "factory/planning.json")), false);
   assert.equal(events(dir, "flow-refused")[0].faults.length, 2);
 });
@@ -185,7 +185,7 @@ test("#95: a light plan in a project planned with a flow keeps the flow, and num
   const f = await loadHarness(); const c = f.ctx(dir);
   await f.factory("light add a --json flag", c);
   const pj = json(dir, "factory/plan.json");
-  assert.deepEqual([pj.light, pj.flow, planning(dir).flow], [true, "acme@1.0.0", "acme@1.0.0"]);
+  assert.deepEqual([pathOf(dir), pj.flow, planning(dir).flow], ["light", "acme@1.0.0", "acme@1.0.0"]);
   // The helpers' contract has R1 to R3: the prompt names the first free number.
   assert.match(f.sent.at(-1)!.text, /- Requirements: R4, R5, … \(the contract already uses R1 to R3: the first free number is R4, and no number is used twice\) each with/);
   const change = (id: string) => `${CONTRACT}\n## Change: json flag\n### Task\nA --json flag.\n### Not doing\nNo YAML.\n### Requirements\n- ${id}. \`add --json 1 2\` → \`{"sum":3}\`\n`;

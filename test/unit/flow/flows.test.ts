@@ -5,9 +5,11 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CORE_STAGES, FLOWS, INSTALLED_FLOWS, KINDS, MODE_FLOWS, PROJECT_FLOW, RESOLVED, cmd, flowFaults, flowPipeline, projectRaw, startFlow, flowFor, loaderFor, projectFlow, readFlow, resolveFlow, resolveFor, validateFlow, type Flow } from "../../../src/flow/flow.ts";
+import { CORE_STAGES, FLOWS, INSTALLED_FLOWS, KINDS, MODE_FLOWS, pathFlows, PROJECT_FLOW, RESOLVED, cmd, flowFaults, flowPipeline, projectRaw, startFlow, flowFor, loaderFor, projectFlow, readFlow, resolveFlow, resolveFor, validateFlow, type Flow } from "../../../src/flow/flow.ts";
 import { CHECKS, checkStage, promptFor, stagesFor } from "../../../src/planning/planning.ts";
 import { REPO, fakeExec, project } from "../../helpers.ts";
+/** Every flow the factory ships that planning can start on: one per mode, and the shorter paths (#269). */
+const SHIPPED = [...Object.values(MODE_FLOWS), ...pathFlows().map((f) => `${f.id}@${f.version}`)];
 
 const raw = (id: string, stages: any[], extra: any = {}) => ({ id, version: "1.0.0", title: id, stages, ...extra });
 const loader = (flows: any[]) => (ref: string) => { const f = flows.find((x) => `${x.id}@${x.version}` === ref); if (!f) throw new Error(`no ${ref}`); return f; };
@@ -22,18 +24,19 @@ describe("the shipped flows", () => {
     assert.equal(promptFor("plan", "change"), "5-plan-change.md");
   });
   test("they have no faults: every check exists, every prompt file exists, every kind is known", () => {
-    for (const ref of Object.values(MODE_FLOWS)) {
+    for (const ref of SHIPPED) {
       const f = resolveFlow(readFlow(ref));
       assert.deepEqual(flowFaults(f, Object.keys(CHECKS), (p) => existsSync(join(REPO, "stages", p))), [], ref);
     }
   });
   test("every check the engine knows is used by a shipped flow and says what it checks", () => {
-    const used = new Set(Object.values(MODE_FLOWS).flatMap((r) => resolveFlow(readFlow(r)).stages.flatMap((s) => s.checks)));
+    const used = new Set(SHIPPED.flatMap((r) => resolveFlow(readFlow(r)).stages.flatMap((s) => s.checks)));
     for (const [name, c] of Object.entries(CHECKS)) { assert.ok(used.has(name), name); assert.ok(c.about.length > 10, name); }
   });
-  test("the stages are of the four kinds", () => {
+  test("the stages are of the five kinds: four that somebody works on or accepts, and the engine's own (#269)", () => {
     assert.deepEqual(flowFor("change").stages.map((s) => s.kind), ["ask", "ask", "ask", "ask", "agent", "ask", "human"]);
-    assert.deepEqual([...KINDS], ["ask", "agent", "command", "human"]);
+    assert.deepEqual([...KINDS], ["ask", "agent", "command", "engine", "human"]);
+    assert.deepEqual(resolveFlow(readFlow("fix@1.0.0")).stages.map((s) => [s.id, s.kind, s.action]), [["fix", "ask", undefined], ["plan", "engine", "fix-plan"], ["approve", "human", undefined]]);
   });
 });
 
@@ -94,7 +97,7 @@ describe("flowFaults", () => {
     assert.deepEqual(flowFaults(f, ["known"], (p) => p === "here.md"), [
       'stage "a" names the check "ghost", which does not exist',
       'stage "a" appears twice',
-      'stage "a" has kind "dance"; a stage is ask, agent, command, human',
+      'stage "a" has kind "dance"; a stage is ask, agent, command, engine, human',
       'stage "a" sends the prompt gone.md, which does not exist',
     ]);
   });
@@ -173,7 +176,7 @@ describe("validateFlow (#46)", () => {
   const without = (id: string) => ({ ...flowFor("new"), stages: flowFor("new").stages.filter((s) => s.id !== id) });
   const edit = (id: string, change: any) => ({ ...flowFor("new"), stages: flowFor("new").stages.map((s) => (s.id === id ? { ...s, ...change } : s)) });
   test("the shipped flows keep every rule", () => {
-    for (const ref of Object.values(MODE_FLOWS)) assert.deepEqual(v(resolveFlow(readFlow(ref))), [], ref);
+    for (const ref of SHIPPED) assert.deepEqual(v(resolveFlow(readFlow(ref))), [], ref);
     assert.deepEqual([...CORE_STAGES], ["contract", "tests", "testcheck", "plan", "approve"]);
   });
   test("each core stage left out names its rule", () => {

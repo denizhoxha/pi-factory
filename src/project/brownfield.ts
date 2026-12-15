@@ -11,6 +11,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } fr
 import { headsOf, partsOf } from "../core/regulator.ts";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
+import type { Limits } from "../flow/flow.ts";
 
 export type Exec = (cmd: string, cwd: string, timeoutMs: number) => Promise<{ code: number; out: string }>;
 export type Mode = "new" | "change";
@@ -332,10 +333,10 @@ export function wholeSuiteFault(full: unknown, discoveryTest: string | undefined
   return `"baseline.full" \`${full}\` is not the test command of DISCOVERY.md (\`${discoveryTest}\`), the only suite command the harness has run and timed. When the whole suite does not fit in this task, Discovery's test command is the part that counts, and the whole suite must not come back here: leave "full" out, or make it Discovery's test command`;
 }
 /** Faults of a change plan, on top of validatePlan's. */
-export function changePlanFaults(plan: any, root: string): string[] {
+export function changePlanFaults(plan: any, root: string, fix = false): string[] {
   const p: string[] = [];
   // A fix has no Discovery (#241): its note names the one command it needs, and the check ran it.
-  for (const a of plan.fix ? [TESTS] : [TESTS, DISCOVERY]) if (!(plan.approved || []).includes(a)) p.push(`"approved" must include ${a}`);
+  for (const a of fix ? [TESTS] : [TESTS, DISCOVERY]) if (!(plan.approved || []).includes(a)) p.push(`"approved" must include ${a}`);
   for (const f of changeTestFiles(root)) {
     if (!(plan.approved || []).some((x: string) => matchesPattern(f, x))) p.push(`"approved" must cover the test file ${f}`);
     if (!(plan.locked || []).some((x: string) => matchesPattern(f, x))) p.push(`"locked" must cover the test file ${f}, so the build cannot change it`);
@@ -349,7 +350,7 @@ export function changePlanFaults(plan: any, root: string): string[] {
   else for (const k of ["run", "full"] as const) { const mask = maskedExit(plan.baseline[k] || ""); if (mask) p.push(maskedFault(`"baseline.${k}"`, plan.baseline[k], mask)); }
   const whole = wholeSuiteFault(plan.baseline?.full, discoveryCommands(read(root, DISCOVERY)).test); if (whole) p.push(whole);
   const deps = section(read(root, "factory/CONTRACT.md"), "New dependencies");
-  const newDeps = deps !== null && !(plan.fix && isNone(deps));   // the note of a fix always has the section, and says "none"
+  const newDeps = deps !== null && !(fix && isNone(deps));   // the note of a fix always has the section, and says "none"
   for (const r of plan.rules || []) {
     if (r.decision !== "allow" || newDeps) continue;
     let re: RegExp; try { re = new RegExp(r.match, "s"); } catch { continue; }
@@ -447,14 +448,11 @@ export function discoveryBlock(tool: string, input: any, rel: (p: string) => str
  * plan: code reads the files, the command for the tests nearby and the two ways out of the path from it, and writes the plan.
  */
 export const FIX_HEADS = ["Bug", "Cause", "Files", "Must not change", "Nearby tests", "New dependencies", "Open decisions"] as const;
-/** A fix changes at most this many files; a note that names more is not a fix. */
-export const FIX_MAX_FILES = 4;
-/** The note is one page. */
-export const FIX_MAX_LINES = 60;
+/** A limit a flow does not set is no limit. The fix path's own are in flows/fix/flow.json (#269). */
+const most = (n: number | undefined) => n ?? Infinity;
 export type FixNote = { bug: string; cause: string; files: string[]; keep: string; nearby: string; deps: string; open: string; /** Existing tests that assert the bug (#254): the fix changes them too. */ asserts: string[] };
 /** The optional section of the note for existing tests that assert today's wrong behaviour (#254), and how many a fix may name. */
 export const FIX_ASSERTS = "Tests that assert the bug";
-export const FIX_MAX_ASSERTS = 2;
 const isNone = (text: string) => /^\W*(?:none|no|nothing|n\/a)\b[^\n]*$/i.test(text.trim());
 const inTicks = (text: string) => [...text.matchAll(/`([^`\n]+)`/g)].map((m) => m[1].trim()).filter(Boolean);
 const LIST_MARK = /^\s*(?:[-*+]|\d+[.)])\s+/;
@@ -485,10 +483,10 @@ export function readFixNote(md: string, root = ""): FixNote {
  * design decision that is not settled. Read from the note by code; a model's opinion of the size is not asked.
  */
 const DEP_FILES = /(^|\/)(package(-lock)?\.json|yarn\.lock|pnpm-lock\.yaml|requirements[^/]*\.txt|pyproject\.toml|setup\.(py|cfg)|Pipfile(\.lock)?|poetry\.lock|go\.(mod|sum)|pom\.xml|build\.gradle(\.kts)?|Cargo\.(toml|lock)|Gemfile(\.lock)?)$/;
-export function fixLeaves(note: FixNote): string {
+export function fixLeaves(note: FixNote, limits: Limits = {}): string {
   // The reason names what was counted (#253), so a wrong count shows in the log.
-  if (note.files.length > FIX_MAX_FILES) return `the note names ${note.files.length} files to change (${note.files.join(", ")}), and a fix changes at most ${FIX_MAX_FILES}`;
-  if (note.asserts.length > FIX_MAX_ASSERTS) return `the note names ${note.asserts.length} existing test files that assert the bug (${note.asserts.join(", ")}), and a fix changes at most ${FIX_MAX_ASSERTS}`;
+  if (note.files.length > most(limits.files)) return `the note names ${note.files.length} files to change (${note.files.join(", ")}), and a fix changes at most ${limits.files}`;
+  if (note.asserts.length > most(limits.assertTests)) return `the note names ${note.asserts.length} existing test files that assert the bug (${note.asserts.join(", ")}), and a fix changes at most ${limits.assertTests}`;
   // A file that declares dependencies is a new or changed dependency, whatever the note says under "New dependencies".
   const manifest = note.files.find((f) => DEP_FILES.test(f));
   if (manifest) return `it changes ${manifest}, a file that declares the project's dependencies`;
@@ -509,10 +507,6 @@ export function fixHowTo(root: string): string {
 }
 /** How a problem of the fix path's check says that the task is more than a fix: read by the harness, which then offers or takes the full path. */
 export const FIX_LEAVES = "This is more than a fix: ";
-/**
- * The fix path's whole check. The note has its sections and is one page; factory/tests.json lists exactly one new test, in
- * the project's own runner; the test fails now (it reproduces the bug); the tests nearby pass now (they are the baseline).
- */
 /** What is red in a gate's output (#254), in one line: an existing suite the change broke, and the first failing tests by name. */
 export function redLines(output: string): string {
   const base = /existing suite \(baseline `([^`]+)`\) is red now/.exec(output);
@@ -526,13 +520,18 @@ function moduleHint(root: string, name: string, moduleRoot = ""): string {
   const hit = [file, ...(moduleRoot ? [join(moduleRoot, file)] : [])].find((f) => existsSync(join(root, f)));
   return hit ? `. The lists hold file paths: write "${hit}" (the runner gets the dotted name through {module})` : "";
 }
-export async function checkFix(root: string, exec: Exec): Promise<string[]> {
+/**
+ * The checks of the fix path (#241), each named in flows/fix/flow.json (#269). The note has its sections and is one page;
+ * factory/tests.json lists exactly one new test, in the project's own runner; the task is no more than a fix; the test
+ * fails now (it reproduces the bug); the tests nearby pass now (they are the baseline).
+ */
+export function fixNoteFaults(root: string, limits: Limits = {}): string[] {
   const md = read(root, "factory/CONTRACT.md");
   if (!md) return ["factory/CONTRACT.md does not exist yet: the technical note of the fix"];
   const p: string[] = FIX_HEADS.filter((h) => section(md, h) === null).map((h) => `CONTRACT.md has no "## ${h}" section`);
   // One page (#253): the lines that hold text are counted, so blank lines between sections cost nothing.
   const note = readFixNote(md, root); const lines = md.split("\n").filter((l) => l.trim()).length;
-  if (lines > FIX_MAX_LINES) p.push(`CONTRACT.md has ${lines} lines of text. The note of a fix is one page: at most ${FIX_MAX_LINES} lines of text (blank lines do not count)`);
+  if (lines > most(limits.noteLines)) p.push(`CONTRACT.md has ${lines} lines of text. The note of a fix is one page: at most ${limits.noteLines} lines of text (blank lines do not count)`);
   for (const [h, text] of [["Bug", note.bug], ["Cause", note.cause]] as const) if (section(md, h) !== null && !text) p.push(`CONTRACT.md "## ${h}" is empty`);
   if (section(md, "Files") !== null && !note.files.length) p.push('CONTRACT.md "## Files" names no file: one per line, as a list, the path in backticks first: - `src/x.py`: what changes there');
   // #254: existing tests that assert the bug are named, exist, and are not the new test.
@@ -542,36 +541,51 @@ export async function checkFix(root: string, exec: Exec): Promise<string[]> {
   for (const f of note.files) if (f.startsWith("/") || f.split("/").includes("..") || f.startsWith("factory/")) p.push(`CONTRACT.md "## Files": ${f} is not a file of the project (a path inside it, outside factory/)`);
   if (section(md, "Nearby tests") !== null && !note.nearby) p.push('CONTRACT.md "## Nearby tests" names no command: one command in backticks that runs the existing tests around the files of the fix');
   const mask = maskedExit(note.nearby); if (mask) p.push(maskedFault("The command for the nearby tests", note.nearby, mask));
-  const t = readTests(root);
-  if (!t) p.push(`${TESTS} does not exist yet (or is not valid JSON): { "run": "<command with {file}>", "acceptance": ["<the one new test that reproduces the bug>"], "characterisation": [] }`);
-  else {
-    if (!takesTest(t.run)) p.push(`${TESTS} "run" must contain {file}, where the harness puts one test file ({module} where the runner wants its dotted module, e.g. tests.test_x, instead of its path)`);
-    if (t.acceptance.length !== 1) p.push(`${TESTS} lists ${t.acceptance.length} files under "acceptance". A fix has exactly one: the new test that reproduces the bug`);
-    for (const f of [...t.acceptance, ...t.support]) if (!existsSync(join(root, f))) p.push(`${f} is listed in ${TESTS} but does not exist${moduleHint(root, f, t.moduleRoot)}`);
-    for (const f of t.acceptance) if (note.asserts.includes(f)) p.push(`${f} is the new reproducing test, and CONTRACT.md "## ${FIX_ASSERTS}" lists it too: that section is for tests that existed before`);
-    if (t.characterisation.length) p.push(`${TESTS} lists characterisation tests. A fix has none: the nearby tests of the note are its baseline`);
-    for (const f of t.acceptance) if (note.files.includes(f)) p.push(`${f} is the reproducing test, and CONTRACT.md "## Files" lists it too: the files of the fix are the code that changes, never the test`);
-  }
-  if (p.length || !t) return p;
-  const leaves = fixLeaves(note);
-  if (leaves) return [`${FIX_LEAVES}${leaves}. It needs the full path`];
-  const repro = t.acceptance[0]; const r = await exec(runTest(t, repro), root, 600_000);
-  if (r.code === 0) p.push(`${repro} passes although nothing is changed yet, so it does not reproduce the bug. It must fail now and pass once the bug is fixed`);
-  else if (/SyntaxError|IndentationError/.test(r.out)) p.push(`${repro} fails because the test itself is broken, not because of the bug: ${tailOf(r.out, 2).slice(0, 200)}`);
-  const n = await exec(note.nearby, root, 600_000);
-  if (n.code !== 0) p.push(`The nearby tests \`${note.nearby}\` fail now (exit ${n.code}): ${tailOf(n.out, 2).slice(0, 200)}. They are the baseline of the fix, so they must pass today: name tests that are green now, and leave the new reproducing test out of the command`);
   return p;
+}
+/** factory/tests.json of a fix: one new test and nothing else. Says nothing before the note exists (fixNoteFaults says that). */
+export function oneTestFaults(root: string): string[] {
+  const md = read(root, "factory/CONTRACT.md"); if (!md) return [];
+  const note = readFixNote(md, root); const t = readTests(root);
+  if (!t) return [`${TESTS} does not exist yet (or is not valid JSON): { "run": "<command with {file}>", "acceptance": ["<the one new test that reproduces the bug>"], "characterisation": [] }`];
+  const p: string[] = [];
+  if (!takesTest(t.run)) p.push(`${TESTS} "run" must contain {file}, where the harness puts one test file ({module} where the runner wants its dotted module, e.g. tests.test_x, instead of its path)`);
+  if (t.acceptance.length !== 1) p.push(`${TESTS} lists ${t.acceptance.length} files under "acceptance". A fix has exactly one: the new test that reproduces the bug`);
+  for (const f of [...t.acceptance, ...t.support]) if (!existsSync(join(root, f))) p.push(`${f} is listed in ${TESTS} but does not exist${moduleHint(root, f, t.moduleRoot)}`);
+  for (const f of t.acceptance) if (note.asserts.includes(f)) p.push(`${f} is the new reproducing test, and CONTRACT.md "## ${FIX_ASSERTS}" lists it too: that section is for tests that existed before`);
+  if (t.characterisation.length) p.push(`${TESTS} lists characterisation tests. A fix has none: the nearby tests of the note are its baseline`);
+  for (const f of t.acceptance) if (note.files.includes(f)) p.push(`${f} is the reproducing test, and CONTRACT.md "## Files" lists it too: the files of the fix are the code that changes, never the test`);
+  return p;
+}
+const fixShaped = (root: string, limits: Limits) => !fixNoteFaults(root, limits).length && !oneTestFaults(root).length;
+/** Why the task is more than a fix (fixLeaves), once the note and the test list can be read. It is not repaired: the task leaves the path. */
+export function fixSizeFaults(root: string, limits: Limits = {}): string[] {
+  const leaves = fixShaped(root, limits) ? fixLeaves(readFixNote(read(root, "factory/CONTRACT.md"), root), limits) : "";
+  return leaves ? [`${FIX_LEAVES}${leaves}. It needs the full path`] : [];
+}
+/** A fix whose note and test are in shape and within the path's size: only then are its commands run. */
+const fixRuns = (root: string, limits: Limits) => fixShaped(root, limits) && !fixSizeFaults(root, limits).length;
+export async function fixTestRed(root: string, exec: Exec, limits: Limits = {}): Promise<string[]> {
+  if (!fixRuns(root, limits)) return [];
+  const t = readTests(root)!; const repro = t.acceptance[0]; const r = await exec(runTest(t, repro), root, 600_000);
+  if (r.code === 0) return [`${repro} passes although nothing is changed yet, so it does not reproduce the bug. It must fail now and pass once the bug is fixed`];
+  return /SyntaxError|IndentationError/.test(r.out) ? [`${repro} fails because the test itself is broken, not because of the bug: ${tailOf(r.out, 2).slice(0, 200)}`] : [];
+}
+export async function nearbyGreen(root: string, exec: Exec, limits: Limits = {}): Promise<string[]> {
+  if (!fixRuns(root, limits)) return [];
+  const nearby = readFixNote(read(root, "factory/CONTRACT.md"), root).nearby; const n = await exec(nearby, root, 600_000);
+  return n.code === 0 ? [] : [`The nearby tests \`${nearby}\` fail now (exit ${n.code}): ${tailOf(n.out, 2).slice(0, 200)}. They are the baseline of the fix, so they must pass today: name tests that are green now, and leave the new reproducing test out of the command`];
 }
 /**
  * The plan of a fix, written by code from the note and factory/tests.json (the model writes no plan): one milestone whose
- * gate is the reproducing test, one step with the note's files, the nearby tests as the baseline after it, and one review.
- * `base` is the starter the harness wrote; its keys stay.
+ * gate is the reproducing test, one step with the note's files, and the nearby tests as the baseline after it. Its one
+ * review is the flow's build stage. `base` is the plan the start of the path wrote, with the path's numbers; its keys stay.
  */
 export function fixPlan(root: string, base: Record<string, any>): Record<string, any> {
   const note = readFixNote(read(root, "factory/CONTRACT.md"), root); const t = readTests(root);
   const tests = t ? [...t.acceptance, ...t.characterisation, ...t.support] : [];
   const own = (list: unknown, add: string[]) => [...new Set([...(Array.isArray(list) ? list.filter((x): x is string => typeof x === "string" && (x !== DISCOVERY || existsSync(join(root, DISCOVERY)))) : []), ...add])];
-  return { ...base, mode: "change", light: true, fix: true, maxAttempts: 2, checker: false,
+  return { ...base, mode: "change",
     // gates and failing run the reproducing test with the project's runner, as in any change (#34).
     // The worker can also run one test with the project's runner, and the tests nearby, as the note names them.
     commands: { ...base.commands, ...testsCommands(root), ...(t?.run ? { "test-file": testFileCommand(t.run) } : {}), ...(note.nearby ? { nearby: { run: note.nearby, description: "The existing tests around the fix, which must stay green" } } : {}) },
@@ -580,8 +594,7 @@ export function fixPlan(root: string, base: Record<string, any>): Record<string,
       // #254: an existing test that asserts the bug is the worker's to change too, and only where the note says.
       steps: [{ id: "fix", goal: `Fix the cause the note names, so that the reproducing test passes and the nearby tests stay green. Change nothing else${note.asserts.length ? `. ${note.asserts.join(", ")} assert${note.asserts.length === 1 ? "s" : ""} the bug: the note (factory/CONTRACT.md, "## ${FIX_ASSERTS}") says which assertions are wrong. Change exactly those to what the note says is right, and no other test` : ""}`,
         files: [...new Set([...note.files, ...note.asserts])] }] }] : [],
-    baseline: { run: note.nearby }, tryout: { kind: "none" },
-    pipeline: [{ id: "review", title: "Review", kind: "agent", prompt: "review.md", blocking: true, fixCycles: 1, rounds: 1 }] };
+    baseline: { run: note.nearby }, tryout: { kind: "none" }, pipeline: [] };
 }
 
 // ---------- the end of a run ----------

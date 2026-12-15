@@ -64,6 +64,7 @@
 
 <h2 id="flows">Flows: the stages are data, and yours to extend</h2>
 <p>The stages above are not written in code. They are a <b>flow</b>, a JSON file in pi-factory's <code>flows/</code>: <code>standard@1.0.0</code> for a new product and <code>standard-change@1.0.0</code> for a change. A flow lists the stages in order, and for each one its kind (pi asks you, a fresh agent works alone, a command runs, or you decide), the prompt it sends, the file it writes and the named checks that must pass before you can go on. The checks themselves are code (<code>CHECKS</code> in <code>src/planning/planning.ts</code>).</p>
+<p>The shorter paths are flows too: <code>flows/fix/flow.json</code> and <code>flows/light/flow.json</code>. Besides its stages, a path's flow says which kind of request and which kind of folder it is for (<code>entry</code>), what it may use (<code>limits</code>: the files, the lines of the note, the attempts, the budget) and where a task goes that is more than the path (<code>exits</code>). Triage, the checks and the way up all read these, so a path is changed in its flow file and nowhere else. See <a href="writing-flows.html#paths">Paths are flows</a>.</p>
 <p>A company changes the factory without forking it, in one file only a person may write, <code>factory/flow.json</code>:</p>
 <ul>
   <li><b>How a stage asks</b>: another prompt, a title, BMad's or your own skills.</li>

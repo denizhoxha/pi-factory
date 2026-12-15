@@ -237,7 +237,7 @@ describe("buildView", () => {
     const dir = project();
     events(dir, [{ at: iso(1), event: "stage", milestone: "M1", stage: "sec", pass: false }, { at: iso(2), event: "stage", milestone: "M2", stage: "e2e", pass: true, mustFix: 0, notes: 1 },
       { at: iso(3), event: "gate", milestone: "M1", pass: true, out: "" }]);
-    const v = buildView(dir, plan({ pipeline, light: true }), live());
+    const v = buildView(dir, plan({ pipeline }), live({ flow: { profile: "light" } }));
     assert.deepEqual(v.stages.slice(2, 4), [{ id: "sec", title: "Security", kind: "agent", advisory: true, only: undefined }, { id: "e2e", title: "E2E", kind: "command", advisory: false, only: ["M2"] }]);
     assert.deepEqual(v.milestones[0].stages.sec, { status: "advisory", note: "" });
     assert.deepEqual(v.milestones[0].stages.e2e, { status: "skip", note: "" });

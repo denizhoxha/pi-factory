@@ -3,6 +3,7 @@
  * by wave, each in its own worktree; what stays red goes back to them with the gate's evidence, then to the main session.
  * Also the final checker, and advance(), which finds the next milestone to build. What it needs comes in as a WorkersHost.
  */
+import { pathOf } from "../flow/flow.ts";
 import { redLines } from "../project/brownfield.ts";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -78,6 +79,8 @@ export type WorkersHost = {
 };
 
 export function makeWorkers(h: WorkersHost) {
+  /** The project is on a shorter path (#269): its flow says so, not the plan. */
+  const short = () => pathOf(h.root) !== "full";
   const { BLAME_MAX, PASS_LINE, WORKER_FILES, abs, agents, approachApproved, budgetLeft, budgetStop, capNow, commandsLine, escalation, lastVerdict, commitAll, dropWorktree, evDir, fanned, gate, gateWatches, graphRun, groupFaults, hasPast, healthWaived, home, kill, lastGuard, lightTriggers, lockBroken, log, makeWorktree, mergeWorktree, nextRed, pi, procLabel, procOf, procs, pushState, runGraph, runPi, rv, sessionBudget, stop, tail, told, verdicts } = h;
   /** The steps whose workers' notes a step's worker gets: every step it waits for, directly or not, and the step it is a stage of. */
   function before(m: Milestone, st: Step): string[] {
@@ -105,7 +108,7 @@ export function makeWorkers(h: WorkersHost) {
         + (rework ? `This is a rework. Your step did not pass.${hasPast(context) ? "" : ` Evidence:\n\`\`\`\n${rework}\n\`\`\`\nDecide first whether your code is wrong, then fix only your files.`}\n` : "") + earlier }, h.root).replace(/\n\n+/g, "\n") + approach;
     const wt = await makeWorktree(`${m.id}-${st.id}${round ? `-r${round}` : ""}`.toLowerCase().replace(/[^a-z0-9-]/g, "-"), pl.dir);
     const r = await runPi(prompt, { PI_FACTORY_WORKER_FILES: JSON.stringify(st.files) }, `${m.id}/${st.id}`, h.plan!.budget?.minutes ?? 20, wt?.dir || pl.dir,
-      { role: "worker", milestone: m.id, stage: "build", step: st.id, rework: round, context, files: st.files, worktree: wt?.dir, branch: wt?.branch, ...(stronger ? { modelRole: stronger } : {}), ...(st.of ? { stageOf: st.of } : {}), tokenCap: h.plan!.light ? h.plan!.budget?.tokens : undefined });
+      { role: "worker", milestone: m.id, stage: "build", step: st.id, rework: round, context, files: st.files, worktree: wt?.dir, branch: wt?.branch, ...(stronger ? { modelRole: stronger } : {}), ...(st.of ? { stageOf: st.of } : {}), tokenCap: short() ? h.plan!.budget?.tokens : undefined });
     // A worker that Stop (or pi closing) ended did not finish its step (#127): what it wrote so far is dropped with its worktree
     // and never merged. The steps that finished before the stop are merged already and stay; the next Run builds this step
     // again on them. A worker ended by an early green gate is another case: the run goes on, and its work is merged as before.
@@ -260,7 +263,7 @@ export function makeWorkers(h: WorkersHost) {
       // the next attempt at a step, in this Run or a later one, is told why its step failed.
       const bad = await failedSteps(m, g.output, pl.dir);
       log("blame", { milestone: m.id, round, steps: Object.fromEntries([...bad].map(([k, v]) => [k, v.slice(0, BLAME_MAX)])) });
-      if (round > 2 || (h.plan!.light && (round > 1 || lightTriggers(m).length))) break;   // a light task gets one rework, and none once it has left its limits
+      if (round > 2 || (short() && (round > 1 || lightTriggers(m).length))) break;   // a light task gets one rework, and none once it has left its limits
       if (!budgetLeft(m)) break;   // the budget is used up: no more rework is paid for (#92)
       // Before paying for another round: if the workers already say they are blocked and the gate did not move, it is the plan.
       if (round === 2 && healthSignals(agents.filter((a) => a.run === h.runNo && a.milestone === m.id && a.role === "worker"), counts, rounds).length >= 2) break;
@@ -272,7 +275,7 @@ export function makeWorkers(h: WorkersHost) {
     }
     if (!h.running) return { state: "halt" };
     if (overCap()) { log("cap", { tokensOut: h.tokensOut, cap: capNow() }); stop(h.lastCtx, `the run reached its cap of ${capNow()} output tokens, so it needs the human`, "warning", "token cap"); return { state: "halt" }; }
-    if (!green && h.plan!.light) {
+    if (!green && short()) {
       // A light plan promised a small change. It did not hold: stop here and offer the full plan, instead of growing the task.
       // #254: the reason names what is red (the milestone's own test, or an existing test the change broke), not only that something is.
       const red = redLines(last?.output || "");

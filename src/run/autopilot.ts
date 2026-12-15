@@ -153,7 +153,7 @@ export type StopAction = { act: "done" } | { act: "run" } | { act: "full"; why: 
  * What autopilot does after the run stopped, by the stop's kind (#127). `tries` counts what was done before for this
  * milestone or kind; `limits` are the settings. Code decides everything here except the three judgement calls (`ask`).
  */
-export function stopAction(kind: string, x: { reason: string; milestone: string; tries: number; reworks: number; added: number; modelError: boolean; signoffDue: boolean; notRun: boolean; /** A split of a too-big step, checked by code, waits for approval (#199). */ split?: boolean; /** The main session went silent (#216). */ stalled?: boolean; /** The plan is a fix or a light plan (#242). */ light?: boolean }, limits: AutopilotSettings): StopAction {
+export function stopAction(kind: string, x: { reason: string; milestone: string; tries: number; reworks: number; added: number; modelError: boolean; signoffDue: boolean; notRun: boolean; /** A split of a too-big step, checked by code, waits for approval (#199). */ split?: boolean; /** The main session went silent (#216). */ stalled?: boolean; /** The task is on a path shorter than the full one (#242). */ short?: boolean }, limits: AutopilotSettings): StopAction {
   if (kind === "finished") return { act: "done" };
   if (kind === "you stopped it") return { act: "off", why: "a person stopped the run, so autopilot hands over" };
   if (kind === "pi was closed") return { act: "off", why: "pi was closed during the run" };
@@ -167,7 +167,7 @@ export function stopAction(kind: string, x: { reason: string; milestone: string;
   // The main session went silent and its turn was interrupted: the run is taken up again, a few times.
   if (x.stalled) return x.tries < limits.retries ? { act: "run" } : { act: "give-up", why: `pi's own session went silent ${x.tries} times: ${x.reason}` };
   // The token cap of a fix or a light plan is the size of its path: a task that used it up is more than the path, and more tokens are not added.
-  if (kind === "token cap" && x.light) return { act: "full", why: "it used up the token cap of its path" };
+  if (kind === "token cap" && x.short) return { act: "full", why: "it used up the token cap of its path" };
   if (kind === "token cap") return x.added + 100_000 <= limits.addTokens ? { act: "add-tokens", tokens: 100_000 } : { act: "give-up", why: `the token cap is used up, and ${x.added} tokens were added already (autopilot.addTokens is ${limits.addTokens})` };
   // A split that passed the harness's checks is approved by code: what a person would check mechanically, code checked already.
   if (kind === "plan health" && x.split) return { act: "approve-split" };
@@ -185,10 +185,10 @@ export function stopAction(kind: string, x: { reason: string; milestone: string;
 // ---------- the driver: one decision at a time, whenever the factory waits ----------
 export type AutopilotHost = {
   readonly root: string;
-  readonly plan: { milestones: { id: string }[]; mode?: string; light?: boolean; fix?: boolean } | null;
+  readonly plan: { milestones: { id: string }[]; mode?: string } | null;
   /** The request in full (#244): the idea and the text of the files it names. */
   request: () => string;
-  readonly planning: { active: boolean; idea: string; mode?: string; stage: string; light?: boolean; fix?: boolean; leaves?: string; problems: string[]; testcheck?: any; quick?: any; rework?: { milestone: string }; autoFix?: { stage: string; n: number }; ran?: { state: string } } | null;
+  readonly planning: { active: boolean; idea: string; mode?: string; stage: string; leaves?: string; problems: string[]; testcheck?: any; quick?: any; rework?: { milestone: string }; autoFix?: { stage: string; n: number }; ran?: { state: string } } | null;
   readonly busy: boolean;          // a run, a scan, a test check or a model turn of the main session is going on
   readonly turnPending: boolean;   // a message was sent to the main session and its turn has not ended yet
   readonly modelError: { text: string; retry: string } | null;
@@ -228,8 +228,10 @@ export type AutopilotHost = {
   signoffsDue: () => { id: string; milestone: string; title: string }[];
   answerSignoff: (ctx: any, a: { id: string; milestone: string; decision: string; note: string }, by: string) => Promise<string>;
   clearModelError: () => void;
-  /** Put the fix or light attempt away and plan the same request on the full path (#242). Returns why not, or "". */
-  toFull: (ctx: any, why: string) => Promise<string>;
+  /** A task that is more than its path goes up to the bigger one (#269). Returns why not, or "". */
+  leave: (ctx: any, why: string) => Promise<string>;
+  /** The kind of path the project is on: fix, light or full. */
+  profile: () => string;
   /** Write what was left out under "Not doing" of the contract, when there is a contract (#244). */
   notDoing: (items: string[]) => void;
   /** Forget the quick check's last answer, so the next skip looks again (#258). */
@@ -365,8 +367,8 @@ export function makeAutopilot(h: AutopilotHost) {
   async function planningStep(ctx: any, p: NonNullable<AutopilotHost["planning"]>, l: AutopilotSettings): Promise<void> {
     if (p.ran?.state === "running") return;
     const st = p.stage;
-    // The fix and the light path (#241, #242): one stage, then the approval. A task that is more than its path goes up.
-    if (st === "light" && p.leaves) return leave(ctx, p.fix ? "fix" : "light", p.leaves);
+    // A task that is more than its path goes up (#241, #242).
+    if (p.leaves) return leave(ctx, h.profile(), p.leaves);
     if (st === "approve") return approveAndRun(ctx);
     if (st === "testcheck") return testcheckStep(ctx, p);
     // pi asked the person something in plain words: the decision model answers in Chat.
@@ -401,10 +403,9 @@ export function makeAutopilot(h: AutopilotHost) {
     // The stage is written and its checks pass: the decision model reviews it like the person would, then it is accepted.
     const round = count(`stage:${st}`);
     if (round < l.stageChanges) {
-      const d = await ask("stage", { stage: st === "light" && p.fix ? "fix" : st, mode: p.mode, title: h.stageTitle(st), round, files: [...h.stageFiles(st), ...knownFiles()].filter((f, i, a) => a.indexOf(f) === i) }, ctx, fallback("stage"));
+      const d = await ask("stage", { stage: st, mode: p.mode, title: h.stageTitle(st), round, files: [...h.stageFiles(st), ...knownFiles()].filter((f, i, a) => a.indexOf(f) === i) }, ctx, fallback("stage"));
       if (d.choice === "change") { count(`stage:${st}`, 1); h.say(`I reviewed this stage and it needs a change before I accept it:\n${d.text}\nChange only that, then stop.`, ctx); return; }
     } else did("planning", `accept ${h.stageTitle(st)} after ${round} changes asked`);
-    if (st === "light") return approveAndRun(ctx);   // one approval covers the note, the test and the plan code wrote
     await h.nextStage(ctx);
     if (h.planning?.active && h.planning.stage === st && !h.busy && !h.turnPending) return end("gave-up", `the planning stage ${h.stageTitle(st)} was not accepted: ${lastSaid.replace(/^factory: /, "").slice(0, 300)}`);
     poke(ctx);
@@ -468,7 +469,7 @@ export function makeAutopilot(h: AutopilotHost) {
   async function leave(ctx: any, from: string, why: string): Promise<void> {
     if (count("path-left", 1) > 1) return end("gave-up", `the task left its path twice: ${why}`);
     did("path", `leave the ${from} path for the full path`, { why: why.slice(0, 300) });
-    const no = await h.toFull(ctx, why);
+    const no = await h.leave(ctx, why);
     if (no) return end("gave-up", `the full path could not start: ${no.replace(/^factory: /, "").slice(0, 300)}`);
     poke(ctx, 50);
   }
@@ -521,14 +522,14 @@ export function makeAutopilot(h: AutopilotHost) {
     const kind = String(last.kind || "other"); const milestone = String(last.milestone || h.healthOpen() || lastBlocked(ev)?.milestone || h.firstOpenMilestone() || "");
     const blocked = kind === "review findings left" ? lastBlocked(ev) : null;
     const key = `stop:${kind}:${milestone}`;
-    const a = stopAction(kind, { reason: String(last.reason || ""), milestone, tries: count(key), reworks: count("reworks"), added: s.addedTokens, modelError: /did not answer/.test(String(last.reason || "")), stalled: /gave no sign of life/.test(String(last.reason || "")), signoffDue: h.signoffsDue().length > 0, light: !!h.plan?.light, notRun: !!blocked?.notRun, split: kind === "plan health" && h.splitsOpen(milestone) > 0 }, l);
+    const a = stopAction(kind, { reason: String(last.reason || ""), milestone, tries: count(key), reworks: count("reworks"), added: s.addedTokens, modelError: /did not answer/.test(String(last.reason || "")), stalled: /gave no sign of life/.test(String(last.reason || "")), signoffDue: h.signoffsDue().length > 0, short: h.profile() !== "full", notRun: !!blocked?.notRun, split: kind === "plan health" && h.splitsOpen(milestone) > 0 }, l);
     count(key, 1);
     // The stop's notice says it needs the person; autopilot takes it, so it goes (it stays when autopilot hands over or gives up).
     if (a.act !== "give-up" && a.act !== "off" && a.act !== "done") h.clearNotice();
     if (a.act === "done") return end("done", String(last.reason || "every gate is green"));
     if (a.act === "off") return end("off", a.why);
     if (a.act === "give-up") return end("gave-up", a.why);
-    if (a.act === "full") return leave(ctx, h.plan?.fix ? "fix" : "light", a.why);
+    if (a.act === "full") return leave(ctx, h.profile(), a.why);
     if (a.act === "run") { did(kind, "one more try"); return startRun(ctx); }
     if (a.act === "retry-model") { did(kind, `try again in ${Math.round(l.retryMs / 1000)} s`); await new Promise((r) => setTimeout(r, l.retryMs)); h.clearModelError(); return startRun(ctx); }
     if (a.act === "add-tokens") { s.addedTokens += a.tokens; save(); did(kind, `add ${a.tokens} tokens`); const no = await h.addTokens(ctx, a.tokens, "autopilot"); if (no) return end("gave-up", no); return; }
@@ -558,7 +559,7 @@ export function makeAutopilot(h: AutopilotHost) {
   function lastBlocked(ev: any[]) { return [...ev].reverse().find((e) => e.event === "stage-blocked"); }
   async function rework(ctx: any, milestone: string, why: string) {
     // The plan of a fix or a light task is not reworked: a plan that needs rework is more than its path.
-    if (h.plan?.light) return leave(ctx, h.plan.fix ? "fix" : "light", `${why} (${milestone})`);
+    if (h.profile() !== "full") return leave(ctx, h.profile(), `${why} (${milestone})`);
     count("reworks", 1); did(why, `rework the plan for ${milestone}`);
     h.reworkPlan(ctx, milestone);
   }

@@ -4,6 +4,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import "./setup.ts";
 import { approveAndRun, makeProject, plan } from "./setup.ts";
+import { RESOLVED, readFlow, resolveFlow } from "../../src/flow/flow.ts";
 import { events, loadHarness, run, useFakeWorker } from "./fake-pi.ts";
 
 test("a red gate sends only the blamed steps to rework, then the milestone is delivered with a commit", async () => {
@@ -51,8 +52,8 @@ test("a worker that writes a file outside its step is caught, and two stuck work
 });
 
 test("a light plan that stays red stops and offers the full plan", async () => {
-  const p = plan({ light: true, cap: { runTokens: 10_000_000 }, milestones: [{ id: "M1", goal: "write a", gate: "node factory/acceptance/m1.test.mjs", steps: [{ id: "a", goal: "write a.js", files: ["a.js"] }] }] });
-  const dir = makeProject(p);
+  const p = plan({ cap: { runTokens: 10_000_000 }, milestones: [{ id: "M1", goal: "write a", gate: "node factory/acceptance/m1.test.mjs", steps: [{ id: "a", goal: "write a.js", files: ["a.js"] }] }] });
+  const dir = makeProject(p, { [RESOLVED]: JSON.stringify(resolveFlow(readFlow("light@1.0.0"))) });
   useFakeWorker([{ match: "^Step M1/a:", write: { "a.js": "A\n" }, text: "DONE", tokens: 200000 }], dir);
   const f = await loadHarness();
   await approveAndRun(f, dir);

@@ -40,6 +40,10 @@ const TRIAGE = "^You decide how much planning a request needs";
 const answer = (o: Record<string, unknown>) => `I looked.\n${JSON.stringify({ confidence: 80, reasons: [{ label: "Why", text: "as asked" }], files: [], ...o })}`;
 const lastNote = (f: FakePi) => f.notes.at(-1)!.text;
 const planning = (dir: string) => JSON.parse(readFileSync(join(dir, "factory/planning.json"), "utf8"));
+/** The kind of path the project is on, from the flow planning resolved (#269): true on a shorter path, and on the fix path. */
+const pathNow = (dir: string): string | undefined => { try { return JSON.parse(readFileSync(join(dir, "factory/flow.resolved.json"), "utf8")).profile; } catch { return undefined; } };
+const short = (dir: string) => (pathNow(dir) ? true : undefined);
+const onFix = (dir: string) => (pathNow(dir) === "fix" ? true : undefined);
 const planOf = (dir: string) => JSON.parse(readFileSync(join(dir, "factory/plan.json"), "utf8"));
 
 /** The main pi session, played by the test, until autopilot ends or `until` says so. */
@@ -80,16 +84,18 @@ test("a bug report on autopilot: triage reads it as a defect, the fix path write
   assert.match(f.notes.find((n) => /^factory: this reads as a defect/.test(n.text))!.text, /^factory: this reads as a defect\. Path: fix\.\n- Why: as asked\nTo take another path: \/factory new --fix \| --light \| --change <idea>$/);
   assert.equal(w.log().find((l: any) => new RegExp(TRIAGE).test(l.first))!.readonly, true);
   // One planning stage, and no Discovery, interview, contract or plan stage.
-  assert.deepEqual(events(dir, "planning").map((e) => [e.stage, e.path, e.mode]), [["light", "fix", "change"]]);
+  assert.deepEqual(events(dir, "planning").map((e) => [e.stage, e.path, e.mode]), [["fix", "fix", "change"], ["approve", undefined, undefined]]);
   assert.match(seen[0], /^# Fix a bug\n\nThe report: \*\*Resolve the issue described in ISSUE\.md\*\*/);
   assert.match(seen[0], /at most 60 lines[\s\S]*At most 4\.[\s\S]*## Nobody is at the keyboard/);
   assert.equal(seen.some((t) => /^# Planning stage/.test(t)), false);
   assert.equal(existsSync(join(dir, "factory/DISCOVERY.md")), false);
   // The plan is the one code wrote from the note: one step, the reproducing test as the gate, the nearby tests as the baseline, one review.
   const p = planOf(dir);
-  assert.deepEqual([p.mode, p.light, p.fix, p.checker, p.maxAttempts], ["change", true, true, false, 2]);
+  assert.deepEqual([p.mode, pathNow(dir), p.checker, p.maxAttempts, p.budget, p.cap], ["change", "fix", false, 2, { minutes: 20, turns: 30, tokens: 30000, maxOverruns: 1 }, { runTokens: 150000 }]);
   assert.deepEqual(p.milestones, [{ id: "M1", goal: 'greet("") gives "Hello, !".', gate: "node 'test/empty.test.mjs'", steps: [{ id: "fix", goal: "Fix the cause the note names, so that the reproducing test passes and the nearby tests stay green. Change nothing else", files: ["src/greet.mjs"] }] }]);
-  assert.deepEqual([p.baseline, p.pipeline.map((s: any) => [s.id, s.fixCycles, s.rounds])], [{ run: "node test/greet.test.mjs" }, [["review", 1, 1]]]);
+  // The one review is the flow's build stage, not the plan's.
+  const resolved = JSON.parse(readFileSync(join(dir, "factory/flow.resolved.json"), "utf8"));
+  assert.deepEqual([p.baseline, p.pipeline, resolved.pipeline.add.map((s: any) => [s.id, s.fixCycles, s.rounds])], [{ run: "node test/greet.test.mjs" }, [], [["review", 1, 1]]]);
   // Delivered on the factory's branch, with the nearby tests green and the review run once.
   assert.equal(readFileSync(join(dir, "src/greet.mjs"), "utf8"), FIXED);
   assert.match(git(dir, "branch", "--show-current"), /^factory\//);
@@ -106,9 +112,9 @@ test("the fix path with a person: /factory fix, the note checked by code, one ap
   await f.factory("full", c);
   assert.equal(lastNote(f), "factory: no fix or light plan is open here whose task could take the full path");
   await f.factory("fix", c);
-  assert.match(lastNote(f), /^factory: describe the bug, e\.g\. \/factory fix/);
+  assert.match(lastNote(f), /^factory: say what to do, e\.g\. \/factory fix <the request>$/);
   await f.factory(`fix ${BUG}`, c);
-  assert.deepEqual([planning(dir).stage, planning(dir).fix, planning(dir).mode], ["light", true, "change"]);
+  assert.deepEqual([planning(dir).stage, onFix(dir), planning(dir).mode], ["fix", true, "change"]);
   assert.deepEqual(events(dir, "path").map((e) => [e.path, e.by]), [["fix", "person"]]);
   assert.equal(w.log().length, 0, "a path the person names needs no triage");
   assert.match(f.sent.at(-1)!.text, /How the project runs its tests: /);
@@ -125,7 +131,7 @@ test("the fix path with a person: /factory fix, the note checked by code, one ap
   assert.match(planning(dir).problems.join("\n"), /test\/empty\.test\.mjs passes although nothing is changed yet, so it does not reproduce the bug/);
   // Failing test first: a note whose test does not fail yet is not approved, by a person or by anyone.
   await f.factory("approve", f.ctx(dir, { hasUI: true }));
-  assert.match(lastNote(f), /^factory: cannot approve, the note of the fix did not pass its check:\n- test\/empty\.test\.mjs passes although nothing is changed yet/);
+  assert.match(lastNote(f), /^factory: cannot approve, the fix note did not pass its check:\n- test\/empty\.test\.mjs passes although nothing is changed yet/);
   assert.equal(existsSync(join(dir, "factory/approvals.json")), false);
   // More than a fix: five files. The person is told, and nothing is repaired by pi.
   write(dir, { "test/empty.test.mjs": REPRO, "factory/CONTRACT.md": NOTE({ Bug: 'greet("") gives "Hello, !".', Files: ["a", "b", "c", "d", "e"].map((x) => `- \`src/${x}.mjs\``).join("\n") }) });
@@ -134,7 +140,7 @@ test("the fix path with a person: /factory fix, the note checked by code, one ap
   assert.deepEqual(events(dir, "path-exit").map((e) => [e.from, e.why]), [["fix", "the note names 5 files to change (src/a.mjs, src/b.mjs, src/c.mjs, src/d.mjs, src/e.mjs), and a fix changes at most 4"]]);
   // More than a fix is decided by code, and it is not approved around either.
   await f.factory("approve", f.ctx(dir, { hasUI: true }));
-  assert.match(lastNote(f), /^factory: cannot approve, the note of the fix did not pass its check:\n- This is more than a fix: the note names 5 files to change \(src\/a\.mjs, src\/b\.mjs, src\/c\.mjs, src\/d\.mjs, src\/e\.mjs\), and a fix changes at most 4\. It needs the full path/);
+  assert.match(lastNote(f), /^factory: cannot approve, the fix note did not pass its check:\n- This is more than a fix: the note names 5 files to change \(src\/a\.mjs, src\/b\.mjs, src\/c\.mjs, src\/d\.mjs, src\/e\.mjs\), and a fix changes at most 4\. It needs the full path/);
   write(dir, { "factory/CONTRACT.md": NOTE({ Bug: 'greet("") gives "Hello, !".', Files: "- `src/greet.mjs`\n- `package.json`" }) });
   await f.factory("next", c);
   assert.equal(planning(dir).leaves, "it changes package.json, a file that declares the project's dependencies");
@@ -147,7 +153,7 @@ test("the fix path with a person: /factory fix, the note checked by code, one ap
   // The note as it should be: the check passes and the plan is code's.
   write(dir, { "factory/CONTRACT.md": NOTE({ Bug: 'greet("") gives "Hello, !".' }) });
   await f.factory("next", c);
-  assert.equal(lastNote(f), "factory: the note of the fix is checked. Approve it with /factory approve, then /factory run");
+  assert.equal(lastNote(f), "factory: now in Approve. Read the contract, the tests and the plan, then run /factory approve.");
   assert.deepEqual([planning(dir).problems, planning(dir).leaves], [[], undefined]);
   assert.equal(planOf(dir).milestones[0].gate, "node 'test/empty.test.mjs'");
   // The person still prefers the full path: the attempt is put away, its untracked test deleted, and Discovery starts with the same request.
@@ -156,7 +162,7 @@ test("the fix path with a person: /factory fix, the note checked by code, one ap
   assert.equal(existsSync(join(dir, "test/empty.test.mjs")), false);
   assert.equal(existsSync(join(dir, "factory/tests.json")), false);
   assert.ok(existsSync(join(dir, events(dir, "path-left")[0].archived, "CONTRACT.md")));
-  assert.deepEqual([planning(dir).stage, planning(dir).mode, planning(dir).fix, planning(dir).idea], ["discovery", "change", undefined, BUG]);
+  assert.deepEqual([planning(dir).stage, planning(dir).mode, onFix(dir), planning(dir).idea], ["discovery", "change", undefined, BUG]);
   assert.match(f.sent.at(-1)!.text, /^# Planning stage 1 of 6: Discovery/);
 });
 
@@ -165,7 +171,7 @@ test("the fix path is for an existing project on a clean tree", async () => {
   useFakeWorker([], join(plain, "..", "scratch"));
   const f = await loadHarness();
   await f.factory("fix the total is wrong", f.ctx(plain));
-  assert.match(lastNote(f), /^factory: the fix path is for a bug in an existing project, and this folder is not one the factory can change \(.+\)\. Use \/factory new instead$/);
+  assert.match(lastNote(f), /^factory: the fix path is for an existing project, and this folder is not one the factory can change \(.+\)\. Use \/factory new instead$/);
   const dir = repo(NODE_PROJECT); write(dir, { "src/greet.mjs": "export const greet = () => 1;\n" });
   const g = await loadHarness();
   await g.factory("fix the total is wrong", g.ctx(dir));
@@ -200,17 +206,17 @@ test("triage chooses the path of /factory new: a small change goes light, a larg
   const last = () => { const e = events(dir, "path").at(-1); return [e.path, e.kind, e.by]; };
   let triaged = says({ kind: "change", path: "light" });
   await f.factory("new add a button", c);
-  assert.deepEqual([planning(dir).stage, planning(dir).light, planning(dir).fix], ["light", true, undefined]);
+  assert.deepEqual([planning(dir).stage, short(dir), onFix(dir)], ["light", true, undefined]);
   assert.deepEqual([last(), triaged()], [["light", "change", "triage"], 1]);
   // A defect in a product the factory built has no fix path (that one is for a project with tests of its own): light fixes it.
   triaged = says({ kind: "defect", path: "fix" });
   await f.factory("new the button is red", c);
-  assert.deepEqual([planning(dir).light, planning(dir).fix, last()], [true, undefined, ["light", "defect", "triage"]]);
-  assert.equal(events(dir, "triage").at(-1).forced, "the fix path is for a project with tests of its own; in a product the factory built, the light path fixes a defect");
+  assert.deepEqual([short(dir), onFix(dir), last()], [true, undefined, ["light", "defect", "triage"]]);
+  assert.equal(events(dir, "triage").at(-1).forced, "it suggested fix, but this is not a project with tests of its own; here the light path takes a defect");
   // A large change is planned in full.
   triaged = says({ kind: "change", path: "full" });
   await f.factory("new add accounts and a login", c);
-  assert.deepEqual([planning(dir).stage, planning(dir).light, last(), triaged()], ["interview", undefined, ["full", "change", "triage"], 1]);
+  assert.deepEqual([planning(dir).stage, short(dir), last(), triaged()], ["interview", undefined, ["full", "change", "triage"], 1]);
   // A request too vague to plan starts nothing: the person is asked to say more.
   triaged = says({ kind: "change", path: "talk" });
   const before = readFileSync(join(dir, "factory/planning.json"), "utf8");
@@ -224,12 +230,12 @@ test("triage chooses the path of /factory new: a small change goes light, a larg
   // A flag names the path: no triage runs.
   triaged = says({ kind: "change", path: "full" });
   await f.factory("new --full a second product", c);
-  assert.deepEqual([planning(dir).stage, planning(dir).light], ["interview", undefined]);
+  assert.deepEqual([planning(dir).stage, short(dir)], ["interview", undefined]);
   await f.factory("new --light add a button", c);
-  assert.deepEqual([planning(dir).stage, planning(dir).light, last()], ["light", true, ["light", undefined, "person"]]);
+  assert.deepEqual([planning(dir).stage, short(dir), last()], ["light", true, ["light", undefined, "person"]]);
   await f.factory("new --fix the button is red", c);
-  assert.match(lastNote(f), /^factory: the fix path is for a bug in an existing project/);
-  assert.deepEqual(last(), ["fix", undefined, "person"]);
+  assert.match(lastNote(f), /^factory: the fix path is for an existing project/);
+  assert.deepEqual(last(), ["light", undefined, "person"], "a path that may not start here was not taken, and the log does not say it was");
   await f.factory("new --change add a page", c);
   assert.equal(triaged(), 0);
 });
@@ -240,14 +246,14 @@ test("triage in a project with tests of its own: a small change has no light pat
   const f = await loadHarness(); const c = f.ctx(dir, { hasUI: true });
   await f.emit("session_start", { reason: "startup" }, c);
   await f.factory("new rename the greeting", c);
-  assert.equal(events(dir, "triage").at(-1).forced, "the light path writes its test as a plain Node file in factory/acceptance/, and this project has tests of its own");
-  assert.deepEqual([planning(dir).stage, planning(dir).mode, planning(dir).light], ["discovery", "change", undefined]);
+  assert.equal(events(dir, "triage").at(-1).forced, "it suggested light, but this project has tests of its own, and the factory did not build it");
+  assert.deepEqual([planning(dir).stage, planning(dir).mode, short(dir)], ["discovery", "change", undefined]);
   await f.factory(`new ${BUG}`, c);
-  assert.equal(events(dir, "triage").at(-1).forced, "a defect in a project with tests of its own takes the fix path");
-  assert.deepEqual([planning(dir).stage, planning(dir).fix], ["light", true]);
+  assert.equal(events(dir, "triage").at(-1).forced, "it suggested light, but this project has tests of its own, and the factory did not build it; here the fix path takes a defect");
+  assert.deepEqual([planning(dir).stage, onFix(dir)], ["fix", true]);
   await f.factory("new --autopilot make it better", c);
   assert.equal(events(dir, "triage").at(-1).forced, "it found the request too vague to plan, and nobody is here to talk to");
-  assert.deepEqual([planning(dir).stage, planning(dir).fix, events(dir, "path").at(-1).path], ["discovery", undefined, "full"]);
+  assert.deepEqual([planning(dir).stage, onFix(dir), events(dir, "path").at(-1).path], ["discovery", undefined, "full"]);
   await f.factory("autopilot off", c);
 });
 
@@ -280,7 +286,7 @@ test("a small change on autopilot takes the light path that triage chose: one st
   const ended = events(dir).filter((e) => /^autopilot-(done|gave-up|off)$/.test(e.event));
   assert.deepEqual(ended.map((e) => e.event), ["autopilot-done"], JSON.stringify([ended, events(dir, "autopilot").map((e) => `${e.point}:${e.choice}`), planning(dir).problems, seen.map((t) => t.slice(0, 80))]));
   assert.deepEqual(events(dir, "path").map((e) => [e.path, e.kind, e.by]), [["light", "change", "triage"]]);
-  assert.deepEqual(events(dir, "planning").map((e) => e.stage), ["light"]);
+  assert.deepEqual(events(dir, "planning").map((e) => e.stage), ["light", "approve"]);
   assert.match(seen[0], /Nobody is at the keyboard/);
   assert.equal(readFileSync(join(dir, "greet.mjs"), "utf8"), 'console.log(`Hello, ${process.argv[2]}!`);\n');
 });
@@ -295,12 +301,12 @@ test("a light task that outgrows its path while it is built goes up to the full 
   const f = await loadHarness(); const c = f.ctx(dir, { hasUI: true });
   await f.emit("session_start", { reason: "startup" }, c);
   await f.factory(`new --autopilot ${SMALL}`, c);
-  await drive(f, dir, [[/^# Light plan|light plan/i, LIGHT]], () => { if (existsSync(join(dir, "factory/CONTRACT.md")) && existsSync(join(dir, "factory/plan.json")) && !planOf(dir).milestones.length && planning(dir).light) lightPlan(dir); return f.sent.some((m) => /^# Planning stage 1 of/.test(m.text)); });
+  await drive(f, dir, [[/^# Light plan|light plan/i, LIGHT]], () => { if (existsSync(join(dir, "factory/CONTRACT.md")) && existsSync(join(dir, "factory/plan.json")) && !planOf(dir).milestones.length && short(dir)) lightPlan(dir); return f.sent.some((m) => /^# Planning stage 1 of/.test(m.text)); });
   assert.deepEqual(events(dir).filter((e) => /^autopilot-(done|gave-up|off)$/.test(e.event)), []);
   assert.deepEqual(events(dir, "path-left").map((e) => [e.from, e.to, e.why]), [["light", "full", "it used up the token cap of its path"]]);
   assert.deepEqual(events(dir, "autopilot").filter((e) => e.point === "path").map((e) => e.choice), ["leave the light path for the full path"]);
   // The attempt left a repository behind (the run commits on its own branch), so the same request is planned in full as a change to it.
-  assert.deepEqual([planning(dir).stage, planning(dir).mode, planning(dir).light, planning(dir).idea], ["discovery", "change", undefined, SMALL]);
+  assert.deepEqual([planning(dir).stage, planning(dir).mode, short(dir), planning(dir).idea], ["discovery", "change", undefined, SMALL]);
   assert.equal(events(dir, "autopilot-on").length, 1);
   await f.factory("autopilot off", c);
 });
@@ -319,11 +325,11 @@ test("triage suggests and the person chooses: with somebody at the keyboard noth
   // The person overrules the suggestion.
   await f.factory(`new ${BUG}`, ctx((o) => o[1]));
   assert.deepEqual(events(dir, "path").map((e) => [e.path, e.by, e.suggested]), [["full", "person", "fix"]]);
-  assert.deepEqual([planning(dir).stage, planning(dir).fix], ["discovery", undefined]);
+  assert.deepEqual([planning(dir).stage, onFix(dir)], ["discovery", undefined]);
   // The person takes it.
   await f.factory(`new ${BUG}`, ctx((o) => o[0]));
   assert.deepEqual(events(dir, "path").at(-1).by, "triage");
-  assert.deepEqual([planning(dir).stage, planning(dir).fix], ["light", true]);
+  assert.deepEqual([planning(dir).stage, onFix(dir)], ["fix", true]);
   // In a product the factory built the choice is light or full.
   const built = makeProject(plan(), { "src/app.js": "x" });
   useFakeWorker([{ match: TRIAGE, text: answer({ kind: "change", path: "full" }) }], built);
@@ -331,7 +337,7 @@ test("triage suggests and the person chooses: with somebody at the keyboard noth
   c.ui.select = async (_q: string, o: string[]) => { offered = o; return o[1]; };
   await g.factory("new add a button", c);
   assert.deepEqual(offered.map((x) => x.split(":")[0]), ["full", "light"]);
-  assert.deepEqual([planning(built).light, events(built, "path").at(-1).by, events(built, "path").at(-1).suggested], [true, "person", "full"]);
+  assert.deepEqual([short(built), events(built, "path").at(-1).by, events(built, "path").at(-1).suggested], [true, "person", "full"]);
 });
 
 test("#254 a fix whose build breaks an existing test leaves the path, and the project goes back to how it was: the attempt is kept on a branch, and the full path is told what was tried", { timeout: 200_000 }, async () => {

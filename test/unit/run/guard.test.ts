@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { project } from "../../helpers.ts";
+import { RESOLVED, readFlow } from "../../../src/flow/flow.ts";
 import { BASH_WRITES, MAIN_LIMIT_S, type GuardDeps, type Session, toolCallVerdict, tryCurlFor, whyCommand, within } from "../../../src/run/guard.ts";
 
 const session = (over: Partial<Session> = {}): Session => ({ spawned: false, readOnly: false, workerFiles: null, projectRoot: "", fetchHosts: null, allowedMcp: [], cmdLimitS: 120, reference: false, tryOrigin: "", ...over });
@@ -96,12 +97,11 @@ test("#239 planning a change never writes a file of the project that git tracks"
   for (const p of ["tests/new/test_x.py", "factory/tracked.md", "../elsewhere/tests/runtests.py", "/tmp/x"]) assert.equal(toolCallVerdict(write(p), at("tests").d), undefined, p);
   assert.equal(toolCallVerdict({ toolName: "read", input: { path: "tests/runtests.py" } }, at("tests").d), undefined);
   assert.equal(toolCallVerdict({ toolName: "write", input: {} }, at("tests").d), undefined);
-  // Not in Discovery (its own rule refuses every write), not in a light change, not in a new project, not when planning is over, not for a spawned agent, not without git.
+  // Not in Discovery (its own rule refuses every write), not in a new project, not when planning is over, not for a spawned agent, not without git.
   assert.match(toolCallVerdict(write("tests/runtests.py"), at("discovery").d)!.reason, /^Discovery is read-only/);
-  assert.equal(toolCallVerdict(write("tests/runtests.py"), at("light").d), undefined);
-  // The fix path (#241) is the light stage of a change, and it writes a test and a note, never the project's code.
-  assert.match(toolCallVerdict(write("tests/runtests.py"), deps(root, { plan: null, planning: { active: true, stage: "light", mode: "change", fix: true }, tracked }).d)!.reason, /^tests\/runtests\.py is a file of the project/);
-  assert.equal(toolCallVerdict(write("tests/new/test_bug.py"), deps(root, { plan: null, planning: { active: true, stage: "light", mode: "change", fix: true }, tracked }).d), undefined);
+  // The fix path (#241) is a change like any other (#269): its stage writes a test and a note, never the project's code.
+  assert.match(toolCallVerdict(write("tests/runtests.py"), at("fix").d)!.reason, /^tests\/runtests\.py is a file of the project/);
+  assert.equal(toolCallVerdict(write("tests/new/test_bug.py"), at("fix").d), undefined);
   assert.equal(toolCallVerdict(write("tests/runtests.py"), deps(root, { plan: null, planning: { active: true, stage: "plan", mode: "new" }, tracked }).d), undefined);
   assert.equal(toolCallVerdict(write("tests/runtests.py"), deps(root, { plan: null, planning: { active: false, stage: "plan", mode: "change" }, tracked }).d), undefined);
   assert.equal(toolCallVerdict(write("tests/runtests.py"), deps(root, { plan: null, planning: null, tracked }).d), undefined);
@@ -131,11 +131,13 @@ test("#245 on autopilot pi's own session is on the command list; with a person a
   assert.match(toolCallVerdict(bash("python x.py"), bare.d)!.reason, /^`python` is not a command pi may run/);
   assert.equal(toolCallVerdict({ toolName: "write", input: { path: "src/a.js" } }, bare.d), undefined);
   // #253: on the fix path the session has to see its new test fail, so the refusal says which commands run it.
-  const fixing = deps(root, { plan: null, unattended: true, planning: { active: true, stage: "light", mode: "change", fix: true } });
+  const onFix = project({ [RESOLVED]: JSON.stringify(readFlow("fix@1.0.0")) });
+  const fixing = deps(onFix, { plan: null, unattended: true, planning: { active: true, stage: "fix", mode: "change" } });
   const said = toolCallVerdict(bash("python tests/runtests.py auth_tests.test_forms"), fixing.d)!.reason;
   assert.match(said, /^`python` is not a command pi may run/);
   assert.match(said, /\nOn the fix path two commands of the project are yours to run: the `run` command of factory\/tests\.json \(write that file first, with your new test listed\), and the command under `## Nearby tests` of the note\. The harness runs both itself when it checks the note\.$/);
-  assert.doesNotMatch(toolCallVerdict(bash("python x.py"), deps(root, { plan: null, unattended: true, planning: { active: false, stage: "light", mode: "change", fix: true } }).d)!.reason, /On the fix path/);
+  assert.doesNotMatch(toolCallVerdict(bash("python x.py"), deps(onFix, { plan: null, unattended: true, planning: { active: false, stage: "fix", mode: "change" } }).d)!.reason, /On the fix path/);
+  assert.doesNotMatch(toolCallVerdict(bash("python x.py"), deps(root, { plan: null, unattended: true, planning: { active: true, stage: "contract", mode: "change" } }).d)!.reason, /On the fix path/);
   // A plan's own deny rule is said first, with its reason.
   const ruled = deps(root, { plan: { rules: [{ id: "no-network", match: "\\bcurl\\b", decision: "deny", reason: "No network here." }], locked: [] }, unattended: true });
   assert.equal(toolCallVerdict(curl, ruled.d)!.reason, "[no-network] No network here.");

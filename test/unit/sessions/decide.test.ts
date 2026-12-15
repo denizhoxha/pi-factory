@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { routed, KINDS, parseDecision } from "../../../src/sessions/decide.ts";
+import { routed, unmet, REQUIRES, KINDS, parseDecision } from "../../../src/sessions/decide.ts";
 
 const opts = ["light", "full", "talk"];
 const careful = { path: "full", confidence: 0, reasons: [{ label: "No clear answer", text: "The model did not give a usable answer, so the careful path is suggested." }], files: [], forced: "no answer" };
@@ -65,23 +65,30 @@ test("#242 the kind of request is kept when the answer names it", () => {
 test("#242 what a path needs is checked by code: the folder decides where a triage answer leads", () => {
   const d = (path: string, kind?: string) => ({ path, confidence: 80, reasons: [], files: [], ...(kind ? { kind } : {}) });
   const own = { files: 12, existing: true }; const built = { files: 12, existing: false }; const empty = { files: 0, existing: false };
+  // What the shipped path flows say of themselves (flows/fix, flows/light); the full path requires nothing.
+  const paths = [{ id: "fix", kinds: ["defect"], requires: ["product-files", "own-tests"] }, { id: "light", kinds: ["change", "defect"], requires: ["product-files", "factory-built"] }];
   // The answer stands where the folder has what the path needs.
-  assert.deepEqual(routed(d("fix", "defect"), own), d("fix", "defect"));
-  assert.deepEqual(routed(d("light", "change"), built), d("light", "change"));
-  assert.deepEqual(routed(d("full", "change"), own), d("full", "change"));
-  assert.deepEqual(routed(d("talk", "change"), own), d("talk", "change"));
+  assert.deepEqual(routed(d("fix", "defect"), own, paths), d("fix", "defect"));
+  assert.deepEqual(routed(d("light", "change"), built, paths), d("light", "change"));
+  assert.deepEqual(routed(d("full", "change"), own, paths), d("full", "change"));
+  assert.deepEqual(routed(d("talk", "change"), own, paths), d("talk", "change"));
   // A kind the model did not name, or made up, follows from the path.
-  assert.equal(routed(d("fix"), own).kind, "defect");
-  assert.equal(routed(d("full", "odd"), empty).kind, "product");
-  assert.equal(routed(d("full"), own).kind, "change");
-  assert.equal(routed(d("light"), built).kind, "change");
+  assert.equal(routed(d("fix"), own, paths).kind, "defect");
+  assert.equal(routed(d("full", "odd"), empty, paths).kind, "product");
+  assert.equal(routed(d("full"), own, paths).kind, "change");
+  assert.equal(routed(d("light"), built, paths).kind, "change");
   // No product here: nothing to fix and nothing small to change.
-  assert.deepEqual(routed(d("fix", "defect"), empty), { ...d("fix", "defect"), path: "full", forced: "it suggested fix, but there is no product here yet" });
-  assert.equal(routed(d("light", "change"), empty).forced, "it suggested light, but there is no product here yet");
+  assert.deepEqual(routed(d("fix", "defect"), empty, paths), { ...d("fix", "defect"), path: "full", forced: "it suggested fix, but there is no product here yet" });
+  assert.equal(routed(d("light", "change"), empty, paths).forced, "it suggested light, but there is no product here yet");
   // Nobody to talk to.
-  assert.deepEqual(routed(d("talk", "change"), { ...own, unattended: true }), { ...d("talk", "change"), path: "full", forced: "it found the request too vague to plan, and nobody is here to talk to" });
+  assert.deepEqual(routed(d("talk", "change"), { ...own, unattended: true }, paths), { ...d("talk", "change"), path: "full", forced: "it found the request too vague to plan, and nobody is here to talk to" });
   // A project with tests of its own has no light path; one the factory built has no fix path.
-  assert.deepEqual([routed(d("light", "defect"), own).path, routed(d("light", "defect"), own).forced], ["fix", "a defect in a project with tests of its own takes the fix path"]);
-  assert.deepEqual([routed(d("light", "change"), own).path, routed(d("light", "change"), own).forced], ["full", "the light path writes its test as a plain Node file in factory/acceptance/, and this project has tests of its own"]);
-  assert.deepEqual([routed(d("fix", "defect"), built).path, routed(d("fix", "defect"), built).forced], ["light", "the fix path is for a project with tests of its own; in a product the factory built, the light path fixes a defect"]);
+  assert.deepEqual([routed(d("light", "defect"), own, paths).path, routed(d("light", "defect"), own, paths).forced], ["fix", "it suggested light, but this project has tests of its own, and the factory did not build it; here the fix path takes a defect"]);
+  assert.deepEqual([routed(d("light", "change"), own, paths).path, routed(d("light", "change"), own, paths).forced], ["full", "it suggested light, but this project has tests of its own, and the factory did not build it"]);
+  assert.deepEqual([routed(d("fix", "defect"), built, paths).path, routed(d("fix", "defect"), built, paths).forced], ["light", "it suggested fix, but this is not a project with tests of its own; here the light path takes a defect"]);
+  // A path the flows do not know is left as named, and a requirement nobody defined holds nothing back.
+  assert.deepEqual(routed(d("fix", "defect"), empty, []), d("fix", "defect"));
+  assert.equal(unmet(["made-up"], empty), "");
+  assert.deepEqual([unmet(["product-files", "own-tests"], empty), unmet(["product-files", "own-tests"], built), unmet(undefined, empty)], ["there is no product here yet", "this is not a project with tests of its own", ""]);
+  assert.deepEqual(REQUIRES, ["product-files", "own-tests", "factory-built"]);
 });

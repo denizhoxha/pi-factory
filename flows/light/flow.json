@@ -1,0 +1,23 @@
+{
+  "id": "light",
+  "version": "1.0.0",
+  "title": "Small change",
+  "description": "a one-screen plan and one test",
+  "profile": "light",
+  "entry": {
+    "kinds": ["change", "defect"],
+    "requires": ["product-files", "factory-built"],
+    "about": "a change of one behaviour; at most {limits.files} files change; no new dependency; a test for it can be written now."
+  },
+  "limits": {
+    "files": 4, "attempts": 2, "checker": false,
+    "budget": { "minutes": 10, "turns": 15, "tokens": 12000, "maxOverruns": 1 },
+    "runTokens": 40000
+  },
+  "stages": [
+    { "id": "light", "title": "Light plan", "kind": "ask", "prompt": "light.md", "produces": "factory/plan.json",
+      "checks": ["plan-valid", "light-plan", "light-gate-red"] },
+    { "id": "approve", "title": "Approve", "kind": "human", "prompt": "", "produces": "", "checks": [] }
+  ],
+  "exits": { "bigger": "full" }
+}
