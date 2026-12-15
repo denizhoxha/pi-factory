@@ -13,7 +13,7 @@ import { DOWNLOADS, DOWNLOAD_LOCK } from "../plan/downloads.ts";
 import { DISK_SCAN, type Judged, bareWait, explain, judged, notAllowed, outsideDelete, redirectTargets, segments } from "../core/regulator.ts";
 import { discoveryBlock } from "../project/brownfield.ts";
 import { fetchBlock } from "../adapt/adapt.ts";
-import { INSTALLED_FLOWS, PROJECT_FLOW, RESOLVED, pathOf } from "../flow/flow.ts";
+import { INSTALLED_FLOWS, PROJECT_FLOW, RESOLVED, byNote, projectFlow } from "../flow/flow.ts";
 import { userConfigFile, userHome } from "../flow/userconfig.ts";
 import { SIGNOFFS, isSignoffFile } from "../flow/signoff.ts";
 import { toolVerdict } from "../sessions/allowlist.ts";
@@ -197,8 +197,8 @@ export function toolCallVerdict(event: { toolName: string; input?: any }, d: Gua
     if (SPAWNED || !d.unattended) return null;
     const no = notAllowed(cmd, plan, root, undefined, { who: "main", ...(d.ownCommands?.() || {}) });
     if (no) log("regulated", { rule: "not-allowed", who: "main", head: no.head, command: cmd.slice(0, 160) });
-    // #253: on the fix path the session has to see its new test fail. The refusal says which commands do that.
-    if (no && planning?.active && pathOf(root) === "fix") return { ...no, reason: `${no.reason}\nOn the fix path two commands of the project are yours to run: the \`run\` command of factory/tests.json (write that file first, with your new test listed), and the command under \`## Nearby tests\` of the note. The harness runs both itself when it checks the note.` };
+    // #253: on a path that plans by a note (fix, light change) the session has to see its new tests fail. The refusal says which commands do that.
+    if (no && planning?.active && byNote(projectFlow(root, "change"))) return { ...no, reason: `${no.reason}\nOn this path two commands of the project are yours to run: the \`run\` command of factory/tests.json (write that file first, with your new test listed), and the command under \`## Nearby tests\` of the note. The harness runs both itself when it checks the note.` };
     return no;
   };
   if (!plan) { const no = event.toolName === "bash" && typeof input.command === "string" ? mainNo(input.command) : null; return no ? { block: true, reason: no.reason } : undefined; }

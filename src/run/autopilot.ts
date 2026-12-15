@@ -231,6 +231,8 @@ export type AutopilotHost = {
   clearModelError: () => void;
   /** A task that is more than its path goes up to the bigger one (#269). Returns why not, or "". */
   leave: (ctx: any, why: string) => Promise<string>;
+  /** The path a task that left its planning path would go to now (#278), or "" when nothing says why it left. */
+  above: () => string;
   /** The kind of path the project is on: fix, light or full. */
   profile: () => string;
   /** Write what was left out under "Not doing" of the contract, when there is a contract (#244). */
@@ -466,12 +468,17 @@ export function makeAutopilot(h: AutopilotHost) {
     return end("gave-up", `the test check could not be passed or skipped${tried ? ` (${tried})` : ""}: ${lastSaid.replace(/^factory: /, "").slice(0, 300)}`);
   }
 
-  /** Up to the full path, with the reason on the record. A full path that cannot start ends the task. */
+  /**
+   * Up to a bigger path, with the reason on the record (#278): the smallest path that takes the task, so a fix may go to
+   * the light path and from there to the full one. A task that leaves the same path twice ends, and so does one whose
+   * bigger path cannot start.
+   */
   async function leave(ctx: any, from: string, why: string): Promise<void> {
-    if (count("path-left", 1) > 1) return end("gave-up", `the task left its path twice: ${why}`);
-    did("path", `leave the ${from} path for the full path`, { why: why.slice(0, 300) });
+    if (count(`path-left:${from}`, 1) > 1) return end("gave-up", `the task left the ${from} path twice: ${why}`);
+    const to = h.above() || "bigger";
+    did("path", `leave the ${from} path for the ${to} path`, { why: why.slice(0, 300) });
     const no = await h.leave(ctx, why);
-    if (no) return end("gave-up", `the full path could not start: ${no.replace(/^factory: /, "").slice(0, 300)}`);
+    if (no) return end("gave-up", `the ${to} path could not start: ${no.replace(/^factory: /, "").slice(0, 300)}`);
     poke(ctx, 50);
   }
   async function approveAndRun(ctx: any): Promise<void> {

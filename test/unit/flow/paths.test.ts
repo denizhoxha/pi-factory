@@ -4,7 +4,7 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { PROFILES, RESOLVED, flowBrief, flowFor, looser, onProject, pathFlows, pathOf, profileOf, readFlow, resolveFlow, validateFlow, type Flow } from "../../../src/flow/flow.ts";
+import { PROFILES, RESOLVED, byNote, flowBrief, flowFor, looser, onProject, pathFlows, pathHere, pathOf, pathsAbove, profileOf, readFlow, resolveFlow, validateFlow, type Flow } from "../../../src/flow/flow.ts";
 import * as brownfield from "../../../src/project/brownfield.ts";
 import * as planning from "../../../src/planning/planning.ts";
 import { ACTIONS, CHECKS, checkStage, stageAfter } from "../../../src/planning/planning.ts";
@@ -18,8 +18,9 @@ const without = (f: Flow, id: string): Flow => ({ ...f, stages: f.stages.filter(
 describe("the shipped paths", () => {
   test("the shorter paths are flows that say who may enter them, smallest first; the full path has no entry of its own", () => {
     assert.deepEqual(pathFlows().map((f) => [f.id, f.profile, f.mode, f.entry!.kinds, f.entry!.requires, f.exits]), [
-      ["fix", "fix", "change", ["defect"], ["product-files", "own-tests"], { bigger: "full" }],
-      ["light", "light", undefined, ["change", "defect"], ["product-files", "factory-built"], { bigger: "full" }]]);
+      ["fix", "fix", "change", ["defect"], ["product-files", "own-tests"], { bigger: "light" }],
+      ["light", "light", undefined, ["change", "defect"], ["product-files", "factory-built"], { bigger: "full" }],
+      ["light-change", "light", "change", ["change", "defect"], ["product-files", "own-tests"], { bigger: "full" }]]);
     assert.deepEqual([...PROFILES], ["fix", "light", "full"]);
     assert.deepEqual([profileOf(flowFor("new")), profileOf(flowFor("change")), profileOf(null), profileOf({ profile: "odd" as any })], ["full", "full", "full", "full"]);
   });
@@ -47,18 +48,23 @@ describe("the rules a path flow keeps", () => {
     assert.deepEqual(v(without(fix(), "plan")), ['R1: this flow has no "plan" stage, so nothing says which files are approved and locked']);
     assert.deepEqual(v(without(fix(), "approve")), ['R8: this flow has no "approve" stage, so nobody would approve before the build']);
     assert.deepEqual(v(edit(fix(), "approve", { kind: "agent" })), ['R8: "approve" must be a human stage, not agent: only a person approves']);
-    assert.deepEqual(v(edit(fix(), "fix", { checks: ["fix-note", "fix-size", "fix-test-red", "nearby-green"] })), ['R2: the "fix" stage needs the check fix-note + one-new-test; without it the bug could go without the one test that reproduces it']);
-    for (const gone of ["fix-test-red", "nearby-green", "fix-size"])
-      assert.deepEqual(v(edit(fix(), "fix", { checks: fix().stages[0].checks.filter((c) => c !== gone) })), ['R3: the "fix" stage needs the check fix-test-red + nearby-green + fix-size; without it the test could pass before the fix, the tests nearby could be red already, or the task could be more than a fix with no test check to make up for it'], gone);
+    assert.deepEqual(v(edit(fix(), "fix", { checks: ["note", "size", "tests-red", "nearby-green"] })), ['R2: the "fix" stage needs the check note + new-tests; without it the bug could go without the one test that reproduces it']);
+    for (const gone of ["tests-red", "nearby-green", "size"])
+      assert.deepEqual(v(edit(fix(), "fix", { checks: fix().stages[0].checks.filter((c) => c !== gone) })), ['R3: the "fix" stage needs the check tests-red + nearby-green + size; without it the test could pass before the fix, the tests nearby could be red already, or the task could be more than a fix with no test check to make up for it'], gone);
     assert.deepEqual(v(edit(fix(), "plan", { checks: [] })), ['R1: the "plan" stage needs the check plan-valid; without it a plan could leave files out of what is approved and locked']);
     const [note, plan, approve] = fix().stages;
     assert.deepEqual(v({ ...fix(), stages: [plan, note, approve] }), ["R8: the stages fix, plan, approve must come in that order"]);
   });
   test("a light path without its stage, its checks or its approval is refused", () => {
-    assert.deepEqual(v(without(light(), "light")), ['R1: this flow has no "light" stage, so nothing says which files are approved and locked']);
-    assert.deepEqual(v(edit(light(), "light", { checks: ["plan-valid", "light-plan"] })), ['R3: the "light" stage needs the check light-gate-red; without it the gate could pass before anything is built']);
-    assert.deepEqual(v(edit(light(), "light", { checks: ["plan-valid", "light-gate-red"] })), ['R2: the "light" stage needs the check light-plan; without it the change could be more than one milestone and a few files, with no test check to make up for it']);
-    assert.deepEqual(v(edit(light(), "light", { checks: ["light-plan", "light-gate-red"] })), ['R1: the "light" stage needs the check plan-valid; without it a plan could leave files out of what is approved and locked']);
+    assert.deepEqual(v(without(light(), "light")), ['R1: this flow has no "light" stage, so nothing says which files are approved and locked', "R1: a stage of this flow needs the check plan-valid; without it a plan could leave files out of what is approved and locked"]);
+    assert.deepEqual(v(edit(light(), "light", { checks: ["plan-valid", "light-plan"] })), ['R3: the "light" stage needs the check light-gate-red or tests-red + nearby-green + size; without it the gate could pass before anything is built']);
+    assert.deepEqual(v(edit(light(), "light", { checks: ["plan-valid", "light-gate-red"] })), ['R2: the "light" stage needs the check light-plan or note + new-tests; without it the change could be more than one milestone and a few files, with no test check to make up for it']);
+    assert.deepEqual(v(edit(light(), "light", { checks: ["light-plan", "light-gate-red"] })), ["R1: a stage of this flow needs the check plan-valid; without it a plan could leave files out of what is approved and locked"]);
+    // #278: a light change to an existing project is a light path whose plan code writes from a note, held by the note's checks.
+    const lc = pathFlows().find((f) => f.id === "light-change")!;
+    assert.deepEqual(v(lc), []);
+    assert.deepEqual(v(edit(lc, "light", { checks: ["note", "size", "tests-red", "nearby-green"] })), ['R2: the "light" stage needs the check light-plan or note + new-tests; without it the change could be more than one milestone and a few files, with no test check to make up for it']);
+    assert.deepEqual(v(edit(lc, "plan", { checks: [] })), ["R1: a stage of this flow needs the check plan-valid; without it a plan could leave files out of what is approved and locked"]);
   });
   test("a shorter path names a bigger path to go to, and a task only goes up", () => {
     const { exits: _, ...none } = fix();
@@ -81,10 +87,10 @@ describe("the rules a path flow keeps", () => {
       "limits.budget.minutes must be a whole number of at least 1", "limits.budget.tokens must be a whole number of at least 1", "limits.checker must be true or false"]);
   });
   test("an engine stage names an action the engine has, and no other stage names one", () => {
-    assert.deepEqual(Object.keys(ACTIONS), ["fix-plan"]);
+    assert.deepEqual(Object.keys(ACTIONS), ["note-plan"]);
     assert.match(v(edit(fix(), "plan", { action: "magic" })).join("\n"), /shape: stage "plan"[^\n]*"magic"/);
     assert.match(v(edit(fix(), "plan", { action: undefined })).join("\n"), /shape: stage "plan"[^\n]*action/);
-    assert.match(v(edit(fix(), "fix", { action: "fix-plan" })).join("\n"), /shape: stage "fix"[^\n]*action/);
+    assert.match(v(edit(fix(), "fix", { action: "note-plan" })).join("\n"), /shape: stage "fix"[^\n]*action/);
   });
 });
 
@@ -99,7 +105,7 @@ describe("a flow that extends a path", () => {
     assert.equal(f.stages[0].checks.length, fix().stages[0].checks.length + 1);
   });
   test("a looser limit, or a path that is no longer the parent's, is refused where it is written", () => {
-    const f = child({ profile: "full", mode: "new", entry: { kinds: ["change"] }, exits: { bigger: "light" }, limits: { files: 9, noteLines: 61, checker: false, budget: { tokens: 30001, turns: 30 } } });
+    const f = child({ profile: "full", mode: "new", entry: { kinds: ["change"] }, exits: { bigger: "full" }, limits: { files: 9, noteLines: 61, checker: false, budget: { tokens: 30001, turns: 30 } } });
     assert.deepEqual(v(f).filter((x) => x.startsWith("shape: ")).map((x) => x.slice(7)), [
       ...["profile", "mode", "entry", "exits"].map((k) => `"${k}" belongs to the flow this one extends (fix); a flow that extends another cannot change it`),
       "limits.files is 9, above the 4 of the flow this one extends; a flow that extends another may make a limit stricter, never looser",
@@ -154,12 +160,43 @@ describe("the one stage runner", () => {
     const dir = project({ ...files, "factory/CONTRACT.md": NOTE.replace("## Cause\nNo default.\n", "") });
     assert.deepEqual(await checkStage(dir, "fix", ok), ['CONTRACT.md has no "## Cause" section']);
     const bare = project({ [RESOLVED]: JSON.stringify(fix()), "factory/planning.json": '{"mode":"change"}' });
-    assert.equal(ACTIONS["fix-plan"](bare), false);
+    assert.equal(ACTIONS["note-plan"](bare), false);
     assert.equal(existsSync(join(bare, "factory/plan.json")), false);
     // With a note and a test list but no plan yet, the plan is written from nothing; a gate check without a plan has no gate to run.
     const { "factory/plan.json": _, ...noPlan } = files; const fresh = project(noPlan);
-    assert.equal(ACTIONS["fix-plan"](fresh), true);
+    assert.equal(ACTIONS["note-plan"](fresh), true);
     assert.equal(JSON.parse(read(fresh, "factory/plan.json")).milestones.length, 1);
     assert.deepEqual(await CHECKS["light-gate-red"].run({ root: bare, exec: ok }), []);
+  });
+});
+
+describe("#278: a task that is more than its path goes to the smallest path that takes it", () => {
+  const flows = pathFlows(); const fix = flows.find((f) => f.id === "fix")!; const lc = flows.find((f) => f.id === "light-change")!; const light = flows.find((f) => f.id === "light")!;
+  const own = { files: 10, existing: true }, built = { files: 10, existing: false };
+  test("code walks up from exits.bigger: what can run here and takes the reason, and always the full path", () => {
+    assert.deepEqual(pathsAbove(flows, fix, own, { kind: "files", count: 5 }), ["light-change", "full"]);
+    assert.deepEqual(pathsAbove(flows, fix, own, { kind: "files", count: lc.limits!.files! }), ["light-change", "full"]);
+    assert.deepEqual(pathsAbove(flows, fix, own, { kind: "files", count: lc.limits!.files! + 1 }), ["full"], "more than the light path takes too");
+    assert.deepEqual(pathsAbove(flows, fix, own, { kind: "assert-tests", count: 3 }), ["full"]);
+    for (const kind of ["dependency", "decision", "design"]) assert.deepEqual(pathsAbove(flows, fix, own, { kind }), ["full"], kind);
+    assert.deepEqual(pathsAbove(flows, fix, own, { kind: "red" }), ["light-change", "full"]);
+    // From a light path only the full path is above, whatever the reason; a flow without an exit is treated the same.
+    for (const from of [lc, light, { exits: undefined }]) assert.deepEqual(pathsAbove(flows, from, own, { kind: "red" }), ["full"]);
+    // Where the light path for existing projects cannot run, the walk passes it by.
+    assert.deepEqual(pathsAbove(flows, fix, { files: 0, existing: true }, { kind: "red" }), ["full"]);
+    assert.deepEqual(pathsAbove(flows, fix, built, { kind: "files", count: 4 }), ["light", "full"]);
+    assert.deepEqual(pathsAbove(flows, fix, built, { kind: "files", count: 5 }), ["full"]);
+  });
+  test("a path's name starts the flow of that kind of path that can run in the folder", () => {
+    assert.equal(pathHere(flows, "light", own)!.id, "light-change");
+    assert.equal(pathHere(flows, "light", built)!.id, "light");
+    assert.equal(pathHere(flows, "light-change", built)!.id, "light");
+    assert.equal(pathHere(flows, "fix", own)!.id, "fix");
+    assert.equal(pathHere(flows, "fix", built)!.id, "fix", "no other fix path: the named one says why it cannot start");
+    assert.equal(pathHere(flows, "full", own), undefined);
+  });
+  test("which paths plan by a note is read from their stages", () => {
+    assert.deepEqual(flows.map((f) => [f.id, byNote(f)]), [["fix", true], ["light", false], ["light-change", true]]);
+    assert.deepEqual([byNote(flowFor("change")), byNote(null)], [false, false]);
   });
 });

@@ -138,11 +138,11 @@ test("new, triage, the shorter paths and the way up from one", async () => {
   await t.send({ type: "escalate-full" });
   assert.deepEqual([t.called("leavePath")[0][2], existsSync(join(dir, "factory/plan.json"))], ["big (5 files)", true], "what is put away is the host's to do, in one place");
   // #241: a fix whose note says it is more than a fix goes up with the note's reason; a refusal is shown.
-  const fix = host(project(), { planning: { active: true, stage: "fix", leaves: "5 files" } }); await fix.send({ type: "full-path" });
-  assert.deepEqual([fix.called("leavePath")[0][2], fix.notes], ["5 files", []]);
+  const fix = host(project(), { planning: { active: true, stage: "fix", leaves: "5 files" }, notice: { n: 1, text: "It needs a bigger path", level: "warning" } }); await fix.send({ type: "full-path" });
+  assert.deepEqual([fix.called("leavePath")[0][2], fix.notes, fix.h.notice], ["5 files", [], null], "#278: the notice that asked for a bigger path is answered by the click");
   for (const type of ["full-path", "escalate-full"]) {
     const no = host(project(), { planning: null, answers: { leavePath: () => "Nothing to take further.", lastEvent: () => null } }); await no.send({ type });
-    assert.deepEqual([no.called("leavePath")[0][2], no.notes], ["you chose the full path", [["Nothing to take further.", "warning"]]], type);
+    assert.deepEqual([no.called("leavePath")[0][2], no.notes], ["you chose a bigger path", [["Nothing to take further.", "warning"]]], type);
   }
 });
 

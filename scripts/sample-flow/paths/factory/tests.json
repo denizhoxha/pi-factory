@@ -1,0 +1,1 @@
+{"run":"node {file}","acceptance":["test/empty.test.mjs","test/blank.test.mjs"],"characterisation":[],"support":[]}

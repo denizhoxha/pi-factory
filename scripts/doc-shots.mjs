@@ -71,7 +71,7 @@ page('01-start', blank, "tab = 'start';");
 // 2. The interview: one question at a time, with a recommended answer.
 const idea = "A 3D Rubik's cube in the browser: 12 move buttons, Shuffle, Auto Solve.";
 page('02-interview', { ...blank, working: false, planning: { active: true, idea, stage: 'interview', problems: ['factory/draft/DECISIONS.md does not exist yet'] },
-  chat: [{ role: 'tool', text: 'harness → pi: Planning stage 1 of 5: Interview' }, { role: 'question', text: 'Which moves do the 12 buttons make?' }, { role: 'user', text: '6 faces × 2 directions' },
+  chat: [{ role: 'tool', text: 'harness → pi: Planning stage 1 of 7: Interview' }, { role: 'question', text: 'Which moves do the 12 buttons make?' }, { role: 'user', text: '6 faces × 2 directions' },
     { role: 'assistant', text: "Noted: **12 buttons** = `U U' D D' L L' R R' F F' B B'`.\n- fixed orientation\n- no whole-cube rotations" }, { role: 'question', text: 'Should Auto Solve find a short solution, or undo the recorded moves?' }],
   question: { id: 'q2', question: 'Should **Auto Solve** find a short solution, or undo the recorded moves?', recommended: 'Undo recorded moves', options: [{ label: 'Undo recorded moves', description: 'Simple and always correct; a 20-move shuffle takes 20 moves to solve' }, { label: 'Short solution', description: 'A real solver, about 20 moves; a hard milestone that needs an approach note' }, { label: 'Both, with a switch', description: 'Undo first; the short solver goes to Later' }] } }, "tab = 'chat';");
 // 3. Documents: the contract pi wrote, which you read and approve.
@@ -152,7 +152,7 @@ const metrics = { ...M.analyze(entries, events, 0), scope: 'project', sessions: 
   const cplanning = { active: true, mode: 'change', idea: cidea, stage: 'discovery', problems: [] };
   page('12-discovery', { ...cblank, flowPick: null, flowView: cview, docs: ui.docsFor(dir, { view: cview, planning: cplanning, plan: null, mode: 'change', approvals: cblank.approvals, changed: [], product: [], working: false }), exists: { 'factory/DISCOVERY.md': true, 'factory/draft/DECISIONS.md': false, 'factory/CONTRACT.md': false, 'factory/tests.json': false, 'factory/plan.json': false, 'factory/CHANGE.md': false, 'factory/IMPROVEMENTS.md': false },
     planning: cplanning,
-    chat: [{ role: 'tool', text: 'harness → pi: Planning stage 1 of 6: Discovery' }, { role: 'assistant', text: `Read package.json, README.md, src/ and test/. Wrote **factory/DISCOVERY.md**.` },
+    chat: [{ role: 'tool', text: 'harness → pi: Planning stage 1 of 8: Discovery' }, { role: 'assistant', text: `Read package.json, README.md, src/ and test/. Wrote **factory/DISCOVERY.md**.` },
       { role: 'tool', text: `harness ran test: \`${ran.test.cmd}\` → exit ${ran.test.code} in ${ran.test.ms} ms` }] },
     `docPath = 'factory/DISCOVERY.md'; cache['doc:' + docPath] = ${safe(readFileSync(join(dir, 'factory/DISCOVERY.md'), 'utf8'))}; tab = 'docs';`);
 }

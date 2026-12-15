@@ -23,15 +23,15 @@ const INVENTED = { extends: "standard@1.0.0", title: "Acme", skills: ["{pack}/sk
 
 describe("unknown keys", () => {
   test("every shipped flow, and every key the engine reads, is known", () => {
-    for (const id of ["standard", "standard-change", "bmad", "fix", "light"]) assert.deepEqual(writtenFaults(JSON.parse(readFileSync(join(FLOWS, id, "flow.json"), "utf8"))), [], id);
+    for (const id of ["standard", "standard-change", "bmad", "fix", "light", "light-change"]) assert.deepEqual(writtenFaults(JSON.parse(readFileSync(join(FLOWS, id, "flow.json"), "utf8"))), [], id);
     const all = { id: "a", version: "1.0.0", title: "t", description: "d", extends: "standard@1.0.0", flowSources: { x: "git:x#v1" },
       profile: "fix", mode: "change", entry: { kinds: ["defect"], requires: ["own-tests"], about: "a" }, exits: { bigger: "full" },
-      limits: { files: 4, noteLines: 60, assertTests: 2, attempts: 2, checker: false, runTokens: 1, budget: { minutes: 1, turns: 1, tokens: 1, maxOverruns: 1 } },
-      stages: [{ id: "s", before: "contract", title: "S", kind: "command", prompt: "", run: "true", action: "fix-plan", produces: "out/", checks: ["decisions", { run: "true", about: "a", timeoutSec: 5 }], skills: ["k"], beforeAccept: ["true", { run: "true" }] }],
+      limits: { files: 4, noteLines: 60, tests: 1, assertTests: 2, attempts: 2, checker: false, runTokens: 1, budget: { minutes: 1, turns: 1, tokens: 1, maxOverruns: 1 } },
+      stages: [{ id: "s", before: "contract", title: "S", kind: "command", prompt: "", run: "true", action: "note-plan", produces: "out/", checks: ["decisions", { run: "true", about: "a", timeoutSec: 5 }], skills: ["k"], beforeAccept: ["true", { run: "true" }] }],
       hooks: { beforeCommit: [{ run: "true", about: "b" }], on: { done: ["true", { run: "true", timeoutSec: 1 }] } },
       pipeline: { add: [{ id: "p", title: "P", kind: "agent", prompt: "review.md", run: "", skills: ["k"], blocking: false, only: ["M1"], needs: [], rounds: 1, fixCycles: 0 }] } };
     assert.deepEqual(writtenFaults(all), []);
-    assert.deepEqual([FLOW_KEYS, STAGE_KEYS, COMMAND_KEYS, HOOK_KEYS, BUILD_STAGE_KEYS, ENTRY_KEYS, LIMIT_KEYS, BUDGET_KEYS].map((k) => k.length), [15, 12, 3, 2, 11, 3, 7, 4]);
+    assert.deepEqual([FLOW_KEYS, STAGE_KEYS, COMMAND_KEYS, HOOK_KEYS, BUILD_STAGE_KEYS, ENTRY_KEYS, LIMIT_KEYS, BUDGET_KEYS].map((k) => k.length), [15, 12, 3, 2, 11, 3, 8, 4]);
     for (const odd of [null, undefined, "x", 3, []]) assert.deepEqual([writtenFaults(odd), unknownKeys(odd)], [[], []]);
   });
   test("each is refused, with where it is and what is allowed there", () => {

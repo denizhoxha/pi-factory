@@ -11,11 +11,11 @@ import { tryoutFaults } from "../plan/tryout.ts";
 import { downloadFaults, draftFaults } from "../plan/downloads.ts";
 import { pipelineOf } from "../view/build.ts";
 import { milestoneGraph, stageGraph } from "../plan/graph.ts";
-import { type Flow, type Limits, INSTALLED_FLOWS, RESOLVED, cmd, flowFor, flowPipeline, profileOf, projectFlow } from "../flow/flow.ts";
+import { type Flow, type Limits, INSTALLED_FLOWS, RESOLVED, byNote, cmd, flowFor, flowPipeline, profileOf, projectFlow } from "../flow/flow.ts";
 import { DERIVED, derivable, deriveBundle, deriveFaults, scaffoldFaults } from "../project/scaffold.ts";
 import { type LayerTable, DESIGN, DESIGN_DOC, bundleFitFaults, coverFaults, designExample, designFaults, designTable, outsideDesign, planFaults, projectFitFaults, readDesign, writeDesignDoc } from "../project/design.ts";
 import { TOOLS_DIR, VENV, parseRef, bundleFaults, bundlePrompt, catalog, installBundles, installedBundles, offlineOf, selfTest, toolchainFaults } from "../project/bundles.ts";
-import { type Mode, COMMAND_KEYS, brokenTest, isFactoryPaper, DISCOVERY_HEADS, FIX_HEADS, FIX_ASSERTS, FIX_LEAVES, pathsIn, readFixNote, baselineFaults, changeContractFaults, changePlanFaults, changeSupportFiles, changeTestFiles, checkChangeTests, checkDiscovery, fixNoteFaults, fixPlan, fixSizeFaults, fixTestRed, moduleOf, nearbyGreen, oneTestFaults, planningStrays, projectMode, readTests, runTest, takesTest } from "../project/brownfield.ts";
+import { type Mode, COMMAND_KEYS, brokenTest, isFactoryPaper, DISCOVERY_HEADS, FIX_HEADS, CHANGE_HEADS, FIX_ASSERTS, leaveFault, sizeLeave, type Leave, type NoteKind, pathsIn, readFixNote, baselineFaults, changeContractFaults, changePlanFaults, changeSupportFiles, changeTestFiles, checkChangeTests, checkDiscovery, noteFaults, notePlan, sizeFaults, testsRed, moduleOf, nearbyGreen, newTestsFaults, planningStrays, projectMode, readTests, runTest, takesTest } from "../project/brownfield.ts";
 
 const TESTS_FILE = "factory/tests.json";
 const here = ROOT;   // the package root: the shipped folders are there, not next to this file (#211)
@@ -91,6 +91,8 @@ export const PROMPTS = [
     origin: "Written for pi-factory. Routing by situation: Matt Pocock's ask-matt skill (one session → implement, more → spec and tickets). Size limit of one topic and four files: a step in lights-on /plan-execution." },
   { file: "light.md", kind: "instruction", title: "Light plan", agent: "main pi session", when: "Planning, light path: after you accept the light suggestion",
     origin: "Written for pi-factory. lights-on lets a small, clear change skip the analysis but never the validated plan; this is that path." },
+  { file: "light-change.md", kind: "instruction", title: "Light change", agent: "main pi session", when: "The light path in a project with tests of its own: a small change, or a fix that grew",
+    origin: "Own design (#278): the fix path's note with wider limits, so a task that is more than a fix has a step before the full plan." },
   { file: "review.md", kind: "agent", title: "Reviewer", agent: "one fresh read-only process per milestone", when: "Build: after a milestone's gate is green, before the commit (pipeline stage Review)",
     origin: "Written for pi-factory. Two axes, spec and standards: Matt Pocock's code-review skill. Runs before the commit, as in his implement skill." },
   { file: "security.md", kind: "agent", title: "Security reviewer", agent: "one fresh read-only process per milestone", when: "Build: only when the plan's pipeline has the Security stage",
@@ -491,11 +493,12 @@ export const CHECKS: Record<string, Check> = {
   "plan-tryout": { about: "plan.json says how a person tries the result", run: ({ root }) =>
     (planJson(root) && planJson(root).tryout === undefined ? ['plan.json has no "tryout": say how a person starts and tries the finished product (kind web, api, cli or none)'] : []) },
   // The fix path (#241): its checks say nothing until the ones before them have nothing left to say, so each can be named alone.
-  "fix-note": { about: "The note of the fix has its sections, is one page, and names the files and the command for the tests nearby", run: ({ root, limits }) => fixNoteFaults(root, limits) },
-  "one-new-test": { about: "factory/tests.json lists exactly one new test, in the project's own runner", run: ({ root }) => oneTestFaults(root) },
-  "fix-size": { about: "The task is no more than a fix: few files, no new dependency, no open design decision", run: ({ root, limits }) => fixSizeFaults(root, limits) },
-  "fix-test-red": { about: "The new test fails now, because of the bug", run: ({ root, exec, limits }) => fixTestRed(root, exec, limits) },
-  "nearby-green": { about: "The existing tests around the fix pass now: they are its baseline", run: ({ root, exec, limits }) => nearbyGreen(root, exec, limits) },
+  // A note in place of the contract and the plan (#241, #278): a fix's, or a light change's to an existing project.
+  "note": { about: "The note has its sections, is one page, and names the files and the command for the tests nearby", run: ({ root, limits }) => noteFaults(root, limits, noteKind(root)) },
+  "new-tests": { about: "factory/tests.json lists the new tests, as many as the path takes, in the project's own runner", run: ({ root, limits }) => newTestsFaults(root, limits, noteKind(root)) },
+  "size": { about: "The task is no more than its path takes: few files, no new dependency, no open design decision", run: ({ root, limits }) => sizeFaults(root, limits, noteKind(root)) },
+  "tests-red": { about: "Every new test fails now, because the behaviour is wrong or missing", run: ({ root, exec, limits }) => testsRed(root, exec, limits, noteKind(root)) },
+  "nearby-green": { about: "The existing tests around the change pass now: they are its baseline", run: ({ root, exec, limits }) => nearbyGreen(root, exec, limits, noteKind(root)) },
   // The solution design (#277): whole against the contract, inside the bundle's layers, and followed by the plan.
   "design-valid": { about: "design.json names the modules, the files each owns and what it uses, without two owners of a file or a circle", halts: true, run: ({ root }) => designFaults(root) },
   "design-covers-contract": { about: "Every requirement and every seam of the contract has a module, and nothing comes from outside that the contract does not name", run: ({ root }) => {
@@ -513,11 +516,7 @@ export const CHECKS: Record<string, Check> = {
     return p;
   } },
   // A shorter path writes no design; where the project has one, its files stay inside it (#277).
-  "in-design": { about: "Where the project has a design, the task changes only files its modules own", run: ({ root }) => {
-    const d = readDesign(root); if (!d) return [];
-    const out = outsideDesign(d, [...new Set([...readFixNote(contract(root), root).files, ...stepFiles(planJson(root))])]);
-    return out.length ? [`${profileOf(projectFlow(root, projectMode(root))) === "fix" ? FIX_LEAVES : "This is more than a light change: "}it changes ${out.join(", ")}, which no module of the design (${DESIGN}) owns, and a new module is a design decision. It needs the full path`] : [];
-  } },
+  "in-design": { about: "Where the project has a design, the task changes only files its modules own", run: ({ root }) => { const l = designLeave(root); return l ? [leaveFault(noteKind(root), l)] : []; } },
   "light-plan": { about: "A light plan: a short contract, exactly one milestone, and a file list within the path's limit", run: ({ root, limits }) => lightPlanFaults(root, limits) },
   "light-gate-red": { about: "The gate of the light plan is red now, because the behaviour is missing", ifClean: true, run: async ({ root, exec }) => {
     const gate = planJson(root)?.milestones?.[0]?.gate; if (!gate) return [];
@@ -529,6 +528,16 @@ export const CHECKS: Record<string, Check> = {
   "plan-baseline": { about: "The existing suite (the baseline) is green before the change", ifClean: true, run: ({ root, exec }) => baselineFaults(root, exec) },
 };
 
+/** The kind of note, and of words, a shorter path uses: a fix's, or a light change's. */
+const noteKind = (root: string): NoteKind => (profileOf(projectFlow(root, projectMode(root))) === "fix" ? "fix" : "light");
+/** Why a task leaves its path for the design's sake (#277): it changes a file that no module of the project's design owns. */
+function designLeave(root: string): Leave | null {
+  const d = readDesign(root); if (!d) return null;
+  const out = outsideDesign(d, [...new Set([...readFixNote(contract(root), root).files, ...stepFiles(planJson(root))])]);
+  return out.length ? { kind: "design", count: out.length, text: `it changes ${out.join(", ")}, which no module of the design (${DESIGN}) owns, and a new module is a design decision` } : null;
+}
+/** Why the task of the open planning is more than its path, as a fact (#278): the size of its note first, then the design. */
+export const leaveOf = (root: string, limits: Limits = {}): Leave | null => sizeLeave(root, limits, noteKind(root)) || designLeave(root);
 const stepFiles = (plan: any): string[] => (Array.isArray(plan?.milestones) ? plan.milestones : []).flatMap((m: any) => (Array.isArray(m?.steps) ? m.steps : []).flatMap((st: any) => (Array.isArray(st?.files) ? st.files : [])));
 /** The bundle the interview decided on (`Bundle: <id>@<version>` in DECISIONS.md), or "". */
 export const decidedBundle = (root: string): string => /^[^\n]*\bBundle:\s*`?([\w-]+@\d+\.\d+\.\d+)/m.exec(read(root, "factory/draft/DECISIONS.md"))?.[1] || "";
@@ -596,10 +605,10 @@ export function stageAfter(flow: Pick<Flow, "stages">, stage: StageId): Flow["st
  * budget, cap) are in the plan already: the start of planning writes them from the flow's limits.
  */
 export const ACTIONS: Record<string, (root: string) => boolean> = {
-  /** The plan of a fix is written by code from the note and factory/tests.json, each time they are checked: the model writes none. */
-  "fix-plan": (root) => {
+  /** The plan of a fix or a light change is written by code from the note and factory/tests.json, each time they are checked: the model writes none. */
+  "note-plan": (root) => {
     if (!existsSync(join(root, "factory/CONTRACT.md")) || !existsSync(join(root, TESTS_FILE))) return false;
-    writeFileSync(join(root, "factory/plan.json"), JSON.stringify(fixPlan(root, planJson(root) || {}), null, 2) + "\n");
+    writeFileSync(join(root, "factory/plan.json"), JSON.stringify(notePlan(root, planJson(root) || {}, noteKind(root)), null, 2) + "\n");
     return true;
   },
 };
@@ -679,24 +688,27 @@ const planExampleText = (mode: Mode) => `${JSON.stringify(planExample(mode), nul
  * What is added to the message that sends a stage back: for each of the four files its problems name, the file's expected
  * shape as a filled example. "" when the problems name none of them.
  */
-/** The note of a fix (#241), filled: the headings its check reads, and under Bug the quote autopilot's check asks for. */
-export function fixNoteExample(request = ""): string {
+/** The note of a fix (#241) or of a light change (#278), filled: the headings its check reads, and the quote autopilot's check asks for. */
+export function noteExample(request = "", kind: NoteKind = "fix"): string {
+  const quote = sourceOf(request) ? [sourceOf(request).trim()] : [];
   const s: Record<string, string[]> = {
-    Bug: ['`shout("a1")` returns `"A"`: the digit is lost. It should return `"A1"`.', ...(sourceOf(request) ? [sourceOf(request).trim()] : [])],
+    Bug: ['`shout("a1")` returns `"A"`: the digit is lost. It should return `"A1"`.', ...quote],
     Cause: ["`shout` in `src/text.mjs` filters the text with `/[a-z]/g` before it upper-cases it, so every character that is not a letter is dropped."],
-    Files: ["- `src/text.mjs`: `shout` keeps every character and upper-cases the letters."],
+    Change: ["`shout` upper-cases a text today. It gets a second argument that says how many `!` to add."],
+    Requirements: [`R1. \`shout(text, n)\` adds \`n\` exclamation marks, for example \`shout("a", 2)\` returns \`"A!!"\`.${quote.length ? ` ${quote[0]}` : ""}`],
+    Files: [kind === "fix" ? "- `src/text.mjs`: `shout` keeps every character and upper-cases the letters." : "- `src/text.mjs`: `shout` takes the count and adds the marks."],
     "Must not change": ['- `shout("ab")` still returns `"AB"`.'],
     "Nearby tests": ["`node test/text.test.mjs`"],
     "New dependencies": ["none"],
     "Open decisions": ["none"],
   };
-  return ["# Fix: shout drops digits", "", ...FIX_HEADS.flatMap((h) => [`## ${h}`, ...s[h], ""])].join("\n");
+  return [kind === "fix" ? "# Fix: shout drops digits" : "# Change: shout adds exclamation marks", "", ...(kind === "fix" ? FIX_HEADS : CHANGE_HEADS).flatMap((h) => [`## ${h}`, ...s[h], ""])].join("\n");
 }
-/** factory/tests.json of a fix: the one new test that reproduces the bug. */
-export const fixTestsExample = (): string => JSON.stringify({ run: "node {file}", acceptance: ["test/shout-digits.test.mjs"], characterisation: [], support: [] }, null, 2) + "\n";
-export function shapeText(problems: string[], mode: Mode, o: { light?: boolean; fix?: boolean; request?: string } = {}): string {
-  const shapes = [...new Set(problems.map(shapeOf).filter((x): x is Shape => !!x))].filter((sh) => !o.fix || sh === "contract" || sh === "tests");   // the plan of a fix is code's
-  const example = (sh: Shape) => (o.fix ? (sh === "tests" ? fixTestsExample() : fixNoteExample(o.request)) : sh === "plan" ? planExampleText(mode) : sh === "tests" ? testsExample() : sh === "contract" ? contractExample(mode, o) : sh === "design" ? designExample() : discoveryExample());
+/** factory/tests.json of a note: the new tests (a fix has the one that reproduces the bug). */
+export const noteTestsExample = (kind: NoteKind = "fix"): string => JSON.stringify({ run: "node {file}", acceptance: [kind === "fix" ? "test/shout-digits.test.mjs" : "test/shout-marks.test.mjs"], characterisation: [], support: [] }, null, 2) + "\n";
+export function shapeText(problems: string[], mode: Mode, o: { light?: boolean; /** The path plans by a note of this kind. */ note?: NoteKind; request?: string } = {}): string {
+  const shapes = [...new Set(problems.map(shapeOf).filter((x): x is Shape => !!x))].filter((sh) => !o.note || sh === "contract" || sh === "tests");   // the plan of a note is code's
+  const example = (sh: Shape) => (o.note ? (sh === "tests" ? noteTestsExample(o.note) : noteExample(o.request, o.note)) : sh === "plan" ? planExampleText(mode) : sh === "tests" ? testsExample() : sh === "contract" ? contractExample(mode, o) : sh === "design" ? designExample() : discoveryExample());
   return shapes.map((sh) => `This is the shape the check expects of ${SHAPE_FILE[sh]}, filled with an example of another task. Keep the shape; the content is this task's:\n\`\`\`\n${example(sh).trimEnd()}\n\`\`\``).join("\n\n");
 }
 
@@ -751,7 +763,7 @@ export function validatePlan(root: string): string[] {
     if (st.kind === "agent" && !(st.prompt && existsSync(promptPath(st.prompt, root)))) p.push(`Pipeline stage "${st.id}" needs a prompt file that exists (factory/stages/${st.prompt || "…"} or a built-in one)`);
     if (st.kind === "command") { if (!st.run) p.push(`Pipeline stage "${st.id}" needs a "run" command`); const f = String(st.run || "").match(/(tools\/[\w.\-/]+)/); if (f && !existsSync(join(root, f[1]))) p.push(`Pipeline stage "${st.id}" runs ${f[1]}, which does not exist. Write it, or remove the stage`); }
   }
-  if (plan.mode === "change") p.push(...changePlanFaults(plan, root, profileOf(projectFlow(root, "change")) === "fix"));
+  if (plan.mode === "change") p.push(...changePlanFaults(plan, root, byNote(projectFlow(root, "change"))));
   p.push(...deriveFaults(plan, catalog()), ...bundleFaults(root, plan), ...scaffoldFaults(root, plan));
   const listed = changeTestFiles(root);
   const used = new Set<string>(); const ids = new Set<string>();

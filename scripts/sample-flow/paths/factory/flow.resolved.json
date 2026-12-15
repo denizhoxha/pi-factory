@@ -1,0 +1,89 @@
+{
+ "id": "light-change",
+ "version": "1.0.0",
+ "title": "Small change to an existing project",
+ "description": "a one-page note, up to three tests, the change, one review",
+ "profile": "light",
+ "mode": "change",
+ "entry": {
+  "kinds": [
+   "change",
+   "defect"
+  ],
+  "requires": [
+   "product-files",
+   "own-tests"
+  ],
+  "about": "a change of one behaviour in a project with tests of its own; at most {limits.files} files change; no new dependency and no design decision to make; one to {limits.tests} tests for it can be written now."
+ },
+ "limits": {
+  "files": 8,
+  "noteLines": 80,
+  "tests": 3,
+  "assertTests": 2,
+  "attempts": 2,
+  "checker": false,
+  "budget": {
+   "minutes": 30,
+   "turns": 40,
+   "tokens": 50000,
+   "maxOverruns": 1
+  },
+  "runTokens": 250000
+ },
+ "exits": {
+  "bigger": "full"
+ },
+ "pipeline": {
+  "add": [
+   {
+    "id": "review",
+    "title": "Review",
+    "kind": "agent",
+    "prompt": "review.md",
+    "blocking": true,
+    "rounds": 1,
+    "fixCycles": 1
+   }
+  ]
+ },
+ "chain": [
+  "light-change@1.0.0"
+ ],
+ "stages": [
+  {
+   "id": "light",
+   "title": "Change note",
+   "kind": "ask",
+   "prompt": "light-change.md",
+   "produces": "factory/CONTRACT.md",
+   "checks": [
+    "note",
+    "new-tests",
+    "size",
+    "in-design",
+    "tests-red",
+    "nearby-green"
+   ]
+  },
+  {
+   "id": "plan",
+   "title": "Plan",
+   "kind": "engine",
+   "action": "note-plan",
+   "prompt": "",
+   "produces": "factory/plan.json",
+   "checks": [
+    "plan-valid"
+   ]
+  },
+  {
+   "id": "approve",
+   "title": "Approve",
+   "kind": "human",
+   "prompt": "",
+   "produces": "",
+   "checks": []
+  }
+ ]
+}

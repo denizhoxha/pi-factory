@@ -19,7 +19,7 @@ import { join } from "node:path";
 import { ROOT } from "../core/paths.ts";
 import { parseRef } from "../project/bundles.ts";
 import type { Mode } from "../project/brownfield.ts";
-import { KINDS as REQUEST_KINDS, REQUIRES } from "../sessions/decide.ts";
+import { KINDS as REQUEST_KINDS, REQUIRES, takes, unmet, type Folder } from "../sessions/decide.ts";
 
 const here = ROOT;   // the package root: the shipped folders are there, not next to this file (#211)
 /** The flows shipped with pi-factory. */
@@ -29,8 +29,8 @@ export const FLOWS = join(here, "flows");
  * named action (`ACTIONS`): it runs with the checks of the stage before it, and nobody accepts it on its own (#269).
  */
 export const KINDS = ["ask", "agent", "command", "engine", "human"] as const;
-/** What an engine stage can do. `fix-plan`: the plan of a fix, written from the note and factory/tests.json. */
-export const ACTIONS = ["fix-plan"] as const;
+/** What an engine stage can do. `note-plan`: the plan of a fix or a light change, written from the note and factory/tests.json. */
+export const ACTIONS = ["note-plan"] as const;
 export type StageKind = (typeof KINDS)[number];
 /** A command the engine runs (a check, a hook, a command stage): exit 0 passes; a non-zero exit or a timeout refuses. */
 export type Command = { run: string; about?: string; timeoutSec?: number };
@@ -92,7 +92,7 @@ export type Budget = { minutes?: number; turns?: number; tokens?: number; maxOve
  * The numbers of a path. Checks, prompts (`{limits.files}`) and the plan code writes read them here, and nowhere else.
  * A flow that extends another may make each stricter, never looser (`looser`).
  */
-export type Limits = { files?: number; noteLines?: number; assertTests?: number; attempts?: number; checker?: boolean; runTokens?: number; budget?: Budget };
+export type Limits = { files?: number; noteLines?: number; /** New tests a note may list (a fix: exactly one). */ tests?: number; assertTests?: number; attempts?: number; checker?: boolean; runTokens?: number; budget?: Budget };
 export type Flow = {
   id: string; version: string; title: string; description?: string; extends?: string; stages: FlowStage[];
   /** The kind of path (#269). Without it: a full path. */
@@ -156,7 +156,7 @@ export function readFlow(ref: string, dir = FLOWS, compatible = false): Raw {
 export const FLOW_KEYS = ["id", "version", "title", "description", "extends", "profile", "mode", "entry", "limits", "exits", "stages", "flowSources", "hooks", "pipeline", "signoffs"] as const;
 export const ENTRY_KEYS = ["kinds", "requires", "about"] as const;
 export const BUDGET_KEYS = ["minutes", "turns", "tokens", "maxOverruns"] as const;
-export const LIMIT_KEYS = ["files", "noteLines", "assertTests", "attempts", "checker", "runTokens", "budget"] as const;
+export const LIMIT_KEYS = ["files", "noteLines", "tests", "assertTests", "attempts", "checker", "runTokens", "budget"] as const;
 /** A sign-off (an entry of "signoffs"), and one of its fields. */
 export const SIGNOFF_KEYS = ["id", "title", "when", "role", "fields", "only"] as const;
 export const SIGNOFF_FIELD_KEYS = ["id", "label", "required"] as const;
@@ -261,7 +261,7 @@ function addHooks(a: Hooks = {}, b: Hooks = {}): Hooks | undefined {
 export function looser(parent: Limits = {}, child: Limits = {}): string[] {
   const out: string[] = [];
   const num = (name: string, was: unknown, now: unknown) => { if (typeof was === "number" && typeof now === "number" && now > was) out.push(`limits.${name} is ${now}, above the ${was} of the flow this one extends; a flow that extends another may make a limit stricter, never looser`); };
-  for (const k of ["files", "noteLines", "assertTests", "attempts", "runTokens"] as const) num(k, parent[k], child[k]);
+  for (const k of ["files", "noteLines", "tests", "assertTests", "attempts", "runTokens"] as const) num(k, parent[k], child[k]);
   for (const k of BUDGET_KEYS) num(`budget.${k}`, parent.budget?.[k], child.budget?.[k]);
   if (parent.checker === true && child.checker === false) out.push("limits.checker is switched off, and the flow this one extends has it on; a flow that extends another may make a limit stricter, never looser");
   return out;
@@ -480,7 +480,8 @@ function pathFaults(flow: Flow): string[] {
  * What the engine needs of every flow (#46): each entry is a rule of #43 and the stages and checks that hold it. A flow may
  * add stages and checks around these; it cannot leave one out. `any` lists alternatives: one of them must be complete.
  */
-type Need = { stage: string; rule: string; any: string[][]; why: string };
+/** `stage`: where the checks must be named; without it, anywhere in the flow. `any`: one of these sets, whole. */
+type Need = { stage?: string; rule: string; any: string[][]; why: string };
 /**
  * What each kind of path must keep (#269): its stages, in this order, each with the rule it holds, and the checks they must
  * name. The shorter paths skip planning, never a gate: a fix has one test that is red before the fix and tests nearby that
@@ -511,9 +512,10 @@ const PROFILE: Record<Profile, { stages: Record<string, { rule: string; why: str
       approve: { rule: "R8", why: "so nobody would approve before the build" },
     },
     needed: [
-      { stage: "light", rule: "R1", any: [["plan-valid"]], why: "a plan could leave files out of what is approved and locked" },
-      { stage: "light", rule: "R2", any: [["light-plan"]], why: "the change could be more than one milestone and a few files, with no test check to make up for it" },
-      { stage: "light", rule: "R3", any: [["light-gate-red"]], why: "the gate could pass before anything is built" },
+      // A light plan is written by the model (light-plan) or by code from a note (#278), as a fix's is; each has its own proof.
+      { rule: "R1", any: [["plan-valid"]], why: "a plan could leave files out of what is approved and locked" },
+      { stage: "light", rule: "R2", any: [["light-plan"], ["note", "new-tests"]], why: "the change could be more than one milestone and a few files, with no test check to make up for it" },
+      { stage: "light", rule: "R3", any: [["light-gate-red"], ["tests-red", "nearby-green", "size"]], why: "the gate could pass before anything is built" },
     ],
   },
   fix: {
@@ -523,8 +525,8 @@ const PROFILE: Record<Profile, { stages: Record<string, { rule: string; why: str
       approve: { rule: "R8", why: "so nobody would approve before the build" },
     },
     needed: [
-      { stage: "fix", rule: "R2", any: [["fix-note", "one-new-test"]], why: "the bug could go without the one test that reproduces it" },
-      { stage: "fix", rule: "R3", any: [["fix-test-red", "nearby-green", "fix-size"]], why: "the test could pass before the fix, the tests nearby could be red already, or the task could be more than a fix with no test check to make up for it" },
+      { stage: "fix", rule: "R2", any: [["note", "new-tests"]], why: "the bug could go without the one test that reproduces it" },
+      { stage: "fix", rule: "R3", any: [["tests-red", "nearby-green", "size"]], why: "the test could pass before the fix, the tests nearby could be red already, or the task could be more than a fix with no test check to make up for it" },
       { stage: "plan", rule: "R1", any: [["plan-valid"]], why: "a plan could leave files out of what is approved and locked" },
     ],
   },
@@ -554,8 +556,9 @@ export function validateFlow(flow: Flow, checks: string[], promptExists: (file: 
   const approve = flow.stages.find((s) => s.id === "approve");
   if (approve && approve.kind !== "human") out.push(`R8: "approve" must be a human stage, not ${approve.kind}: only a person approves`);
   for (const n of PROFILE[profile].needed) {
-    const st = flow.stages.find((s) => s.id === n.stage); if (!st) continue;
-    if (!n.any.some((set) => set.every((c) => st.checks.includes(c)))) out.push(`${n.rule}: the "${n.stage}" stage needs the check ${n.any.map((x) => x.join(" + ")).join(" or ")}; without it ${n.why}`);
+    const st = n.stage ? flow.stages.find((s) => s.id === n.stage) : undefined; if (n.stage && !st) continue;
+    const named = st ? st.checks : flow.stages.flatMap((s) => s.checks);
+    if (!n.any.some((set) => set.every((c) => named.includes(c)))) out.push(`${n.rule}: ${st ? `the "${n.stage}" stage` : "a stage of this flow"} needs the check ${n.any.map((x) => x.join(" + ")).join(" or ")}; without it ${n.why}`);
   }
   // A task that is more than its path must have a bigger path to go to, and only up (#269): no way round the planning it skipped, and no circle.
   const up = flow.exits?.bigger;
@@ -570,6 +573,25 @@ export function validateFlow(flow: Flow, checks: string[], promptExists: (file: 
 export function pathFlows(dir = FLOWS): Flow[] {
   return folders(dir).map((id) => readJson(join(dir, id, "flow.json"))).filter((f) => f && f.entry && !f.extends).map((f) => resolveFlow(f))
     .sort((a, b) => PROFILES.indexOf(profileOf(a)) - PROFILES.indexOf(profileOf(b)));
+}
+/** Whether the path's plan is written by code from a note (a fix, a light change to an existing project) and not by the model. */
+export const byNote = (flow: Pick<Flow, "stages"> | null | undefined): boolean => !!flow?.stages.some((s) => s.action === "note-plan");
+/**
+ * The flow a path's name starts in this folder (#278): the flow of that id, and where that one cannot run here, another
+ * of the same kind of path that can (`light` in a project with tests of its own is `light-change`).
+ */
+export function pathHere(flows: Flow[], id: string, here: Folder): Flow | undefined {
+  const named = flows.find((f) => f.id === id);
+  if (!named || !unmet(named.entry?.requires, here)) return named;
+  return flows.find((f) => profileOf(f) === profileOf(named) && !unmet(f.entry?.requires, here)) || named;
+}
+/**
+ * Where a task can go that is more than its path (#278), from the smallest: the paths from `exits.bigger` upward that can
+ * run in this folder and take the reason it left for, and always the full path ("full") at the end.
+ */
+export function pathsAbove(flows: Flow[], from: Pick<Flow, "exits">, here: Folder, reason: { kind: string; count?: number }): string[] {
+  const floor = PROFILES.indexOf(from.exits?.bigger ?? "full");
+  return [...flows.filter((f) => PROFILES.indexOf(profileOf(f)) >= floor && profileOf(f) !== "full" && !unmet(f.entry?.requires, here) && takes(f.limits, reason)).map((f) => f.id), "full"];
 }
 
 // ---------- Choosing the flow (#111): what a project can plan with, and what happens when nobody named a flow ----------

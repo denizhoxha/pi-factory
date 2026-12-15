@@ -147,9 +147,9 @@ test("#245 on autopilot pi's own session is on the command list; with a person a
   const fixing = deps(onFix, { plan: null, unattended: true, planning: { active: true, stage: "fix", mode: "change" } });
   const said = toolCallVerdict(bash("python tests/runtests.py auth_tests.test_forms"), fixing.d)!.reason;
   assert.match(said, /^`python` is not a command pi may run/);
-  assert.match(said, /\nOn the fix path two commands of the project are yours to run: the `run` command of factory\/tests\.json \(write that file first, with your new test listed\), and the command under `## Nearby tests` of the note\. The harness runs both itself when it checks the note\.$/);
-  assert.doesNotMatch(toolCallVerdict(bash("python x.py"), deps(onFix, { plan: null, unattended: true, planning: { active: false, stage: "fix", mode: "change" } }).d)!.reason, /On the fix path/);
-  assert.doesNotMatch(toolCallVerdict(bash("python x.py"), deps(root, { plan: null, unattended: true, planning: { active: true, stage: "contract", mode: "change" } }).d)!.reason, /On the fix path/);
+  assert.match(said, /\nOn this path two commands of the project are yours to run: the `run` command of factory\/tests\.json \(write that file first, with your new test listed\), and the command under `## Nearby tests` of the note\. The harness runs both itself when it checks the note\.$/);
+  assert.doesNotMatch(toolCallVerdict(bash("python x.py"), deps(onFix, { plan: null, unattended: true, planning: { active: false, stage: "fix", mode: "change" } }).d)!.reason, /On this path/);
+  assert.doesNotMatch(toolCallVerdict(bash("python x.py"), deps(root, { plan: null, unattended: true, planning: { active: true, stage: "contract", mode: "change" } }).d)!.reason, /On this path/);
   // A plan's own deny rule is said first, with its reason.
   const ruled = deps(root, { plan: { rules: [{ id: "no-network", match: "\\bcurl\\b", decision: "deny", reason: "No network here." }], locked: [] }, unattended: true });
   assert.equal(toolCallVerdict(curl, ruled.d)!.reason, "[no-network] No network here.");

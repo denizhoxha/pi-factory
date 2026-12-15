@@ -96,7 +96,7 @@ const pages = [];
 // A project without a plan is called by its folder, which was a temporary one: it is given the name of the folder the sample writes (~/code/<name>).
 const sent = (name, sample, moment, extra, scroll = '') => {
   const [first, ...rest] = JSON.parse(read(join(S, sample), `window/${moment}.json`));
-  const st = first.state.hasPlan ? first.state : { ...first.state, name: first.state.root.split('/').pop() };
+  const st = first.state.hasPlan && !/^pf-test-/.test(first.state.name) ? first.state : { ...first.state, name: first.state.root.split('/').pop() };   // a plan the harness wrote is called by the folder too
   pages.push({ file: page(name, st, `${rest.map((m) => `window.__factory(${safe(m)});`).join(' ')} ${extra}`), scroll });
 };
 // 29. A project that holds a flow of its own and has not chosen yet (#111): the Flow list has it selected, and asks.
@@ -109,6 +109,10 @@ sent('31-signoff-approval', 'signoff', 'approval', "tab = 'approval';");
 sent('32-metrics-models', 'signoff', 'metrics', "cache.mScope = 'project'; tab = 'metrics';");
 // 33. The pinned adapt card with the publish box (#110): the repository typed in, and the rehearsal the harness answered with.
 sent('33-adapt-publish', 'pinned', 'publish', `cache.pubTarget = ${safe('github.com/acme/factory-packs')}; tab = 'start';`);
+// 65, 66. A fix that grew (#278, scripts/sample-flow/paths): the note names five files, so the harness offers the light plan
+// and the full one; and the light note of the same request, with two requirements and two tests, ready to approve.
+sent('65-bigger-path', 'paths', 'bigger', "tab = 'light';");
+sent('66-light-change', 'paths', 'light', "tab = 'light';");
 // 34 to 42. One project from the interview to a build (scripts/sample-flow/calc), at six moments the harness sent the window.
 // A part further down a tab is scrolled to after the first render, as 05b does: `into(test)` brings the first element that
 // passes the test to the bottom edge of what scrolls it.

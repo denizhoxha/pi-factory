@@ -456,9 +456,21 @@ export function discoveryBlock(tool: string, input: any, rel: (p: string) => str
  * plan: code reads the files, the command for the tests nearby and the two ways out of the path from it, and writes the plan.
  */
 export const FIX_HEADS = ["Bug", "Cause", "Files", "Must not change", "Nearby tests", "New dependencies", "Open decisions"] as const;
+/**
+ * The same note for a light change to an existing project (#278): what changes and its numbered requirements in place of
+ * the bug and its cause, and the same sections after them. Which one a path writes follows from its kind (`NoteKind`).
+ */
+export const CHANGE_HEADS = ["Change", "Requirements", ...FIX_HEADS.slice(2)] as const;
+export type NoteKind = "fix" | "light";
+const NOTE: Record<NoteKind, { heads: readonly string[]; a: string; first: readonly string[] }> = {
+  fix: { heads: FIX_HEADS, a: "a fix", first: ["Bug", "Cause"] },
+  light: { heads: CHANGE_HEADS, a: "a light change", first: ["Change", "Requirements"] },
+};
+/** At most this many files in one step of a plan code writes from a note: what one worker holds in view. */
+const STEP_FILES = 4;
 /** A limit a flow does not set is no limit. The fix path's own are in flows/fix/flow.json (#269). */
 const most = (n: number | undefined) => n ?? Infinity;
-export type FixNote = { bug: string; cause: string; files: string[]; keep: string; nearby: string; deps: string; open: string; /** Existing tests that assert the bug (#254): the fix changes them too. */ asserts: string[] };
+export type FixNote = { bug: string; cause: string; /** A light change: what changes, and the numbers of its requirements (R1, R2 …). */ change: string; requirements: string[]; files: string[]; keep: string; nearby: string; deps: string; open: string; /** Existing tests that assert the bug (#254): the fix changes them too. */ asserts: string[] };
 /** The optional section of the note for existing tests that assert today's wrong behaviour (#254), and how many a fix may name. */
 export const FIX_ASSERTS = "Tests that assert the bug";
 const isNone = (text: string) => /^\W*(?:none|no|nothing|n\/a)\b[^\n]*$/i.test(text.trim());
@@ -483,24 +495,30 @@ export function pathsIn(text: string, root = ""): string[] {
 }
 export function readFixNote(md: string, root = ""): FixNote {
   const s = (h: string) => (section(md, h) || "").trim();
-  return { bug: s("Bug"), cause: s("Cause"), files: pathsIn(s("Files"), root), keep: s("Must not change"), nearby: inTicks(s("Nearby tests"))[0] || "", deps: s("New dependencies"), open: s("Open decisions"),
+  return { bug: s("Bug"), cause: s("Cause"), change: s("Change"), requirements: [...new Set([...s("Requirements").matchAll(/^\s*(?:[-*]\s+)?\**(R\d+)\b/gm)].map((m) => m[1]))], files: pathsIn(s("Files"), root), keep: s("Must not change"), nearby: inTicks(s("Nearby tests"))[0] || "", deps: s("New dependencies"), open: s("Open decisions"),
     asserts: isNone(s(FIX_ASSERTS)) ? [] : pathsIn(s(FIX_ASSERTS), root) };
 }
 /**
- * Why a task leaves the fix path for the full one, or "": the note names more than four files, a new dependency, or a
+ * Why a task is more than its path (#241, #278), as a fact code can route on: `kind` says what was too much and `count`
+ * how much, so the next path up can be asked whether it takes that (`takes`, decide.ts). `text` is for the person and the log.
+ */
+export type Leave = { kind: "files" | "assert-tests" | "dependency" | "decision" | "red" | "design"; count?: number; text: string };
+const DEP_FILES = /(^|\/)(package(-lock)?\.json|yarn\.lock|pnpm-lock\.yaml|requirements[^/]*\.txt|pyproject\.toml|setup\.(py|cfg)|Pipfile(\.lock)?|poetry\.lock|go\.(mod|sum)|pom\.xml|build\.gradle(\.kts)?|Cargo\.(toml|lock)|Gemfile(\.lock)?)$/;
+/**
+ * Why the task of a note leaves its path, or null: the note names more files than the path takes, a new dependency, or a
  * design decision that is not settled. Read from the note by code; a model's opinion of the size is not asked.
  */
-const DEP_FILES = /(^|\/)(package(-lock)?\.json|yarn\.lock|pnpm-lock\.yaml|requirements[^/]*\.txt|pyproject\.toml|setup\.(py|cfg)|Pipfile(\.lock)?|poetry\.lock|go\.(mod|sum)|pom\.xml|build\.gradle(\.kts)?|Cargo\.(toml|lock)|Gemfile(\.lock)?)$/;
-export function fixLeaves(note: FixNote, limits: Limits = {}): string {
+export function noteLeaves(note: FixNote, limits: Limits = {}, kind: NoteKind = "fix"): Leave | null {
+  const a = NOTE[kind].a;
   // The reason names what was counted (#253), so a wrong count shows in the log.
-  if (note.files.length > most(limits.files)) return `the note names ${note.files.length} files to change (${note.files.join(", ")}), and a fix changes at most ${limits.files}`;
-  if (note.asserts.length > most(limits.assertTests)) return `the note names ${note.asserts.length} existing test files that assert the bug (${note.asserts.join(", ")}), and a fix changes at most ${limits.assertTests}`;
+  if (note.files.length > most(limits.files)) return { kind: "files", count: note.files.length, text: `the note names ${note.files.length} files to change (${note.files.join(", ")}), and ${a} changes at most ${limits.files}` };
+  if (note.asserts.length > most(limits.assertTests)) return { kind: "assert-tests", count: note.asserts.length, text: `the note names ${note.asserts.length} existing test files that assert the bug (${note.asserts.join(", ")}), and ${a} changes at most ${limits.assertTests}` };
   // A file that declares dependencies is a new or changed dependency, whatever the note says under "New dependencies".
   const manifest = note.files.find((f) => DEP_FILES.test(f));
-  if (manifest) return `it changes ${manifest}, a file that declares the project's dependencies`;
-  if (note.deps && !isNone(note.deps)) return `it needs a new dependency (${note.deps.split("\n")[0].slice(0, 120)})`;
-  if (note.open && !isNone(note.open)) return `a design decision is not settled (${note.open.split("\n")[0].replace(/^[-*\s]+/, "").slice(0, 120)})`;
-  return "";
+  if (manifest) return { kind: "dependency", text: `it changes ${manifest}, a file that declares the project's dependencies` };
+  if (note.deps && !isNone(note.deps)) return { kind: "dependency", text: `it needs a new dependency (${note.deps.split("\n")[0].slice(0, 120)})` };
+  if (note.open && !isNone(note.open)) return { kind: "decision", text: `a design decision is not settled (${note.open.split("\n")[0].replace(/^[-*\s]+/, "").slice(0, 120)})` };
+  return null;
 }
 /**
  * What the fix path tells the model about running the project's tests. Discovery is skipped (#241): an earlier
@@ -513,8 +531,12 @@ export function fixHowTo(root: string): string {
   return notes.length ? `read ${notes.slice(0, 3).join(", ")} for it; where they do not say, look at one existing test file near the bug and at the manifest (package.json, pyproject.toml, tox.ini, Makefile).`
     : "nothing here says it, so look at one existing test file near the bug and at the manifest (package.json, pyproject.toml, tox.ini, Makefile). Read at most ten files for this.";
 }
-/** How a problem of the fix path's check says that the task is more than a fix: read by the harness, which then offers or takes the full path. */
-export const FIX_LEAVES = "This is more than a fix: ";
+/** How a problem of a path's check says that the task is more than the path: read by the harness, which then offers or takes a bigger one. */
+export const LEAVES: Record<NoteKind, string> = { fix: "This is more than a fix: ", light: "This is more than a light change: " };
+const LEAVES_END = ". It needs a bigger path";
+/** The problem a check gives for a task that leaves its path, and whether a list of problems holds one. */
+export const leaveFault = (kind: NoteKind, l: Leave): string => `${LEAVES[kind]}${l.text}${LEAVES_END}`;
+export const leavesIn = (problems: string[]): boolean => problems.some((x) => Object.values(LEAVES).some((pre) => x.startsWith(pre)));
 /** What is red in a gate's output (#254), in one line: an existing suite the change broke, and the first failing tests by name. */
 export function redLines(output: string): string {
   const base = /existing suite \(baseline `([^`]+)`\) is red now/.exec(output);
@@ -533,75 +555,92 @@ function moduleHint(root: string, name: string, moduleRoot = ""): string {
  * factory/tests.json lists exactly one new test, in the project's own runner; the task is no more than a fix; the test
  * fails now (it reproduces the bug); the tests nearby pass now (they are the baseline).
  */
-export function fixNoteFaults(root: string, limits: Limits = {}): string[] {
-  const md = read(root, "factory/CONTRACT.md");
-  if (!md) return ["factory/CONTRACT.md does not exist yet: the technical note of the fix"];
-  const p: string[] = FIX_HEADS.filter((h) => section(md, h) === null).map((h) => `CONTRACT.md has no "## ${h}" section`);
+export function noteFaults(root: string, limits: Limits = {}, kind: NoteKind = "fix"): string[] {
+  const md = read(root, "factory/CONTRACT.md"); const k = NOTE[kind];
+  if (!md) return [`factory/CONTRACT.md does not exist yet: the technical note of ${kind === "fix" ? "the fix" : "the change"}`];
+  const p: string[] = k.heads.filter((h) => section(md, h) === null).map((h) => `CONTRACT.md has no "## ${h}" section`);
   // One page (#253): the lines that hold text are counted, so blank lines between sections cost nothing.
   const note = readFixNote(md, root); const lines = md.split("\n").filter((l) => l.trim()).length;
-  if (lines > most(limits.noteLines)) p.push(`CONTRACT.md has ${lines} lines of text. The note of a fix is one page: at most ${limits.noteLines} lines of text (blank lines do not count)`);
-  for (const [h, text] of [["Bug", note.bug], ["Cause", note.cause]] as const) if (section(md, h) !== null && !text) p.push(`CONTRACT.md "## ${h}" is empty`);
+  if (lines > most(limits.noteLines)) p.push(`CONTRACT.md has ${lines} lines of text. The note of ${k.a} is one page: at most ${limits.noteLines} lines of text (blank lines do not count)`);
+  for (const h of k.first) if (section(md, h) !== null && !(section(md, h) || "").trim()) p.push(`CONTRACT.md "## ${h}" is empty`);
+  if (kind === "light" && (section(md, "Requirements") || "").trim() && !note.requirements.length) p.push('CONTRACT.md "## Requirements" has no numbered requirement: one per line, as "R1. <what must hold>, for example <input and result>"');
   if (section(md, "Files") !== null && !note.files.length) p.push('CONTRACT.md "## Files" names no file: one per line, as a list, the path in backticks first: - `src/x.py`: what changes there');
   // #254: existing tests that assert the bug are named, exist, and are not the new test.
   const asserts = (section(md, FIX_ASSERTS) || "").trim();
   if (asserts && !isNone(asserts) && !note.asserts.length) p.push(`CONTRACT.md "## ${FIX_ASSERTS}" names no file: one existing test file per line, the path in backticks first, then the assertion that is wrong (or leave the section out)`);
   for (const f of note.asserts) if (!existsSync(join(root, f)) || f.startsWith("factory/")) p.push(`CONTRACT.md "## ${FIX_ASSERTS}": ${f} is not an existing test file of the project`);
   for (const f of note.files) if (f.startsWith("/") || f.split("/").includes("..") || f.startsWith("factory/")) p.push(`CONTRACT.md "## Files": ${f} is not a file of the project (a path inside it, outside factory/)`);
-  if (section(md, "Nearby tests") !== null && !note.nearby) p.push('CONTRACT.md "## Nearby tests" names no command: one command in backticks that runs the existing tests around the files of the fix');
+  if (section(md, "Nearby tests") !== null && !note.nearby) p.push('CONTRACT.md "## Nearby tests" names no command: one command in backticks that runs the existing tests around the files that change');
   const mask = maskedExit(note.nearby); if (mask) p.push(maskedFault("The command for the nearby tests", note.nearby, mask));
   return p;
 }
-/** factory/tests.json of a fix: one new test and nothing else. Says nothing before the note exists (fixNoteFaults says that). */
-export function oneTestFaults(root: string): string[] {
+/**
+ * factory/tests.json of a note: the new tests and nothing else, as many as the path takes (`limits.tests`; a fix has exactly
+ * one, which reproduces the bug), and for a light change every requirement named in one. Says nothing before the note exists.
+ */
+export function newTestsFaults(root: string, limits: Limits = {}, kind: NoteKind = "fix"): string[] {
   const md = read(root, "factory/CONTRACT.md"); if (!md) return [];
-  const note = readFixNote(md, root); const t = readTests(root);
-  if (!t) return [`${TESTS} does not exist yet (or is not valid JSON): { "run": "<command with {file}>", "acceptance": ["<the one new test that reproduces the bug>"], "characterisation": [] }`];
+  const note = readFixNote(md, root); const t = readTests(root); const max = limits.tests ?? 1; const one = max === 1;
+  if (!t) return [`${TESTS} does not exist yet (or is not valid JSON): { "run": "<command with {file}>", "acceptance": ["<${one ? "the one new test that reproduces the bug" : "the new test files"}>"], "characterisation": [] }`];
   const p: string[] = [];
   if (!takesTest(t.run)) p.push(`${TESTS} "run" must contain {file}, where the harness puts one test file ({module} where the runner wants its dotted module, e.g. tests.test_x, instead of its path)`);
-  if (t.acceptance.length !== 1) p.push(`${TESTS} lists ${t.acceptance.length} files under "acceptance". A fix has exactly one: the new test that reproduces the bug`);
+  if (t.acceptance.length < 1 || t.acceptance.length > max) p.push(`${TESTS} lists ${t.acceptance.length} files under "acceptance". ${one ? "A fix has exactly one: the new test that reproduces the bug" : `A light change has 1 to ${max}: the new tests of its requirements`}`);
   for (const f of [...t.acceptance, ...t.support]) if (!existsSync(join(root, f))) p.push(`${f} is listed in ${TESTS} but does not exist${moduleHint(root, f, t.moduleRoot)}`);
-  for (const f of t.acceptance) if (note.asserts.includes(f)) p.push(`${f} is the new reproducing test, and CONTRACT.md "## ${FIX_ASSERTS}" lists it too: that section is for tests that existed before`);
-  if (t.characterisation.length) p.push(`${TESTS} lists characterisation tests. A fix has none: the nearby tests of the note are its baseline`);
-  for (const f of t.acceptance) if (note.files.includes(f)) p.push(`${f} is the reproducing test, and CONTRACT.md "## Files" lists it too: the files of the fix are the code that changes, never the test`);
+  for (const f of t.acceptance) if (note.asserts.includes(f)) p.push(`${f} is ${one ? "the new reproducing test" : "a new test"}, and CONTRACT.md "## ${FIX_ASSERTS}" lists it too: that section is for tests that existed before`);
+  if (t.characterisation.length) p.push(`${TESTS} lists characterisation tests. ${one ? "A fix" : "A light change"} has none: the nearby tests of the note are its baseline`);
+  for (const f of t.acceptance) if (note.files.includes(f)) p.push(`${f} is ${one ? "the reproducing test" : "a new test"}, and CONTRACT.md "## Files" lists it too: the files of the note are the code that changes, never the test`);
+  // Every requirement of a light change is named in a new test (R2), as the tests of a full plan name theirs.
+  const text = kind === "light" ? t.acceptance.map((f) => read(root, f)).join("\n") : "";
+  if (kind === "light" && !p.length) for (const r of note.requirements) if (!new RegExp(`\\b${r}\\b`).test(text)) p.push(`${r} has no test: name it in a new test (in the test's name or a comment, like [${r}]), so that the requirement is proven`);
   return p;
 }
-const fixShaped = (root: string, limits: Limits) => !fixNoteFaults(root, limits).length && !oneTestFaults(root).length;
-/** Why the task is more than a fix (fixLeaves), once the note and the test list can be read. It is not repaired: the task leaves the path. */
-export function fixSizeFaults(root: string, limits: Limits = {}): string[] {
-  const leaves = fixShaped(root, limits) ? fixLeaves(readFixNote(read(root, "factory/CONTRACT.md"), root), limits) : "";
-  return leaves ? [`${FIX_LEAVES}${leaves}. It needs the full path`] : [];
+const shaped = (root: string, limits: Limits, kind: NoteKind) => !noteFaults(root, limits, kind).length && !newTestsFaults(root, limits, kind).length;
+/** Why the task is more than its path (noteLeaves), once the note and the test list can be read. It is not repaired: the task leaves the path. */
+export const sizeLeave = (root: string, limits: Limits = {}, kind: NoteKind = "fix"): Leave | null => (shaped(root, limits, kind) ? noteLeaves(readFixNote(read(root, "factory/CONTRACT.md"), root), limits, kind) : null);
+export function sizeFaults(root: string, limits: Limits = {}, kind: NoteKind = "fix"): string[] {
+  const l = sizeLeave(root, limits, kind);
+  return l ? [leaveFault(kind, l)] : [];
 }
-/** A fix whose note and test are in shape and within the path's size: only then are its commands run. */
-const fixRuns = (root: string, limits: Limits) => fixShaped(root, limits) && !fixSizeFaults(root, limits).length;
-export async function fixTestRed(root: string, exec: Exec, limits: Limits = {}): Promise<string[]> {
-  if (!fixRuns(root, limits)) return [];
-  const t = readTests(root)!; const repro = t.acceptance[0]; const r = await exec(runTest(t, repro), root, 600_000);
-  if (r.code === 0) return [`${repro} passes although nothing is changed yet, so it does not reproduce the bug. It must fail now and pass once the bug is fixed`];
-  return brokenTest(r.out) ? [`${repro} fails because the test file itself cannot be read, not because of the bug. Its run printed: ${brokenTest(r.out)}`] : [];
+/** A note whose sections and tests are in shape and within the path's size: only then are its commands run. */
+const runs = (root: string, limits: Limits, kind: NoteKind) => shaped(root, limits, kind) && !sizeLeave(root, limits, kind);
+export async function testsRed(root: string, exec: Exec, limits: Limits = {}, kind: NoteKind = "fix"): Promise<string[]> {
+  if (!runs(root, limits, kind)) return [];
+  const t = readTests(root)!; const p: string[] = [];
+  for (const f of t.acceptance) {
+    const r = await exec(runTest(t, f), root, 600_000);
+    if (r.code === 0) p.push(`${f} passes although nothing is changed yet, so it does not ${kind === "fix" ? "reproduce the bug. It must fail now and pass once the bug is fixed" : "test the change. It must fail now and pass once the change is built"}`);
+    else if (brokenTest(r.out)) p.push(`${f} fails because the test file itself cannot be read, not because of ${kind === "fix" ? "the bug" : "the missing behaviour"}. Its run printed: ${brokenTest(r.out)}`);
+  }
+  return p;
 }
-export async function nearbyGreen(root: string, exec: Exec, limits: Limits = {}): Promise<string[]> {
-  if (!fixRuns(root, limits)) return [];
+export async function nearbyGreen(root: string, exec: Exec, limits: Limits = {}, kind: NoteKind = "fix"): Promise<string[]> {
+  if (!runs(root, limits, kind)) return [];
   const nearby = readFixNote(read(root, "factory/CONTRACT.md"), root).nearby; const n = await exec(nearby, root, 600_000);
-  return n.code === 0 ? [] : [`The nearby tests \`${nearby}\` fail now (exit ${n.code}): ${tailOf(n.out, 2).slice(0, 200)}. They are the baseline of the fix, so they must pass today: name tests that are green now, and leave the new reproducing test out of the command`];
+  return n.code === 0 ? [] : [`The nearby tests \`${nearby}\` fail now (exit ${n.code}): ${tailOf(n.out, 2).slice(0, 200)}. They are the baseline of ${kind === "fix" ? "the fix" : "the change"}, so they must pass today: name tests that are green now, and leave the new ${kind === "fix" ? "reproducing test" : "tests"} out of the command`];
 }
 /**
- * The plan of a fix, written by code from the note and factory/tests.json (the model writes no plan): one milestone whose
- * gate is the reproducing test, one step with the note's files, and the nearby tests as the baseline after it. Its one
- * review is the flow's build stage. `base` is the plan the start of the path wrote, with the path's numbers; its keys stay.
+ * The plan of a note, written by code from it and factory/tests.json (the model writes no plan): one milestone whose gate
+ * is the new tests, the note's files in steps of at most four, in the note's order, and the nearby tests as the baseline
+ * after it. Its one review is the flow's build stage. `base` is the plan the start of the path wrote, with the path's
+ * numbers; its keys stay.
  */
-export function fixPlan(root: string, base: Record<string, any>): Record<string, any> {
+export function notePlan(root: string, base: Record<string, any>, kind: NoteKind = "fix"): Record<string, any> {
   const note = readFixNote(read(root, "factory/CONTRACT.md"), root); const t = readTests(root);
   const tests = t ? [...t.acceptance, ...t.characterisation, ...t.support] : [];
   const own = (list: unknown, add: string[]) => [...new Set([...(Array.isArray(list) ? list.filter((x): x is string => typeof x === "string" && (x !== DISCOVERY || existsSync(join(root, DISCOVERY)))) : []), ...add])];
+  const first = (text: string, or: string) => (text.split("\n").find((l) => l.trim()) || or).replace(/^[-*\s]+/, "").slice(0, 160);
+  // #254: an existing test that asserts the bug is the worker's to change too, and only where the note says.
+  const asserts = note.asserts.length ? `. ${note.asserts.join(", ")} assert${note.asserts.length === 1 ? "s" : ""} the bug: the note (factory/CONTRACT.md, "## ${FIX_ASSERTS}") says which assertions are wrong. Change exactly those to what the note says is right, and no other test` : "";
+  const groups = Array.from({ length: Math.ceil(note.files.length / STEP_FILES) }, (_, i) => note.files.slice(i * STEP_FILES, (i + 1) * STEP_FILES));
+  const id = (i: number) => (kind === "fix" ? "fix" : "change") + (groups.length > 1 ? `-${i + 1}` : "");
+  const goal = kind === "fix" ? "Fix the cause the note names, so that the reproducing test passes and the nearby tests stay green" : "Make the change the note describes (factory/CONTRACT.md) in your files, so that the new tests pass and the nearby tests stay green";
   return { ...base, mode: "change",
-    // gates and failing run the reproducing test with the project's runner, as in any change (#34).
+    // gates and failing run the new tests with the project's runner, as in any change (#34).
     // The worker can also run one test with the project's runner, and the tests nearby, as the note names them.
-    commands: { ...base.commands, ...testsCommands(root), ...(t?.run ? { "test-file": testFileCommand(t.run) } : {}), ...(note.nearby ? { nearby: { run: note.nearby, description: "The existing tests around the fix, which must stay green" } } : {}) },
+    commands: { ...base.commands, ...testsCommands(root), ...(t?.run ? { "test-file": testFileCommand(t.run) } : {}), ...(note.nearby ? { nearby: { run: note.nearby, description: `The existing tests around ${kind === "fix" ? "the fix" : "the change"}, which must stay green` } } : {}) },
     approved: own(base.approved, ["factory/CONTRACT.md", "factory/plan.json", TESTS, ...tests]), locked: own(base.locked, ["factory/**", ...tests]),
-    milestones: t && t.acceptance[0] && note.files.length ? [{ id: "M1", goal: (note.bug.split("\n").find((l) => l.trim()) || "Fix the bug").replace(/^[-*\s]+/, "").slice(0, 160), gate: runTest(t, t.acceptance[0]),
-      // #254: an existing test that asserts the bug is the worker's to change too, and only where the note says.
-      steps: [{ id: "fix", goal: `Fix the cause the note names, so that the reproducing test passes and the nearby tests stay green. Change nothing else${note.asserts.length ? `. ${note.asserts.join(", ")} assert${note.asserts.length === 1 ? "s" : ""} the bug: the note (factory/CONTRACT.md, "## ${FIX_ASSERTS}") says which assertions are wrong. Change exactly those to what the note says is right, and no other test` : ""}`,
-        files: [...new Set([...note.files, ...note.asserts])] }] }] : [],
+    milestones: t && t.acceptance[0] && note.files.length ? [{ id: "M1", goal: kind === "fix" ? first(note.bug, "Fix the bug") : first(note.change, "Make the change"), gate: t.acceptance.map((f) => runTest(t, f)).join(" && "),
+      steps: groups.map((files, i) => ({ id: id(i), goal: `${goal}. Change nothing else${i === 0 ? asserts : ""}`, files: [...new Set([...files, ...(i === 0 ? note.asserts : [])])], ...(i ? { needs: [id(i - 1)] } : {}) })) }] : [],
     baseline: { run: note.nearby }, tryout: { kind: "none" }, pipeline: [] };
 }
 

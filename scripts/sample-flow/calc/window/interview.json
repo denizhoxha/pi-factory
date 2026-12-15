@@ -2,7 +2,7 @@
  {
   "state": {
    "tryout": null,
-   "name": "pf-test-a5oB24",
+   "name": "pf-test-jBrMdr",
    "root": "~/code/calc",
    "approvals": {
     "ok": false,
@@ -28,17 +28,17 @@
    "snapshots": [],
    "events": [
     {
-     "at": "2026-12-11T11:50:56.538Z",
+     "at": "2026-12-15T20:25:18.048Z",
      "event": "planning",
      "text": ""
     },
     {
-     "at": "2026-12-11T11:50:56.541Z",
+     "at": "2026-12-15T20:25:18.057Z",
      "event": "answer",
      "text": ""
     }
    ],
-   "at": "2026-12-11T11:50:56.544Z",
+   "at": "2026-12-15T20:25:18.062Z",
    "hasPlan": false,
    "planning": {
     "active": true,
@@ -49,7 +49,10 @@
     "problems": [
      "the interview has not finished yet"
     ],
-    "answers": 1
+    "answers": 1,
+    "light": false,
+    "fix": false,
+    "note": false
    },
    "tcStamp": null,
    "tcRuns": [],
@@ -66,6 +69,7 @@
    "light": null,
    "build": null,
    "modelError": null,
+   "notice": null,
    "flowView": {
     "chain": [
      "standard@1.0.0"
@@ -131,6 +135,35 @@
       "beforeAccept": []
      },
      {
+      "id": "design",
+      "title": "Design",
+      "kind": "ask",
+      "produces": "factory/design.json",
+      "prompt": "design.md",
+      "run": "",
+      "from": "",
+      "promptFrom": "built-in",
+      "skills": [],
+      "checks": [
+       {
+        "label": "design.json names the modules, the files each owns and what it uses, without two owners of a file or a circle",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "Every requirement and every seam of the contract has a module, and nothing comes from outside that the contract does not name",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "Each module lies in one layer of the bundle and uses only what that layer may use",
+        "engine": true,
+        "from": ""
+       }
+      ],
+      "beforeAccept": []
+     },
+     {
       "id": "tests",
       "title": "Acceptance tests",
       "kind": "ask",
@@ -184,7 +217,7 @@
       "skills": [],
       "checks": [
        {
-        "label": "The plan's bundles exist and are copied into tools/bundle/",
+        "label": "The plan's bundles exist and are copied into tools/bundle/, and the toolchains they need are installed",
         "engine": true,
         "from": ""
        },
@@ -200,6 +233,26 @@
        },
        {
         "label": "plan.json says how a person tries the result",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "design.json names the modules, the files each owns and what it uses, without two owners of a file or a circle",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "Every requirement and every seam of the contract has a module, and nothing comes from outside that the contract does not name",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "Each module lies in one layer of the bundle and uses only what that layer may use",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "Every file a step writes has a module of the design, and the plan's own layer table is the design's",
         "engine": true,
         "from": ""
        }
@@ -280,7 +333,7 @@
    },
    "sessions": [
     {
-     "at": "2026-12-11T11:50:56.538Z",
+     "at": "2026-12-15T20:25:18.048Z",
      "id": "main-session",
      "file": "~/code/calc/.main-session.jsonl",
      "reason": "planning",
@@ -309,6 +362,7 @@
    },
    "flow": null,
    "bundles": [],
+   "scaffold": null,
    "stages": [
     {
      "id": "interview",
@@ -319,6 +373,11 @@
      "id": "contract",
      "title": "Contract",
      "prompt": "2-contract.md"
+    },
+    {
+     "id": "design",
+     "title": "Design",
+     "prompt": "design.md"
     },
     {
      "id": "tests",
@@ -357,34 +416,59 @@
     {
      "role": "question",
      "text": "What happens when a result is over 100?",
-     "at": "2026-12-11T11:50:56.539Z"
+     "at": "2026-12-15T20:25:18.053Z"
     },
     {
      "role": "user",
      "text": "Show 100",
-     "at": "2026-12-11T11:50:56.541Z"
+     "at": "2026-12-15T20:25:18.056Z"
     },
     {
      "role": "assistant",
      "text": "Noted: a result over 100 is shown as **100**.",
-     "at": "2026-12-11T11:50:56.543Z"
+     "at": "2026-12-15T20:25:18.060Z"
     },
     {
      "role": "question",
      "text": "Which numbers can be typed?",
-     "at": "2026-12-11T11:50:56.543Z"
+     "at": "2026-12-15T20:25:18.061Z"
     }
    ],
    "working": false,
    "awaiting": "",
+   "autopilot": null,
    "approaches": [],
+   "splits": [],
    "spent": {
     "runTokens": 0,
     "cap": 0,
+    "runMinutes": 120,
+    "runSince": 0,
     "msTokens": 0,
     "msCap": 0
    },
    "commands": [],
+   "lessons": {
+    "proposed": [],
+    "more": 0,
+    "accepted": [],
+    "retired": [],
+    "version": "",
+    "refused": []
+   },
+   "knowledge": {
+    "items": [],
+    "roles": [
+     "worker",
+     "fixer",
+     "main",
+     "reviewer"
+    ],
+    "version": "",
+    "changed": false,
+    "proposals": []
+   },
+   "contextPolicy": [],
    "docs": {
     "stages": [
      {
@@ -466,8 +550,47 @@
       ]
      },
      {
-      "id": "tests",
+      "id": "design",
       "n": 3,
+      "title": "Design",
+      "kind": "ask",
+      "from": "",
+      "status": "todo",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [
+       {
+        "path": "factory/design.json",
+        "name": "Design (data)",
+        "locked": false,
+        "since": "",
+        "state": "missing"
+       }
+      ],
+      "checks": [
+       {
+        "label": "design.json names the modules, the files each owns and what it uses, without two owners of a file or a circle",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "Every requirement and every seam of the contract has a module, and nothing comes from outside that the contract does not name",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "Each module lies in one layer of the bundle and uses only what that layer may use",
+        "engine": true,
+        "from": "",
+        "pass": null
+       }
+      ]
+     },
+     {
+      "id": "tests",
+      "n": 4,
       "title": "Acceptance tests",
       "kind": "ask",
       "from": "",
@@ -498,7 +621,7 @@
      },
      {
       "id": "testcheck",
-      "n": 4,
+      "n": 5,
       "title": "Test the tests",
       "kind": "agent",
       "from": "",
@@ -510,7 +633,7 @@
      },
      {
       "id": "plan",
-      "n": 5,
+      "n": 6,
       "title": "Plan",
       "kind": "ask",
       "from": "",
@@ -528,7 +651,7 @@
       ],
       "checks": [
        {
-        "label": "The plan's bundles exist and are copied into tools/bundle/",
+        "label": "The plan's bundles exist and are copied into tools/bundle/, and the toolchains they need are installed",
         "engine": true,
         "from": "",
         "pass": null
@@ -550,12 +673,36 @@
         "engine": true,
         "from": "",
         "pass": null
+       },
+       {
+        "label": "design.json names the modules, the files each owns and what it uses, without two owners of a file or a circle",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "Every requirement and every seam of the contract has a module, and nothing comes from outside that the contract does not name",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "Each module lies in one layer of the bundle and uses only what that layer may use",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "Every file a step writes has a module of the design, and the plan's own layer table is the design's",
+        "engine": true,
+        "from": "",
+        "pass": null
        }
       ]
      },
      {
       "id": "approve",
-      "n": 6,
+      "n": 7,
       "title": "Approve",
       "kind": "human",
       "from": "",

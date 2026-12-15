@@ -1,0 +1,969 @@
+[
+ {
+  "state": {
+   "tryout": null,
+   "name": "pf-test-0iXgQ1",
+   "root": "~/code/greet",
+   "approvals": {
+    "ok": false,
+    "problems": [
+     "not approved yet: run /factory approve"
+    ]
+   },
+   "running": false,
+   "scanning": false,
+   "elsewhere": false,
+   "currentId": "",
+   "budget": {
+    "minutes": 20,
+    "turns": 30,
+    "tokens": 30000,
+    "maxOverruns": 1
+   },
+   "maxAttempts": 2,
+   "humanGates": [],
+   "features": {
+    "lint": 4,
+    "rules": 4,
+    "commands": [
+     "lint",
+     "gates",
+     "failing",
+     "test-file",
+     "nearby"
+    ],
+    "allowed": "reading and searching (ls, cat, head, tail, grep, rg, find, sed, awk, diff, wc, sort, jq); files inside the project (mkdir, touch, cp, mv, rm); git status, diff, log, show; npm test, npm run; this project's own commands (node)",
+    "refused": []
+   },
+   "milestones": [
+    {
+     "id": "M1",
+     "goal": "greet(\"\") gives \"Hello, !\".",
+     "gate": "node 'test/empty.test.mjs'",
+     "status": "unknown",
+     "attempts": 0,
+     "minutes": 0,
+     "tokensOut": 0,
+     "turns": 0,
+     "blocked": 0,
+     "lint": 0,
+     "budget": 0,
+     "out": ""
+    }
+   ],
+   "snapshots": [],
+   "events": [
+    {
+     "at": "2026-12-15T20:27:15.088Z",
+     "event": "path",
+     "by": "person",
+     "text": "fix"
+    },
+    {
+     "at": "2026-12-15T20:27:15.096Z",
+     "event": "starter-installed",
+     "text": ""
+    },
+    {
+     "at": "2026-12-15T20:27:15.102Z",
+     "event": "planning",
+     "text": "fix"
+    },
+    {
+     "at": "2026-12-15T20:27:15.105Z",
+     "event": "code-search",
+     "text": "no code search while planning: Semble is not installed: neither semble nor uvx is on the PATH (uv tool install 'semble[mcp]==0.9.0')"
+    },
+    {
+     "at": "2026-12-15T20:27:15.151Z",
+     "event": "path-exit",
+     "text": "the note names 5 files to change (src/greet.mjs, src/names.mjs, src/format.mjs, src/cli.mjs, src/index.mjs), and a fix changes at most 4"
+    },
+    {
+     "at": "2026-12-15T20:27:15.153Z",
+     "event": "notice",
+     "text": "factory: this is more than a fix: the note names 5 files to change (src/greet.mjs, src/names.mjs, src/format.mjs, src/cli.mjs, src/index.mjs), and a fix changes at most 4. Take the light-change path with /factory bigger, or the full path with /factory full, or change the note."
+    },
+    {
+     "at": "2026-12-15T20:27:15.158Z",
+     "event": "notice",
+     "text": "factory: this stage is not done:\n- This is more than a fix: the note names 5 files to change (src/greet.mjs, src/names.mjs, src/format.mjs, src/cli.mjs, src/index.mjs), and a fix changes at most 4. It needs a bigger path"
+    }
+   ],
+   "at": "2026-12-15T20:27:15.159Z",
+   "hasPlan": true,
+   "planning": {
+    "active": true,
+    "idea": "greet(\"\") returns \"Hello, !\" but it should return \"Hello, stranger!\"",
+    "mode": "change",
+    "stage": "fix",
+    "problems": [
+     "This is more than a fix: the note names 5 files to change (src/greet.mjs, src/names.mjs, src/format.mjs, src/cli.mjs, src/index.mjs), and a fix changes at most 4. It needs a bigger path"
+    ],
+    "leaves": "the note names 5 files to change (src/greet.mjs, src/names.mjs, src/format.mjs, src/cli.mjs, src/index.mjs), and a fix changes at most 4",
+    "leave": {
+     "kind": "files",
+     "count": 5,
+     "text": "the note names 5 files to change (src/greet.mjs, src/names.mjs, src/format.mjs, src/cli.mjs, src/index.mjs), and a fix changes at most 4"
+    },
+    "light": true,
+    "fix": true,
+    "note": true
+   },
+   "tcStamp": null,
+   "tcRuns": [],
+   "tcSettings": {
+    "required": 80,
+    "acceptFloor": 30,
+    "slowBugs": 6,
+    "faults": []
+   },
+   "revision": 0,
+   "ideaDraft": "",
+   "gateWatch": null,
+   "triage": null,
+   "light": {
+    "note": true,
+    "fix": true,
+    "bug": "greet(\"\") gives \"Hello, !\".",
+    "cause": "`greet` in src/greet.mjs puts the name in without looking at it, and four modules pass an empty name on.",
+    "change": "",
+    "keep": "- greet(\"Bob\") still returns \"Hello, Bob!\"",
+    "nearby": "node test/greet.test.mjs",
+    "leaves": "the note names 5 files to change (src/greet.mjs, src/names.mjs, src/format.mjs, src/cli.mjs, src/index.mjs), and a fix changes at most 4",
+    "above": [
+     "light-change",
+     "full"
+    ],
+    "limits": {
+     "files": 4,
+     "noteLines": 60,
+     "tests": 1,
+     "assertTests": 2,
+     "attempts": 2,
+     "checker": false,
+     "budget": {
+      "minutes": 20,
+      "turns": 30,
+      "tokens": 30000,
+      "maxOverruns": 1
+     },
+     "runTokens": 150000
+    },
+    "task": "",
+    "notDoing": "",
+    "requirements": "",
+    "goal": "greet(\"\") gives \"Hello, !\".",
+    "gate": "node 'test/empty.test.mjs'",
+    "files": [
+     "src/greet.mjs",
+     "src/names.mjs",
+     "src/format.mjs",
+     "src/cli.mjs",
+     "src/index.mjs"
+    ],
+    "steps": [
+     {
+      "id": "fix-1",
+      "goal": "Fix the cause the note names, so that the reproducing test passes and the nearby tests stay green. Change nothing else"
+     },
+     {
+      "id": "fix-2",
+      "goal": "Fix the cause the note names, so that the reproducing test passes and the nearby tests stay green. Change nothing else"
+     }
+    ],
+    "budget": {
+     "minutes": 20,
+     "turns": 30,
+     "tokens": 30000,
+     "maxOverruns": 1
+    },
+    "cap": 150000,
+    "tests": [
+     "test/empty.test.mjs"
+    ],
+    "ready": false,
+    "behind": []
+   },
+   "build": {
+    "stages": [
+     {
+      "id": "build",
+      "title": "Build",
+      "kind": "workers"
+     },
+     {
+      "id": "gate",
+      "title": "Gate",
+      "kind": "command"
+     },
+     {
+      "id": "review",
+      "title": "Review",
+      "kind": "agent",
+      "advisory": false
+     },
+     {
+      "id": "commit",
+      "title": "Commit",
+      "kind": "harness"
+     }
+    ],
+    "milestones": [
+     {
+      "id": "M1",
+      "goal": "greet(\"\") gives \"Hello, !\".",
+      "gate": "node 'test/empty.test.mjs'",
+      "approach": false,
+      "steps": [
+       "fix-1",
+       "fix-2"
+      ],
+      "waitsApproach": false,
+      "stages": {
+       "gate": {
+        "status": "none",
+        "note": ""
+       },
+       "build": {
+        "status": "none",
+        "note": "2 steps"
+       },
+       "review": {
+        "status": "none",
+        "note": ""
+       },
+       "commit": {
+        "status": "none",
+        "note": ""
+       }
+      },
+      "inFlight": false,
+      "waitsToMerge": false,
+      "needs": [],
+      "delivered": false,
+      "commit": "",
+      "tokensOut": 0,
+      "tokensIn": 0,
+      "cost": 0,
+      "ms": 0,
+      "budget": 30000,
+      "gateOut": "",
+      "earlier": null
+     }
+    ],
+    "now": {
+     "state": "idle",
+     "title": "The plan is locked. Nothing is running",
+     "sub": "Run starts the build. Delivered milestones are skipped"
+    },
+    "health": null,
+    "blocked": null,
+    "signoff": null,
+    "escalate": null,
+    "runs": 0,
+    "revision": 0,
+    "stopped": null,
+    "light": true,
+    "sessions": [],
+    "totals": {
+     "tokensOut": 0,
+     "cost": 0,
+     "cap": 150000,
+     "planCap": 150000,
+     "capUsed": 0,
+     "ms": 0,
+     "sessions": 0,
+     "earlier": null
+    },
+    "git": {
+     "branch": "",
+     "base": "",
+     "commits": []
+    },
+    "mainId": "main-session"
+   },
+   "modelError": null,
+   "notice": {
+    "text": "factory: this stage is not done:\n- This is more than a fix: the note names 5 files to change (src/greet.mjs, src/names.mjs, src/format.mjs, src/cli.mjs, src/index.mjs), and a fix changes at most 4. It needs a bigger path",
+    "level": "warning",
+    "at": "2026-12-15T20:27:15.158Z",
+    "n": 2
+   },
+   "flowView": {
+    "chain": [
+     "fix@1.0.0"
+    ],
+    "changes": [],
+    "stages": [
+     {
+      "id": "fix",
+      "title": "Fix note",
+      "kind": "ask",
+      "produces": "factory/CONTRACT.md",
+      "prompt": "bugfix.md",
+      "run": "",
+      "from": "",
+      "promptFrom": "built-in",
+      "skills": [],
+      "checks": [
+       {
+        "label": "The note has its sections, is one page, and names the files and the command for the tests nearby",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "factory/tests.json lists the new tests, as many as the path takes, in the project's own runner",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "The task is no more than its path takes: few files, no new dependency, no open design decision",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "Where the project has a design, the task changes only files its modules own",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "Every new test fails now, because the behaviour is wrong or missing",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "The existing tests around the change pass now: they are its baseline",
+        "engine": true,
+        "from": ""
+       }
+      ],
+      "beforeAccept": []
+     },
+     {
+      "id": "plan",
+      "title": "Plan",
+      "kind": "engine",
+      "produces": "factory/plan.json",
+      "prompt": "",
+      "run": "",
+      "from": "",
+      "promptFrom": "",
+      "skills": [],
+      "checks": [
+       {
+        "label": "plan.json is valid: milestones, gates, steps, files, pipeline, capabilities, downloads",
+        "engine": true,
+        "from": ""
+       }
+      ],
+      "beforeAccept": []
+     },
+     {
+      "id": "approve",
+      "title": "Approve",
+      "kind": "human",
+      "produces": "",
+      "prompt": "",
+      "run": "",
+      "from": "",
+      "promptFrom": "",
+      "skills": [],
+      "checks": [],
+      "beforeAccept": []
+     }
+    ],
+    "beforeCommit": [],
+    "on": [],
+    "pipeline": [
+     {
+      "id": "review",
+      "title": "Review",
+      "from": ""
+     }
+    ],
+    "signoffs": []
+   },
+   "flowRefused": null,
+   "adapt": null,
+   "adapting": false,
+   "adaptSince": 0,
+   "adaptSessions": [],
+   "signoffs": {
+    "due": [],
+    "given": []
+   },
+   "flowPick": null,
+   "pipelineEditable": true,
+   "stageTemplates": [
+    {
+     "id": "review",
+     "title": "Review",
+     "kind": "agent",
+     "prompt": "review.md",
+     "blocking": true
+    },
+    {
+     "id": "e2e",
+     "title": "End to end",
+     "kind": "command",
+     "run": "node tools/e2e.mjs {milestone}",
+     "blocking": true,
+     "missing": "tools/e2e.mjs"
+    },
+    {
+     "id": "security",
+     "title": "Security",
+     "kind": "agent",
+     "prompt": "security.md",
+     "blocking": false
+    }
+   ],
+   "pipeline": [
+    {
+     "id": "review",
+     "title": "Review",
+     "kind": "agent",
+     "prompt": "review.md",
+     "blocking": true,
+     "rounds": 1,
+     "fixCycles": 1
+    }
+   ],
+   "agents": [],
+   "changed": [],
+   "tests": [
+    "test/empty.test.mjs"
+   ],
+   "product": [
+    "README.md",
+    "package.json",
+    "src/greet.mjs",
+    "test/empty.test.mjs",
+    "test/greet.test.mjs",
+    "tools/lint.mjs"
+   ],
+   "exists": {
+    "factory/draft/DECISIONS.md": false,
+    "factory/CONTRACT.md": true,
+    "factory/plan.json": true,
+    "factory/IMPROVEMENTS.md": false,
+    "factory/DISCOVERY.md": false,
+    "factory/tests.json": true,
+    "factory/CHANGE.md": false
+   },
+   "session": {
+    "id": "main-session",
+    "file": "~/code/greet/.main-session.jsonl"
+   },
+   "sessions": [
+    {
+     "at": "2026-12-15T20:27:15.102Z",
+     "id": "main-session",
+     "file": "~/code/greet/.main-session.jsonl",
+     "reason": "fix",
+     "model": "fake/main-model",
+     "stage": "fix"
+    }
+   ],
+   "question": null,
+   "flow": {
+    "lines": [
+     "RUN  cap: 150000 output tokens · a run stops after 120 min · per milestone: 20 min / 30 turns / 30000 tokens · 2 attempts · up to 3 workers at once",
+     "     every gate is run first: a green milestone is skipped with no model call",
+     "     after a green gate a milestone is committed: the plan has no build stage",
+     "",
+     "M1  greet(\"\") gives \"Hello, !\".",
+     "  wave 1: 1 worker",
+     "    • fix-1: Fix the cause the note names, so that the reproducing test passes and the nearby tests stay green. Change nothing else  [writes src/greet.mjs, src/names.mjs, src/format.mjs, src/cli.mjs]",
+     "  wave 2: 1 worker",
+     "    • fix-2: Fix the cause the note names, so that the reproducing test passes and the nearby tests stay green. Change nothing else  [writes src/index.mjs]  (needs fix-1)",
+     "  gate: node 'test/empty.test.mjs'",
+     "    red → only the failed steps are reworked (up to 2 rounds), then the main session takes over",
+     "",
+     "END  no checker"
+    ],
+    "faults": [],
+    "data": {
+     "run": {
+      "cap": 150000,
+      "runMinutes": 120,
+      "budget": {
+       "minutes": 20,
+       "turns": 30,
+       "tokens": 30000,
+       "maxOverruns": 1
+      },
+      "maxAttempts": 2,
+      "parallel": 3,
+      "checker": false,
+      "humanGates": [],
+      "tryout": "none",
+      "reworkRounds": 2
+     },
+     "pipeline": [],
+     "milestones": [
+      {
+       "id": "M1",
+       "goal": "greet(\"\") gives \"Hello, !\".",
+       "gate": "node 'test/empty.test.mjs'",
+       "approach": false,
+       "derived": [],
+       "edges": [
+        {
+         "from": "fix-1",
+         "to": "fix-2",
+         "kind": "needs"
+        }
+       ],
+       "stepFaults": [],
+       "stuck": [],
+       "stages": [],
+       "waves": [
+        [
+         {
+          "id": "fix-1",
+          "goal": "Fix the cause the note names, so that the reproducing test passes and the nearby tests stay green. Change nothing else",
+          "files": [
+           "src/greet.mjs",
+           "src/names.mjs",
+           "src/format.mjs",
+           "src/cli.mjs"
+          ],
+          "needs": [],
+          "check": ""
+         }
+        ],
+        [
+         {
+          "id": "fix-2",
+          "goal": "Fix the cause the note names, so that the reproducing test passes and the nearby tests stay green. Change nothing else",
+          "files": [
+           "src/index.mjs"
+          ],
+          "needs": [
+           "fix-1"
+          ],
+          "check": ""
+         }
+        ]
+       ]
+      }
+     ]
+    }
+   },
+   "bundles": [],
+   "scaffold": null,
+   "stages": [
+    {
+     "id": "fix",
+     "title": "Fix note",
+     "prompt": "bugfix.md"
+    },
+    {
+     "id": "plan",
+     "title": "Plan",
+     "prompt": ""
+    },
+    {
+     "id": "approve",
+     "title": "Approve",
+     "prompt": ""
+    }
+   ],
+   "flowRef": "standard-change@1.0.0",
+   "mode": "change",
+   "repo": {
+    "git": true,
+    "top": true,
+    "commits": true,
+    "existing": true,
+    "branch": "main",
+    "tracked": 4,
+    "dirty": [
+     "test/empty.test.mjs",
+     "tools/lint.mjs"
+    ],
+    "reason": "a git repository on main with 4 tracked files"
+   },
+   "chat": [
+    {
+     "role": "tool",
+     "text": "factory: this is more than a fix: the note names 5 files to change (src/greet.mjs, src/names.mjs, src/format.mjs, src/cli.mjs, src/index.mjs), and a fix changes at most 4. Take the light-change path with /factory bigger, or the full path with /factory full, or change the note.",
+     "at": "2026-12-15T20:27:15.153Z"
+    },
+    {
+     "role": "tool",
+     "text": "factory: this stage is not done:\n- This is more than a fix: the note names 5 files to change (src/greet.mjs, src/names.mjs, src/format.mjs, src/cli.mjs, src/index.mjs), and a fix changes at most 4. It needs a bigger path",
+     "at": "2026-12-15T20:27:15.158Z"
+    }
+   ],
+   "working": false,
+   "awaiting": "",
+   "autopilot": null,
+   "approaches": [],
+   "splits": [],
+   "spent": {
+    "runTokens": 0,
+    "cap": 150000,
+    "runMinutes": 120,
+    "runSince": 0,
+    "msTokens": 0,
+    "msCap": 30000
+   },
+   "commands": [
+    {
+     "name": "lint",
+     "description": "Lint every source file",
+     "takesArgs": false
+    },
+    {
+     "name": "gates",
+     "description": "One line per test file of factory/tests.json: pass or FAIL",
+     "takesArgs": false
+    },
+    {
+     "name": "failing",
+     "description": "Only the failing lines of one test file of factory/tests.json, e.g. args \"test/empty.test.mjs\"",
+     "takesArgs": true
+    },
+    {
+     "name": "test-file",
+     "description": "Run one test file with the project's runner, e.g. args \"tests/test_x.py\"",
+     "takesArgs": true
+    },
+    {
+     "name": "nearby",
+     "description": "The existing tests around the fix, which must stay green",
+     "takesArgs": false
+    }
+   ],
+   "lessons": {
+    "proposed": [],
+    "more": 0,
+    "accepted": [],
+    "retired": [],
+    "version": "",
+    "refused": []
+   },
+   "knowledge": {
+    "items": [],
+    "roles": [
+     "worker",
+     "fixer",
+     "main",
+     "reviewer"
+    ],
+    "version": "",
+    "changed": false,
+    "proposals": []
+   },
+   "contextPolicy": [],
+   "docs": {
+    "stages": [
+     {
+      "id": "discovery",
+      "n": 1,
+      "title": "Discovery",
+      "kind": "ask",
+      "from": "",
+      "status": "todo",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [
+       {
+        "path": "factory/DISCOVERY.md",
+        "name": "Discovery",
+        "locked": false,
+        "since": "",
+        "state": "missing"
+       }
+      ],
+      "checks": [
+       {
+        "label": "DISCOVERY.md has its sections, and the install, build and test commands it found really run",
+        "engine": true,
+        "from": "",
+        "pass": null
+       }
+      ]
+     },
+     {
+      "id": "interview",
+      "n": 2,
+      "title": "Interview",
+      "kind": "ask",
+      "from": "",
+      "status": "todo",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [
+       {
+        "path": "factory/draft/DECISIONS.md",
+        "name": "Decisions",
+        "locked": false,
+        "since": "",
+        "state": "missing"
+       }
+      ],
+      "checks": [
+       {
+        "label": "DECISIONS.md has decisions, out of scope, anti-goals and no open questions",
+        "engine": true,
+        "from": "",
+        "pass": null
+       }
+      ]
+     },
+     {
+      "id": "contract",
+      "n": 3,
+      "title": "Contract",
+      "kind": "ask",
+      "from": "",
+      "status": "todo",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [
+       {
+        "path": "factory/CONTRACT.md",
+        "name": "Contract",
+        "locked": false,
+        "since": "",
+        "state": "written"
+       }
+      ],
+      "checks": [
+       {
+        "label": "CONTRACT.md exists",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "CONTRACT.md has Problem, Requirements, Seams, Decisions and Out of scope",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "CONTRACT.md says what changes and what must not change",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "At least 3 requirements, numbered R1, R2, … without gaps, and no number used twice",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "No TBD, TODO, etc. or as needed in CONTRACT.md",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "Every requirement has a concrete example (input → output)",
+        "engine": true,
+        "from": "",
+        "pass": null
+       }
+      ]
+     },
+     {
+      "id": "design",
+      "n": 4,
+      "title": "Design",
+      "kind": "ask",
+      "from": "",
+      "status": "todo",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [
+       {
+        "path": "factory/design.json",
+        "name": "Design (data)",
+        "locked": false,
+        "since": "",
+        "state": "missing"
+       }
+      ],
+      "checks": [
+       {
+        "label": "design.json names the modules, the files each owns and what it uses, without two owners of a file or a circle",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "Every requirement and every seam of the contract has a module, and nothing comes from outside that the contract does not name",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "Each module lies in one layer of the bundle and uses only what that layer may use",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "The modules said to exist are in the project, and every change area of Discovery has a module",
+        "engine": true,
+        "from": "",
+        "pass": null
+       }
+      ]
+     },
+     {
+      "id": "tests",
+      "n": 5,
+      "title": "Acceptance tests",
+      "kind": "ask",
+      "from": "",
+      "status": "todo",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [
+       {
+        "path": "factory/tests.json",
+        "name": "Tests list",
+        "locked": false,
+        "since": "",
+        "state": "written"
+       }
+      ],
+      "checks": [
+       {
+        "label": "The change's tests are in the project's own runner, cover every requirement, and fail before the change",
+        "engine": true,
+        "from": "",
+        "pass": null
+       }
+      ]
+     },
+     {
+      "id": "testcheck",
+      "n": 6,
+      "title": "Test the tests",
+      "kind": "agent",
+      "from": "",
+      "status": "todo",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [],
+      "checks": []
+     },
+     {
+      "id": "plan",
+      "n": 7,
+      "title": "Plan",
+      "kind": "ask",
+      "from": "",
+      "status": "todo",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [
+       {
+        "path": "factory/plan.json",
+        "name": "Plan",
+        "locked": false,
+        "since": "",
+        "state": "written"
+       },
+       {
+        "path": "tools/lint.mjs",
+        "name": "lint.mjs",
+        "locked": false,
+        "since": "",
+        "state": "written"
+       }
+      ],
+      "checks": [
+       {
+        "label": "The plan's bundles exist and are copied into tools/bundle/, and the toolchains they need are installed",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "plan.json is valid: milestones, gates, steps, files, pipeline, capabilities, downloads",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "Every bundle from outside pi-factory passes its own examples",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "plan.json says how a person tries the result",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "The existing suite (the baseline) is green before the change",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "design.json names the modules, the files each owns and what it uses, without two owners of a file or a circle",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "Every requirement and every seam of the contract has a module, and nothing comes from outside that the contract does not name",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "Each module lies in one layer of the bundle and uses only what that layer may use",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "The modules said to exist are in the project, and every change area of Discovery has a module",
+        "engine": true,
+        "from": "",
+        "pass": null
+       },
+       {
+        "label": "Every file a step writes has a module of the design, and the plan's own layer table is the design's",
+        "engine": true,
+        "from": "",
+        "pass": null
+       }
+      ]
+     },
+     {
+      "id": "approve",
+      "n": 8,
+      "title": "Approve",
+      "kind": "human",
+      "from": "",
+      "status": "todo",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [],
+      "checks": []
+     }
+    ],
+    "open": "factory/CONTRACT.md",
+    "changed": [],
+    "code": [
+     "src/greet.mjs"
+    ],
+    "pinned": []
+   }
+  }
+ }
+]

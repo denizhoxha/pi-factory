@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { routed, unmet, REQUIRES, KINDS, parseDecision } from "../../../src/sessions/decide.ts";
+import { routed, takes, unmet, REQUIRES, KINDS, parseDecision } from "../../../src/sessions/decide.ts";
 
 const opts = ["light", "full", "talk"];
 const careful = { path: "full", confidence: 0, reasons: [{ label: "No clear answer", text: "The model did not give a usable answer, so the careful path is suggested." }], files: [], forced: "no answer" };
@@ -91,4 +91,14 @@ test("#242 what a path needs is checked by code: the folder decides where a tria
   assert.equal(unmet(["made-up"], empty), "");
   assert.deepEqual([unmet(["product-files", "own-tests"], empty), unmet(["product-files", "own-tests"], built), unmet(undefined, empty)], ["there is no product here yet", "this is not a project with tests of its own", ""]);
   assert.deepEqual(REQUIRES, ["product-files", "own-tests", "factory-built"]);
+});
+
+test("#278 takes: a bigger path takes more files or tests when its own limit allows; a dependency, a decision and the design only the full path", () => {
+  const light = { files: 8, assertTests: 2 };
+  assert.deepEqual([5, 8, 9].map((count) => takes(light, { kind: "files", count })), [true, true, false]);
+  assert.deepEqual([2, 3].map((count) => takes(light, { kind: "assert-tests", count })), [true, false]);
+  for (const kind of ["dependency", "decision", "design", "something else"]) assert.equal(takes(light, { kind }), false, kind);
+  assert.equal(takes(light, { kind: "red" }), true, "a build that stayed red goes one path up");
+  // A path that sets no limit takes any number, and a reason without a count asks for nothing.
+  assert.deepEqual([takes({}, { kind: "files", count: 99 }), takes(undefined, { kind: "assert-tests", count: 9 }), takes(light, { kind: "files" }), takes(undefined, { kind: "decision" })], [true, true, true, false]);
 });

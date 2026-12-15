@@ -22,5 +22,5 @@ How the project runs its tests: {howto}
    - `## Open decisions`: `none`, or a design decision that somebody has to make before this can be fixed.
    - `## Tests that assert the bug`: only when an existing test asserts today's wrong behaviour, so that the right fix must change it. One existing test file per line, the path first and in backticks, then the assertion that is wrong and what it must say instead. At most two. The worker may then change exactly those assertions. Leave the section out when there is none: an existing test that turns red is otherwise a reason to stop.
 
-If the fix needs more than {limits.files} files, a new dependency or a decision that is not made, say so under those headings and stop: the harness then takes the full path. Do not squeeze it in.
+If the fix needs more than {limits.files} files, a new dependency or a decision that is not made, say so under those headings and stop: the harness then takes a bigger path. Do not squeeze it in.
 When the test, `factory/tests.json` and the note are written, stop and say in 3 lines what the fix will change.
