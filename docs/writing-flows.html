@@ -90,7 +90,7 @@ The flow's file is tools/flow/sdlc/flow.json</code></pre>
   <li><b>title</b>: the name shown in the window.</li>
   <li><b>skills</b>: a folder with a <code>SKILL.md</code>, or the <code>.md</code> file itself. An ask stage adds each skill to its prompt. An agent stage's session is granted the skill with <code>--skill</code> and nothing else of what is installed.</li>
 </ul>
-<p>A new stage goes in front of an existing one with <code>"before": "interview"</code>, and can be any of the four kinds:</p>
+<p>A new stage goes in front of an existing one with <code>"before": "interview"</code>, and can be any of these four kinds (a fifth, <code>engine</code>, is for <a href="#paths">code's own stages</a>):</p>
 <table><tr><th>Kind</th><th>What happens</th><th>Needs</th></tr>
   <tr><td><code>ask</code></td><td>pi asks you in this session, with the stage's prompt.</td><td><code>prompt</code></td></tr>
   <tr><td><code>agent</code></td><td>A fresh session works alone. It may write only the stage's <code>produces</code>: anything else it changes in the project, by any means, is put back when it ends.</td><td><code>prompt</code></td></tr>
@@ -164,6 +164,29 @@ The flow's file is tools/flow/sdlc/flow.json</code></pre>
 
 <h2 id="build">Build stages</h2>
 <p><code>pipeline.add</code> takes build stages in the same format as <code>pipeline</code> in the plan (<a href="reference.html#plan">reference</a>). They run for every milestone after the plan's own stages. A plan stage with the same id gives way to the flow's, so a plan cannot drop or weaken a stage the company requires.</p>
+
+<h2 id="paths">Paths are flows</h2>
+<p>The fix path and the light path are flows like the standard ones: <code>flows/fix/flow.json</code> and <code>flows/light/flow.json</code> in pi-factory. Nothing about a path is written in the engine's code besides the checks its stages name. This is the fix path (titles left out):</p>
+<pre><code>{ "id": "fix", "version": "1.0.0", "title": "Fix a defect",
+  "profile": "fix", "mode": "change",
+  "entry": { "kinds": ["defect"], "requires": ["product-files", "own-tests"] },
+  "limits": { "files": 4, "noteLines": 60, "assertTests": 2, "attempts": 2, "checker": false,
+              "budget": { "minutes": 20, "turns": 30, "tokens": 30000, "maxOverruns": 1 }, "runTokens": 150000 },
+  "stages": [
+    { "id": "fix", "kind": "ask", "prompt": "bugfix.md", "produces": "factory/CONTRACT.md",
+      "checks": ["fix-note", "one-new-test", "fix-size", "fix-test-red", "nearby-green"] },
+    { "id": "plan", "kind": "engine", "action": "fix-plan", "checks": ["plan-valid"] },
+    { "id": "approve", "kind": "human" } ],
+  "exits": { "bigger": "full" },
+  "pipeline": { "add": [{ "id": "review", "kind": "agent", "prompt": "review.md", "blocking": true, "rounds": 1, "fixCycles": 1 }] } }</code></pre>
+<ul>
+  <li><b>entry</b> is what triage and the router read: the kinds of request the path takes, and what the folder must be. Each requirement is a test by code, and a path that cannot be taken here gives way to one that can, else to the full path.</li>
+  <li><b>limits</b> are the path's numbers. The prompts get them as <code>{limits.files}</code> and so on, the checks read them, and the plan's budget is set from them, so a number is written once.</li>
+  <li><b>An <code>engine</code> stage</b> is code's own work on what the stage before it wrote. It runs with that stage's check, and nobody accepts it on its own. Here it writes the plan of the fix, so the model writes none.</li>
+  <li><b>exits</b> names the path a task goes up to when code finds it is more than this one.</li>
+</ul>
+<p>To change a path, change its flow file: another limit, a check more on the note, another build stage after the fix. The same rules hold as for every flow, per kind of path. A fix must keep its note, its one new test that is red before the fix, the green tests nearby, the size check, the plan check and your approval. A light change must keep its one milestone, its red gate, the plan check and your approval. A flow that extends a path is the same path: it cannot change <code>profile</code>, <code>mode</code>, <code>entry</code> or <code>exits</code>, and it may make a limit stricter, never looser. An exit only leads up. In a project that was planned with a flow of its own, that flow's build stages, hooks and sign-offs still run on a shorter path.</p>
+<p>The paths the factory starts are the ones it ships. A project's own file for a shorter path is not read yet.</p>
 
 <h2 id="refused">What is refused</h2>
 <p>A flow may add anything above. It may leave out a stage that holds no rule (<a href="#remove">the interview</a>). It may not take away what holds the factory's rules. Before planning starts, and again at approval, the flow is checked:</p>

@@ -9,18 +9,28 @@
  * or at the end) and add checks to a stage. It cannot remove a check or a stage that holds a rule (`CORE_STAGES`): what the
  * parent checks, the child checks too. A stage that holds no rule, such as the interview, it may leave out with
  * `{ "id": "interview", "remove": true }` (#111).
+ *
+ * Every path is a flow (#269). The fix and the light path are flows with a `profile`: it says which stages and checks the
+ * flow must keep (`PROFILE`), who may come onto the path (`entry`), its numbers (`limits`) and which path a task goes up
+ * to when it turns out to be more than this one (`exits`). A flow without a profile is a full path.
  */
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT } from "../core/paths.ts";
 import { parseRef } from "../project/bundles.ts";
 import type { Mode } from "../project/brownfield.ts";
+import { KINDS as REQUEST_KINDS, REQUIRES } from "../sessions/decide.ts";
 
 const here = ROOT;   // the package root: the shipped folders are there, not next to this file (#211)
 /** The flows shipped with pi-factory. */
 export const FLOWS = join(here, "flows");
-/** The four kinds of stage. A flow arranges these; it cannot add a fifth. */
-export const KINDS = ["ask", "agent", "command", "human"] as const;
+/**
+ * The five kinds of stage. A flow arranges these; it cannot add a sixth. An `engine` stage is work code does itself, by a
+ * named action (`ACTIONS`): it runs with the checks of the stage before it, and nobody accepts it on its own (#269).
+ */
+export const KINDS = ["ask", "agent", "command", "engine", "human"] as const;
+/** What an engine stage can do. `fix-plan`: the plan of a fix, written from the note and factory/tests.json. */
+export const ACTIONS = ["fix-plan"] as const;
 export type StageKind = (typeof KINDS)[number];
 /** A command the engine runs (a check, a hook, a command stage): exit 0 passes; a non-zero exit or a timeout refuses. */
 export type Command = { run: string; about?: string; timeoutSec?: number };
@@ -30,6 +40,8 @@ export type FlowStage = {
   id: string; title: string; kind: StageKind; prompt: string; produces: string; checks: StageCheck[];
   /** command stages: what runs when the stage starts. */
   run?: string;
+  /** engine stages: the action of the engine (`ACTIONS`). */
+  action?: string;
   /** Skills (a folder with SKILL.md, or the .md itself): added to an ask stage's prompt, granted to an agent stage's session. */
   skills?: string[];
   /** Hook 10: commands that must pass, after the engine's checks, before the human may leave the stage. */
@@ -66,8 +78,32 @@ export type Signoff = {
   /** `when: "milestone"`: only these milestones. Without it, every milestone. */
   only?: string[];
 };
+/** The kinds of path, from the smallest to the biggest: a task that is more than its path only goes up. */
+export const PROFILES = ["fix", "light", "full"] as const;
+export type Profile = (typeof PROFILES)[number];
+/**
+ * Who may come onto a path. `requires` names what the folder must be for triage to send a task here, each tested by code
+ * (`REQUIRES` and `routed` in decide.ts): product code is here; the project has tests of its own; the factory built the
+ * product. A person can still name any path. `kinds`: the kinds of request it takes. `about`: the line triage is shown.
+ */
+export type Entry = { kinds?: string[]; requires?: string[]; about?: string };
+export type Budget = { minutes?: number; turns?: number; tokens?: number; maxOverruns?: number };
+/**
+ * The numbers of a path. Checks, prompts (`{limits.files}`) and the plan code writes read them here, and nowhere else.
+ * A flow that extends another may make each stricter, never looser (`looser`).
+ */
+export type Limits = { files?: number; noteLines?: number; assertTests?: number; attempts?: number; checker?: boolean; runTokens?: number; budget?: Budget };
 export type Flow = {
   id: string; version: string; title: string; description?: string; extends?: string; stages: FlowStage[];
+  /** The kind of path (#269). Without it: a full path. */
+  profile?: Profile;
+  /** The planning mode the path runs in. Without it, the project's own. */
+  mode?: Mode;
+  entry?: Entry; limits?: Limits;
+  /** The path a task goes up to when it is more than this one: a bigger profile. Which flow that is, the project decides as for any start. */
+  exits?: { bigger?: Profile };
+  /** Written by `onProject`: the flow the project was planned with, when this one is a shorter path taken in it (#95). */
+  under?: Flow;
   /** Decisions a person must give during planning, before a milestone's commit, or before the run is done (#113). */
   signoffs?: Signoff[];
   /** Where packs this flow extends come from, by id: "git:github.com/acme/factory-packs#v1.0.0" (#51). */
@@ -117,12 +153,15 @@ export function readFlow(ref: string, dir = FLOWS, compatible = false): Raw {
  * Every key the engine reads in a flow file (#96). A key that is not here does nothing, so a flow that has one is refused:
  * what a flow says it does must be what runs.
  */
-export const FLOW_KEYS = ["id", "version", "title", "description", "extends", "stages", "flowSources", "hooks", "pipeline", "signoffs"] as const;
+export const FLOW_KEYS = ["id", "version", "title", "description", "extends", "profile", "mode", "entry", "limits", "exits", "stages", "flowSources", "hooks", "pipeline", "signoffs"] as const;
+export const ENTRY_KEYS = ["kinds", "requires", "about"] as const;
+export const BUDGET_KEYS = ["minutes", "turns", "tokens", "maxOverruns"] as const;
+export const LIMIT_KEYS = ["files", "noteLines", "assertTests", "attempts", "checker", "runTokens", "budget"] as const;
 /** A sign-off (an entry of "signoffs"), and one of its fields. */
 export const SIGNOFF_KEYS = ["id", "title", "when", "role", "fields", "only"] as const;
 export const SIGNOFF_FIELD_KEYS = ["id", "label", "required"] as const;
 /** A planning stage, as a flow or a patch of one writes it. */
-export const STAGE_KEYS = ["id", "before", "remove", "title", "kind", "prompt", "run", "produces", "checks", "skills", "beforeAccept"] as const;
+export const STAGE_KEYS = ["id", "before", "remove", "title", "kind", "prompt", "run", "action", "produces", "checks", "skills", "beforeAccept"] as const;
 /** A check or a hook written as an object. */
 export const COMMAND_KEYS = ["run", "about", "timeoutSec"] as const;
 export const HOOK_KEYS = ["beforeCommit", "on"] as const;
@@ -151,6 +190,9 @@ export function unknownKeys(raw: unknown): string[] {
     for (const [e, hs] of Object.entries(isObject(flow.hooks.on) ? flow.hooks.on : {})) commands(hs, `a hook on "${e}"`);
   }
   see(flow.pipeline, ["add"], "pipeline", "its only key is");
+  see(flow.entry, ENTRY_KEYS, "entry", "its keys are"); see(flow.limits, LIMIT_KEYS, "limits", "its keys are");
+  if (isObject(flow.limits)) see(flow.limits.budget, BUDGET_KEYS, "limits.budget", "its keys are");
+  see(flow.exits, ["bigger"], "exits", "its only key is");
   for (const st of list(isObject(flow.pipeline) ? flow.pipeline.add : []).filter(isObject)) see(st, BUILD_STAGE_KEYS, `pipeline.add stage "${st.id}"`, "a build stage's keys are");
   for (const so of list(flow.signoffs).filter(isObject)) {
     see(so, SIGNOFF_KEYS, `sign-off "${so.id}"`, "a sign-off's keys are");
@@ -172,7 +214,7 @@ function readable(raw: Raw): { flow: Raw; faults: string[] } {
     for (const [k, of] of Object.entries(objects)) if (o[k] != null && !isObject(o[k])) { faults.push(`${where}${k} must be an object with ${of}`); delete out[k]; }
     return out;
   };
-  const flow = keep(raw, "", { stages: "stages", signoffs: "sign-offs" }, { hooks: "beforeCommit and on", pipeline: "add" });
+  const flow = keep(raw, "", { stages: "stages", signoffs: "sign-offs" }, { hooks: "beforeCommit and on", pipeline: "add", entry: ENTRY_KEYS.join(", "), limits: LIMIT_KEYS.join(", "), exits: "bigger" });
   const objects = (v: unknown, where: string, what: string) => list(v).filter((x, i) => isObject(x) || (faults.push(`${where}[${i}] must be ${what}: an object with an id`), false));
   flow.stages = objects(flow.stages, "stages", "a stage")
     .map((st: any) => keep(st, `stage "${st.id}": `, { checks: `check names or ${COMMANDS}`, beforeAccept: COMMANDS, skills: "paths" }))
@@ -186,6 +228,8 @@ function readable(raw: Raw): { flow: Raw; faults: string[] } {
     if (flow.hooks.on) flow.hooks.on = keep(flow.hooks.on, "hooks.on.", Object.fromEntries(Object.keys(flow.hooks.on).map((e) => [e, COMMANDS])));
   }
   if (flow.pipeline) flow.pipeline = keep(flow.pipeline, "pipeline.", { add: "build stages" });
+  if (flow.entry) flow.entry = keep(flow.entry, "entry.", { kinds: "kinds of request", requires: "names" });
+  if (flow.limits) flow.limits = keep(flow.limits, "limits.", {}, { budget: BUDGET_KEYS.join(", ") });
   return { flow, faults };
 }
 /** Everything in a flow file, as it is written, that the engine cannot read: a list that is not a list, a key it does not know. */
@@ -210,6 +254,19 @@ function addHooks(a: Hooks = {}, b: Hooks = {}): Hooks | undefined {
   return Object.keys(out).length ? out : undefined;
 }
 
+/**
+ * The limits a child flow loosens (#269): a number above its parent's, or the checker switched off where the parent has it
+ * on. A limit the parent does not set is the child's to set.
+ */
+export function looser(parent: Limits = {}, child: Limits = {}): string[] {
+  const out: string[] = [];
+  const num = (name: string, was: unknown, now: unknown) => { if (typeof was === "number" && typeof now === "number" && now > was) out.push(`limits.${name} is ${now}, above the ${was} of the flow this one extends; a flow that extends another may make a limit stricter, never looser`); };
+  for (const k of ["files", "noteLines", "assertTests", "attempts", "runTokens"] as const) num(k, parent[k], child[k]);
+  for (const k of BUDGET_KEYS) num(`budget.${k}`, parent.budget?.[k], child.budget?.[k]);
+  if (parent.checker === true && child.checker === false) out.push("limits.checker is switched off, and the flow this one extends has it on; a flow that extends another may make a limit stricter, never looser");
+  return out;
+}
+
 /** A flow with its `extends` chain applied. Throws on a cycle or a `before` that names no stage. */
 export function resolveFlow(written: Raw, load: Loader = (ref, compatible) => readFlow(ref, FLOWS, compatible), seen: string[] = []): Flow {
   const raw = readable(written).flow;
@@ -229,6 +286,14 @@ export function resolveFlow(written: Raw, load: Loader = (ref, compatible) => re
     else signoffs.push(so);
   }
   if (signoffs.length) head.signoffs = signoffs;
+  // The path is the parent's (#269): its profile, mode, entry and exits are inherited as they are, and its limits may only get stricter.
+  const at = seen.length ? `in ${me}: ` : "";
+  for (const k of ["profile", "mode", "entry", "exits"] as const) {
+    if (raw[k] !== undefined && JSON.stringify(raw[k]) !== JSON.stringify(parent[k])) mine.push(`${at}"${k}" belongs to the flow this one extends (${parent.id}); a flow that extends another cannot change it`);
+    if (parent[k] !== undefined) (head as any)[k] = parent[k]; else delete head[k];
+  }
+  mine.push(...looser(parent.limits, raw.limits).map((f) => `${at}${f}`));
+  if (parent.limits || raw.limits) head.limits = { ...parent.limits, ...raw.limits, ...(parent.limits?.budget || raw.limits?.budget ? { budget: { ...parent.limits?.budget, ...raw.limits?.budget } } : {}) };
   const shape = [...mine, ...(parent.shape || [])];
   if (shape.length) head.shape = shape;
   const stages = parent.stages.map((s) => ({ ...s, checks: [...s.checks] }));
@@ -247,6 +312,7 @@ export function resolveFlow(written: Raw, load: Loader = (ref, compatible) => re
     if (old) {
       Object.assign(old, { title: p.title ?? old.title, kind: p.kind ?? old.kind, prompt: p.prompt ?? old.prompt, produces: p.produces ?? old.produces, checks: addChecks(old.checks, p.checks) });
       if (p.run !== undefined) old.run = p.run;
+      if (p.action !== undefined) old.action = p.action;
       if (p.skills) old.skills = addChecks(old.skills || [], p.skills);
       if (p.beforeAccept) old.beforeAccept = addChecks((old.beforeAccept || []).map(cmd), p.beforeAccept.map(cmd));
       continue;
@@ -321,6 +387,21 @@ export function projectFlow(root: string, mode: Mode): Flow {
   return flowFor(mode);
 }
 
+/** The kind of path a project is on (#269): its resolved flow's profile, and a full path before any planning. */
+export const pathOf = (root: string): Profile => (existsSync(join(root, RESOLVED)) ? profileOf(projectFlow(root, "new")) : "full");
+/**
+ * A shorter path taken in a project that was planned with a flow (#95, #269). The build stages, hooks and sign-offs of the
+ * project's flow still run: a shorter path cuts planning, never what a project asks of every build. The project's flow is
+ * kept under `under`, so the next path taken here finds it again. A build stage the project already has keeps the project's form.
+ */
+export function onProject(path: Flow, was: Flow | null): Flow {
+  const base = was?.under || (was && profileOf(was) === "full" ? was : null);
+  if (!base) return path;
+  const hooks = addHooks(base.hooks, path.hooks); const mine = base.pipeline?.add || [];
+  const add = [...mine, ...(path.pipeline?.add || []).filter((s) => !mine.some((m) => m.id === s.id))]; const signoffs = [...(base.signoffs || []), ...(path.signoffs || [])];
+  return { ...path, ...(hooks ? { hooks } : {}), ...(add.length ? { pipeline: { add } } : {}), ...(signoffs.length ? { signoffs } : {}), under: base };
+}
+
 const badCommand = (c: unknown) => { const x = typeof c === "string" ? { run: c } : (c as Command); return !x || typeof x.run !== "string" || !x.run.trim(); };
 /** Stages the engine runs itself, whatever their kind says: they need no prompt or command of their own. */
 const BUILT_IN = ["testcheck", "approve"];
@@ -346,6 +427,8 @@ export function flowFaults(flow: Flow, checks: string[], promptExists: (file: st
       if (s.kind === "command" && badCommand(s.run || "")) out.push(`stage "${s.id}" is a command stage without a command to run`);
       if (s.kind === "agent" && !s.prompt) out.push(`stage "${s.id}" is an agent stage without a prompt`);
     }
+    if ((s.kind === "engine") !== (s.action !== undefined) || (s.action !== undefined && !(ACTIONS as readonly string[]).includes(s.action)))
+      out.push(`stage "${s.id}" ${s.kind === "engine" ? `is an engine stage with the action "${s.action ?? ""}"` : "has an action, and is not an engine stage"}; an engine stage names one action of the engine: ${ACTIONS.join(", ")}`);
     for (const k of s.skills || []) if (!skillExists(k)) out.push(`stage "${s.id}" uses the skill ${k}, which does not exist`);
     if ((s.beforeAccept || []).some(badCommand)) out.push(`stage "${s.id}" has a beforeAccept hook without a command to run`);
     if (s.id === "approve" && s.beforeAccept?.length) out.push(`stage "approve" cannot have beforeAccept hooks: put them on "plan", or use hooks.on.approved`);
@@ -355,6 +438,7 @@ export function flowFaults(flow: Flow, checks: string[], promptExists: (file: st
     if (!(HOOK_EVENTS as readonly string[]).includes(e)) out.push(`hooks.on names the event "${e}"; the events are ${HOOK_EVENTS.join(", ")}`);
     else if ((hs || []).some(badCommand)) out.push(`a hook on "${e}" has no command to run`);
   }
+  out.push(...pathFaults(flow));
   const pids = new Set<string>();
   for (const p of flow.pipeline?.add || []) {
     if (!p?.id || pids.has(p.id)) out.push(`pipeline.add has a stage without an id, or the id "${p?.id}" twice`);
@@ -377,24 +461,75 @@ export function flowFaults(flow: Flow, checks: string[], promptExists: (file: st
   return out;
 }
 
+/** Shape faults of what makes a flow a path (#269): its profile, mode, entry, limits and exit. */
+function pathFaults(flow: Flow): string[] {
+  const out: string[] = [];
+  const among = (what: string, v: unknown, allowed: readonly string[]) => { for (const x of Array.isArray(v) ? v : v === undefined ? [] : [v]) if (!allowed.includes(x as string)) out.push(`${what} "${x}" is not known; it is one of ${allowed.join(", ")}`); };
+  among("the profile", flow.profile, PROFILES); among("the mode", flow.mode, ["new", "change"]); among("exits.bigger names the path", flow.exits?.bigger, PROFILES);
+  among("entry.kinds names the kind", flow.entry?.kinds, REQUEST_KINDS); among("entry.requires names", flow.entry?.requires, REQUIRES);
+  if (flow.entry?.about !== undefined && typeof flow.entry.about !== "string") out.push("entry.about must be a line of text: what triage is told about this path");
+  const whole = (name: string, v: unknown, min: number) => { if (v !== undefined && !(Number.isInteger(v) && (v as number) >= min)) out.push(`limits.${name} must be a whole number of at least ${min}`); };
+  const l = flow.limits || {};
+  whole("files", l.files, 1); whole("noteLines", l.noteLines, 1); whole("assertTests", l.assertTests, 0); whole("attempts", l.attempts, 1); whole("runTokens", l.runTokens, 1);
+  for (const k of BUDGET_KEYS) whole(`budget.${k}`, l.budget?.[k], k === "maxOverruns" ? 0 : 1);
+  if (l.checker !== undefined && typeof l.checker !== "boolean") out.push("limits.checker must be true or false");
+  return out;
+}
+
 /**
  * What the engine needs of every flow (#46): each entry is a rule of #43 and the stages and checks that hold it. A flow may
  * add stages and checks around these; it cannot leave one out. `any` lists alternatives: one of them must be complete.
  */
-export const CORE_STAGES = ["contract", "tests", "testcheck", "plan", "approve"] as const;
-const STAGE_RULE: Record<(typeof CORE_STAGES)[number], { rule: string; why: string }> = {
-  contract: { rule: "R2", why: "so there are no numbered requirements to test" },
-  tests: { rule: "R2", why: "so no requirement gets a test" },
-  testcheck: { rule: "R3", why: "so no test would be tested" },
-  plan: { rule: "R1", why: "so nothing says which files are approved and locked" },
-  approve: { rule: "R8", why: "so nobody would approve before the build" },
+type Need = { stage: string; rule: string; any: string[][]; why: string };
+/**
+ * What each kind of path must keep (#269): its stages, in this order, each with the rule it holds, and the checks they must
+ * name. The shorter paths skip planning, never a gate: a fix has one test that is red before the fix and tests nearby that
+ * are green, a light change one milestone with a gate that is red, and both a size they may not pass.
+ */
+const PROFILE: Record<Profile, { stages: Record<string, { rule: string; why: string }>; needed: Need[] }> = {
+  full: {
+    stages: {
+      contract: { rule: "R2", why: "so there are no numbered requirements to test" },
+      tests: { rule: "R2", why: "so no requirement gets a test" },
+      testcheck: { rule: "R3", why: "so no test would be tested" },
+      plan: { rule: "R1", why: "so nothing says which files are approved and locked" },
+      approve: { rule: "R8", why: "so nobody would approve before the build" },
+    },
+    needed: [
+      { stage: "contract", rule: "R2", any: [["requirements-numbered"]], why: "the requirements would not have to be numbered" },
+      { stage: "tests", rule: "R2", any: [["tests-cover-requirements"], ["tests-change"]], why: "a requirement could go without a test" },
+      { stage: "tests", rule: "R3", any: [["tests-fail-first"], ["tests-change"]], why: "a test could pass before anything is built" },
+      { stage: "plan", rule: "R1", any: [["plan-valid"]], why: "a plan could leave files out of what is approved and locked" },
+    ],
+  },
+  light: {
+    stages: {
+      light: { rule: "R1", why: "so nothing says which files are approved and locked" },
+      approve: { rule: "R8", why: "so nobody would approve before the build" },
+    },
+    needed: [
+      { stage: "light", rule: "R1", any: [["plan-valid"]], why: "a plan could leave files out of what is approved and locked" },
+      { stage: "light", rule: "R2", any: [["light-plan"]], why: "the change could be more than one milestone and a few files, with no test check to make up for it" },
+      { stage: "light", rule: "R3", any: [["light-gate-red"]], why: "the gate could pass before anything is built" },
+    ],
+  },
+  fix: {
+    stages: {
+      fix: { rule: "R2", why: "so nothing says what the bug is, and no test reproduces it" },
+      plan: { rule: "R1", why: "so nothing says which files are approved and locked" },
+      approve: { rule: "R8", why: "so nobody would approve before the build" },
+    },
+    needed: [
+      { stage: "fix", rule: "R2", any: [["fix-note", "one-new-test"]], why: "the bug could go without the one test that reproduces it" },
+      { stage: "fix", rule: "R3", any: [["fix-test-red", "nearby-green", "fix-size"]], why: "the test could pass before the fix, the tests nearby could be red already, or the task could be more than a fix with no test check to make up for it" },
+      { stage: "plan", rule: "R1", any: [["plan-valid"]], why: "a plan could leave files out of what is approved and locked" },
+    ],
+  },
 };
-const NEEDED: { stage: string; rule: string; any: string[][]; why: string }[] = [
-  { stage: "contract", rule: "R2", any: [["requirements-numbered"]], why: "the requirements would not have to be numbered" },
-  { stage: "tests", rule: "R2", any: [["tests-cover-requirements"], ["tests-change"]], why: "a requirement could go without a test" },
-  { stage: "tests", rule: "R3", any: [["tests-fail-first"], ["tests-change"]], why: "a test could pass before anything is built" },
-  { stage: "plan", rule: "R1", any: [["plan-valid"]], why: "a plan could leave files out of what is approved and locked" },
-];
+/** The stages of a full path that hold a rule. */
+export const CORE_STAGES = Object.keys(PROFILE.full.stages) as ["contract", "tests", "testcheck", "plan", "approve"];
+/** The profile of a flow: what it says, or a full path. */
+export const profileOf = (flow: Pick<Flow, "profile"> | null | undefined): Profile => ((PROFILES as readonly string[]).includes(flow?.profile || "") ? flow!.profile! : "full");
 
 /**
  * Why a resolved flow may not run, each fault starting with the rule it would break (R1 … R8), or "shape" for a flow
@@ -403,22 +538,35 @@ const NEEDED: { stage: string; rule: string; any: string[][]; why: string }[] = 
 export function validateFlow(flow: Flow, checks: string[], promptExists: (file: string) => boolean, skillExists?: (path: string) => boolean): string[] {
   const out = flowFaults(flow, checks, promptExists, skillExists).map((f) => `shape: ${f}`);
   const ids = flow.stages.map((s) => s.id);
-  for (const c of CORE_STAGES) {
-    if (!ids.includes(c)) out.push(`${STAGE_RULE[c].rule}: this flow has no "${c}" stage, ${STAGE_RULE[c].why}`);
+  const profile = profileOf(flow); const core = PROFILE[profile].stages; const names = Object.keys(core);
+  for (const c of names) {
+    if (!ids.includes(c)) out.push(`${core[c].rule}: this flow has no "${c}" stage, ${core[c].why}`);
     // Removing a stage and adding it again would drop the parent's checks of it (#111).
-    else if (flow.removed?.includes(c)) out.push(`${STAGE_RULE[c].rule}: this flow removes the "${c}" stage and puts its own in its place; only a stage that holds no rule can be removed (not ${CORE_STAGES.join(", ")})`);
+    else if (flow.removed?.includes(c)) out.push(`${core[c].rule}: this flow removes the "${c}" stage and puts its own in its place; only a stage that holds no rule can be removed (not ${names.join(", ")})`);
   }
-  const at = CORE_STAGES.map((c) => ids.indexOf(c)).filter((i) => i >= 0);
-  if (at.some((i, n) => n > 0 && i < at[n - 1])) out.push(`R8: the stages ${CORE_STAGES.join(", ")} must come in that order`);
+  const at = names.map((c) => ids.indexOf(c)).filter((i) => i >= 0);
+  if (at.some((i, n) => n > 0 && i < at[n - 1])) out.push(`R8: the stages ${names.join(", ")} must come in that order`);
   const last = flow.stages.at(-1);
   if (ids.includes("approve") && last?.id !== "approve") out.push(`R8: "approve" must be the last stage, so nothing runs after the human approved`);
   const approve = flow.stages.find((s) => s.id === "approve");
   if (approve && approve.kind !== "human") out.push(`R8: "approve" must be a human stage, not ${approve.kind}: only a person approves`);
-  for (const n of NEEDED) {
+  for (const n of PROFILE[profile].needed) {
     const st = flow.stages.find((s) => s.id === n.stage); if (!st) continue;
     if (!n.any.some((set) => set.every((c) => st.checks.includes(c)))) out.push(`${n.rule}: the "${n.stage}" stage needs the check ${n.any.map((x) => x.join(" + ")).join(" or ")}; without it ${n.why}`);
   }
+  // A task that is more than its path must have a bigger path to go to, and only up (#269): no way round the planning it skipped, and no circle.
+  const up = flow.exits?.bigger;
+  if (profile !== "full" && !up) out.push(`R3: a ${profile} path needs "exits": { "bigger": "<path>" }, so a task that is more than the path goes up to a bigger one`);
+  else if (up && PROFILES.includes(up) && PROFILES.indexOf(up) <= PROFILES.indexOf(profile)) out.push(`R3: exits.bigger names the ${up} path; from a ${profile} path a task only goes up${profile === "full" ? ", and there is no bigger path than the full one" : `, to ${PROFILES.slice(PROFILES.indexOf(profile) + 1).join(" or ")}`}`);
   return out;
+}
+/**
+ * The paths a task can take besides the full one (#269): the flows pi-factory ships that say who may enter them, from the
+ * smallest. The path's name is the flow's id: `/factory fix`, `new --light`.
+ */
+export function pathFlows(dir = FLOWS): Flow[] {
+  return folders(dir).map((id) => readJson(join(dir, id, "flow.json"))).filter((f) => f && f.entry && !f.extends).map((f) => resolveFlow(f))
+    .sort((a, b) => PROFILES.indexOf(profileOf(a)) - PROFILES.indexOf(profileOf(b)));
 }
 
 // ---------- Choosing the flow (#111): what a project can plan with, and what happens when nobody named a flow ----------
@@ -536,7 +684,7 @@ export function faultsWithFiles(root: string, flow: Pick<Flow, "chain">, faults:
 export function flowBrief(text: string, flow: Flow, stageId: string): string {
   const chain = (flow.chain || [`${flow.id}@${flow.version}`]).map((ref) => (ref.startsWith("project@") ? PROJECT_FLOW : ref));
   const work = flow.stages.filter((s) => s.id !== "approve"); const i = work.findIndex((s) => s.id === stageId);
-  if (i < 0 || (chain.length < 2 && Object.values(MODE_FLOWS).includes(chain[0]))) return text;
+  if (i < 0 || (chain.length < 2 && (Object.values(MODE_FLOWS).includes(chain[0]) || !!flow.entry))) return text;
   const wrote = work.slice(0, i).map((s) => s.produces).filter(Boolean);
   const note = [
     `## The flow this stage belongs to`,

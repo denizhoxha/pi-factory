@@ -4,10 +4,11 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { CONTRACT, fakeExec, project, read, write } from "../../helpers.ts";
+import { readFlow, type Limits } from "../../../src/flow/flow.ts";
 import { brokenTest,
-  ownCommands, FIX_HEADS, FIX_LEAVES, FIX_MAX_FILES, FIX_MAX_LINES, checkFix, fixHowTo, fixLeaves, fixPlan, readFixNote, CHANGE, DISCOVERY, TESTS, ignoredFolders, suiteFiles, baselineFaults, changeContractFaults, changePlanFaults, changeStarter, wholeSuiteFault, changeSummary, changeTestFiles, checkChangeTests, checkDiscovery,
+  type Exec, ownCommands, FIX_HEADS, FIX_LEAVES, fixNoteFaults, oneTestFaults, fixSizeFaults, fixTestRed, nearbyGreen, fixHowTo, fixLeaves, fixPlan, readFixNote, CHANGE, DISCOVERY, TESTS, ignoredFolders, suiteFiles, baselineFaults, changeContractFaults, changePlanFaults, changeStarter, wholeSuiteFault, changeSummary, changeTestFiles, checkChangeTests, checkDiscovery,
   discoveryBlock, discoveryCommands, escapeRe, failureLines, failureNames, fillRun, isCache, knownFailuresFault, maskedExit, moduleOf, planningStrays, changeSupportFiles, takesTest, FACTORY_FOLDERS, inspectRepo, keepIds, matchesPattern, porcelainPaths, projectMode, readTests, repoSummary, runTest, section, strangers,
-  pathsIn, redLines, FIX_ASSERTS, FIX_MAX_ASSERTS,
+  pathsIn, redLines, FIX_ASSERTS,
 } from "../../../src/project/brownfield.ts";
 
 /** A real shell, as the harness gives one. */
@@ -465,6 +466,9 @@ describe("the fix path (#241): a reproducing test, a technical note, a plan writ
     "## Files", "- `src/greet.mjs`", "- `./src/names.mjs`", "", "## Must not change", "greet(\"Ada\") still returns \"Hello, Ada!\".", "", "## Nearby tests", "`node --test test/greet.test.mjs`", "",
     "## New dependencies", "none", "", "## Open decisions", "None.", ""].join("\n");
   const TESTS_JSON = '{"run": "node --test {file}", "acceptance": ["test/greet-empty.test.mjs"], "characterisation": [], "support": ["test/helper.mjs"]}';
+  // The limits are the fix flow's own (flows/fix/flow.json), and the checks run in the order its stage names them (#269).
+  const L = readFlow("fix@1.0.0").limits as Limits; const FIX_MAX_FILES = L.files!, FIX_MAX_LINES = L.noteLines!, FIX_MAX_ASSERTS = L.assertTests!;
+  const checkFix = async (root: string, exec: Exec) => [...fixNoteFaults(root, L), ...oneTestFaults(root), ...fixSizeFaults(root, L), ...await fixTestRed(root, exec, L), ...await nearbyGreen(root, exec, L)];
   const files = (over: Record<string, string> = {}) => ({ "factory/CONTRACT.md": NOTE, "factory/tests.json": TESTS_JSON, "test/greet-empty.test.mjs": "x", "test/helper.mjs": "x", ...over });
   const ok = fakeExec({ "greet-empty": { code: 1, out: "AssertionError: 'Hello, !' !== 'Hello, stranger!'" }, "test/greet.test.mjs": { code: 0, out: "ok" } });
 
@@ -492,8 +496,8 @@ describe("the fix path (#241): a reproducing test, a technical note, a plan writ
     assert.deepEqual(readFixNote(withAsserts).asserts, ["test/greet.test.mjs"]);
     for (const none of ["none", "None.", "- none"]) assert.deepEqual(readFixNote(NOTE + `\n## ${FIX_ASSERTS}\n${none}\n`).asserts, [], none);
     const n = readFixNote(withAsserts);
-    assert.equal(fixLeaves(n), "");
-    assert.equal(fixLeaves({ ...n, asserts: ["t/a.py", "t/b.py", "t/c.py"] }), `the note names 3 existing test files that assert the bug (t/a.py, t/b.py, t/c.py), and a fix changes at most ${FIX_MAX_ASSERTS}`);
+    assert.equal(fixLeaves(n, L), "");
+    assert.equal(fixLeaves({ ...n, asserts: ["t/a.py", "t/b.py", "t/c.py"] }, L), `the note names 3 existing test files that assert the bug (t/a.py, t/b.py, t/c.py), and a fix changes at most ${FIX_MAX_ASSERTS}`);
     const there = { "test/greet.test.mjs": "x" };
     assert.deepEqual(await checkFix(project(files({ "factory/CONTRACT.md": withAsserts, ...there })), ok), []);
     assert.deepEqual(await checkFix(project(files({ "factory/CONTRACT.md": withAsserts })), ok), [`CONTRACT.md "## ${FIX_ASSERTS}": test/greet.test.mjs is not an existing test file of the project`]);
@@ -520,18 +524,18 @@ describe("the fix path (#241): a reproducing test, a technical note, a plan writ
   });
   test("fixLeaves: more than four files, a new dependency, or a design decision that is not made", () => {
     const n = readFixNote(NOTE);
-    assert.equal(fixLeaves(n), "");
-    assert.equal(fixLeaves({ ...n, deps: "", open: "" }), "", "empty sections say nothing");
-    for (const none of ["none", "None.", "- none", "no", "n/a", "Nothing: the standard library does it"]) assert.equal(fixLeaves({ ...n, deps: none, open: none }), "", none);
-    assert.equal(fixLeaves({ ...n, files: ["a", "b", "c", "d", "e"] }), `the note names 5 files to change (a, b, c, d, e), and a fix changes at most ${FIX_MAX_FILES}`);
-    assert.equal(fixLeaves({ ...n, deps: "`left-pad`, to pad the name\nmore" }), "it needs a new dependency (`left-pad`, to pad the name)");
+    assert.equal(fixLeaves(n, L), "");
+    assert.equal(fixLeaves({ ...n, deps: "", open: "" }, L), "", "empty sections say nothing");
+    for (const none of ["none", "None.", "- none", "no", "n/a", "Nothing: the standard library does it"]) assert.equal(fixLeaves({ ...n, deps: none, open: none }, L), "", none);
+    assert.equal(fixLeaves({ ...n, files: ["a", "b", "c", "d", "e"] }, L), `the note names 5 files to change (a, b, c, d, e), and a fix changes at most ${FIX_MAX_FILES}`);
+    assert.equal(fixLeaves({ ...n, deps: "`left-pad`, to pad the name\nmore" }, L), "it needs a new dependency (`left-pad`, to pad the name)");
     // What the note says under "New dependencies" is the model's word; a file that declares dependencies among the files is a fact.
     for (const f of ["package.json", "sub/package-lock.json", "requirements-dev.txt", "pyproject.toml", "setup.py", "setup.cfg", "go.mod", "go.sum", "pom.xml", "build.gradle.kts", "Cargo.toml", "Gemfile.lock", "Pipfile", "poetry.lock", "yarn.lock", "pnpm-lock.yaml"])
-      assert.equal(fixLeaves({ ...n, files: ["src/a.mjs", f], deps: "none" }), `it changes ${f}, a file that declares the project's dependencies`, f);
-    for (const f of ["src/package.json.mjs", "docs/requirements.md", "src/setup.pyx", "my-go.mod.txt"]) assert.equal(fixLeaves({ ...n, files: [f] }), "", f);
-    assert.equal(fixLeaves({ ...n, open: "Should an empty name be an error instead?" }), "a design decision is not settled (Should an empty name be an error instead?)");
+      assert.equal(fixLeaves({ ...n, files: ["src/a.mjs", f], deps: "none" }, L), `it changes ${f}, a file that declares the project's dependencies`, f);
+    for (const f of ["src/package.json.mjs", "docs/requirements.md", "src/setup.pyx", "my-go.mod.txt"]) assert.equal(fixLeaves({ ...n, files: [f] }, L), "", f);
+    assert.equal(fixLeaves({ ...n, open: "Should an empty name be an error instead?" }, L), "a design decision is not settled (Should an empty name be an error instead?)");
   });
-  test("checkFix: a note with its sections, one new test that fails now, and nearby tests that pass now", async () => {
+  test("the checks of the fix stage: a note with its sections, one new test that fails now, and nearby tests that pass now", async () => {
     assert.deepEqual(await checkFix(project(), ok), ["factory/CONTRACT.md does not exist yet: the technical note of the fix"]);
     const calls: string[] = [];
     assert.deepEqual(await checkFix(project(files()), fakeExec({ "greet-empty": { code: 1, out: "AssertionError" }, "test/greet.test.mjs": { code: 0, out: "" } }, calls)), []);
@@ -581,13 +585,15 @@ describe("the fix path (#241): a reproducing test, a technical note, a plan writ
     const base = { name: "demo", approved: ["factory/CONTRACT.md", "factory/plan.json", "factory/acceptance/**", "tools/**", "factory/DISCOVERY.md", 7], locked: ["factory/**", "tools/**"], lint: [{ files: "**", run: "x" }], budget: { tokens: 1 } };
     const dir = project(files());
     const p = fixPlan(dir, base);
-    assert.deepEqual({ mode: p.mode, light: p.light, fix: p.fix, maxAttempts: p.maxAttempts, checker: p.checker, baseline: p.baseline, tryout: p.tryout, name: p.name, lint: p.lint, budget: p.budget },
-      { mode: "change", light: true, fix: true, maxAttempts: 2, checker: false, baseline: { run: "node --test test/greet.test.mjs" }, tryout: { kind: "none" }, name: "demo", lint: base.lint, budget: base.budget });
+    assert.deepEqual({ mode: p.mode, baseline: p.baseline, tryout: p.tryout, name: p.name, lint: p.lint, budget: p.budget },
+      { mode: "change", baseline: { run: "node --test test/greet.test.mjs" }, tryout: { kind: "none" }, name: "demo", lint: base.lint, budget: base.budget });
     assert.deepEqual(p.milestones, [{ id: "M1", goal: 'greet("") returns "Hello, !"; it should return "Hello, stranger!".', gate: "node --test 'test/greet-empty.test.mjs'",
       steps: [{ id: "fix", goal: "Fix the cause the note names, so that the reproducing test passes and the nearby tests stay green. Change nothing else", files: ["src/greet.mjs", "src/names.mjs"] }] }]);
     assert.deepEqual(p.approved, ["factory/CONTRACT.md", "factory/plan.json", "factory/acceptance/**", "tools/**", "factory/tests.json", "test/greet-empty.test.mjs", "test/helper.mjs"], "no Discovery: there is none");
     assert.deepEqual(p.locked, ["factory/**", "tools/**", "test/greet-empty.test.mjs", "test/helper.mjs"]);
-    assert.deepEqual(p.pipeline.map((x: any) => [x.id, x.kind, x.rounds]), [["review", "agent", 1]]);
+    // What the path is, and what it may use, is the flow's to say (#269): the plan carries no mark of its own, and the one review is the flow's build stage.
+    assert.deepEqual([p.pipeline, "light" in p, "fix" in p, "maxAttempts" in p, "checker" in p], [[], false, false, false, false]);
+    assert.deepEqual(readFlow("fix@1.0.0").pipeline!.add!.map((x: any) => [x.id, x.kind, x.rounds, x.blocking]), [["review", "agent", 1, true]]);
     // An earlier Discovery stays approved; without a note or a test there is no milestone yet.
     assert.ok(fixPlan(project(files({ "factory/DISCOVERY.md": "x" })), base).approved.includes("factory/DISCOVERY.md"));
     assert.deepEqual(fixPlan(project(), {}).milestones, []);
@@ -598,8 +604,8 @@ describe("the fix path (#241): a reproducing test, a technical note, a plan writ
     assert.equal(fixPlan(project(files({ "factory/CONTRACT.md": NOTE.replace(/## Bug\n[^\n]+/, "## Bug\n") })), {}).milestones[0].goal, "Fix the bug");
     // The plan of a fix passes the rules of a change without Discovery, and its "none" under New dependencies names no dependency.
     const plan = { ...p, rules: [{ id: "pip", match: "^pip install", decision: "allow", reason: "x" }] };
-    assert.deepEqual(changePlanFaults(plan, dir), ['rule "pip" would allow adding a dependency (it matches `pip install requests`). Allow only installing from the lock file, or name the dependency under "## New dependencies" in the contract']);
-    assert.deepEqual(changePlanFaults({ ...plan, fix: false }, dir), ['"approved" must include factory/DISCOVERY.md'], "a change that is not a fix still needs Discovery, and its section names a dependency");
+    assert.deepEqual(changePlanFaults(plan, dir, true), ['rule "pip" would allow adding a dependency (it matches `pip install requests`). Allow only installing from the lock file, or name the dependency under "## New dependencies" in the contract']);
+    assert.deepEqual(changePlanFaults(plan, dir), ['"approved" must include factory/DISCOVERY.md'], "a change that is not a fix still needs Discovery, and its section names a dependency");
   });
   test("fixHowTo: an earlier Discovery, else the project's own notes, else where to look", () => {
     assert.equal(fixHowTo(project({ "factory/DISCOVERY.md": "## Commands\n- test: `npm test`\n" })), 'an earlier Discovery found it (factory/DISCOVERY.md): the suite runs with `npm test`. Read its "## Test suite" for how to run one file.');

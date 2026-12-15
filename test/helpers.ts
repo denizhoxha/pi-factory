@@ -64,7 +64,7 @@ export function validProject(plan: any = validPlan(), extra: Record<string, stri
     ...extra,
   });
 }
-/** A shell for checkStage/checkLight that runs nothing: answers by command text. */
+/** A shell for checkStage that runs nothing: answers by command text. */
 export const fakeExec = (answers: Record<string, { code: number; out: string }>, calls: string[] = []) =>
   async (cmd: string) => { calls.push(cmd); for (const [k, v] of Object.entries(answers)) if (cmd.includes(k)) return v; return { code: 1, out: "" }; };
 

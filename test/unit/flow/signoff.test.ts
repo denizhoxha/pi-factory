@@ -260,7 +260,7 @@ describe("adapt: a person's decision is a sign-off, and every Covered line is ca
   });
   test("the generator is told the key, and that a person's decision is a sign-off and nothing else", () => {
     const k = keysText();
-    assert.match(k, /- the flow: id, version, title, description, extends, stages, flowSources, hooks, pipeline, signoffs\n/);
+    assert.match(k, /- the flow: id, version, title, description, extends, profile, mode, entry, limits, exits, stages, flowSources, hooks, pipeline, signoffs\n/);
     assert.match(k, /- a sign-off \(an entry of "signoffs"\): id, title, when, role, fields, only; "when" is planning, milestone, run; a field \(an entry of its "fields"\): id, label, required\n/);
     assert.match(k, /A step where a person decides[^\n]*is a sign-off and nothing else[^\n]*Never an ask or agent stage, a beforeAccept hook or a command that looks for a file\./);
     const stage = (f: string) => read(join(import.meta.dirname, "../../.."), `stages/${f}`);

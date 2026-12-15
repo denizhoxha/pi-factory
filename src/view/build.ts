@@ -10,7 +10,7 @@ import { stopKindOf } from "../store/db.ts";
 import type { Allowed } from "../sessions/allowlist.ts";
 import type { Loaded } from "../sessions/capabilities.ts";
 import type { Context } from "../context/context.ts";
-import { cmd, type Flow, flowPipeline } from "../flow/flow.ts";
+import { cmd, type Flow, flowPipeline, profileOf } from "../flow/flow.ts";
 
 /** One stage between a green gate and the commit. `agent` stages are read-only reviewers; `command` stages are scripts. */
 export type StageDef = {
@@ -256,7 +256,7 @@ export function buildView(root: string, plan: any, live: Live) {
   const mineNow = recs.filter((r: any) => !r.rev); const before = recs.filter((r: any) => r.rev);
   const tot = (k: "tokensOut" | "cost", of = mineNow) => of.reduce((a, r) => a + (r[k] || 0), 0);
   return {
-    stages, milestones, now, health, blocked, signoff, escalate, runs, revision, stopped, light: !!plan.light,
+    stages, milestones, now, health, blocked, signoff, escalate, runs, revision, stopped, light: profileOf(live.flow) !== "full",
     sessions: recs.map((r) => ({ ...r, task: undefined, report: undefined, context: undefined, ...(r.context ? { knew: r.context.gist, knewSent: r.context.sent } : {}), lines: r.ended ? r.lines.slice(-3) : r.lines })),
     totals: { tokensOut: tot("tokensOut"), cost: tot("cost"), cap: live.cap ?? (plan.cap?.runTokens || 0), planCap: plan.cap?.runTokens || 0, capUsed: tot("tokensOut"), ms: mineNow.filter((r) => r.role !== "main").reduce((a, r) => a + ((r.ended || Date.now()) - r.started), 0),
       sessions: mineNow.length, earlier: before.length ? { sessions: before.length, tokensOut: tot("tokensOut", before), cost: tot("cost", before) } : null },

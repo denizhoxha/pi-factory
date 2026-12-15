@@ -25,19 +25,32 @@ export function parseDecision(text: string, options: string[], careful: string, 
 
 /** The kinds of request triage tells apart (#242). */
 export const KINDS = ["defect", "change", "product"] as const;
+/** A path besides the full one, as its flow says who may enter it (#269): `entry` of flows/<id>/flow.json. */
+export type PathEntry = { id: string; kinds?: string[]; requires?: string[] };
+/** What a folder is: how many product files it holds, and whether it is a project with tests of its own (not a product the factory built). */
+export type Folder = { files: number; existing: boolean };
+/** What a path can require of the folder, each a test by code, with the words for a folder that is not that. */
+const NEEDS: Record<string, { ok: (here: Folder) => boolean; why: string }> = {
+  "product-files": { ok: (here) => here.files > 0, why: "there is no product here yet" },
+  "own-tests": { ok: (here) => here.existing, why: "this is not a project with tests of its own" },
+  "factory-built": { ok: (here) => !here.existing, why: "this project has tests of its own, and the factory did not build it" },
+};
+export const REQUIRES = Object.keys(NEEDS);
+/** The first thing a path requires that this folder is not, in words; "" when the path can be taken here. */
+export const unmet = (requires: string[] = [], here: Folder): string => { const r = requires.find((x) => NEEDS[x] && !NEEDS[x].ok(here)); return r ? NEEDS[r].why : ""; };
 /**
  * The path a triage answer leads to in this folder (#242). The model names the kind and a path; what a path needs is
- * checked here, by code: the fix path needs an existing project with tests of its own, the light path a product whose
- * tests the factory wrote (its test is a plain Node file in factory/acceptance/), and either needs code to be here.
- * `unattended`: nobody can be talked to. Sets `forced` to the reason when the path is not the one the model named.
+ * checked here, by code, from what the path's flow requires (#269). A path that cannot be taken here gives way to another
+ * that takes this kind of request and can, else to the full path. `unattended`: nobody can be talked to. Sets `forced` to
+ * the reason when the path is not the one the model named.
  */
-export function routed(d: Decision, here: { files: number; existing: boolean; unattended?: boolean }): Decision {
-  const out = { ...d, kind: (KINDS as readonly string[]).includes(d.kind || "") ? d.kind : d.path === "fix" ? "defect" : d.path === "full" && !here.files ? "product" : "change" };
+export function routed(d: Decision, here: Folder & { unattended?: boolean }, paths: PathEntry[]): Decision {
+  const named = paths.find((p) => p.id === d.path);
+  const out = { ...d, kind: (KINDS as readonly string[]).includes(d.kind || "") ? d.kind : named?.kinds?.[0] || (d.path === "full" && !here.files ? "product" : "change") };
   const to = (path: string, why: string): Decision => ({ ...out, path, forced: why });
-  if ((out.path === "fix" || out.path === "light") && !here.files) return to("full", `it suggested ${out.path}, but there is no product here yet`);
   if (out.path === "talk" && here.unattended) return to("full", "it found the request too vague to plan, and nobody is here to talk to");
-  if (out.path === "light" && out.kind === "defect" && here.existing) return to("fix", "a defect in a project with tests of its own takes the fix path");
-  if (out.path === "light" && here.existing) return to("full", "the light path writes its test as a plain Node file in factory/acceptance/, and this project has tests of its own");
-  if (out.path === "fix" && !here.existing) return to("light", "the fix path is for a project with tests of its own; in a product the factory built, the light path fixes a defect");
-  return out;
+  const no = named ? unmet(named.requires, here) : "";
+  if (!no) return out;
+  const other = paths.find((p) => p !== named && p.kinds?.includes(out.kind!) && !unmet(p.requires, here));
+  return to(other?.id || "full", `it suggested ${named!.id}, but ${no}${other ? `; here the ${other.id} path takes a ${out.kind}` : ""}`);
 }

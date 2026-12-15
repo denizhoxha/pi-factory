@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
 import { FIX_HEADS, fixLeaves, readFixNote } from "../../../src/project/brownfield.ts";
+import { RESOLVED, readFlow, resolveFlow } from "../../../src/flow/flow.ts";
 import { CONTRACT, REPO, fakeExec, project, read, validPlan, validProject, write } from "../../helpers.ts";
-import { CONTRACT_HEADS, LIGHT_HEADS, SHAPE_FILE, contractExample, discoveryExample, planExample, shapeOf, shapeText, testsExample, inRequest, requirementBlocks, requirementSourceFaults, fixSourceFaults, fixNoteExample, fixTestsExample, fullRequest, withNotDoing, CHECKS, PROMPTS, planningOwn, STAGES, checkLight, promptFor, stagesFor, checkStage, deriveWaves, flowPreview, isSlow, listMutants, maskStrings, clearStaleChecks, MAX_MUTANT_LINE, MAX_MUTANT_FILE, promptList, promptPath, nextRequirement, requirementDefs, requirementIds, reviewRounds, sourceFiles, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinkFaults, worktreeLinks } from "../../../src/planning/planning.ts";
+import { CONTRACT_HEADS, LIGHT_HEADS, SHAPE_FILE, contractExample, discoveryExample, planExample, shapeOf, shapeText, testsExample, inRequest, requirementBlocks, requirementSourceFaults, fixSourceFaults, fixNoteExample, fixTestsExample, fullRequest, withNotDoing, CHECKS, PROMPTS, planningOwn, STAGES, promptFor, stagesFor, checkStage, deriveWaves, flowPreview, isSlow, listMutants, maskStrings, clearStaleChecks, MAX_MUTANT_LINE, MAX_MUTANT_FILE, promptList, promptPath, nextRequirement, requirementDefs, requirementIds, reviewRounds, sourceFiles, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinkFaults, worktreeLinks } from "../../../src/planning/planning.ts";
 
 const step = (id: string, files: string[], needs?: string[]) => ({ id, goal: `do ${id}`, files, ...(needs ? { needs } : {}) });
 const ids = (w: ReturnType<typeof deriveWaves>) => w.waves.map((wave) => wave.map((s) => s.id));
@@ -266,8 +267,10 @@ describe("validatePlan", () => {
   });
 });
 
-describe("checkLight", () => {
-  const light = (over: Record<string, unknown> = {}) => validPlan({ light: true, ...over });
+/** The checks of the light path's own stage, run as the engine runs them: from the shipped flow, locked in the project (#269). */
+const checkLight = (root: string, exec: Parameters<typeof checkStage>[2]) => { write(root, { [RESOLVED]: JSON.stringify(resolveFlow(readFlow("light@1.0.0"))) }); return checkStage(root, "light", exec); };
+describe("the light path's checks", () => {
+  const light = (over: Record<string, unknown> = {}) => validPlan(over);
   const LIGHT_CONTRACT = "## Task\nx\n### Not doing\ny\n## Requirements\n- R1. a → b\n";
   test("a valid light plan whose gate is red for the right reason passes", async () => {
     const calls: string[] = [];
@@ -298,8 +301,7 @@ describe("checkLight", () => {
     assert.deepEqual(await checkLight(validProject(validPlan({ milestones: two }), { "factory/CONTRACT.md": "## Task\n" }), fakeExec({}, calls)), [
       'CONTRACT.md has no "Not doing" section', 'CONTRACT.md has no "Requirements" section',
       "A light plan has exactly one milestone (found 2)",
-      "A light plan may write at most 4 files (this one lists 5). If it needs more, it is not a light task: say so",
-      'plan.json must keep "light": true']);
+      "A light plan may write at most 4 files (this one lists 5). If it needs more, it is not a light task: say so"]);
     assert.deepEqual(calls, [], "the gate is not run while the plan has faults");
     const noSteps = [{ id: "M1", goal: "g", gate: "node factory/acceptance/m1.test.mjs" }];
     const dir = validProject(light({ milestones: noSteps }));
@@ -709,7 +711,7 @@ describe("the expected shape as a filled example (#246)", () => {
     write(c, { "factory/plan.json": JSON.stringify(change) });
     assert.deepEqual(validatePlan(c), []);
     // The light path's short contract, and a contract on autopilot, where each requirement quotes the request (#244).
-    const l = project({ "factory/CONTRACT.md": contractExample("new", { light: true }), "tools/lint.mjs": "", "factory/acceptance/m1-shout.test.mjs": "x", "factory/plan.json": JSON.stringify({ ...base(), ...planExample("new"), light: true }) });
+    const l = project({ "factory/CONTRACT.md": contractExample("new", { light: true }), "tools/lint.mjs": "", "factory/acceptance/m1-shout.test.mjs": "x", "factory/plan.json": JSON.stringify({ ...base(), ...planExample("new") }) });
     assert.deepEqual(await checkLight(l, ex), []);
     const request = 'Add a "shout" function to the text helpers.\nIt returns its text in capitals and leaves digits alone, whatever the length of the text is.';
     assert.deepEqual(requirementSourceFaults(contractExample("change", { request }), request), []);

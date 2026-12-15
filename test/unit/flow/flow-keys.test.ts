@@ -5,14 +5,14 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { BUILD_STAGE_KEYS, COMMAND_KEYS, FLOWS, FLOW_KEYS, HOOK_KEYS, INSTALLED_FLOWS, PROJECT_FLOW, STAGE_KEYS, barePrompts, flowFaults, loaderFor, readFlow, resolveFlow, resolveFor, startFlow, unknownKeys, validateFlow, writtenFaults } from "../../../src/flow/flow.ts";
+import { BUDGET_KEYS, BUILD_STAGE_KEYS, COMMAND_KEYS, ENTRY_KEYS, LIMIT_KEYS, FLOWS, FLOW_KEYS, HOOK_KEYS, INSTALLED_FLOWS, PROJECT_FLOW, STAGE_KEYS, barePrompts, flowFaults, loaderFor, readFlow, resolveFlow, resolveFor, startFlow, unknownKeys, validateFlow, writtenFaults } from "../../../src/flow/flow.ts";
 import { packFaults } from "../../../src/flow/packs.ts";
 import { CHECKS } from "../../../src/planning/planning.ts";
 import { project } from "../../helpers.ts";
 
 const raw = (id: string, stages: any[], extra: any = {}) => ({ id, version: "1.0.0", title: id, stages, ...extra });
 const loader = (flows: any[]) => (ref: string) => { const f = flows.find((x) => `${x.id}@${x.version}` === ref); if (!f) throw new Error(`no ${ref}`); return f; };
-const STAGE = "a stage's keys are id, before, remove, title, kind, prompt, run, produces, checks, skills, beforeAccept";
+const STAGE = "a stage's keys are id, before, remove, title, kind, prompt, run, action, produces, checks, skills, beforeAccept";
 const COMMAND = "written as an object it has run, about, timeoutSec";
 const COMMANDS = "commands, each a string or { run, about, timeoutSec }";
 // The keys a model invented in the first real adapt run: none of them did anything.
@@ -23,19 +23,21 @@ const INVENTED = { extends: "standard@1.0.0", title: "Acme", skills: ["{pack}/sk
 
 describe("unknown keys", () => {
   test("every shipped flow, and every key the engine reads, is known", () => {
-    for (const id of ["standard", "standard-change", "bmad"]) assert.deepEqual(writtenFaults(JSON.parse(readFileSync(join(FLOWS, id, "flow.json"), "utf8"))), [], id);
+    for (const id of ["standard", "standard-change", "bmad", "fix", "light"]) assert.deepEqual(writtenFaults(JSON.parse(readFileSync(join(FLOWS, id, "flow.json"), "utf8"))), [], id);
     const all = { id: "a", version: "1.0.0", title: "t", description: "d", extends: "standard@1.0.0", flowSources: { x: "git:x#v1" },
-      stages: [{ id: "s", before: "contract", title: "S", kind: "command", prompt: "", run: "true", produces: "out/", checks: ["decisions", { run: "true", about: "a", timeoutSec: 5 }], skills: ["k"], beforeAccept: ["true", { run: "true" }] }],
+      profile: "fix", mode: "change", entry: { kinds: ["defect"], requires: ["own-tests"], about: "a" }, exits: { bigger: "full" },
+      limits: { files: 4, noteLines: 60, assertTests: 2, attempts: 2, checker: false, runTokens: 1, budget: { minutes: 1, turns: 1, tokens: 1, maxOverruns: 1 } },
+      stages: [{ id: "s", before: "contract", title: "S", kind: "command", prompt: "", run: "true", action: "fix-plan", produces: "out/", checks: ["decisions", { run: "true", about: "a", timeoutSec: 5 }], skills: ["k"], beforeAccept: ["true", { run: "true" }] }],
       hooks: { beforeCommit: [{ run: "true", about: "b" }], on: { done: ["true", { run: "true", timeoutSec: 1 }] } },
       pipeline: { add: [{ id: "p", title: "P", kind: "agent", prompt: "review.md", run: "", skills: ["k"], blocking: false, only: ["M1"], needs: [], rounds: 1, fixCycles: 0 }] } };
     assert.deepEqual(writtenFaults(all), []);
-    assert.deepEqual([FLOW_KEYS, STAGE_KEYS, COMMAND_KEYS, HOOK_KEYS, BUILD_STAGE_KEYS].map((k) => k.length), [10, 11, 3, 2, 11]);
+    assert.deepEqual([FLOW_KEYS, STAGE_KEYS, COMMAND_KEYS, HOOK_KEYS, BUILD_STAGE_KEYS, ENTRY_KEYS, LIMIT_KEYS, BUDGET_KEYS].map((k) => k.length), [15, 12, 3, 2, 11, 3, 7, 4]);
     for (const odd of [null, undefined, "x", 3, []]) assert.deepEqual([writtenFaults(odd), unknownKeys(odd)], [[], []]);
   });
   test("each is refused, with where it is and what is allowed there", () => {
     assert.deepEqual(unknownKeys(INVENTED), [
-      'the flow has the key "skills", which the engine does not know; a flow\'s keys are id, version, title, description, extends, stages, flowSources, hooks, pipeline, signoffs',
-      'the flow has the key "beforeAccept", which the engine does not know; a flow\'s keys are id, version, title, description, extends, stages, flowSources, hooks, pipeline, signoffs',
+      'the flow has the key "skills", which the engine does not know; a flow\'s keys are id, version, title, description, extends, profile, mode, entry, limits, exits, stages, flowSources, hooks, pipeline, signoffs',
+      'the flow has the key "beforeAccept", which the engine does not know; a flow\'s keys are id, version, title, description, extends, profile, mode, entry, limits, exits, stages, flowSources, hooks, pipeline, signoffs',
       `stage "contract" has the key "extraAsk", which the engine does not know; ${STAGE}`,
       `a check of stage "contract" has the key "title", which the engine does not know; ${COMMAND}`,
       `a beforeAccept hook of stage "contract" has the key "why", which the engine does not know; ${COMMAND}`,

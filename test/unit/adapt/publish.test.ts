@@ -236,20 +236,20 @@ test("chainEnd: the flow a chain ends at, from the project's copies and the ship
 });
 
 test("installIfEndsAt: a default flow is put into the project only when its chain ends at the mode's flow", () => {
-  const b = bare(); const src = project({ ...pinned("acme", "1.0.0", "bmad@7.2.1"), ...pinned("fix", "1.0.0", "standard-change@1.0.0") });
-  assert.deepEqual(publish(src, plan(src, "acme", b), true).faults, []); assert.deepEqual(publish(src, plan(src, "fix", b), true).faults, []);
-  const sources = { acme: `git:${b}#acme-v1.0.0`, fix: `git:${b}#fix-v1.0.0` };
+  const b = bare(); const src = project({ ...pinned("acme", "1.0.0", "bmad@7.2.1"), ...pinned("patch", "1.0.0", "standard-change@1.0.0") });
+  assert.deepEqual(publish(src, plan(src, "acme", b), true).faults, []); assert.deepEqual(publish(src, plan(src, "patch", b), true).faults, []);
+  const sources = { acme: `git:${b}#acme-v1.0.0`, patch: `git:${b}#patch-v1.0.0` };
   const root = project({ "tools/flow/keep/flow.json": "{}" });
   assert.deepEqual(installIfEndsAt(root, "acme@1.0.0", "standard", sources), { faults: [], installed: ["acme", "bmad"], end: "standard" });
   assert.equal(installedPack(root, "acme")!.origin.from, `git:${b}#acme-v1.0.0`);
   assert.ok(installedPack(root, "bmad"), "the shipped pack it extends came along");
   // A flow for changes is not installed into a new product, and the other way round.
-  assert.deepEqual(installIfEndsAt(root, "fix@1.0.0", "standard", sources), { faults: [], installed: [], end: "standard-change" });
-  assert.equal(existsSync(join(root, "tools/flow/fix")), false);
+  assert.deepEqual(installIfEndsAt(root, "patch@1.0.0", "standard", sources), { faults: [], installed: [], end: "standard-change" });
+  assert.equal(existsSync(join(root, "tools/flow/patch")), false);
   const fresh = project();
   assert.deepEqual(installIfEndsAt(fresh, "acme@1.0.0", "standard-change", sources), { faults: [], installed: [], end: "standard" });
   assert.equal(existsSync(join(fresh, "tools")), false, "nothing was written");
-  assert.deepEqual(installIfEndsAt(fresh, "fix@1.0.0", "standard-change", sources), { faults: [], installed: ["fix"], end: "standard-change" });
+  assert.deepEqual(installIfEndsAt(fresh, "patch@1.0.0", "standard-change", sources), { faults: [], installed: ["patch"], end: "standard-change" });
   // What cannot be fetched is a fault, and nothing is written; a copy that is there already is kept as it is.
   const no = installIfEndsAt(project(), "gone@1.0.0", "standard", {});
   assert.deepEqual([no.installed, no.end], [[], ""]); assert.match(no.faults[0], /^flow "gone" does not exist/);

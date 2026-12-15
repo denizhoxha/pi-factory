@@ -288,12 +288,18 @@
   <tr><td><code>extends</code></td><td>The flow this one builds on, as <code>id@version</code>. Without it the file must list every stage itself.</td></tr>
   <tr><td><code>id</code>, <code>version</code>, <code>title</code>, <code>description</code></td><td>Required in a pack, where they must match <code>pack.json</code>. A project's own file needs none of them.</td></tr>
   <tr><td><code>flowSources</code></td><td>Where the packs it extends come from, by id: <code>git:&lt;repo&gt;#&lt;tag&gt;</code>.</td></tr>
+  <tr><td><code>profile</code></td><td>The kind of path: <code>fix</code>, <code>light</code> or <code>full</code> (the default). It decides which stages and checks the flow must keep. A flow that extends another has its parent's.</td></tr>
+  <tr><td><code>mode</code></td><td>For a shorter path: <code>change</code> when it only runs in an existing project on a clean tree.</td></tr>
+  <tr><td><code>entry</code></td><td>For a shorter path, who may enter it: <code>kinds</code> (<code>defect</code>, <code>change</code>, <code>product</code>), <code>requires</code> (<code>product-files</code>, <code>own-tests</code>, <code>factory-built</code>, each checked by code) and <code>about</code>, the line triage is told.</td></tr>
+  <tr><td><code>limits</code></td><td>What the path may use: <code>files</code>, <code>noteLines</code>, <code>assertTests</code>, <code>attempts</code>, <code>checker</code>, <code>runTokens</code> and <code>budget</code> (<code>minutes</code>, <code>turns</code>, <code>tokens</code>, <code>maxOverruns</code>). A flow that extends another may make a limit stricter, never looser.</td></tr>
+  <tr><td><code>exits</code></td><td><code>{ "bigger": "&lt;path&gt;" }</code>: the path a task goes up to when it is more than this one. Only up: from <code>fix</code> to <code>light</code> or <code>full</code>, from <code>light</code> to <code>full</code>.</td></tr>
   <tr><td><code>stages</code></td><td>A list. Each entry changes a stage of the parent flow, or adds one.</td></tr>
   <tr><td><code>stages[].id</code></td><td>Required. The id of a parent's stage, or a new one.</td></tr>
   <tr><td><code>stages[].before</code></td><td>For a new stage: the id of the stage it goes in front of.</td></tr>
   <tr><td><code>stages[].remove</code></td><td><code>true</code> leaves a parent's stage out. Allowed only for a stage that holds no rule, such as the interview.</td></tr>
   <tr><td><code>stages[].title</code></td><td>The name shown in the window.</td></tr>
-  <tr><td><code>stages[].kind</code></td><td><code>ask</code>, <code>agent</code>, <code>command</code> or <code>human</code>.</td></tr>
+  <tr><td><code>stages[].kind</code></td><td><code>ask</code>, <code>agent</code>, <code>command</code>, <code>human</code>, or <code>engine</code> for a stage that is code's own work.</td></tr>
+  <tr><td><code>stages[].action</code></td><td>For an <code>engine</code> stage: the engine's action it runs. There is one, <code>fix-plan</code>, which writes the plan of a fix from the note and the test list.</td></tr>
   <tr><td><code>stages[].prompt</code></td><td>The file name of the prompt, in <code>factory/stages/</code> or the pack's <code>stages/</code>. Needed by <code>ask</code> and <code>agent</code>.</td></tr>
   <tr><td><code>stages[].run</code></td><td>The command of a <code>command</code> stage. It gets <code>FACTORY_STAGE</code> and <code>FACTORY_IDEA</code>.</td></tr>
   <tr><td><code>stages[].produces</code></td><td>The file or folder the stage writes. It is listed with the stage in Documents, and it is all an <code>agent</code> stage may change.</td></tr>

@@ -56,10 +56,9 @@ export type WindowHost = {
   adaptRefusal: Fn;
   adaptCommand: Fn;
   stopByHuman: Fn;
-  startLight: Fn;
-  /** The fix path (#241) and the way from a fix or light attempt up to the full path. */
-  startFix: Fn;
-  toFullPath: Fn;
+  /** A shorter path by its name (#241, #269), and the way from an attempt on one up to the bigger path. */
+  startPath: Fn;
+  leavePath: Fn;
   settings: Fn;
   setLimits: Fn;
   runTriage: Fn;
@@ -105,7 +104,7 @@ const INTERVIEW_SAYS = {
 
 /** One message from the window. A fault is said in the terminal and the window, never thrown. */
 export async function handleWindowMessage(msg: any, ctx: any, h: WindowHost): Promise<void> {
-  const { pi, agents, PLAN, APPROVALS, SETTINGS, ACCEPTED, FACTORY_ROOT, pushState, abs, log, promptsPayload, doRun, say, savePlanning, tellPi, tail, startFix, toFullPath, startPlanning, sessionMetrics, runTestcheck, reworkPlan, recordMetrics, loadPlanOnly, gate, approvalDiff, adaptWork, adaptRefusal, adaptCommand, stopByHuman, startLight, settings, setLimits, runTriage, runCommand, reopenPlanning, refreshProblems, publishFromWindow, pinCheck, nextStage, liveState, lastEvent, humanPlanChange, healthProceed, hashFile, evidenceText, doApprove, diffFor, changesText, autoFix, approveRefusal, approveApproach, approveAdapt, answerSignoff, addTokens, addChat, adaptVersion, acceptTestcheck, acceptFindings, tryAgent, rejectApproach } = h;
+  const { pi, agents, PLAN, APPROVALS, SETTINGS, ACCEPTED, FACTORY_ROOT, pushState, abs, log, promptsPayload, doRun, say, savePlanning, tellPi, tail, startPath, leavePath, startPlanning, sessionMetrics, runTestcheck, reworkPlan, recordMetrics, loadPlanOnly, gate, approvalDiff, adaptWork, adaptRefusal, adaptCommand, stopByHuman, settings, setLimits, runTriage, runCommand, reopenPlanning, refreshProblems, publishFromWindow, pinCheck, nextStage, liveState, lastEvent, humanPlanChange, healthProceed, hashFile, evidenceText, doApprove, diffFor, changesText, autoFix, approveRefusal, approveApproach, approveAdapt, answerSignoff, addTokens, addChat, adaptVersion, acceptTestcheck, acceptFindings, tryAgent, rejectApproach } = h;
   try {
     // The plan on disk is the plan (#123): a person may have edited the file since it was read. Every message from the window
     // reads it again first. Not during a run: that plan is the approved one, and its lock stops the run when the file changes.
@@ -174,15 +173,12 @@ export async function handleWindowMessage(msg: any, ctx: any, h: WindowHost): Pr
     }
     else if (msg.type === "triage") await runTriage(String(msg.idea || ""), ctx);
     else if (msg.type === "triage-clear") { h.triage = null; pushState(); }
-    else if (msg.type === "start-light") startLight(String(msg.idea || ""), ctx);
-    else if (msg.type === "start-fix") { if (String(msg.idea || "").trim()) log("path", { path: "fix", by: "person" }); await startFix(String(msg.idea || ""), ctx); }
-    // A fix whose note says it is more than a fix (#241): the person takes the full path with the same request.
-    else if (msg.type === "full-path") { const no = await toFullPath(ctx, String(h.planning?.leaves || "you chose the full path")); if (no) ctx.ui.notify(no, "warning"); }
-    else if (msg.type === "escalate-full") {
-      // The light plan is put away and the same idea goes through the full path, with what the light attempt showed.
-      const e = lastEvent((x) => x.event === "escalate"); const idea = h.planning?.idea || h.plan?.name || "";
-      if (!h.running && idea) { const dest = `factory/.archive/${new Date().toISOString().replace(/[:.]/g, "-")}`; for (const f of [PLAN, APPROVALS, "factory/evidence"]) if (existsSync(abs(f))) { mkdirSync(abs(dest), { recursive: true }); renameSync(abs(f), abs(join(dest, f.split("/").pop()!))); }
-        loadPlanOnly(); startPlanning(`${idea}\n\n(A light attempt at this was stopped: ${(e?.reasons || []).map((x: any) => `${x.title} (${x.detail})`).join("; ")}. Plan it fully.)`, ctx); }
+    else if (msg.type === "start-light" || msg.type === "start-fix") await startPath(msg.type.slice(6), String(msg.idea || ""), ctx);
+    // A task that is more than its path (#241): the person takes the bigger path with the same request. From the build, the
+    // reasons the run stopped with are what the next planning is told.
+    else if (msg.type === "full-path" || msg.type === "escalate-full") {
+      const reasons = msg.type === "escalate-full" ? (lastEvent((x) => x.event === "escalate")?.reasons || []).map((x: any) => `${x.title} (${x.detail})`).join("; ") : "";
+      const no = await leavePath(ctx, String(reasons || h.planning?.leaves || "you chose the full path")); if (no) ctx.ui.notify(no, "warning");
     }
     else if (msg.type === "model-retry") {
       // Try again after a failed model call (#119): the run starts again, or pi is asked to go on where the call failed.
