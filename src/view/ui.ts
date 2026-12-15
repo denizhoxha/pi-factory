@@ -4,6 +4,7 @@ import { isAbsolute, join, sep } from "node:path";
 import { ROOT } from "../core/paths.ts";
 import { allowedSummary } from "../core/regulator.ts";
 import { INSTALLED } from "../project/bundles.ts";
+import { DESIGN_DOC } from "../project/design.ts";
 import { INSTALLED_FLOWS, PROJECT_FLOW, RESOLVED } from "../flow/flow.ts";
 import { type DocGroup, docsView, type FlowView, stageAt, stageDocs } from "./flowview.ts";
 import { PACK, packHash, TESTED } from "../flow/packs.ts";
@@ -194,7 +195,7 @@ export function docsFor(root: string, o: { view: FlowView | null; planning: any;
   const at = !P ? (o.plan ? stages.length : -1) : P.light ? (planned() ? stages.length : -1) : P.active ? stages.findIndex((s) => s.id === P.stage) : stages.length;
   // The interview's summary is the engine's own (the `decisions` check reads it), whatever the flow says the stage produces:
   // BMad's Clarify names `_bmad-output/` for its brief and PRD (#107), and still writes the decisions.
-  const files = projectStageDocs(root, stages, { interview: [DECISIONS].filter((f) => existsSync(join(root, f))), tests: o.mode === "change" ? ["factory/tests.json"] : [], plan: o.product.filter((f) => f.startsWith("tools/")) });
+  const files = projectStageDocs(root, stages, { interview: [DECISIONS].filter((f) => existsSync(join(root, f))), design: [DESIGN_DOC].filter((f) => existsSync(join(root, f))), tests: o.mode === "change" ? ["factory/tests.json"] : [], plan: o.product.filter((f) => f.startsWith("tools/")) });
   const since: Record<string, string> = {};
   for (const x of o.approvals.problems) { const m = /^(.+): (changed after approval|added after approval|missing)$/.exec(x); if (m) since[m[1]] = m[2] === "missing" ? "deleted" : m[2] === "added after approval" ? "new" : "changed"; }
   const covered = (p: string) => [...(o.plan?.approved || []), ...(o.docs || [])].some((pat: string) => (pat.endsWith("/**") ? p.startsWith(pat.slice(0, -2)) : p === pat));

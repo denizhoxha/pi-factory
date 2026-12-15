@@ -1,4 +1,4 @@
-# Planning stage 4 of 6: Tests for the change
+# Planning stage 5 of 7: Tests for the change
 
 Write the tests for `factory/CONTRACT.md` in the project's own test folder, with its own runner and style (see `## Test suite` in `factory/DISCOVERY.md`). Two kinds:
 - **Characterisation tests**, one or more per `K` item under `## Must not change`. They describe today's behaviour and must PASS now, on the unchanged code. Name each test with its id: `[K2] export keeps the CSV header`.

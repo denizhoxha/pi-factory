@@ -20,8 +20,8 @@ test("#97: the approved event counts documents and pinned packs apart; the pack'
   await f.factory("approve", f.ctx(dir, { hasUI: true }));
   const e = events(dir).find((x: any) => x.event === "approved")!;
   // The project's own: contract, plan, two tests, the linter and its rules. The rest is the pack and the bundle.
-  assert.deepEqual([e.documents, e.pinned], [6, { "acme@1.0.0": 4, "ts-three-tier@1.1.0": 1 }]);
-  assert.equal(e.files, 6 + 4 + 1, "the number of hashed files is unchanged: documents plus pinned");
+  assert.deepEqual([e.documents, e.pinned], [7, { "acme@1.0.0": 4, "ts-three-tier@1.1.0": 1 }]);
+  assert.equal(e.files, 7 + 4 + 1, "the number of hashed files is unchanged: documents plus pinned");
   const hashed = Object.keys(JSON.parse(readFileSync(join(dir, "factory/approvals.json"), "utf8")).files);
   assert.equal(hashed.length, e.files);
   assert.ok(hashed.includes("tools/flow/acme/examples/out/factory/CONTRACT.md") && hashed.includes("tools/bundle/ts-three-tier/bundle.json"), "pinned scaffolding is hashed");

@@ -1,4 +1,4 @@
-# Planning stage 3 of 5: Acceptance tests
+# Planning stage 4 of 6: Acceptance tests
 
 Write the acceptance tests for `factory/CONTRACT.md` in `factory/acceptance/`, as files named `m1-<topic>.test.mjs`, `m2-…` in the order the product should be built. Each file runs with `node <file>`, prints one line per test, and exits non-zero on any failure. If the contract says the product is written in Python, write `m1-<topic>.test.py` files instead: plain scripts that run with `python3 <file>`, use the standard library only (no pytest), and follow the same rules.
 
@@ -17,7 +17,7 @@ If the contract says the product is written in **Go, Java or TypeScript**, the t
 `{file}` is where the harness puts one file of the list. Name the milestone in every file or folder (`m1`, `M1`). The rules below hold in every language; a test's name carries the requirement id in the way the language allows (Go: `t.Run("[R3] …", …)`; JUnit: `@DisplayName("[R3] …")`). A slow test's first line is `// @slow`.
 
 Rules:
-- Test only through the seams in the contract. Never reach into internals.
+- Test only through the seams in the contract. Never reach into internals. `factory/DESIGN.md` says which module owns each seam; a test does not depend on how a module is built inside.
 - Every requirement needs at least one test, and the test name must carry its id: `[R3] solve on an empty history changes nothing`.
 - A failing test prints a line that names the file it exercises (the module it imports, or the script it runs): `FAIL src/solver.mjs: [R3] solve on an empty history changes nothing — got 2 moves`. The harness sends a failure back to the step that owns that file; a line without a file name can only go to the main session.
 - Expected values must come from an independent source: a literal from the contract, a worked example, or a property (applying the output gives the wanted state). Never recompute the expected value the way the code would. If a value needs computing, write a tiny independent oracle and commit its output as a fixture.

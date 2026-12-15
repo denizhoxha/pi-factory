@@ -1,4 +1,4 @@
-# Planning stage 1 of 5: Interview
+# Planning stage 1 of 6: Interview
 
 The human wants to build: **{idea}**
 

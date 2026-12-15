@@ -16,7 +16,7 @@
   },
   "stages": [
     { "id": "light", "title": "Light plan", "kind": "ask", "prompt": "light.md", "produces": "factory/plan.json",
-      "checks": ["plan-valid", "light-plan", "light-gate-red"] },
+      "checks": ["plan-valid", "light-plan", "in-design", "light-gate-red"] },
     { "id": "approve", "title": "Approve", "kind": "human", "prompt": "", "produces": "", "checks": [] }
   ],
   "exits": { "bigger": "full" }

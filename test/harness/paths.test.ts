@@ -163,7 +163,7 @@ test("the fix path with a person: /factory fix, the note checked by code, one ap
   assert.equal(existsSync(join(dir, "factory/tests.json")), false);
   assert.ok(existsSync(join(dir, events(dir, "path-left")[0].archived, "CONTRACT.md")));
   assert.deepEqual([planning(dir).stage, planning(dir).mode, onFix(dir), planning(dir).idea], ["discovery", "change", undefined, BUG]);
-  assert.match(f.sent.at(-1)!.text, /^# Planning stage 1 of 6: Discovery/);
+  assert.match(f.sent.at(-1)!.text, /^# Planning stage 1 of 7: Discovery/);
 });
 
 test("the fix path is for an existing project on a clean tree", async () => {
@@ -186,7 +186,7 @@ test("on autopilot a fix that needs a decision nobody made leaves the fix path: 
   await f.emit("session_start", { reason: "startup" }, c);
   await f.factory(`new --autopilot ${BUG}`, c);
   const seen = await drive(f, dir, [[/^# Fix a bug/, { "test/empty.test.mjs": REPRO, "factory/tests.json": TESTS, "factory/CONTRACT.md": NOTE({ "Open decisions": "- Should an empty name be an error instead of a greeting?" }) }]],
-    () => f.sent.some((m) => /^# Planning stage 1 of 6: Discovery/.test(m.text)));
+    () => f.sent.some((m) => /^# Planning stage 1 of 7: Discovery/.test(m.text)));
   assert.ok(seen.length >= 1);
   assert.deepEqual(events(dir, "path-exit").map((e) => e.why), ["a design decision is not settled (Should an empty name be an error instead of a greeting?)"]);
   assert.deepEqual(events(dir, "path-left").map((e) => [e.from, e.to, e.why]), [["fix", "full", "a design decision is not settled (Should an empty name be an error instead of a greeting?)"]]);
@@ -353,7 +353,7 @@ test("#254 a fix whose build breaks an existing test leaves the path, and the pr
   await f.emit("session_start", { reason: "startup" }, c);
   await f.factory(`new --autopilot ${BUG}`, c);
   const seen = await drive(f, dir, [[/^# Fix a bug/, { "test/empty.test.mjs": REPRO, "factory/tests.json": TESTS, "factory/CONTRACT.md": NOTE() }]],
-    () => f.sent.some((m) => /^# Planning stage 1 of 6: Discovery/.test(m.text)));
+    () => f.sent.some((m) => /^# Planning stage 1 of 7: Discovery/.test(m.text)));
   // The exit says what was red: the milestone's own test passed, an existing one did not.
   const esc = events(dir, "escalate")[0];
   assert.match(esc.reasons.at(-1).detail, /Red: the milestone's tests pass, but the existing tests `node test\/greet\.test\.mjs` are red/);
@@ -372,7 +372,7 @@ test("#254 a fix whose build breaks an existing test leaves the path, and the pr
   assert.equal(git(dir, "show", `${left.kept}:src/greet.mjs`), 'export const greet = () => "Hello, stranger!";');
   // The full path starts from there, once, and is told what was tried and why it was not enough.
   assert.deepEqual([planning(dir).stage, planning(dir).mode, planning(dir).idea], ["discovery", "change", BUG]);
-  const discovery = seen.concat(f.sent.map((m) => m.text)).find((t) => /^# Planning stage 1 of 6: Discovery/.test(t))!;
+  const discovery = seen.concat(f.sent.map((m) => m.text)).find((t) => /^# Planning stage 1 of 7: Discovery/.test(t))!;
   assert.match(discovery, /\n\n## An earlier attempt\nA fix attempt at this request was stopped: M1: this is bigger than a light task \(The gate is still red: [^\n]+\. What it changed is kept on the branch factory\/[\w-]+-attempt-\d{14} for reference; the project is back as it was before it\. Plan from the project as it is now\./);
   await f.factory("autopilot off", c);
 });

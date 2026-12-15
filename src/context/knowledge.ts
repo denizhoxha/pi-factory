@@ -1,6 +1,6 @@
 /**
  * Knowledge (#141 step 4): what the project has decided, given to the agents that build and judge it. Unlike the run's
- * history (context.ts), it is curated: the bundles' layers, allowed directions and rules, the files a person keeps in
+ * history (context.ts), it is curated: the bundles' layers, allowed directions and rules, the approved design (#277), the files a person keeps in
  * factory/knowledge/, and lessons that a person accepted from factory/IMPROVEMENTS.md. A model never adds to it: the folder
  * is the person's, and a proposal enters only through "Add to knowledge" in the window.
  *
@@ -11,13 +11,14 @@ import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { installedBundles } from "../project/bundles.ts";
+import { DESIGN_DOC } from "../project/design.ts";
 
 export const KNOWLEDGE = "factory/knowledge";
 export const LESSONS = `${KNOWLEDGE}/lessons.md`;
 export const IMPROVEMENTS = "factory/IMPROVEMENTS.md";
 /** Who gets knowledge by the factory's default policy (context.ts): the sessions that write code and the ones that judge it. The checker reads only the contract. */
 export const KNOWLEDGE_ROLES = ["worker", "fixer", "main", "reviewer"];
-export type Kind = "bundle" | "yours" | "lesson";
+export type Kind = "bundle" | "design" | "yours" | "lesson";
 /** One piece of knowledge. `path`: the file it is read from (a bundle's manifest, or a file in factory/knowledge/). */
 export type Item = { id: string; title: string; kind: Kind; path: string; text: string };
 
@@ -43,10 +44,13 @@ export function bundleText(m: any): string {
 /** The title of a markdown file: its first heading, or its name. */
 const titleOf = (text: string, name: string) => (/^#\s+(.+)$/m.exec(text)?.[1] || name.replace(/\.md$/, "")).trim();
 
-/** Every piece of knowledge of the project, in a fixed order: bundles as the plan lists them, then the folder's files by name, lessons last. */
+/** Every piece of knowledge of the project, in a fixed order: bundles as the plan lists them, the design, then the folder's files by name, lessons last. */
 export function knowledgeItems(root: string, plan: any): Item[] {
   const items: Item[] = installedBundles(root, plan).map((b) => ({ id: `bundle:${b.id}`, title: `${b.m.title} (bundle ${b.id} ${b.version})`, kind: "bundle" as Kind,
     path: `tools/bundle/${b.id}/bundle.json`, text: bundleText(b.m) }));
+  // The approved design (#277): which module owns which files and who may use whom, so a worker knows it before a gate tells it.
+  const design = existsSync(join(root, DESIGN_DOC)) ? readFileSync(join(root, DESIGN_DOC), "utf8").trim() : "";
+  if (design) items.push({ id: "design", title: "The design: modules and who uses whom", kind: "design", path: DESIGN_DOC, text: design });
   const dir = join(root, KNOWLEDGE);
   const files = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".md") && !f.startsWith(".")).sort() : [];
   for (const f of [...files.filter((f) => `${KNOWLEDGE}/${f}` !== LESSONS), ...files.filter((f) => `${KNOWLEDGE}/${f}` === LESSONS)]) {

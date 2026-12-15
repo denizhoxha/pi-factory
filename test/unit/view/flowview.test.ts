@@ -30,7 +30,7 @@ test("the chain reads from the project's flow down to the flow it extends", () =
 test("each stage says what it is, where its prompt and skills come from, and which checks are the engine's", () => {
   const v = flowView(layers(), where);
   const st = (id: string) => v.stages.find((s) => s.id === id)!;
-  assert.deepEqual(v.stages.map((s) => [s.id, s.from]), [["research", "acme@1.0.0"], ["import", "factory/flow.json"], ["interview", ""], ["contract", ""], ["tests", ""], ["testcheck", ""], ["plan", ""], ["approve", ""]]);
+  assert.deepEqual(v.stages.map((s) => [s.id, s.from]), [["research", "acme@1.0.0"], ["import", "factory/flow.json"], ["interview", ""], ["contract", ""], ["design", ""], ["tests", ""], ["testcheck", ""], ["plan", ""], ["approve", ""]]);
   assert.deepEqual([st("interview").promptFrom, st("research").promptFrom, st("approve").promptFrom], ["project", "built-in", ""]);
   assert.deepEqual(st("interview").skills, [{ path: "tools/skills/legal", from: "factory/flow.json" }]);
   assert.deepEqual(st("research").skills, [{ path: "tools/flow/acme/skills/market", from: "acme@1.0.0" }]);
@@ -152,14 +152,14 @@ test("stageDocs: a stage lists what it produces; a shared folder is split by the
   assert.deepEqual([d.testcheck, d.approve], [[], []]); assert.equal(d.nowhere, undefined);
   // The standard flow: nothing is made by a command stage, a file made in an ask stage is listed only where it is produced.
   const std = stageDocs(flowView([standard], where).stages, { files: folder, madeIn: () => "interview" });
-  assert.deepEqual(std, { interview: ["factory/draft/DECISIONS.md"], contract: ["factory/CONTRACT.md"], tests: TESTS, testcheck: [], plan: ["factory/plan.json"], approve: [] });
+  assert.deepEqual(std, { interview: ["factory/draft/DECISIONS.md"], contract: ["factory/CONTRACT.md"], design: ["factory/design.json"], tests: TESTS, testcheck: [], plan: ["factory/plan.json"], approve: [] });
   // A command stage that comes after the stage that produces a file does not claim it.
   const late = stageDocs([sv("plan", "ask", "factory/plan.json"), sv("export", "command", "out.txt")], { files: folder, madeIn: () => "export" });
   assert.deepEqual(late, { plan: ["factory/plan.json"], export: ["out.txt"] });
 });
 
 test("docNames: the well-known documents by name, the others by file name, with the folder where two share one", () => {
-  assert.deepEqual(docNames(["factory/DISCOVERY.md", "factory/draft/DECISIONS.md", "factory/CONTRACT.md", "factory/tests.json", "factory/plan.json"]), ["Discovery", "Decisions", "Contract", "Tests list", "Plan"]);
+  assert.deepEqual(docNames(["factory/DISCOVERY.md", "factory/draft/DECISIONS.md", "factory/CONTRACT.md", "factory/design.json", "factory/DESIGN.md", "factory/tests.json", "factory/plan.json"]), ["Discovery", "Decisions", "Contract", "Design (data)", "Design", "Tests list", "Plan"]);
   assert.deepEqual(docNames(["_bmad-output/epic-tip/tickets/story-a.md", "_bmad-output/epic-tip/prd/README.md", "_bmad-output/epic-tip/README.md", "top.md"]), ["story-a.md", "prd/README.md", "epic-tip/README.md", "top.md"]);
 });
 

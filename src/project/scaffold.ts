@@ -145,10 +145,12 @@ export async function runScaffold(root: string, plan: any, exec: Exec, now = () 
   return { record, why: "" };
 }
 
+/** The bundles whose tools can carry a layer table of the project's own: the ones that say how one layer uses another (`scaffold.probe`). */
+export const derivable = (cat: Entry[]): string[] => cat.filter((b) => !b.faults.length && readJson(join(b.dir, "bundle.json"))?.scaffold?.probe).map((b) => `${b.id}@${b.version}`);
 /** Faults of the plan's `derive`: its own layer table on a shipped bundle's tools. */
 export function deriveFaults(plan: any, cat: Entry[]): string[] {
   const d = plan?.derive; if (d === undefined) return [];
-  const can = cat.filter((b) => !b.faults.length && readJson(join(b.dir, "bundle.json"))?.scaffold?.probe).map((b) => `${b.id}@${b.version}`);
+  const can = derivable(cat);
   if (!d || typeof d !== "object" || !can.includes(String(d.from))) return [`"derive" needs "from", the bundle whose tools the project's own layers use. It can be: ${can.join(", ") || "(no bundle can be derived from)"}`];
   const p: string[] = []; const layers = d.layers; const bundles: string[] = Array.isArray(plan.bundles) ? plan.bundles : [];
   if (!layers || typeof layers !== "object" || Array.isArray(layers) || Object.keys(layers).length < 2 || Object.entries(layers).some(([k, g]) => !LAYER.test(k) || typeof g !== "string" || !LAYER_GLOB.test(g)))

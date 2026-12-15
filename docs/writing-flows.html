@@ -80,7 +80,7 @@
 <p>The chosen flow is what runs. <code>factory/flow.resolved.json</code> holds its stages, the first stage is its first stage, and the count in a brief (<i>Planning stage 2 of 7</i>) is its count. Every brief of such a flow ends with a short note for the model: the flow's id, its stages in order, and that the files in <code>tools/flow/</code> are the flow's machinery, not instructions to read and follow.</p>
 <p>A chosen flow that cannot run stops the start. The message names the file and the problem, and the factory does not fall back to the standard flow:</p>
 <pre><code>factory: the flow sdlc@1.0.0 is refused, it would break the factory's rules:
-- shape: stage "design" sends the prompt design.md, which does not exist: tools/flow/sdlc/stages/design.md is not there
+- shape: stage "sketch" sends the prompt sketch.md, which does not exist: tools/flow/sdlc/stages/sketch.md is not there
 The flow's file is tools/flow/sdlc/flow.json</code></pre>
 
 <h2 id="stages">Stages: how the factory asks</h2>
@@ -191,8 +191,8 @@ The flow's file is tools/flow/sdlc/flow.json</code></pre>
 <h2 id="refused">What is refused</h2>
 <p>A flow may add anything above. It may leave out a stage that holds no rule (<a href="#remove">the interview</a>). It may not take away what holds the factory's rules. Before planning starts, and again at approval, the flow is checked:</p>
 <ul>
-  <li>The contract, tests, test check, plan and approval stages are there, in that order. Approval is last and is a human stage.</li>
-  <li>The contract keeps <code>requirements-numbered</code> (R2), the tests keep coverage of every requirement (R2) and fail first (R3), and the plan keeps <code>plan-valid</code> (R1).</li>
+  <li>The contract, design, tests, test check, plan and approval stages are there, in that order. Approval is last and is a human stage.</li>
+  <li>The contract keeps <code>requirements-numbered</code> (R2), the tests keep coverage of every requirement (R2) and fail first (R3), the design keeps <code>design-valid</code> and the plan keeps <code>plan-valid</code> and <code>plan-follows-design</code> (R1).</li>
   <li>Every named check, prompt and skill exists, every command stage has a command, and hooks name only the events above.</li>
   <li>Every sign-off has an id, a title and a <code>when</code> the engine has.</li>
 </ul>
@@ -251,7 +251,7 @@ The flow's file is tools/flow/sdlc/flow.json</code></pre>
 <p>BMad brings its way of asking: its analyst, product manager, architect and product owner, with their skills and templates. The factory keeps the proof: a script, not a model, turns BMad's stories into the contract and the plan, and from there every engine check of <code>standard@1.0.0</code> applies unchanged. The tests, the test check, the approval, the build, the gates and the review are the factory's own.</p>
 <table><tr><th>BMad Method 7.2.1</th><th>In the factory</th></tr>
   <tr><td>Brief and PRD, with Mary (<code>bmad-agent-analyst</code>) and John (<code>bmad-agent-pm</code>)</td><td>The interview stage, renamed <b>Clarify</b>, granted those two skills. It still writes <code>factory/draft/DECISIONS.md</code> and keeps its check. The pack names <code>_bmad-output/</code> as what the stage produces, so the brief and the PRD are listed with Clarify in Documents and accepted with it.</td></tr>
-  <tr><td>Architecture, with Winston (<code>bmad-agent-architect</code>)</td><td>A new ask stage, <b>Architecture</b>. Its check: an <code>arch….md</code> file exists in <code>_bmad-output/</code>.</td></tr>
+  <tr><td>Architecture, with Winston (<code>bmad-agent-architect</code>)</td><td>A new ask stage, <b>Architecture</b>. Its check: an <code>arch….md</code> file exists in <code>_bmad-output/</code>. After the import, the factory's own <b>Design</b> stage puts what the architect decided into <code>factory/design.json</code>, where code checks it and holds the plan to it.</td></tr>
   <tr><td>Epics, <code>tickets.toml</code> and refined stories, with Sofia (<code>bmad-agent-po</code>)</td><td>A new ask stage, <b>Stories</b>. Its check runs the converter without writing anything and lists every story it cannot import.</td></tr>
   <tr><td>One story (or bug), in <code>tickets.toml</code> build order</td><td>One milestone, <code>M1</code>, <code>M2</code>, …</td></tr>
   <tr><td>A story's prerequisites (<code>after</code>: a sibling id, <code>"&lt;epic&gt;.&lt;entry&gt;"</code>, <code>"epic-&lt;slug&gt;"</code>, an epic's own <code>after</code>)</td><td>The milestone's <code>needs</code>. A cycle is reported, never broken.</td></tr>

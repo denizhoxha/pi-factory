@@ -12,9 +12,10 @@ import { downloadFaults, draftFaults } from "../plan/downloads.ts";
 import { pipelineOf } from "../view/build.ts";
 import { milestoneGraph, stageGraph } from "../plan/graph.ts";
 import { type Flow, type Limits, INSTALLED_FLOWS, RESOLVED, cmd, flowFor, flowPipeline, profileOf, projectFlow } from "../flow/flow.ts";
-import { deriveBundle, deriveFaults, scaffoldFaults } from "../project/scaffold.ts";
-import { TOOLS_DIR, VENV, bundleFaults, bundlePrompt, catalog, installBundles, installedBundles, offlineOf, selfTest, toolchainFaults } from "../project/bundles.ts";
-import { type Mode, COMMAND_KEYS, brokenTest, isFactoryPaper, DISCOVERY_HEADS, FIX_HEADS, FIX_ASSERTS, readFixNote, baselineFaults, changeContractFaults, changePlanFaults, changeSupportFiles, changeTestFiles, checkChangeTests, checkDiscovery, fixNoteFaults, fixPlan, fixSizeFaults, fixTestRed, moduleOf, nearbyGreen, oneTestFaults, planningStrays, projectMode, readTests, runTest, takesTest } from "../project/brownfield.ts";
+import { DERIVED, derivable, deriveBundle, deriveFaults, scaffoldFaults } from "../project/scaffold.ts";
+import { type LayerTable, DESIGN, DESIGN_DOC, bundleFitFaults, coverFaults, designExample, designFaults, designTable, outsideDesign, planFaults, projectFitFaults, readDesign, writeDesignDoc } from "../project/design.ts";
+import { TOOLS_DIR, VENV, parseRef, bundleFaults, bundlePrompt, catalog, installBundles, installedBundles, offlineOf, selfTest, toolchainFaults } from "../project/bundles.ts";
+import { type Mode, COMMAND_KEYS, brokenTest, isFactoryPaper, DISCOVERY_HEADS, FIX_HEADS, FIX_ASSERTS, FIX_LEAVES, pathsIn, readFixNote, baselineFaults, changeContractFaults, changePlanFaults, changeSupportFiles, changeTestFiles, checkChangeTests, checkDiscovery, fixNoteFaults, fixPlan, fixSizeFaults, fixTestRed, moduleOf, nearbyGreen, oneTestFaults, planningStrays, projectMode, readTests, runTest, takesTest } from "../project/brownfield.ts";
 
 const TESTS_FILE = "factory/tests.json";
 const here = ROOT;   // the package root: the shipped folders are there, not next to this file (#211)
@@ -56,9 +57,9 @@ export const PROMPTS = [
     origin: "The interview, asked about a change instead of a product, with what must not change." },
   { file: "2-contract-change.md", kind: "instruction", title: "Contract (change)", agent: "main pi session", when: "Change to an existing project: planning stage 3",
     origin: "The contract with ## Change and ## Must not change (issue #4)." },
-  { file: "3-tests-change.md", kind: "instruction", title: "Tests (change)", agent: "main pi session", when: "Change to an existing project: planning stage 4",
+  { file: "3-tests-change.md", kind: "instruction", title: "Tests (change)", agent: "main pi session", when: "Change to an existing project: planning stage 5",
     origin: "Acceptance tests and characterisation tests in the project's own folder and runner. Characterisation tests: Michael Feathers, Working Effectively with Legacy Code." },
-  { file: "5-plan-change.md", kind: "instruction", title: "Plan (change)", agent: "main pi session", when: "Change to an existing project: planning stage 6",
+  { file: "5-plan-change.md", kind: "instruction", title: "Plan (change)", agent: "main pi session", when: "Change to an existing project: planning stage 7",
     origin: "The plan, with a baseline gate (the existing suite) and the commands a change may allow." },
   { file: "bugfix.md", kind: "instruction", title: "Bug fix", agent: "main pi session", when: "The fix path: /factory fix, or a bug report that triage sends there",
     origin: "Own design (#241), from the first benchmark tasks: a bug needs a test that reproduces it and a short note, not an interview and a plan. The harness writes the plan." },
@@ -66,15 +67,19 @@ export const PROMPTS = [
     origin: "Written for pi-factory. Idea of one question at a time with a recommended answer: Matt Pocock's grill-me / grilling skills. Next / Later / Never and anti-goals: Gojko Adzic's lights-on /impact-analysis." },
   { file: "2-contract.md", kind: "instruction", title: "Contract", agent: "main pi session", when: "Planning stage 2",
     origin: "Written for pi-factory. Problem / Solution and agreed test seams: Matt Pocock's to-spec. Numbered requirements with examples and verification: lights-on /impact-analysis." },
-  { file: "3-tests.md", kind: "instruction", title: "Acceptance tests", agent: "main pi session", when: "Planning stage 3",
+  { file: "design.md", kind: "instruction", title: "Design", agent: "main pi session", when: "Planning stage 3",
+    origin: "Own design (#277): the target architecture as data a person approves. Modules with one owner per file and one direction of use: the layer tables of the bundles, taken down to this product. Decisions with the way not taken: architecture decision records (Michael Nygard)." },
+  { file: "design-change.md", kind: "instruction", title: "Design (change)", agent: "main pi session", when: "Change to an existing project: planning stage 4",
+    origin: "The design of a change: the modules that exist where the change goes, and the ones it adds (#277)." },
+  { file: "3-tests.md", kind: "instruction", title: "Acceptance tests", agent: "main pi session", when: "Planning stage 4",
     origin: "Written for pi-factory. Test at seams, no tautological tests, expected values from an independent source: Matt Pocock's tdd skill." },
-  { file: "testsanity.md", kind: "agent", title: "Quick test check", agent: "one fresh read-only process", when: "Planning stage 4, when you skip the full test check",
+  { file: "testsanity.md", kind: "agent", title: "Quick test check", agent: "one fresh read-only process", when: "Planning stage 5, when you skip the full test check",
     origin: "Own design, from a cube run where a test listed U' as both legal and illegal and the skipped check let it reach the build." },
-  { file: "reference.md", kind: "agent", title: "Reference builder", agent: "fresh worker process in a temp folder", when: "Planning stage 4 (Test the tests)",
+  { file: "reference.md", kind: "agent", title: "Reference builder", agent: "fresh worker process in a temp folder", when: "Planning stage 5 (Test the tests)",
     origin: "Own design, from this project's lesson that tests must be tested. The mutation step after it is code, not a prompt." },
   { file: "reference-change.md", kind: "agent", title: "Reference change", agent: "fresh worker process in a copy of the project", when: "Planning stage Test the tests, in a change",
     origin: "Own design (#134): a change gets the same test of its tests as a new product. Bugs are planted by code in the lines this change wrote." },
-  { file: "5-plan.md", kind: "instruction", title: "Plan", agent: "main pi session", when: "Planning stage 5",
+  { file: "5-plan.md", kind: "instruction", title: "Plan", agent: "main pi session", when: "Planning stage 6",
     origin: "Written for pi-factory. Steps with file lists, order derived by code: lights-on /plan-execution. Vertical slices that fit one context: Matt Pocock's to-tickets." },
   { file: "approach.md", kind: "instruction", title: "Approach note", agent: "main pi session", when: "Build: before a milestone marked approach",
     origin: "Own design, from the M6 solver run that drifted without approval." },
@@ -491,6 +496,28 @@ export const CHECKS: Record<string, Check> = {
   "fix-size": { about: "The task is no more than a fix: few files, no new dependency, no open design decision", run: ({ root, limits }) => fixSizeFaults(root, limits) },
   "fix-test-red": { about: "The new test fails now, because of the bug", run: ({ root, exec, limits }) => fixTestRed(root, exec, limits) },
   "nearby-green": { about: "The existing tests around the fix pass now: they are its baseline", run: ({ root, exec, limits }) => nearbyGreen(root, exec, limits) },
+  // The solution design (#277): whole against the contract, inside the bundle's layers, and followed by the plan.
+  "design-valid": { about: "design.json names the modules, the files each owns and what it uses, without two owners of a file or a circle", halts: true, run: ({ root }) => designFaults(root) },
+  "design-covers-contract": { about: "Every requirement and every seam of the contract has a module, and nothing comes from outside that the contract does not name", run: ({ root }) => {
+    const d = readDesign(root); const c = contract(root);
+    return d ? coverFaults(d, { requirements: requirementIds(c), seams: section(c, "Seams") || "", text: c }) : [];
+  } },
+  "design-fits-bundle": { about: "Each module lies in one layer of the bundle and uses only what that layer may use", run: ({ root }) => { const d = readDesign(root); return d ? layerTables(root).flatMap((t) => bundleFitFaults(d, t)) : []; } },
+  "design-fits-project": { about: "The modules said to exist are in the project, and every change area of Discovery has a module", run: ({ root }) => {
+    const d = readDesign(root); return d ? projectFitFaults(root, d, pathsIn(section(read(root, "factory/DISCOVERY.md"), "Change areas") || "", root)) : [];
+  } },
+  "plan-follows-design": { about: "Every file a step writes has a module of the design, and the plan's own layer table is the design's", run: ({ root }) => {
+    const d = readDesign(root); const plan = planJson(root); if (!d || !plan) return [];
+    const p = planFaults(d, plan, designDerive(root));
+    for (const f of [DESIGN, DESIGN_DOC]) if (!(plan.approved || []).includes(f)) p.push(`"approved" must include ${f}: the design is part of what the human approves`);
+    return p;
+  } },
+  // A shorter path writes no design; where the project has one, its files stay inside it (#277).
+  "in-design": { about: "Where the project has a design, the task changes only files its modules own", run: ({ root }) => {
+    const d = readDesign(root); if (!d) return [];
+    const out = outsideDesign(d, [...new Set([...readFixNote(contract(root), root).files, ...stepFiles(planJson(root))])]);
+    return out.length ? [`${profileOf(projectFlow(root, projectMode(root))) === "fix" ? FIX_LEAVES : "This is more than a light change: "}it changes ${out.join(", ")}, which no module of the design (${DESIGN}) owns, and a new module is a design decision. It needs the full path`] : [];
+  } },
   "light-plan": { about: "A light plan: a short contract, exactly one milestone, and a file list within the path's limit", run: ({ root, limits }) => lightPlanFaults(root, limits) },
   "light-gate-red": { about: "The gate of the light plan is red now, because the behaviour is missing", ifClean: true, run: async ({ root, exec }) => {
     const gate = planJson(root)?.milestones?.[0]?.gate; if (!gate) return [];
@@ -501,6 +528,27 @@ export const CHECKS: Record<string, Check> = {
   } },
   "plan-baseline": { about: "The existing suite (the baseline) is green before the change", ifClean: true, run: ({ root, exec }) => baselineFaults(root, exec) },
 };
+
+const stepFiles = (plan: any): string[] => (Array.isArray(plan?.milestones) ? plan.milestones : []).flatMap((m: any) => (Array.isArray(m?.steps) ? m.steps : []).flatMap((st: any) => (Array.isArray(st?.files) ? st.files : [])));
+/** The bundle the interview decided on (`Bundle: <id>@<version>` in DECISIONS.md), or "". */
+export const decidedBundle = (root: string): string => /^[^\n]*\bBundle:\s*`?([\w-]+@\d+\.\d+\.\d+)/m.exec(read(root, "factory/draft/DECISIONS.md"))?.[1] || "";
+/** The bundle whose layers and tools the project builds on: the one its own table is derived from, else the plan's first, else the interview's choice. */
+const baseBundle = (root: string): string => { const plan = planJson(root); return String(plan?.derive?.from || (Array.isArray(plan?.bundles) ? plan.bundles : []).find((b: string) => parseRef(b)?.id !== DERIVED) || decidedBundle(root)); };
+/** The layer tables a design must fit: the plan's bundles as installed, and the shipped bundle the project builds on. */
+function layerTables(root: string): LayerTable[] {
+  const out: LayerTable[] = installedBundles(root, planJson(root)).filter((b) => b.id !== DERIVED).map((b) => ({ id: b.id, layers: b.m.layers || {}, allow: b.m.allow || [] }));
+  const base = catalog().find((b) => `${b.id}@${b.version}` === baseBundle(root) && !out.some((t) => t.id === b.id));
+  const m = base ? JSON.parse(readFileSync(join(base.dir, "bundle.json"), "utf8")) : null;
+  return [...out, ...(m ? [{ id: base!.id, layers: m.layers || {}, allow: m.allow || [] }] : [])].filter((t) => Object.keys(t.layers).length);
+}
+/**
+ * The plan's own layer table when the design's modules can be one (#277): each module one folder, and the project builds
+ * on a bundle whose tools can carry a table (`derive`, scaffold.ts). Then every gate checks the imports between the modules.
+ */
+export function designDerive(root: string): { from: string; layers: Record<string, string>; allow: [string, string][] } | null {
+  const d = readDesign(root); const t = d && designTable(d); const from = baseBundle(root);
+  return t && derivable(catalog()).includes(from) ? { from, ...t } : null;
+}
 
 /** What planning may leave in a project it changes: the tests and their support files, and what the plan on disk approves (tools/, a bundle's package files). */
 export function planningOwn(root: string): string[] {
@@ -514,6 +562,7 @@ export async function checkStage(root: string, stage: StageId, exec: Exec): Prom
   // A download declared before the plan exists (factory/draft/downloads.json, written in the contract stage) is checked in every
   // stage and under every flow, by the rules of the plan's own list: the test check fetches from it.
   const p: string[] = draftFaults(root);
+  writeDesignDoc(root);   // DESIGN.md is what design.json says, whichever stage changed the design last (#277)
   // In a change, planning writes tests and the plan's own tools, never the project's code (#239): held in every stage and
   // under every flow, so a stray file is repaired by the stage that made it and not found when the run refuses to start.
   if (projectMode(root) === "change" && planJson(root)?.git !== false) p.push(...await planningStrays(root, exec, planningOwn(root)));
@@ -578,10 +627,11 @@ export function lightPlanFaults(root: string, limits: Limits = {}): string[] {
  * check on, the message carries a filled example of the file, built here from the same lists the checks read (the section
  * names, the command keys, the keys of tests.json and of a milestone), and a test runs every example through its check.
  */
-export type Shape = "plan" | "tests" | "contract" | "discovery";
-export const SHAPE_FILE: Record<Shape, string> = { plan: "factory/plan.json", tests: TESTS_FILE, contract: "factory/CONTRACT.md", discovery: "factory/DISCOVERY.md" };
+export type Shape = "plan" | "tests" | "contract" | "discovery" | "design";
+export const SHAPE_FILE: Record<Shape, string> = { plan: "factory/plan.json", tests: TESTS_FILE, contract: "factory/CONTRACT.md", discovery: "factory/DISCOVERY.md", design: DESIGN };
 /** Which file a problem of a stage's check is about, by its wording; null when it names none of the four. */
 export function shapeOf(problem: string): Shape | null {
+  if (/design\.json|\bmodules? "|\bmodule of the design|^(external|decision) "/.test(problem)) return "design";
   if (/plan\.json|"approved"|"locked"|"baseline|\bgate\b|[Mm]ilestone|a step lacks|"tryout/.test(problem)) return "plan";
   if (/tests\.json/.test(problem)) return "tests";
   if (/CONTRACT\.md|numbered requirements|Requirement numbering|Requirement R\d+ is numbered|Must-not-change|"## Must not change"|has no concrete example|quotes nothing from the request/.test(problem)) return "contract";
@@ -646,7 +696,7 @@ export function fixNoteExample(request = ""): string {
 export const fixTestsExample = (): string => JSON.stringify({ run: "node {file}", acceptance: ["test/shout-digits.test.mjs"], characterisation: [], support: [] }, null, 2) + "\n";
 export function shapeText(problems: string[], mode: Mode, o: { light?: boolean; fix?: boolean; request?: string } = {}): string {
   const shapes = [...new Set(problems.map(shapeOf).filter((x): x is Shape => !!x))].filter((sh) => !o.fix || sh === "contract" || sh === "tests");   // the plan of a fix is code's
-  const example = (sh: Shape) => (o.fix ? (sh === "tests" ? fixTestsExample() : fixNoteExample(o.request)) : sh === "plan" ? planExampleText(mode) : sh === "tests" ? testsExample() : sh === "contract" ? contractExample(mode, o) : discoveryExample());
+  const example = (sh: Shape) => (o.fix ? (sh === "tests" ? fixTestsExample() : fixNoteExample(o.request)) : sh === "plan" ? planExampleText(mode) : sh === "tests" ? testsExample() : sh === "contract" ? contractExample(mode, o) : sh === "design" ? designExample() : discoveryExample());
   return shapes.map((sh) => `This is the shape the check expects of ${SHAPE_FILE[sh]}, filled with an example of another task. Keep the shape; the content is this task's:\n\`\`\`\n${example(sh).trimEnd()}\n\`\`\``).join("\n\n");
 }
 

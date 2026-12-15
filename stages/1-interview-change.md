@@ -1,4 +1,4 @@
-# Planning stage 2 of 6: Interview about the change
+# Planning stage 2 of 7: Interview about the change
 
 The human wants to change this existing project: **{idea}**
 

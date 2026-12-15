@@ -25,7 +25,7 @@ export const starter = () => { const m = JSON.parse(readFileSync(join(REPO, "bun
 export function validPlan(over: Record<string, unknown> = {}): any {
   return {
     name: "demo", contract: "factory/CONTRACT.md",
-    approved: ["factory/CONTRACT.md", "factory/plan.json", "factory/acceptance/**", "tools/**"], locked: ["factory/**", "tools/**"],
+    approved: ["factory/CONTRACT.md", "factory/plan.json", "factory/acceptance/**", "tools/**", "factory/design.json", "factory/DESIGN.md"], locked: ["factory/**", "tools/**"],
     maxAttempts: 3, budget: { minutes: 10, tokens: 1000, turns: 10, maxOverruns: 2 }, cap: { runTokens: 100000 },
     ...starter(),
     tryout: { kind: "cli", examples: [{ title: "run", run: "node src/a.js" }] },
@@ -55,6 +55,10 @@ add, sub, mul.
 ## Out of scope
 Division.
 `;
+/** A design that fits CONTRACT and the plans of validPlan() and the harness tests: one module that owns their files and carries every requirement (#277). */
+export const DESIGN_JSON = JSON.stringify({ modules: [{ id: "code", files: ["src/**", "js/**", "a.js", "b.js", "c.js"], does: "adds, subtracts and multiplies", uses: [], requirements: ["R1", "R2", "R3"] }], external: [], decisions: [] }, null, 2) + "\n";
+/** A valid project with its design, as the plan stage of a full path finds it. */
+export const designedProject = (over: Record<string, unknown> = {}, extra: Record<string, string> = {}): string => validProject(validPlan(over), { "factory/design.json": DESIGN_JSON, ...extra });
 export function validProject(plan: any = validPlan(), extra: Record<string, string> = {}): string {
   return project({
     "factory/plan.json": JSON.stringify(plan, null, 2),

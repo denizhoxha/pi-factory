@@ -17,7 +17,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { ROOT } from "./core/paths.ts";
 import { APPROVED_COPY, SNAPSHOTS, approvalView, buildHtml, buildState, docsFor, projectStageDocs, readDoc, runAlive, snapshot, snapshotNames } from "./view/ui.ts";
-import { fullRequest, fixSourceFaults, planningOwn, requirementSourceFaults, withNotDoing, shapeText, shapeOf, SHAPE_FILE, type Shape, CHECKS, PLANNING, STAGES, sinceRestart, type StageId, packPrompt, promptPath, checkStage, stageAfter, deriveWaves, nextRequirement, flowPreview, isSlow, listMutants, clearStaleChecks, acceptRefusal, acceptedLine, reachedLines, testcheckSettings, unreachedCode, type Mutant, type SlowPass, type TestcheckAccepted, type V8Report, promptList, PROMPTS, reviewRounds, TOOLS, sourceFiles, htmlFiles, noPlantWhy, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinks } from "./planning/planning.ts";
+import { designDerive, fullRequest, fixSourceFaults, planningOwn, requirementSourceFaults, withNotDoing, shapeText, shapeOf, SHAPE_FILE, type Shape, CHECKS, PLANNING, STAGES, sinceRestart, type StageId, packPrompt, promptPath, checkStage, stageAfter, deriveWaves, nextRequirement, flowPreview, isSlow, listMutants, clearStaleChecks, acceptRefusal, acceptedLine, reachedLines, testcheckSettings, unreachedCode, type Mutant, type SlowPass, type TestcheckAccepted, type V8Report, promptList, PROMPTS, reviewRounds, TOOLS, sourceFiles, htmlFiles, noPlantWhy, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinks } from "./planning/planning.ts";
 import { mkdtempSync, renameSync } from "node:fs";
 import { DOWNLOADS, DOWNLOAD_LOCK, DRAFT_DOWNLOADS, declaredDownloads, downloadFaults, downloadsOf, draftFaults, fetchDownloads, mergeDraft, readRecords, writeRecords } from "./plan/downloads.ts";
 import { analyze, figuresOnly, signalsText } from "./sessions/metrics.ts";
@@ -31,7 +31,8 @@ import { FACTORY_HELP, fillCommand } from "./plan/commands.ts";
 import { DISK_SCAN, bareWait, judged, notAllowed, outsideDelete, redirectTargets, segments } from "./core/regulator.ts";
 import { agentBrief, tryExample, tryOrigin, tryStart, tryState, tryStop, tryoutOf } from "./plan/tryout.ts";
 import { ownCommands, FIX_LEAVES, fixHowTo, planningStrays, CHANGE, DISCOVERY, SELF_REFUSAL, holdsSelf, type Mode, type Repo, TESTS, changeStarter, changeSummary, changeSupportFiles, changeTestFiles, testsCommands, discoveryBlock, failureLines, inspectRepo, readTests, repoSummary, strangers } from "./project/brownfield.ts";
-import { runScaffold, scaffoldView } from "./project/scaffold.ts";
+import { DERIVED_REF, runScaffold, scaffoldView } from "./project/scaffold.ts";
+import { DESIGN, DESIGN_DOC } from "./project/design.ts";
 import { BASE, BUILTIN, bundleView, catalogText, installedBundles, offlineOf, parseRef, starterKeys, withBundles } from "./project/bundles.ts";
 import { NO_FINDINGS, type Rec, type StageDef, STAGE_TEMPLATES, buildResult, buildView, checkerVerdict, gatePassCount, healthSignals, pipelineOf, readRecs, reviewVerdict, saveRec } from "./view/build.ts";
 import { flowView, layersFor, refusalView } from "./view/flowview.ts";
@@ -1533,6 +1534,16 @@ export default async function (rawPi: any) {
         Object.assign(skeleton, { approved: [...skeleton.approved, TESTS, ...outside], locked: [...skeleton.locked, ...outside], commands: { ...skeleton.commands, ...testsCommands(root) } });
       }
       writeFileSync(abs(PLAN), JSON.stringify({ ...skeleton, ...(own || {}) }, null, 2) + "\n");
+    }
+    // The design is approved with the plan (#277), and where its modules can be the project's own layer table, they are:
+    // code writes both, the model does not copy them. Also for a plan a converter wrote before the design existed.
+    if (existsSync(abs(DESIGN))) {
+      let pj: any = null; try { pj = JSON.parse(readFileSync(abs(PLAN), "utf8")); } catch { /* an unreadable plan is the plan stage's problem */ }
+      const derive = designDerive(root);
+      if (pj && !pj.approved?.includes(DESIGN)) {
+        Object.assign(pj, { approved: [...(pj.approved || []), DESIGN, DESIGN_DOC], ...(derive ? { bundles: [DERIVED_REF], derive } : {}) });
+        writeFileSync(abs(PLAN), JSON.stringify(pj, null, 2) + "\n");
+      }
     }
     // What the contract stage declared in factory/draft/downloads.json goes into the plan, where it is approved (downloads.ts).
     try { const pj = JSON.parse(readFileSync(abs(PLAN), "utf8")); const all = draftFaults(root).length ? null : mergeDraft(pj, root);

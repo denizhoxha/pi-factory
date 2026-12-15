@@ -139,7 +139,7 @@ export function stageDocs(stages: { id: string; kind: string; produces: string }
   return out;
 }
 
-const DOC_NAMES: Record<string, string> = { "factory/DISCOVERY.md": "Discovery", "factory/draft/DECISIONS.md": "Decisions", "factory/CONTRACT.md": "Contract", "factory/tests.json": "Tests list", "factory/plan.json": "Plan" };
+const DOC_NAMES: Record<string, string> = { "factory/DISCOVERY.md": "Discovery", "factory/draft/DECISIONS.md": "Decisions", "factory/CONTRACT.md": "Contract", "factory/design.json": "Design (data)", "factory/DESIGN.md": "Design", "factory/tests.json": "Tests list", "factory/plan.json": "Plan" };
 /** How documents read in a list: the well-known ones by their name, the others by file name, with the folder in front where two share a name. */
 export function docNames(paths: string[]): string[] {
   const base = (p: string) => p.split("/").pop()!;

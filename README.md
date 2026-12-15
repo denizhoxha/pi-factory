@@ -24,7 +24,7 @@ Then follow [Getting started](https://denizhoxha.github.io/pi-factory/getting-st
 
 ## What it does
 
-1. **You decide what "correct" means.** pi interviews you, then writes a contract with numbered requirements and a test for each. You approve them. In an existing project pi first reads the code, and the contract also says what must not change, pinned by tests that pass on today's code.
+1. **You decide what "correct" means.** pi interviews you, then writes a contract with numbered requirements, a design (the modules, the files each owns, who uses whom) that code holds the plan to, and a test for each requirement. You approve them. In an existing project pi first reads the code, and the contract also says what must not change, pinned by tests that pass on today's code.
 2. **The tests get tested.** A fresh worker builds a throwaway version from the contract alone; small bugs are planted in it; the tests must catch at least 80%.
 3. **The factory builds it.** Workers build each milestone in their own git worktree. A gate runs the tests, a reviewer reads the change, a fixer repairs findings, then it is committed. A plan can pull in a [bundle](https://denizhoxha.github.io/pi-factory/writing-bundles.html) of ready-made checks for its kind of project, for example a three-tier TypeScript app whose layers may only import in allowed directions.
 4. **You try the result.** The harness starts the finished product and checks that it answers. You, or an agent, mark what only a person can judge. Nothing is merged before that.

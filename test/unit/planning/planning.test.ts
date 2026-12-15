@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { existsSync } from "node:fs";
 import { FIX_HEADS, fixLeaves, readFixNote } from "../../../src/project/brownfield.ts";
 import { RESOLVED, readFlow, resolveFlow } from "../../../src/flow/flow.ts";
-import { CONTRACT, REPO, fakeExec, project, read, validPlan, validProject, write } from "../../helpers.ts";
-import { CONTRACT_HEADS, LIGHT_HEADS, SHAPE_FILE, contractExample, discoveryExample, planExample, shapeOf, shapeText, testsExample, inRequest, requirementBlocks, requirementSourceFaults, fixSourceFaults, fixNoteExample, fixTestsExample, fullRequest, withNotDoing, CHECKS, PROMPTS, planningOwn, STAGES, promptFor, stagesFor, checkStage, deriveWaves, flowPreview, isSlow, listMutants, maskStrings, clearStaleChecks, MAX_MUTANT_LINE, MAX_MUTANT_FILE, promptList, promptPath, nextRequirement, requirementDefs, requirementIds, reviewRounds, sourceFiles, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinkFaults, worktreeLinks } from "../../../src/planning/planning.ts";
+import { CONTRACT, DESIGN_JSON, REPO, designedProject, fakeExec, project, read, validPlan, validProject, write } from "../../helpers.ts";
+import { CONTRACT_HEADS, LIGHT_HEADS, SHAPE_FILE, contractExample, discoveryExample, planExample, shapeOf, shapeText, testsExample, inRequest, requirementBlocks, requirementSourceFaults, fixSourceFaults, fixNoteExample, fixTestsExample, fullRequest, withNotDoing, decidedBundle, designDerive, CHECKS, PROMPTS, planningOwn, STAGES, promptFor, stagesFor, checkStage, deriveWaves, flowPreview, isSlow, listMutants, maskStrings, clearStaleChecks, MAX_MUTANT_LINE, MAX_MUTANT_FILE, promptList, promptPath, nextRequirement, requirementDefs, requirementIds, reviewRounds, sourceFiles, stageHint, stagePrompt, testcheckNote, testFiles, testList, validatePlan, worktreeLinkFaults, worktreeLinks } from "../../../src/planning/planning.ts";
 
 const step = (id: string, files: string[], needs?: string[]) => ({ id, goal: `do ${id}`, files, ...(needs ? { needs } : {}) });
 const ids = (w: ReturnType<typeof deriveWaves>) => w.waves.map((wave) => wave.map((s) => s.id));
@@ -148,19 +148,19 @@ describe("checkStage", () => {
     assert.ok(!calls.includes("node 'factory/acceptance/b.test.mjs'"), "slow files are not run");
   });
   test("plan: the validator, plus a tryout for new plans", async () => {
-    assert.deepEqual(await checkStage(validProject(), "plan", ex), []);
+    assert.deepEqual(await checkStage(designedProject(), "plan", ex), []);
     const { tryout, ...old } = validPlan();
-    assert.deepEqual(await checkStage(validProject(old), "plan", ex), ['plan.json has no "tryout": say how a person starts and tries the finished product (kind web, api, cli or none)']);
-    assert.deepEqual(await checkStage(project({ "factory/plan.json": "{" }), "plan", ex), [`plan.json is not valid JSON: ${(() => { try { JSON.parse("{"); } catch (e: any) { return e.message; } })()}`]);
+    assert.deepEqual(await checkStage(validProject(old, { "factory/design.json": DESIGN_JSON }), "plan", ex), ['plan.json has no "tryout": say how a person starts and tries the finished product (kind web, api, cli or none)']);
+    assert.deepEqual(await checkStage(project({ "factory/plan.json": "{" }), "plan", ex), [`plan.json is not valid JSON: ${(() => { try { JSON.parse("{"); } catch (e: any) { return e.message; } })()}`, "factory/design.json does not exist yet"]);
   });
   test("plan: the chosen bundles are installed, checked, and an external one runs its examples", async () => {
-    const dir = validProject(validPlan({ bundles: ["js-plain@1.0.0"] }));
+    const dir = designedProject({ bundles: ["js-plain@1.0.0"] });
     assert.deepEqual(await checkStage(dir, "plan", ex), []);
     assert.ok(existsSync(join(dir, "tools/bundle/js-plain/bundle.json")), "copied at the plan check");
-    assert.deepEqual(await checkStage(validProject(validPlan({ bundles: ["nope@1.0.0"] })), "plan", ex), ['bundle "nope" does not exist. Bundles: go-service, java-service, js-plain, lit-components, py-service, react-spa, ts-three-tier', "bundle nope is not installed in tools/bundle/nope (the plan check installs it)"]);
+    assert.deepEqual(await checkStage(designedProject({ bundles: ["nope@1.0.0"] }), "plan", ex), ['bundle "nope" does not exist. Bundles: go-service, java-service, js-plain, lit-components, py-service, react-spa, ts-three-tier', "bundle nope is not installed in tools/bundle/nope (the plan check installs it)"]);
     const ext = project({ "mine/bundle.json": JSON.stringify({ id: "mine", version: "1.0.0", title: "Mine", rules: [{ id: "r", match: "^rm", decision: "deny", reason: "no" }], examples: [{ check: "command", rule: "r", bad: "ls", good: "ls" }] }) });
     const was = process.env.PI_FACTORY_BUNDLES; process.env.PI_FACTORY_BUNDLES = ext;
-    try { assert.deepEqual(await checkStage(validProject(validPlan({ bundles: ["mine@1.0.0"] })), "plan", ex), ['mine example "r": the rule does not match its bad example `ls`']); }
+    try { assert.deepEqual(await checkStage(designedProject({ bundles: ["mine@1.0.0"] }), "plan", ex), ['mine example "r": the rule does not match its bad example `ls`']); }
     finally { if (was === undefined) delete process.env.PI_FACTORY_BUNDLES; else process.env.PI_FACTORY_BUNDLES = was; }
   });
   test("stages without checks have no problems", async () => {
@@ -486,10 +486,10 @@ describe("a change to an existing project (#4)", () => {
   const ex = fakeExec({});
   const CHANGE_CONTRACT = CONTRACT.replace("## Solution\nSomething else.\n", "## Change\n- adds mul\n\n## Must not change\n- K1. add(1, 2) still returns 3\n");
   test("stagesFor and promptFor: Discovery first, and the change versions of the prompts", () => {
-    assert.deepEqual(stagesFor("new").map((s) => s.id), ["interview", "contract", "tests", "testcheck", "plan", "approve"]);
-    assert.deepEqual(stagesFor("change").map((s) => s.id), ["discovery", "interview", "contract", "tests", "testcheck", "plan", "approve"]);
-    assert.deepEqual(stagesFor("change").map((s) => promptFor(s.id, "change")), ["0-discovery.md", "1-interview-change.md", "2-contract-change.md", "3-tests-change.md", "", "5-plan-change.md", ""]);
-    assert.deepEqual(stagesFor("new").map((s) => promptFor(s.id, "new")), ["1-interview.md", "2-contract.md", "3-tests.md", "", "5-plan.md", ""]);
+    assert.deepEqual(stagesFor("new").map((s) => s.id), ["interview", "contract", "design", "tests", "testcheck", "plan", "approve"]);
+    assert.deepEqual(stagesFor("change").map((s) => s.id), ["discovery", "interview", "contract", "design", "tests", "testcheck", "plan", "approve"]);
+    assert.deepEqual(stagesFor("change").map((s) => promptFor(s.id, "change")), ["0-discovery.md", "1-interview-change.md", "2-contract-change.md", "design-change.md", "3-tests-change.md", "", "5-plan-change.md", ""]);
+    assert.deepEqual(stagesFor("new").map((s) => promptFor(s.id, "new")), ["1-interview.md", "2-contract.md", "design.md", "3-tests.md", "", "5-plan.md", ""]);
     assert.equal(promptFor("nope", "change"), "");
     for (const s of stagesFor("change")) if (promptFor(s.id, "change")) assert.ok(read(REPO, `stages/${promptFor(s.id, "change")}`));
     assert.match(stagePrompt("0-discovery.md", { idea: "add totals", summary: "3 tracked files." }), /add totals[\s\S]*3 tracked files\./);
@@ -519,8 +519,7 @@ describe("a change to an existing project (#4)", () => {
     assert.ok(faults.includes("t/a.mjs is not used by any gate"));
   });
   test("the plan stage of a change runs the baseline once the plan is valid", async () => {
-    const plan = validPlan({ mode: "change", baseline: { run: "npm test" }, approved: [...validPlan().approved, "factory/tests.json", "factory/DISCOVERY.md"] });
-    const dir = validProject(plan);
+    const dir = designedProject({ mode: "change", baseline: { run: "npm test" }, approved: [...validPlan().approved, "factory/tests.json", "factory/DISCOVERY.md"] }, { "src/a.js": "", "factory/design.json": JSON.stringify({ ...JSON.parse(DESIGN_JSON), modules: [{ ...JSON.parse(DESIGN_JSON).modules[0], files: ["src/**"] }] }) });
     const calls: string[] = [];
     assert.match((await checkStage(dir, "plan", fakeExec({ "npm test": { code: 1, out: "1 failing" } }, calls))).join(), /^The baseline `npm test` is red now \(exit 1\)/);
     assert.deepEqual(calls, ["git branch --show-current", "git status --porcelain=v1 -uall", "npm test"], "what planning left in the project is looked at first (#239), then the baseline runs");
@@ -744,5 +743,101 @@ describe("the expected shape as a filled example (#246)", () => {
     assert.match(two, /"baseline": \{\n\s+"run": "node --test test\/greet-keeps\.test\.mjs"[\s\S]*Keep every other key that is in factory\/plan\.json now/);
     assert.match(shapeText(["plan.json has no milestones"], "new"), /"gate": "node factory\/acceptance\/m1-shout\.test\.mjs"/);
     assert.match(shapeText(['CONTRACT.md has no "Task" section'], "new", { light: true, request: "add a shout function" }), /## Not doing\n[\s\S]*From the request: "add a shout function"/);
+  });
+});
+
+describe("the solution design's checks (#277)", () => {
+  const mod = (id: string, files: string[], uses: string[] = [], requirements: string[] = [], more: Record<string, unknown> = {}) => ({ id, files, does: `does ${id}`, uses, requirements, ...more });
+  const design = (modules: unknown[], more: Record<string, unknown> = {}) => JSON.stringify({ modules, external: [], decisions: [], ...more });
+  const run = (name: string, root: string) => CHECKS[name].run({ root, exec: fakeExec({}) } as any) as string[];
+  const TIERS = [mod("ui", ["src/ui/**"], ["api"], ["R1"]), mod("api", ["src/api/**"], ["data"], ["R2"]), mod("data", ["src/data/**"], [], ["R3"])];
+  const TABLE = { from: "ts-three-tier@1.1.0", layers: { ui: "src/ui/**", api: "src/api/**", data: "src/data/**" }, allow: [["ui", "api"], ["api", "data"]] };
+  const DECIDED = { "factory/draft/DECISIONS.md": "## Decisions\n1. Bundle: `ts-three-tier@1.1.0`, because it is a web app\n" };
+
+  test("every design check passes without a design: only design-valid says that the file is missing", () => {
+    const dir = validProject();
+    assert.deepEqual(run("design-valid", dir), ["factory/design.json does not exist yet"]);
+    for (const c of ["design-covers-contract", "design-fits-bundle", "design-fits-project", "plan-follows-design", "in-design"]) assert.deepEqual(run(c, dir), [], c);
+    assert.deepEqual(run("plan-follows-design", project({ "factory/design.json": DESIGN_JSON })), [], "and without a plan there is nothing to follow yet");
+  });
+
+  test("design-covers-contract: a requirement and a seam's file without a module are named", () => {
+    const contract = CONTRACT.replace(/## Seams\n/, "## Seams\n\n- `bin/calc.mjs` prints the sum\n");
+    assert.notEqual(contract, CONTRACT);
+    const dir = project({ "factory/CONTRACT.md": contract, "factory/design.json": design([mod("code", ["src/**"], [], ["R1", "R2"])]) });
+    const p = run("design-covers-contract", dir);
+    assert.equal(p.length, 2, JSON.stringify(p));
+    assert.match(p.join("\n"), /R3/); assert.match(p.join("\n"), /bin\/calc\.mjs/);
+    write(dir, { "factory/design.json": design([mod("code", ["src/**", "bin/**"], [], ["R1", "R2", "R3"])]) });
+    assert.deepEqual(run("design-covers-contract", dir), []);
+    write(dir, { "factory/CONTRACT.md": CONTRACT.replace(/## Seams\n[\s\S]*?(?=\n## |$)/, "") });
+    assert.deepEqual(run("design-covers-contract", dir), [], "a contract without seams asks for no seam file");
+  });
+
+  test("design-fits-bundle: the layers are those of the bundle the interview chose, or of the plan's bundles", () => {
+    assert.equal(decidedBundle(project(DECIDED)), "ts-three-tier@1.1.0");
+    assert.equal(decidedBundle(project()), "");
+    const dir = project({ ...DECIDED, "factory/design.json": design(TIERS) });
+    assert.deepEqual(run("design-fits-bundle", dir), []);
+    write(dir, { "factory/design.json": design([mod("ui", ["src/ui/**"], ["data"]), mod("data", ["src/data/**"]), mod("wide", ["src/ui/x/**", "src/api/**"])]) });
+    assert.deepEqual(run("design-fits-bundle", dir), [
+      'module "ui" (layer ui) uses "data" (layer data), and the bundle ts-three-tier allows only: ui → api, api → data',
+      'module "wide" lies in the layers ui and api of the bundle ts-three-tier: a module belongs to one layer, so split it']);
+    // A bundle without layers asks nothing, and so does a project that names no bundle.
+    assert.deepEqual(run("design-fits-bundle", designedProject({ bundles: ["js-plain@1.0.0"] })), []);
+    assert.deepEqual(run("design-fits-bundle", project({ "factory/design.json": design(TIERS) })), []);
+  });
+
+  test("design-fits-project: modules that exist are there, new ones are not, and Discovery's change areas have a module", () => {
+    const dir = project({ "src/greet.mjs": "", "lib/helpers/h.mjs": "", "factory/DISCOVERY.md": "## Change areas\n- `src/greet.mjs`: the greeting\n- `lib/helpers`: helpers\n",
+      "factory/design.json": design([mod("greet", ["src/greet.mjs"], [], [], { new: true }), mod("shout", ["src/shout.mjs"])]) });
+    assert.deepEqual(run("design-fits-project", dir), [
+      'module "greet" is marked new, and the project already has files under src/greet.mjs: describe it as a module that exists',
+      'module "shout" is said to exist, and nothing in the project matches src/shout.mjs: give the files it has today, or mark it "new": true',
+      "Discovery names lib/helpers as a change area, and no module of the design owns it"]);
+    write(dir, { "factory/design.json": design([mod("greet", ["src/greet.mjs", "lib/**"]), mod("shout", ["src/shout.mjs"], [], [], { new: true })]) });
+    assert.deepEqual(run("design-fits-project", dir), []);
+    assert.deepEqual(run("design-fits-project", project({ "factory/design.json": design([mod("a", ["src/**"], [], [], { new: true })]) })), [], "no Discovery, nothing to cover");
+  });
+
+  test("plan-follows-design: step files have a module, the design files are approved, and the layer table is the design's", () => {
+    const steps = (files: string[]) => ({ milestones: [{ ...validPlan().milestones[0], steps: [{ id: "a", goal: "g", files }] }] });
+    const dir = designedProject({ ...steps(["src/a.js", "docs/x.md"]), approved: validPlan().approved.filter((f: string) => !/design|DESIGN/.test(f)) });
+    assert.deepEqual(run("plan-follows-design", dir), [
+      `step "a" of M1 writes docs/x.md, which no module of the design owns. Put the file where its module is, or add it to the design (factory/design.json)`,
+      '"approved" must include factory/design.json: the design is part of what the human approves',
+      '"approved" must include factory/DESIGN.md: the design is part of what the human approves']);
+    // Modules that are folders, on a bundle that can carry a table of its own: the plan's derive is the design's, written by code.
+    const tiers = designedProject(steps(["src/ui/a.ts"]), { ...DECIDED, "factory/design.json": design(TIERS) });
+    assert.deepEqual(designDerive(tiers), TABLE);
+    assert.deepEqual(run("plan-follows-design", tiers), [`"derive" must be the design's modules, so that every gate checks the imports between them. Write exactly: "derive": ${JSON.stringify(TABLE)}`]);
+    write(tiers, { "factory/plan.json": JSON.stringify(validPlan({ ...steps(["src/ui/a.ts"]), bundles: ["project@1.0.0"], derive: TABLE })) });
+    assert.deepEqual(run("plan-follows-design", tiers), []);
+    assert.deepEqual(designDerive(tiers), TABLE, "the base bundle is read from the plan's derive once it is there");
+    // No table: one module, or a bundle that cannot carry one.
+    assert.equal(designDerive(designedProject({}, DECIDED)), null);
+    assert.equal(designDerive(designedProject({ bundles: ["js-plain@1.0.0"] }, { "factory/design.json": design(TIERS) })), null);
+    assert.equal(designDerive(project()), null);
+  });
+
+  test("in-design: a fix or a light change that leaves the design's modules goes to the full path", () => {
+    const flow = (id: string) => read(REPO, `flows/${id}/flow.json`);
+    const note = "## Bug\nx\n## Cause\ny\n## Files\n- `src/a.js`: the sum\n- `scripts/new.js`: a helper\n";
+    const fix = project({ [RESOLVED]: flow("fix"), "factory/CONTRACT.md": note, "factory/design.json": DESIGN_JSON, "src/a.js": "", "scripts/new.js": "" });
+    assert.deepEqual(run("in-design", fix), ["This is more than a fix: it changes scripts/new.js, which no module of the design (factory/design.json) owns, and a new module is a design decision. It needs the full path"]);
+    const light = designedProject({ milestones: [{ ...validPlan().milestones[0], steps: [{ id: "a", goal: "g", files: ["src/a.js", "tools2/x.js"] }] }] }, { [RESOLVED]: flow("light") });
+    assert.deepEqual(run("in-design", light), ["This is more than a light change: it changes tools2/x.js, which no module of the design (factory/design.json) owns, and a new module is a design decision. It needs the full path"]);
+    assert.deepEqual(run("in-design", designedProject({}, { [RESOLVED]: flow("light") })), []);
+    // A plan that is not whole yet names no files: nothing to hold, and nothing thrown.
+    for (const milestones of [undefined, [{ id: "M1" }], [{ id: "M1", steps: [{ id: "a" }] }]]) assert.deepEqual(run("in-design", designedProject({ milestones }, { [RESOLVED]: flow("light") })), []);
+    assert.equal(run("plan-follows-design", designedProject({ approved: undefined })).length, 2, "a plan without an approved list is told both design files");
+  });
+
+  test("the design page is written again at every stage check, and the design's shape is shown as a filled example", async () => {
+    const dir = designedProject();
+    await checkStage(dir, "design", fakeExec({}));
+    assert.match(read(dir, "factory/DESIGN.md"), /^# Design\n[\s\S]*\| code \| `src\/\*\*`/);
+    assert.equal(shapeOf("factory/design.json does not exist yet"), "design");
+    assert.match(shapeText(["factory/design.json does not exist yet"], "new"), /"modules": \[/);
   });
 });

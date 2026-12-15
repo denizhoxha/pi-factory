@@ -59,7 +59,13 @@ test("from an idea to a delivered milestone, committed on factory/greet", { time
   write(dir, { "factory/draft/DECISIONS.md": "## Decisions\n1. ES modules\n2. two files\n3. English\n## Out of scope\nx\n## Anti-goals\ny\n## Open questions\nnone\n" });
   await f.factory("next", c); assert.equal(stage(), "contract");
   write(dir, { "factory/CONTRACT.md": CONTRACT });
-  await f.factory("next", c); assert.equal(stage(), "tests");
+  await f.factory("next", c); assert.equal(stage(), "design");
+  // The design (#277): two modules, and the plan below writes only files they own.
+  write(dir, { "factory/design.json": JSON.stringify({ modules: [
+    { id: "greet", files: ["src/greet.mjs"], does: "greets a person by name", uses: [], requirements: ["R1", "R2", "R3"] },
+    { id: "shout", files: ["src/shout.mjs"], does: "says the greeting in capitals", uses: ["greet"], requirements: [] }], external: [], decisions: [] }, null, 2) });
+  await f.factory("next", c); assert.equal(stage(), "tests", JSON.stringify(JSON.parse(readFileSync(join(dir, "factory/planning.json"), "utf8")).problems));
+  assert.match(readFileSync(join(dir, "factory/DESIGN.md"), "utf8"), /shout --> greet/);
   write(dir, { "factory/acceptance/m1-greet.test.mjs": TEST });
   await f.factory("next", c); assert.equal(stage(), "testcheck");
 

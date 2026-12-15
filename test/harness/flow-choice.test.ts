@@ -51,13 +51,13 @@ test("the flow is named (--flow, or the window's picker): the pack's first stage
   await f.factory("new --flow sdlc@1.0.0 a tip calculator", c);
   const resolved = json(dir, RESOLVED);
   assert.deepEqual([resolved.id, resolved.chain], ["sdlc", ["sdlc@1.0.0", "standard@1.0.0"]]);
-  assert.deepEqual(resolved.stages.map((s: any) => s.id), ["prd", "contract", "tests", "testcheck", "plan", "approve"]);
+  assert.deepEqual(resolved.stages.map((s: any) => s.id), ["prd", "contract", "design", "tests", "testcheck", "plan", "approve"]);
   assert.deepEqual([json(dir, "factory/planning.json").stage, json(dir, "factory/planning.json").flow], ["prd", "sdlc@1.0.0"]);
   assert.deepEqual(events(dir, "planning").map((e) => [e.stage, e.flow]), [["prd", "sdlc@1.0.0"]]);
   // The brief is the pack's, with the flow's own count, and it says which flow runs.
   const sent = f.sent.at(-1)!.text;
-  assert.match(sent, /^# Planning stage 1 of 5: PRD\n\nWrite docs\/PRD\.md for \*\*a tip calculator\*\*\.\n\n## The flow this stage belongs to\n\n/);
-  assert.match(sent, /Planning runs the flow sdlc@1\.0\.0 → standard@1\.0\.0\. Its stages, in order: 1\. PRD, 2\. Contract, 3\. Acceptance tests, 4\. Test the tests, 5\. Plan; then the human approves\. This is stage 1 of 5: PRD\./);
+  assert.match(sent, /^# Planning stage 1 of 6: PRD\n\nWrite docs\/PRD\.md for \*\*a tip calculator\*\*\.\n\n## The flow this stage belongs to\n\n/);
+  assert.match(sent, /Planning runs the flow sdlc@1\.0\.0 → standard@1\.0\.0\. Its stages, in order: 1\. PRD, 2\. Contract, 3\. Design, 4\. Acceptance tests, 5\. Test the tests, 6\. Plan; then the human approves\. This is stage 1 of 6: PRD\./);
   assert.match(sent, /The files under tools\/flow\/ are the flow's own machinery\./);
   assert.doesNotMatch(sent, /ask_human|Interview the human/);
   // Remembered: factory/flow.json, written by the harness, and said so.
@@ -71,7 +71,7 @@ test("the flow is named (--flow, or the window's picker): the pack's first stage
   assert.doesNotMatch(f.notes.slice(before).map((n) => n.text).join("\n"), /planning did not start|is now this project's flow/);
   assert.deepEqual([json(dir, "factory/planning.json").stage, json(dir, "factory/planning.json").flow, json(dir, "factory/planning.json").idea], ["prd", PROJECT_FLOW, "a second idea"]);
   assert.deepEqual(json(dir, RESOLVED).chain, ["project@1.0.0", "sdlc@1.0.0", "standard@1.0.0"]);
-  assert.match(f.sent.at(-1)!.text, /^# Planning stage 1 of 5: PRD\n[^]*Planning runs the flow factory\/flow\.json → sdlc@1\.0\.0 → standard@1\.0\.0\./);
+  assert.match(f.sent.at(-1)!.text, /^# Planning stage 1 of 6: PRD\n[^]*Planning runs the flow factory\/flow\.json → sdlc@1\.0\.0 → standard@1\.0\.0\./);
   assert.equal(events(dir, "flow-remembered").length, 1, "a flow file that exists is never written again");
 });
 
@@ -88,8 +88,8 @@ test("a pack that leaves the interview out: nothing demands DECISIONS.md, and th
   assert.doesNotMatch(JSON.stringify([p.problems, f.notes]), /DECISIONS/, "no check and no note asked for the interview's file");
   assert.equal(existsSync(join(dir, "factory/draft/DECISIONS.md")), false);
   const sent = f.sent.at(-1)!.text;
-  assert.match(sent, /^# Planning stage 2 of 5: Contract\n/);
-  assert.match(sent, /This is stage 2 of 5: Contract\.\n\n[^]*\n\nThis flow has no Interview stage, so there is no factory\/draft\/DECISIONS\.md\. Do not write it and do not interview the human for it\. Where this brief names that file, use the human's request and what the earlier stages of this flow wrote \(docs\/PRD\.md\) instead\.\n$/);
+  assert.match(sent, /^# Planning stage 2 of 6: Contract\n/);
+  assert.match(sent, /This is stage 2 of 6: Contract\.\n\n[^]*\n\nThis flow has no Interview stage, so there is no factory\/draft\/DECISIONS\.md\. Do not write it and do not interview the human for it\. Where this brief names that file, use the human's request and what the earlier stages of this flow wrote \(docs\/PRD\.md\) instead\.\n$/);
   assert.deepEqual(Object.keys(p.accepted), ["docs/PRD.md"], "the pack's document was accepted in the interview's place");
 });
 
@@ -103,7 +103,7 @@ test("restart with such a flow starts again at the flow's first stage, not at an
   const n = f.sent.length;
   await f.emit("session_start", { reason: "new" }, c);
   assert.equal(f.sent.length, n + 1);
-  assert.match(f.sent.at(-1)!.text, /^# Planning stage 1 of 5: PRD\n\nWrite docs\/PRD\.md for \*\*a tip calculator\*\*\./);
+  assert.match(f.sent.at(-1)!.text, /^# Planning stage 1 of 6: PRD\n\nWrite docs\/PRD\.md for \*\*a tip calculator\*\*\./);
 });
 
 test("the standard flow, chosen although a pack is installed, is remembered too, and a change still gets the change flow", async () => {
@@ -125,11 +125,11 @@ test("the standard flow, chosen although a pack is installed, is remembered too,
 });
 
 test("a chosen pack that is misconfigured stops the start, naming the file and the problem; never the standard flow instead", async () => {
-  const bad = project(sdlc([{ id: "design", before: "contract", title: "Design", prompt: "design.md" }]));
+  const bad = project(sdlc([{ id: "sketch", before: "contract", title: "Sketch", prompt: "sketch.md" }]));
   const f = await loadHarness();
   await f.factory("new --flow sdlc@1.0.0 a tip calculator", f.ctx(bad));
   assert.equal(lastNote(f), "factory: the flow sdlc@1.0.0 is refused, it would break the factory's rules:\n"
-    + '- shape: stage "design" sends the prompt design.md, which does not exist: tools/flow/sdlc/stages/design.md is not there\n'
+    + '- shape: stage "sketch" sends the prompt sketch.md, which does not exist: tools/flow/sdlc/stages/sketch.md is not there\n'
     + "The flow's file is tools/flow/sdlc/flow.json");
   assert.equal(f.notes.at(-1)!.level, "error");
   assert.deepEqual([started(bad), existsSync(join(bad, PROJECT_FLOW)), f.sent.length], [false, false, 0]);

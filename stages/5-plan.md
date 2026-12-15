@@ -1,10 +1,11 @@
-# Planning stage 5 of 5: Plan
+# Planning stage 6 of 6: Plan
 
 Write `factory/plan.json` so the harness can build the product milestone by milestone.
 
 Rules:
 - Milestones are vertical slices in build order. Each one ends at a gate: one or more of the acceptance test files. A finished milestone is verifiable on its own and small enough for one fresh context.
 - Split every milestone into `steps` wherever you can: each step is one topic in one to four files, small enough for a fresh worker with no other context. A milestone with a single file and topic needs no steps.
+- The design binds the plan. `factory/design.json` says which module owns which files: every file of every step belongs to a module, and one step stays inside modules that use each other. If a file has no module, the design is missing something: change `factory/design.json` (code writes DESIGN.md again), do not put the file somewhere else.
 - For each step give `id`, `goal`, `files` (every file it creates or changes), and `needs` (the steps of the same milestone whose output it uses; an import counts). Do not decide the order or the groups yourself: code derives which steps run in parallel from `files` and `needs`.
 - Milestones may say what they wait for. Leave `needs` out everywhere and the milestones run one after another, in listed order. Give a milestone `"needs": ["M1", …]` (the milestones whose code or behaviour it uses; `[]` for none) and the plan becomes a graph: milestones whose needs are delivered are built at the same time, each in its own worktree, and merged in listed order. Only list milestones that come earlier in the list. Code adds the order where two milestones write the same file or their gates run the same test file; do not try to avoid that by hand. Use `needs` only when milestones really are independent (different files, different requirements); when in doubt, leave it out.
 - Pipeline stages may do the same: `"needs": ["review"]` on a stage makes it wait for that stage's pass; stages without a need on each other run at the same time. A stage cannot need an advisory stage (`"blocking": false`), and without any `needs` the stages run in listed order.
@@ -32,6 +33,8 @@ A bundle brings lint, an architecture check at every gate, commands and prompts 
 If `factory/draft/DECISIONS.md` names a bundle (`Bundle: <id>@<version>` or `Bundle: none`), the human already chose: use exactly that. Otherwise, if one fits the contract (its language and its structure), add it to plan.json with its version: `"bundles": ["ts-three-tier@1.1.0"]`. If none fits, leave `bundles` out: the starter is enough. Never pick a bundle the contract contradicts (another language, other folders). When the choice is not clear, ask with `ask_human`, your recommendation first.
 
 **An empty folder.** When the project holds no product file yet and the bundle has a scaffold, the harness writes the bundle's starting files before the first milestone (the layer folders, the config, one passing test) and proves them. You write none of them. Give the values the list above names, for example `"scaffold": { "name": "orders" }`, and plan the first milestone to build into those folders. Do not set `scaffold` when the folder already holds product files or for a change.
+
+**The design's modules as the layer table.** When plan.json already holds `"bundles": ["project@1.0.0"]` and `"derive"`, code wrote them from the design: the modules are the layers, and every gate checks the imports between them. Keep both as they are.
 
 **The contract's own architecture.** When the contract names its own layers and directions (for example "hexagonal: domain, ports, adapters; adapters use ports, ports use domain") and a bundle in the list says its tools can carry them, do not invent checks. Put `"bundles": ["project@1.0.0"]` and
 `"derive": { "from": "ts-three-tier@1.1.0", "layers": { "domain": "src/domain/**", "ports": "src/ports/**", "adapters": "src/adapters/**" }, "allow": [["adapters", "ports"], ["ports", "domain"]] }`

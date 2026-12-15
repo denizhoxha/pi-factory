@@ -1,4 +1,4 @@
-# Planning stage 1 of 6: Discovery
+# Planning stage 1 of 7: Discovery
 
 The human wants to change this existing project: **{idea}**
 

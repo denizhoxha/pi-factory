@@ -17,7 +17,7 @@
   },
   "stages": [
     { "id": "fix", "title": "Fix note", "kind": "ask", "prompt": "bugfix.md", "produces": "factory/CONTRACT.md",
-      "checks": ["fix-note", "one-new-test", "fix-size", "fix-test-red", "nearby-green"] },
+      "checks": ["fix-note", "one-new-test", "fix-size", "in-design", "fix-test-red", "nearby-green"] },
     { "id": "plan", "title": "Plan", "kind": "engine", "action": "fix-plan", "prompt": "", "produces": "factory/plan.json", "checks": ["plan-valid"] },
     { "id": "approve", "title": "Approve", "kind": "human", "prompt": "", "produces": "", "checks": [] }
   ],

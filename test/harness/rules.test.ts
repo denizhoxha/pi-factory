@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import "./setup.ts";
 import { approveAndRun, makeProject, plan } from "./setup.ts";
-import { CONTRACT, REPO, project, write } from "../helpers.ts";
+import { CONTRACT, DESIGN_JSON, REPO, project, write } from "../helpers.ts";
 import { events, loadHarness, run, useFakeWorker } from "./fake-pi.ts";
 import { LOCKED_DOWN, piArgs } from "../../src/sessions/allowlist.ts";
 import { RULES } from "../../src/core/rules.ts";
@@ -28,6 +28,7 @@ async function atTestsStage() {
   await f.factory("new a calculator", c);
   write(dir, { "factory/draft/DECISIONS.md": DECISIONS }); await f.factory("next", c);
   write(dir, { "factory/CONTRACT.md": CONTRACT }); await f.factory("next", c);
+  write(dir, { "factory/design.json": DESIGN_JSON }); await f.factory("next", c);
   assert.equal(stage(dir), "tests");
   return { dir, f, c, w };
 }

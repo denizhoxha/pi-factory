@@ -66,7 +66,7 @@
 <figure><img src="img/64-lit-layers.png" alt="The Build tab of a Lit project. The gate of M1 failed: Vitest reports one test passed, but the architecture check of the lit-components bundle says src/components/shop-price.ts imports src/services/prices.ts, the components layer may not use the services layer, lists the allowed directions, and says to go through the controllers layer instead."><figcaption>Web Components: the browser test passes, a component that skips its controller does not.</figcaption></figure>
 
 <h3 id="derive">Your own layers on a shipped bundle's tools</h3>
-<p>When the contract names its own architecture, for example "hexagonal: domain, ports, adapters; adapters use ports, ports use domain", the planner does not invent checks. It writes the layer table into the plan and names the shipped bundle whose tools fit:</p>
+<p>When the contract names its own architecture, for example "hexagonal: domain, ports, adapters; adapters use ports, ports use domain", the planner does not invent checks. The layer table goes into the plan with the shipped bundle whose tools fit. Where the <a href="how-it-works.html#design">design</a>'s modules are one folder each, code writes this table from them when the plan stage starts, and the plan check refuses a table that differs from the design:</p>
 <pre><code>"bundles": ["project@1.0.0"],
 "derive": { "from": "ts-three-tier@1.1.0",
             "layers": { "domain": "src/domain/**", "ports": "src/ports/**", "adapters": "src/adapters/**" },

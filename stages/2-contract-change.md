@@ -1,4 +1,4 @@
-# Planning stage 3 of 6: Contract for the change
+# Planning stage 3 of 7: Contract for the change
 
 Turn `factory/draft/DECISIONS.md` into `factory/CONTRACT.md`, using `factory/DISCOVERY.md` for how the project is built. Do not interview again; synthesize. The contract is what the human approves and what the tests enforce, so every line must be checkable.
 
