@@ -27,6 +27,18 @@ test("tryCurlFor: only a curl to the product's origin that saves nothing", () =>
   assert.equal(tryCurlFor("")("curl http://localhost:3000"), false);
 });
 
+test("#272: a folder the person closed is closed to every session, the project inside it stays open", () => {
+  for (const spawned of [false, true]) {
+    const { d, logged } = deps("/bench/run/tasks/t/repo"); d.session = { ...d.session, spawned, keepOut: ["/bench"] };
+    const no = toolCallVerdict({ toolName: "bash", input: { command: "cat /bench/run/dataset.jsonl" } }, d)!;
+    assert.match(no.reason, /^\/bench\/run\/dataset\.jsonl is closed to this session/);
+    assert.deepEqual(logged.at(-1), { event: "regulated", rule: "keep-out", path: "/bench/run/dataset.jsonl", command: "cat /bench/run/dataset.jsonl" });
+    assert.equal(toolCallVerdict({ toolName: "read", input: { path: "../../../ids.txt" } }, d)!.block, true);
+    assert.deepEqual(logged.at(-1), { event: "regulated", rule: "keep-out", path: "/bench/run/ids.txt", tool: "read" });
+    assert.equal(toolCallVerdict({ toolName: "read", input: { path: "src/a.js" } }, d), undefined);
+  }
+});
+
 test("toolCallVerdict: a call without input passes, and a locked file is refused", () => {
   const root = project(); const { d, logged } = deps(root);
   assert.equal(toolCallVerdict({ toolName: "read" }, d), undefined);

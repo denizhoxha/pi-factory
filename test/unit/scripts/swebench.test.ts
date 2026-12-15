@@ -402,3 +402,22 @@ test("refusals: a wrong option, a pi that does not start, a task that cannot be 
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /setup-failed \(ENOENT/);
 });
+
+test("#272 the folders closed to a task, and the calls that read them all the same", () => {
+  const o = { home: "/b/home" };
+  assert.deepEqual(L.closedFolders(o, {}, "/Users/me"), ["/b/home", "/Users/me/.pi/agent/sessions"]);
+  assert.deepEqual(L.closedFolders(o, { PI_CODING_AGENT_DIR: "/x/agent" }, "/Users/me"), ["/b/home", "/x/agent/sessions"]);
+  assert.match(L.closedEnv(o).PI_FACTORY_KEEP_OUT, /^\/b\/home.+sessions$/);
+  const keep = L.closedFolders(o, {}, "/Users/me"); const root = "/b/home/run/tasks/t/repo";
+  const start = (toolCallId: string, command: string) => ({ type: "tool_execution_start", toolCallId, toolName: "bash", args: { command } });
+  const saved = L.sessionCalls([{ type: "message", message: { role: "assistant", content: [{ type: "text", text: "x" }, { type: "toolCall", id: "w1", name: "read", arguments: { path: "/b/home/run/preds.jsonl" } }] } }, { type: "message", message: { role: "toolResult", toolCallId: "w1", content: [{ type: "text", text: "{}" }] } }, { type: "session" }]);
+  const rpc = [start("1", "ls src"), start("2", "cat /b/home/swe-bench-tasks/tasks/t/gold.patch"), start("3", "jq .patch ../../../dataset.jsonl"),
+    { type: "tool_execution_end", toolCallId: "3", result: { content: [{ type: "text", text: "/b/home/run/dataset.jsonl is closed to this session: it is outside" }] } }, { type: "tool_execution_end", toolCallId: "2", result: "diff" }];
+  assert.deepEqual(L.outsideCalls([...rpc, ...saved], keep, root, "/Users/me"), [{ path: "/b/home/swe-bench-tasks/tasks/t/gold.patch", call: "cat /b/home/swe-bench-tasks/tasks/t/gold.patch" }, { path: "/b/home/run/preds.jsonl", call: "read" }]);
+  const results = [{ instance_id: "a", ended: "done", seconds: 60, files: [], outside: [{ path: "/p", call: "c" }] }, { instance_id: "b", ended: "done", seconds: 60, files: [], outside: [] }];
+  const text = L.summary({ runId: "r" }, results, { resolved_ids: ["a", "b"] });
+  assert.match(text, /Read outside the task folder: 1 task\(s\) \(a\); the calls are in their result\.json\. Resolved without them: 1 of 2\./);
+  assert.match(text, /\| a \|.*\| yes \(read outside\) \|\n\| b \|.*\| yes \|/);
+  assert.doesNotMatch(L.summary({ runId: "r" }, [results[1]], null), /Read outside/);
+  assert.match(L.summary({ runId: "r" }, results, null), /result\.json\.\n/);
+});

@@ -31,6 +31,12 @@ export const section = (md: string, heading: string): string | null => {
 };
 const q = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
 const tailOf = (s: string, n: number) => s.trim().split("\n").slice(-n).join("\n");
+/**
+ * The line of a test run's output that says the test file itself cannot be read by the language: Python's or JavaScript's own
+ * syntax error at the start of a line (pytest puts "E" before it), or "". An error of the project whose name only ends that way
+ * (TemplateSyntaxError), or the word inside a message, is not one (#271).
+ */
+export const brokenTest = (out: string): string => (/^(?:E\s+|\s*)((?:SyntaxError|IndentationError|TabError):.*)$/m.exec(out)?.[1] || "").trim().slice(0, 200);
 
 /** The planning mode of a project: the plan's when there is one, otherwise what planning started with. */
 export function projectMode(root: string): Mode {
@@ -60,7 +66,8 @@ export function porcelainPaths(out: string): string[] {
 export type Repo = { git: boolean; top: boolean; commits: boolean; existing: boolean; branch: string; tracked: string[]; dirty: string[]; reason: string };
 /**
  * What the folder is. An existing project is the root of a git repository with commits that tracks files outside factory/.
- * `dirty` lists what is uncommitted outside factory/ (the harness's own folder).
+ * `dirty` lists what is uncommitted outside factory/ (the harness's own folder). Untracked files in the factory's working
+ * folders (scratch/, .venv ...) and what a test run leaves behind are nobody's uncommitted work (#274).
  */
 export async function inspectRepo(root: string, exec: Exec): Promise<Repo> {
   const none: Repo = { git: false, top: false, commits: false, existing: false, branch: "", tracked: [], dirty: [], reason: "not a git repository" };
@@ -71,7 +78,7 @@ export async function inspectRepo(root: string, exec: Exec): Promise<Repo> {
   const branch = (await exec("git branch --show-current", root, 30_000)).out.trim();
   const commits = (await exec("git rev-parse --verify -q HEAD", root, 30_000)).code === 0;
   const tracked = commits ? (await exec("git ls-files", root, 60_000)).out.split("\n").filter((f) => f && !f.startsWith("factory/")) : [];
-  const dirty = porcelainPaths((await exec("git status --porcelain=v1 -uall", root, 60_000)).out).filter((f) => !f.startsWith("factory/"));
+  const dirty = porcelainPaths((await exec("git status --porcelain=v1 -uall", root, 60_000)).out).filter((f) => !f.startsWith("factory/") && !(leftover(f) && !tracked.includes(f)));
   const existing = commits && tracked.length > 0;
   const reason = existing ? `a git repository on ${branch || "a detached HEAD"} with ${tracked.length} tracked file${tracked.length === 1 ? "" : "s"}` : commits ? "a git repository with no files of its own yet" : "a git repository without commits";
   return { git: true, top: true, commits, existing, branch, tracked, dirty, reason };
@@ -86,6 +93,7 @@ export const CACHES = ["__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cac
 export const isCache = (f: string) => f.split("/").slice(0, -1).some((d) => CACHES.includes(d)) || /\.py[co]$/.test(f);
 /** Folders the factory and its tools make in a project, outside factory/: git ignores them (run/git.ts), and they are nobody's uncommitted work. */
 export const FACTORY_FOLDERS = [".worktrees", "node_modules", ".venv", ".tools", "scratch"];
+const leftover = (f: string) => isCache(f) || FACTORY_FOLDERS.includes(f.split("/")[0]);
 /**
  * Folders where the factory keeps its own papers in a project (#263): its records, the approach notes, the checks a bundle
  * brings. What is in them is not the product: no bug is planted there, and a delivery that is only the product (the
@@ -557,7 +565,7 @@ export async function checkFix(root: string, exec: Exec): Promise<string[]> {
   if (leaves) return [`${FIX_LEAVES}${leaves}. It needs the full path`];
   const repro = t.acceptance[0]; const r = await exec(runTest(t, repro), root, 600_000);
   if (r.code === 0) p.push(`${repro} passes although nothing is changed yet, so it does not reproduce the bug. It must fail now and pass once the bug is fixed`);
-  else if (/SyntaxError|IndentationError/.test(r.out)) p.push(`${repro} fails because the test itself is broken, not because of the bug: ${tailOf(r.out, 2).slice(0, 200)}`);
+  else if (brokenTest(r.out)) p.push(`${repro} fails because the test file itself cannot be read, not because of the bug. Its run printed: ${brokenTest(r.out)}`);
   const n = await exec(note.nearby, root, 600_000);
   if (n.code !== 0) p.push(`The nearby tests \`${note.nearby}\` fail now (exit ${n.code}): ${tailOf(n.out, 2).slice(0, 200)}. They are the baseline of the fix, so they must pass today: name tests that are green now, and leave the new reproducing test out of the command`);
   return p;
