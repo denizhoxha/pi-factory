@@ -139,7 +139,7 @@ describe("the one stage runner", () => {
     "factory/tests.json": '{"run":"node --test {file}","acceptance":["test/greet-empty.test.mjs"]}', "test/greet-empty.test.mjs": "x", "test/greet.test.mjs": "x", "src/greet.mjs": "x" };
   const ok = fakeExec({ "greet-empty": { code: 1, out: "AssertionError" }, "test/greet.test.mjs": { code: 0, out: "ok" } });
   test("the stage after a stage is the next one somebody works on or accepts: the engine's own stages are passed over", () => {
-    assert.deepEqual([stageAfter(fix(), "fix").id, stageAfter(light(), "light").id, stageAfter(fix(), "approve").id, stageAfter(flowFor("new"), "contract").id], ["approve", "approve", "approve", "tests"]);
+    assert.deepEqual([stageAfter(fix(), "fix").id, stageAfter(light(), "light").id, stageAfter(fix(), "approve").id, stageAfter(flowFor("new"), "contract").id], ["approve", "approve", "approve", "design"]);
     assert.equal(stageAfter({ stages: [...fix().stages.slice(0, 2)] }, "fix").id, "plan", "with nothing else after it, the engine's stage is where it ends");
   });
   test("the engine's stage runs with the stage before it: code writes the plan of a fix, and the plan's check counts as that stage's", async () => {

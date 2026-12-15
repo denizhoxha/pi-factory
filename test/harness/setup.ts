@@ -2,7 +2,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CONTRACT, project, starter } from "../helpers.ts";
+import { CONTRACT, DESIGN_JSON, project, starter } from "../helpers.ts";
 import type { FakePi } from "./fake-pi.ts";
 
 // The metrics store of the machine is never touched by tests.
@@ -20,7 +20,7 @@ const ok = existsSync("c.js") && readFileSync("c.js", "utf8").trim() === "C"; co
 export function plan(over: Record<string, unknown> = {}) {
   return {
     name: "Demo App", contract: "factory/CONTRACT.md",
-    approved: ["factory/CONTRACT.md", "factory/plan.json", "factory/acceptance/**", "tools/**"], locked: ["factory/**", "tools/**"],
+    approved: ["factory/CONTRACT.md", "factory/plan.json", "factory/acceptance/**", "tools/**", "factory/design.json", "factory/DESIGN.md"], locked: ["factory/**", "tools/**"],
     maxAttempts: 2, parallel: 2, budget: { minutes: 10, tokens: 100000, turns: 50, maxOverruns: 2 }, cap: { runTokens: 100000 },
     ...starter(), tryout: { kind: "none" },
     pipeline: [],
@@ -34,6 +34,7 @@ export function makeProject(p: any = plan(), extra: Record<string, string> = {})
   return project({
     "factory/plan.json": JSON.stringify(p, null, 2) + "\n",
     "factory/CONTRACT.md": CONTRACT,
+    "factory/design.json": DESIGN_JSON,
     "factory/acceptance/m1.test.mjs": GATE_M1,
     "factory/acceptance/m2.test.mjs": GATE_M2,
     "tools/lint.mjs": "process.exit(0);\n",

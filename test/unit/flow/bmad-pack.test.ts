@@ -289,7 +289,7 @@ describe("the pack: vendored skills, self-test, flow", () => {
   const bmad = () => resolveFlow(packPaths(readFlow("bmad@7.2.1"), "bmad"));
   test("the flow extends standard: BMad's stages before the contract, every engine check of standard kept, and the rules hold", () => {
     const f = bmad(); const std = resolveFlow(readFlow("standard@1.0.0"));
-    assert.deepEqual(f.stages.map((s) => [s.id, s.kind]), [["interview", "ask"], ["architecture", "ask"], ["stories", "ask"], ["import", "command"], ["contract", "ask"], ["tests", "ask"], ["testcheck", "agent"], ["plan", "ask"], ["approve", "human"]]);
+    assert.deepEqual(f.stages.map((s) => [s.id, s.kind]), [["interview", "ask"], ["architecture", "ask"], ["stories", "ask"], ["import", "command"], ["contract", "ask"], ["design", "ask"], ["tests", "ask"], ["testcheck", "agent"], ["plan", "ask"], ["approve", "human"]]);
     for (const s of std.stages) assert.deepEqual(f.stages.find((x) => x.id === s.id)!.checks.filter((c) => typeof c === "string"), s.checks, s.id);
     const prompt = (p: string) => existsSync(join(PACK, "stages", p)) || existsSync(join(REPO, "stages", p));
     assert.deepEqual(validateFlow(f, Object.keys(CHECKS), prompt, inProject), []);

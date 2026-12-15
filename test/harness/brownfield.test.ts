@@ -97,7 +97,7 @@ test("a change to an existing Node project: dirty tree refused, Discovery, chang
   // Clean: detected as an existing project, planning starts with Discovery and a summary made by code.
   await f.factory("new add a shout function", c);
   assert.equal(stage(dir), "discovery");
-  assert.match(f.sent.at(-1)!.text, /^# Planning stage 1 of 6: Discovery\n\nThe human wants to change this existing project: \*\*add a shout function\*\*/);
+  assert.match(f.sent.at(-1)!.text, /^# Planning stage 1 of 7: Discovery\n\nThe human wants to change this existing project: \*\*add a shout function\*\*/);
   assert.match(f.sent.at(-1)!.text, /4 tracked files\.\nFolders: \(top level\) 2, src\/ 1, test\/ 1/);
 
   // Discovery is read-only outside factory/.
@@ -112,7 +112,7 @@ test("a change to an existing Node project: dirty tree refused, Discovery, chang
   await f.factory("next", c);
   assert.equal(stage(dir), "interview");
   assert.equal(JSON.parse(readFileSync(join(dir, "factory/discovery.json"), "utf8")).results.test.code, 0);
-  assert.match(f.sent.at(-1)!.text, /^# Planning stage 2 of 6: Interview about the change/);
+  assert.match(f.sent.at(-1)!.text, /^# Planning stage 2 of 7: Interview about the change/);
   assert.equal(await call("write", { path: "test/new.test.mjs" }), undefined, "after Discovery nothing is locked while planning: a new file may be written");
   // #239: planning never changes the project's code; a file git tracks is refused when the write is asked for.
   assert.match((await call("write", { path: "src/greet.mjs" })).reason, /^src\/greet\.mjs is a file of the project, and planning never changes the project's code/);
@@ -124,8 +124,19 @@ test("a change to an existing Node project: dirty tree refused, Discovery, chang
   assert.match(lastNote(f), /CONTRACT\.md has no "## Must not change" section/);
   write(dir, { "factory/CONTRACT.md": CONTRACT });
   await f.factory("next", c);
+  // #277: the design of a change: the modules that are there, the ones it adds, and an owner for every change area.
+  assert.equal(stage(dir), "design");
+  assert.match(f.sent.at(-1)!.text, /^# Planning stage 4 of 7: Design of the change/);
+  const design = (mods: unknown[]) => write(dir, { "factory/design.json": JSON.stringify({ modules: mods, external: [], decisions: [] }) });
+  const mod = (id: string, files: string[], more: Record<string, unknown> = {}) => ({ id, files, does: `the ${id} function`, uses: [], requirements: [], ...more });
+  design([mod("greet", ["src/greeting.mjs"]), mod("shout", ["src/greet.mjs"], { new: true, requirements: ["R1", "R2", "R3"] })]);
+  await f.factory("next", c);
+  assert.match(lastNote(f), /module "greet" is said to exist, and nothing in the project matches src\/greeting\.mjs[^]*module "shout" is marked new, and the project already has files under src\/greet\.mjs/);
+  design([mod("greet", ["src/greet.mjs"]), mod("shout", ["src/shout.mjs"], { new: true, requirements: ["R1", "R2", "R3"] })]);
+  await f.factory("next", c);
   assert.equal(stage(dir), "tests");
-  assert.match(f.sent.at(-1)!.text, /^# Planning stage 4 of 6: Tests for the change/);
+  assert.match(readFileSync(join(dir, "factory/DESIGN.md"), "utf8"), /\| shout \(new\) \| `src\/shout\.mjs` \|/);
+  assert.match(f.sent.at(-1)!.text, /^# Planning stage 5 of 7: Tests for the change/);
 
   // Tests in the project's own folder: the characterisation test passes now, the acceptance test fails now.
   write(dir, { "test/shout.test.mjs": ACCEPT, "test/keep.test.mjs": KEEP.replace("Hello, Ada!", "Hi, Ada!"),
@@ -152,7 +163,7 @@ test("a change to an existing Node project: dirty tree refused, Discovery, chang
   // #36: the runner takes one file, so code makes the baseline: every test file but the new acceptance test, the whole suite as full.
   assert.deepEqual(sk.baseline, { run: `for f in 'test/greet.test.mjs' 'test/keep.test.mjs'; do node "$f" || exit 1; done`, full: "npm test" });
   assert.deepEqual(sk.commands.test, { run: "npm test", description: "The project's existing test suite" });
-  for (const x of ["factory/tests.json", "factory/DISCOVERY.md", "test/shout.test.mjs", "test/keep.test.mjs"]) assert.ok(sk.approved.includes(x), x);
+  for (const x of ["factory/tests.json", "factory/DISCOVERY.md", "test/shout.test.mjs", "test/keep.test.mjs", "factory/design.json", "factory/DESIGN.md"]) assert.ok(sk.approved.includes(x), x);
   assert.ok(sk.locked.includes("test/shout.test.mjs"));
   // #34: no command of a change points at factory/acceptance/; gates and failing run the files of tests.json.
   for (const [k, cmd] of Object.entries(sk.commands as Record<string, any>)) assert.doesNotMatch(cmd.run, /factory\/acceptance/, k);
@@ -224,7 +235,7 @@ test("choosing the mode: --product plans a new product in an existing repo; --ch
   await f.factory("new --product a separate tool", c);
   assert.equal(stage(dir), "interview");
   assert.equal(JSON.parse(readFileSync(join(dir, "factory/planning.json"), "utf8")).mode, "new");
-  assert.match(f.sent.at(-1)!.text, /^# Planning stage 1 of 5: Interview\n\nThe human wants to build: \*\*a separate tool\*\*/);
+  assert.match(f.sent.at(-1)!.text, /^# Planning stage 1 of 6: Interview\n\nThe human wants to build: \*\*a separate tool\*\*/);
   const empty = project({});
   const g = await loadHarness();
   await g.factory("new --change something", g.ctx(empty));

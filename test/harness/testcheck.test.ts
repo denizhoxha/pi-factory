@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import "./setup.ts";
-import { CONTRACT, project, validPlan, write } from "../helpers.ts";
+import { CONTRACT, DESIGN_JSON, project, validPlan, write } from "../helpers.ts";
 import { events, loadHarness, openWindow, useFakeWorker } from "./fake-pi.ts";
 import { loadPage } from "../page.ts";
 
@@ -44,6 +44,7 @@ async function atTestcheck(extra: Record<string, string> = {}) {
   await f.factory("new --product a calculator with a window", c);
   write(dir, { "factory/draft/DECISIONS.md": DECISIONS }); await f.factory("next", c);
   write(dir, { "factory/CONTRACT.md": CONTRACT }); await f.factory("next", c);
+  write(dir, { "factory/design.json": DESIGN_JSON }); await f.factory("next", c);
   write(dir, { "factory/acceptance/m1-calc.test.mjs": FAST, "factory/acceptance/m2-window.test.mjs": SLOW }); await f.factory("next", c);
   assert.equal(planning(dir).stage, "testcheck", lastNote(f));
   return { dir, f, c: f.ctx(dir, { hasUI: true }), w };
@@ -232,6 +233,7 @@ const ok = /<script>/.test(readFileSync("index.html", "utf8")); console.log(ok ?
   await f.factory("new --product a one-page calculator", c);
   write(dir, { "factory/draft/DECISIONS.md": DECISIONS }); await f.factory("next", c);
   write(dir, { "factory/CONTRACT.md": CONTRACT }); await f.factory("next", c);
+  write(dir, { "factory/design.json": DESIGN_JSON }); await f.factory("next", c);
   write(dir, { "factory/acceptance/m1-page.test.mjs": PAGE_TEST }); await f.factory("next", c);
   assert.equal(planning(dir).stage, "testcheck", lastNote(f));
   await f.factory("testcheck", f.ctx(dir, { hasUI: true }));

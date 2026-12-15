@@ -5,7 +5,7 @@ import { join } from "node:path";
 import "./setup.ts";
 import { RESOLVED } from "../../src/flow/flow.ts";
 import { GATE_M1, makeProject, plan } from "./setup.ts";
-import { CONTRACT, project, write } from "../helpers.ts";
+import { CONTRACT, DESIGN_JSON, project, write } from "../helpers.ts";
 import { events, loadHarness, useFakeWorker } from "./fake-pi.ts";
 import { shapeText } from "../../src/planning/planning.ts";
 
@@ -42,6 +42,16 @@ test("planning: stage by stage, checked by code; approval locks the files", asyn
   assert.match(f.sent.at(-1)!.text, /^# Planning stage 2 of \d: /);
   write(dir, { "factory/CONTRACT.md": CONTRACT });
   await f.factory("next", c);
+  // #277: the design comes before the tests; code checks it and writes the page a person reads.
+  assert.match(f.sent.at(-1)!.text, /^# Planning stage 3 of 6: Design/);
+  await f.factory("next", c);
+  assert.match(lastNote(f), /this stage is not done:\n- factory\/design\.json does not exist yet/);
+  write(dir, { "factory/design.json": JSON.stringify({ modules: [{ id: "code", files: ["src/**"], does: "x", uses: [], requirements: ["R1"] }], external: [], decisions: [] }) });
+  await f.factory("next", c);
+  assert.match(lastNote(f), /no module of the design carries R2, R3/);
+  write(dir, { "factory/design.json": DESIGN_JSON });
+  await f.factory("next", c);
+  assert.match(readFileSync(join(dir, "factory/DESIGN.md"), "utf8"), /^# Design\n[^]*\| code \| `src\/\*\*`/);
   write(dir, { "factory/acceptance/m1.test.mjs": "// [R1] [R2] [R3]\n" + GATE_M1 });
   await f.factory("next", c);
   assert.equal(JSON.parse(readFileSync(join(dir, "factory/planning.json"), "utf8")).stage, "testcheck");
@@ -50,15 +60,15 @@ test("planning: stage by stage, checked by code; approval locks the files", asyn
   assert.equal(events(dir, "testcheck-skipped").length, 1);
   assert.ok(existsSync(join(dir, "tools/lint.mjs")), "the starter linter is installed at the plan stage");
   const skeleton = JSON.parse(readFileSync(join(dir, "factory/plan.json"), "utf8"));
-  assert.deepEqual(skeleton.approved, ["factory/CONTRACT.md", "factory/plan.json", "factory/acceptance/**", "tools/**"]);
+  assert.deepEqual(skeleton.approved, ["factory/CONTRACT.md", "factory/plan.json", "factory/acceptance/**", "tools/**", "factory/design.json", "factory/DESIGN.md"]);
   writeFileSync(join(dir, "factory/plan.json"), JSON.stringify(plan({ name: "calc", milestones: [{ id: "M1", goal: "g", gate: "node factory/acceptance/m1.test.mjs" }] }), null, 2));
   await f.factory("next", c);
   assert.equal(JSON.parse(readFileSync(join(dir, "factory/planning.json"), "utf8")).stage, "approve");
   await f.factory("approve", f.ctx(dir, { hasUI: true }));
   // The flow the project planned with is approved and locked with the rest (#46).
-  assert.match(lastNote(f), /factory: approved 5 files/);
+  assert.match(lastNote(f), /factory: approved 7 files/);
   assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(dir, "factory/approvals.json"), "utf8")).files).sort(),
-    ["factory/CONTRACT.md", "factory/acceptance/m1.test.mjs", "factory/flow.resolved.json", "factory/plan.json", "tools/lint.mjs"]);
+    ["factory/CONTRACT.md", "factory/DESIGN.md", "factory/acceptance/m1.test.mjs", "factory/design.json", "factory/flow.resolved.json", "factory/plan.json", "tools/lint.mjs"]);
 
   // Approved: the locked files are refused to the model, by tool and by shell.
   assert.match((await call("write", { path: "factory/CONTRACT.md" })).reason, /factory\/CONTRACT\.md is locked/);
@@ -182,6 +192,7 @@ test("planning: two clicks on Accept at once leave one stage, never two: the tes
   await f.factory("new a calculator", c);
   write(dir, { "factory/draft/DECISIONS.md": DECISIONS }); await f.factory("next", c);
   write(dir, { "factory/CONTRACT.md": CONTRACT }); await f.factory("next", c);
+  write(dir, { "factory/design.json": DESIGN_JSON }); await f.factory("next", c);
   write(dir, { "factory/acceptance/m1.test.mjs": "// [R1] [R2] [R3]\n" + GATE_M1 });
   const stage = () => JSON.parse(readFileSync(join(dir, "factory/planning.json"), "utf8")).stage;
   assert.equal(stage(), "tests");

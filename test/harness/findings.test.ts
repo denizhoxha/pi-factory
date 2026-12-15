@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import "./setup.ts";
 import { approveAndRun, makeProject, plan } from "./setup.ts";
-import { CONTRACT, project, write } from "../helpers.ts";
+import { CONTRACT, DESIGN_JSON, project, write } from "../helpers.ts";
 import { events, loadHarness, useFakeWorker } from "./fake-pi.ts";
 import { PROJECT_FLOW, RESOLVED, pathOf } from "../../src/flow/flow.ts";
 
@@ -181,7 +181,7 @@ test("#96: a project flow with a key the engine does not know, or a hook that is
 test("#95: a light plan in a project planned with a flow keeps the flow, and numbers its requirements after the contract's", async () => {
   const STANDARD = json(join(import.meta.dirname, "../.."), "flows/standard/flow.json");
   const flow = { ...STANDARD, id: "acme", chain: ["acme@1.0.0", "standard@1.0.0"], pipeline: { add: [{ id: "licence", title: "Licence header", kind: "command", run: "true" }] } };
-  const dir = makeProject(plan({ flow: "acme@1.0.0" }), { [RESOLVED]: JSON.stringify(flow) });
+  const dir = makeProject(plan({ flow: "acme@1.0.0" }), { [RESOLVED]: JSON.stringify(flow), "factory/design.json": DESIGN_JSON.replace('"a.js"', '"greet.mjs", "a.js"') });
   const f = await loadHarness(); const c = f.ctx(dir);
   await f.factory("light add a --json flag", c);
   const pj = json(dir, "factory/plan.json");

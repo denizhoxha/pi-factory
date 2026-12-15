@@ -39,7 +39,7 @@ test("a valid flow from tools/flow/ is resolved, written, used for the stages, a
   const planning = JSON.parse(readFileSync(join(dir, "factory/planning.json"), "utf8"));
   assert.deepEqual([planning.stage, planning.flow, planning.mode], ["brief", "briefed@1.0.0", "new"]);
   const resolved = JSON.parse(readFileSync(join(dir, RESOLVED), "utf8"));
-  assert.deepEqual(resolved.stages.map((s: any) => s.id), ["brief", "interview", "contract", "tests", "testcheck", "plan", "approve"]);
+  assert.deepEqual(resolved.stages.map((s: any) => s.id), ["brief", "interview", "contract", "design", "tests", "testcheck", "plan", "approve"]);
   assert.match(f.sent.at(-1)!.text, /^# Planning stage 1 of \d: /, "the first stage's prompt was sent");
   const call = async (toolName: string, input: any) => (await f.emit("tool_call", { toolName, input }, c))[0];
   assert.ok((await call("write", { path: join(dir, RESOLVED) }))?.block, "the model cannot change the flow it plans with");

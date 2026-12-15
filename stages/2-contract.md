@@ -1,4 +1,4 @@
-# Planning stage 2 of 5: Contract
+# Planning stage 2 of 6: Contract
 
 Turn `factory/draft/DECISIONS.md` into `factory/CONTRACT.md`. Do not interview again; synthesize. The contract is what the human approves and what the tests enforce, so every line must be checkable.
 

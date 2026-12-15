@@ -48,7 +48,7 @@ test("J5: the project's flow pulls the company pack and its parent from git, sho
   assert.match(notes(f), /planning with project@1\.0\.0 → acme-bmad@1\.0\.0 → fwk@7\.2\.1 → standard@1\.0\.0 \(3 changes from standard@1\.0\.0\)/);
   const resolved = json(dir, RESOLVED);
   assert.deepEqual(resolved.chain, ["project@1.0.0", "acme-bmad@1.0.0", "fwk@7.2.1", "standard@1.0.0"]);
-  assert.deepEqual(resolved.stages.map((s: any) => s.id), ["brief", "interview", "contract", "tests", "testcheck", "plan", "approve"]);
+  assert.deepEqual(resolved.stages.map((s: any) => s.id), ["brief", "interview", "contract", "design", "tests", "testcheck", "plan", "approve"]);
   assert.deepEqual(resolved.stages[0].skills, ["tools/flow/fwk/skills/analyst"], "{pack} points into the project's copy");
   assert.deepEqual(events(dir, "pack-installed").map((e) => e.packs), [["acme-bmad", "fwk"]]);
   const commit = git(src, "rev-parse", "HEAD").trim();

@@ -68,7 +68,7 @@ pi "/factory ui"</code></pre>
 <p>Describe the product in your own words. A sentence or two is enough, for example:</p>
 <pre><code>A 3D Rubik's cube in the browser: 12 move buttons, Shuffle, Auto Solve.</code></pre>
 <p>Then click <b>Full plan</b>. <b>Suggest a path</b> lets the harness propose one instead: the <i>fix</i> path for a bug in an existing project, a <i>light plan</i> for a change that fits in one sitting, a <i>full plan</i> for anything bigger (<a href="how-it-works.html#paths">Three paths</a>). For a first run, take the full plan so you see every stage. The <b>Flow</b> list above the buttons says which flow the full plan runs; leave it on <b>New product · standard@1.0.0</b>.</p>
-<div class="see"><b>You should see</b>"planning · step 1 of 6: Interview" at the top, and in the left column Interview as the current stage with a line <b>5 more steps</b> under it (<b>show</b> lists them). pi starts to work in the Chat tab.</div>
+<div class="see"><b>You should see</b>"planning · step 1 of 7: Interview" at the top, and in the left column Interview as the current stage with a line <b>6 more steps</b> under it (<b>show</b> lists them). pi starts to work in the Chat tab.</div>
 <p>The pictures of the cube project on this page are older than today's window. Three things differ: the row of tabs now runs across the whole window above both columns, the left column folds the stages that are done or still to come into one line each, and the Start tab has the <b>Flow</b> list and an <b>Adapt…</b> card under the text box. The <a href="#flow">last section</a> shows today's Start tab.</p>
 </section>
 
@@ -89,13 +89,14 @@ pi "/factory ui"</code></pre>
 </section>
 
 <section class="step">
-<h2 id="contract">Read and accept the contract and the tests</h2>
+<h2 id="contract">Read and accept the contract, the design and the tests</h2>
 <p>Next pi writes the <b>contract</b>: what the product must do, as numbered requirements (R1, R2, …), each with a concrete example. This is the document that defines "correct" for the rest of the project, so it is worth ten minutes of your attention.</p>
 <figure>
   <img src="img/03-contract.png" alt="The Documents tab showing the contract: Problem, Solution, and a list of numbered requirements with examples." width="2880" height="1800">
   <figcaption><b>You should see</b> the contract in the Documents tab and, on the left, a green box saying the stage is ready for your review. Click any line to comment on it.</figcaption>
 </figure>
-<p>Accept it, and pi writes the <b>acceptance tests</b>: one or more test files per milestone, where every test names the requirement it proves. Code checks that every requirement has a test and that all tests fail now, because nothing is built yet. Accept that stage too.</p>
+<p>Accept it, and pi writes the <b>design</b>: the modules of the product, the files each one owns, which module uses which, and the requirement each carries. You read it as <b>Design</b> in the Documents tab, a table and a picture that code writes from pi's data. Code checks that every requirement has a module and that no file has two owners; later the plan may only write files that a module owns (<a href="how-it-works.html#design">The design</a>). The pictures on this page were taken before this stage existed, so they count one stage less.</p>
+<p>Accept that too, and pi writes the <b>acceptance tests</b>: one or more test files per milestone, where every test names the requirement it proves. Code checks that every requirement has a test and that all tests fail now, because nothing is built yet. Accept that stage too.</p>
 </section>
 
 <section class="step">
@@ -189,7 +190,7 @@ pi "/factory ui"</code></pre>
 <section class="step">
 <h2 id="change-idea">Say what to change, and what must stay</h2>
 <p>Describe the change, for example <code>Add a shout function: shout('hi') returns 'HI'. greet must not change.</code>, then click <b>Full plan</b>. From the terminal, <code>/factory new --change &lt;idea&gt;</code> does the same.</p>
-<div class="see"><b>You should see</b>"planning · step 1 of 7: Discovery" at the top, with <b>Discovery</b> as the current stage on the left.</div>
+<div class="see"><b>You should see</b>"planning · step 1 of 8: Discovery" at the top, with <b>Discovery</b> as the current stage on the left.</div>
 </section>
 
 <section class="step">
@@ -206,6 +207,7 @@ pi "/factory ui"</code></pre>
 <ul>
   <li><b>Interview</b> asks about the change and about what must not change.</li>
   <li><b>Contract</b> has <code>## Change</code> and <code>## Must not change</code>, numbered <code>K1.</code>, <code>K2.</code>, beside the requirements.</li>
+  <li><b>Design</b> describes the modules the project has today and marks the ones the change adds as new. Code checks both against the files that are there, and that every change area of Discovery has a module.</li>
   <li><b>Tests</b> go into the project's own test folder and runner, listed in <code>factory/tests.json</code>. Characterisation tests (one per K) must pass on today's code; acceptance tests must fail on it. The harness runs both.</li>
   <li><b>Test the tests</b> is the quick read-only check for tests that cannot pass; no throwaway copy of a large project is built.</li>
   <li><b>Plan</b> starts with the commands Discovery found and a <code>baseline</code>: the existing suite, which must be green before the build and after every milestone.</li>

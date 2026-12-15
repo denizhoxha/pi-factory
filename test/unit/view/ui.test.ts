@@ -224,7 +224,7 @@ test("#89 docsFor: the Documents tab of a project planned with bmad, during plan
   assert.deepEqual(v.stages.map((g) => `${g.n} ${g.title} [${g.status}] ${g.docs.map((d) => `${d.name}:${d.state}`).join(" ")}`), [
     "1 Clarify (analyst, PM) [done] Decisions:accepted", "2 Architecture (architect) [done] ",
     "3 Stories (product owner) [done] arch.md:accepted brief.md:changed story-a.md:accepted tickets.toml:accepted", "4 Import the stories [done] Contract:accepted",
-    "5 Contract [now] Contract:written", "6 Acceptance tests [todo] m1-a.test.mjs:written", "7 Test the tests [todo] ", "8 Plan [todo] Plan:written lint-rules.mjs:written lint.mjs:written", "9 Approve [todo] "]);
+    "5 Contract [now] Contract:written", "6 Design [todo] Design (data):missing", "7 Acceptance tests [todo] m1-a.test.mjs:written", "8 Test the tests [todo] ", "9 Plan [todo] Plan:written lint-rules.mjs:written lint.mjs:written", "10 Approve [todo] "]);
   const g = (id: string) => v.stages.find((x) => x.id === id)!;
   assert.deepEqual(g("import").evidence, ["factory/evidence/planning/import.txt"]); assert.deepEqual(g("contract").evidence, ["factory/evidence/planning/contract.beforeAccept.txt"]); assert.deepEqual(g("plan").evidence, []);
   assert.ok(g("contract").checks.length >= 6 && g("contract").checks.every((c) => c.pass === true), "the last check of the current stage found nothing");
@@ -280,8 +280,8 @@ test("#90 #97 approvalView: the person approves documents, by stage; a pack is o
     { title: "1 · Clarify (analyst, PM)", files: [], open: ["factory/draft/DECISIONS.md"] },
     { title: "3 · Stories (product owner)", files: [], open: ["_bmad-output/epic/arch.md", "_bmad-output/epic/brief.md", "_bmad-output/epic/tickets/story-a.md", "_bmad-output/epic/tickets/tickets.toml"] },
     { title: "5 · Contract", files: ["factory/CONTRACT.md"], open: [] },
-    { title: "6 · Acceptance tests", files: ["factory/acceptance/m1-a.test.mjs"], open: [] },
-    { title: "8 · Plan", files: ["factory/plan.json", "tools/lint-rules.mjs", "tools/lint.mjs"], open: [] },
+    { title: "7 · Acceptance tests", files: ["factory/acceptance/m1-a.test.mjs"], open: [] },
+    { title: "9 · Plan", files: ["factory/plan.json", "tools/lint-rules.mjs", "tools/lint.mjs"], open: [] },
     { title: "Flow", files: ["factory/flow.resolved.json"], open: [] },
   ], "the contract and plan rows hold the project's own files only, each once");
   assert.equal(v.documents, 6);

@@ -104,7 +104,7 @@ describe("a stage a flow leaves out", () => {
   });
   test("the interview can be left out: the flow is valid and nothing asks for DECISIONS.md", () => {
     const f = resolveFlow(child([{ id: "interview", remove: true }]), load([]));
-    assert.deepEqual(ids(f), ["contract", "tests", "testcheck", "plan", "approve"]);
+    assert.deepEqual(ids(f), ["contract", "design", "tests", "testcheck", "plan", "approve"]);
     assert.deepEqual(f.removed, ["interview"]);
     assert.deepEqual(validateFlow(f, names, () => true), []);
     assert.ok(!f.stages.some((s) => s.produces.includes("DECISIONS.md") || s.checks.includes("decisions")));
@@ -112,7 +112,7 @@ describe("a stage a flow leaves out", () => {
   });
   test("it can be replaced: removed, then written again without the parent's check", () => {
     const f = resolveFlow(child([{ id: "interview", remove: true }, { id: "interview", before: "contract", title: "Brief", prompt: "brief.md", produces: "docs/BRIEF.md" }]), load([]));
-    assert.deepEqual(ids(f), ["interview", "contract", "tests", "testcheck", "plan", "approve"]);
+    assert.deepEqual(ids(f), ["interview", "contract", "design", "tests", "testcheck", "plan", "approve"]);
     assert.deepEqual([f.stages[0].title, f.stages[0].prompt, f.stages[0].produces, f.stages[0].checks], ["Brief", "brief.md", "docs/BRIEF.md", []]);
     assert.equal("remove" in f.stages[0], false);
     assert.deepEqual(validateFlow(f, names, () => true), []);
@@ -122,13 +122,14 @@ describe("a stage a flow leaves out", () => {
       contract: 'R2: this flow has no "contract" stage, so there are no numbered requirements to test', tests: 'R2: this flow has no "tests" stage, so no requirement gets a test',
       testcheck: 'R3: this flow has no "testcheck" stage, so no test would be tested', plan: 'R1: this flow has no "plan" stage, so nothing says which files are approved and locked',
       approve: 'R8: this flow has no "approve" stage, so nobody would approve before the build',
+      design: 'R1: this flow has no "design" stage, so nobody approves the modules the plan\'s files belong to',
     };
     for (const c of CORE_STAGES) assert.deepEqual(validateFlow(resolveFlow(child([{ id: c, remove: true }]), load([])), names, () => true), [why[c]], c);
   });
   test("nor can it be removed and put back, which would drop the parent's checks; a flow further up keeps that fault", () => {
-    const mid = child([{ id: "contract", remove: true }, { id: "contract", before: "tests", checks: ["requirements-numbered"] }], "mid");
+    const mid = child([{ id: "contract", remove: true }, { id: "contract", before: "design", checks: ["requirements-numbered"] }], "mid");
     const top = child([{ id: "interview", remove: true }, { id: "contract", remove: false, title: "C" }], "top", "mid@1.0.0");
-    const want = 'R2: this flow removes the "contract" stage and puts its own in its place; only a stage that holds no rule can be removed (not contract, tests, testcheck, plan, approve)';
+    const want = 'R2: this flow removes the "contract" stage and puts its own in its place; only a stage that holds no rule can be removed (not contract, design, tests, testcheck, plan, approve)';
     assert.deepEqual(validateFlow(resolveFlow(mid, load([])), names, () => true), [want]);
     const f = resolveFlow(top, load([mid]));
     assert.deepEqual(f.removed, ["contract", "interview"]);
@@ -184,11 +185,11 @@ describe("flowBrief: the stage brief says which flow runs", () => {
   test("a flow of the project: its reference, its stages, where this stage stands, and that tools/flow/ is machinery", () => {
     const f = resolveFlow({ id: "sdlc", version: "1.0.0", title: "SDLC", extends: "standard@1.0.0", stages: [{ id: "prd", before: "interview", title: "PRD", prompt: "prd.md", produces: "docs/PRD.md" }] });
     const out = flowBrief(text, f, "contract");
-    assert.match(out, /^# Planning stage 3 of 6: Contract\n\nTurn `factory\/draft\/DECISIONS\.md` into `factory\/CONTRACT\.md`\.\n\n## The flow this stage belongs to\n\n/);
-    assert.match(out, /Planning runs the flow sdlc@1\.0\.0 → standard@1\.0\.0\. Its stages, in order: 1\. PRD, 2\. Interview, 3\. Contract, 4\. Acceptance tests, 5\. Test the tests, 6\. Plan; then the human approves\. This is stage 3 of 6: Contract\.\n\n/);
+    assert.match(out, /^# Planning stage 3 of 7: Contract\n\nTurn `factory\/draft\/DECISIONS\.md` into `factory\/CONTRACT\.md`\.\n\n## The flow this stage belongs to\n\n/);
+    assert.match(out, /Planning runs the flow sdlc@1\.0\.0 → standard@1\.0\.0\. Its stages, in order: 1\. PRD, 2\. Interview, 3\. Contract, 4\. Design, 5\. Acceptance tests, 6\. Test the tests, 7\. Plan; then the human approves\. This is stage 3 of 7: Contract\.\n\n/);
     assert.match(out, /The files under tools\/flow\/ are the flow's own machinery\. The factory reads them, and this brief already holds what they say for this stage\. Do not look there for more instructions, do not follow them on your own, and do not change them\.\n$/);
     assert.doesNotMatch(out, /no Interview stage/);
-    assert.match(flowBrief("# PRD for {idea}\n", f, "prd"), /^# PRD for \{idea\}\n\n## The flow this stage belongs to\n\n.*This is stage 1 of 6: PRD\./s, "a brief with its own heading keeps it");
+    assert.match(flowBrief("# PRD for {idea}\n", f, "prd"), /^# PRD for \{idea\}\n\n## The flow this stage belongs to\n\n.*This is stage 1 of 7: PRD\./s, "a brief with its own heading keeps it");
   });
   test("a flow without the interview: the brief says there is no DECISIONS.md and what to use instead", () => {
     const f = resolveFlow({ id: "sdlc", version: "1.0.0", title: "SDLC", extends: "standard@1.0.0", stages: [{ id: "interview", remove: true }, { id: "prd", before: "contract", title: "PRD", prompt: "prd.md", produces: "docs/PRD.md" }] });

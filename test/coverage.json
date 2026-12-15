@@ -12,6 +12,7 @@
     "src/project/brownfield.ts",
     "src/plan/graph.ts",
     "src/project/bundles.ts",
+    "src/project/design.ts",
     "bundles/ts-three-tier/lint-rules.mjs",
     "bundles/react-spa/lint-rules.mjs",
     "bundles/lit-components/lint-rules.mjs",

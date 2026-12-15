@@ -26,7 +26,7 @@ test("J3: planning with bmad@7.2.1, from BMad's questions to an approved plan th
 
   // The pack is copied into the project and locked; the resolved flow is BMad's stages, then the factory's.
   assert.ok(existsSync(join(dir, "tools/flow/bmad/import.mjs")) && existsSync(join(dir, "tools/flow/bmad/skills/bmad-agent-po/SKILL.md")));
-  assert.deepEqual(json(dir, "factory/flow.resolved.json").stages.map((s: any) => s.id), ["interview", "architecture", "stories", "import", "contract", "tests", "testcheck", "plan", "approve"]);
+  assert.deepEqual(json(dir, "factory/flow.resolved.json").stages.map((s: any) => s.id), ["interview", "architecture", "stories", "import", "contract", "design", "tests", "testcheck", "plan", "approve"]);
   const call = async (toolName: string, input: any) => (await f.emit("tool_call", { toolName, input }, c))[0];
   assert.ok((await call("write", { path: "tools/flow/bmad/import.mjs" }))?.block, "the converter is the human's, not the model's");
 
@@ -77,6 +77,13 @@ test("J3: planning with bmad@7.2.1, from BMad's questions to an approved plan th
   await f.factory("next", c);
   assert.match(lastNote(f), /The contract's requirements are the ones imported from the stories failed/);
   write(dir, { "factory/CONTRACT.md": contract.replace("## Seams\n", "## Seams\n\n- `node bin/shop.mjs <command>` prints `total <cents>`\n") });
+  await f.factory("next", c);
+
+  // Design (#277): the factory's own stage; the modules carry the imported requirements and the plan must stay inside them.
+  assert.match(f.sent.at(-1)!.text, /: Design\n/);
+  await f.factory("next", c);
+  assert.match(lastNote(f), /factory\/design\.json does not exist yet/);
+  write(dir, { "factory/design.json": JSON.stringify({ modules: [{ id: "shop", files: ["src/**", "bin/**"], does: "prices a cart", uses: [], requirements: ["R1", "R2", "R3", "R4", "R5", "R6"] }], external: [], decisions: [] }, null, 2) });
   await f.factory("next", c);
 
   // Tests: one file per imported gate, every requirement named, all failing first: the engine's checks of standard.

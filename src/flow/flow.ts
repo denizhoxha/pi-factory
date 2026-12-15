@@ -490,6 +490,7 @@ const PROFILE: Record<Profile, { stages: Record<string, { rule: string; why: str
   full: {
     stages: {
       contract: { rule: "R2", why: "so there are no numbered requirements to test" },
+      design: { rule: "R1", why: "so nobody approves the modules the plan's files belong to" },
       tests: { rule: "R2", why: "so no requirement gets a test" },
       testcheck: { rule: "R3", why: "so no test would be tested" },
       plan: { rule: "R1", why: "so nothing says which files are approved and locked" },
@@ -497,9 +498,11 @@ const PROFILE: Record<Profile, { stages: Record<string, { rule: string; why: str
     },
     needed: [
       { stage: "contract", rule: "R2", any: [["requirements-numbered"]], why: "the requirements would not have to be numbered" },
+      { stage: "design", rule: "R1", any: [["design-valid"]], why: "the design could be one that code cannot hold the plan to" },
       { stage: "tests", rule: "R2", any: [["tests-cover-requirements"], ["tests-change"]], why: "a requirement could go without a test" },
       { stage: "tests", rule: "R3", any: [["tests-fail-first"], ["tests-change"]], why: "a test could pass before anything is built" },
       { stage: "plan", rule: "R1", any: [["plan-valid"]], why: "a plan could leave files out of what is approved and locked" },
+      { stage: "plan", rule: "R1", any: [["plan-follows-design"]], why: "the plan could write files that no module of the approved design owns" },
     ],
   },
   light: {
@@ -527,7 +530,7 @@ const PROFILE: Record<Profile, { stages: Record<string, { rule: string; why: str
   },
 };
 /** The stages of a full path that hold a rule. */
-export const CORE_STAGES = Object.keys(PROFILE.full.stages) as ["contract", "tests", "testcheck", "plan", "approve"];
+export const CORE_STAGES = Object.keys(PROFILE.full.stages) as ["contract", "design", "tests", "testcheck", "plan", "approve"];
 /** The profile of a flow: what it says, or a full path. */
 export const profileOf = (flow: Pick<Flow, "profile"> | null | undefined): Profile => ((PROFILES as readonly string[]).includes(flow?.profile || "") ? flow!.profile! : "full");
 

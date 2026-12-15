@@ -6,7 +6,7 @@ import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import "./setup.ts";
 import { approveAndRun, makeProject, plan } from "./setup.ts";
-import { CONTRACT, fakeWeb, project, tgzOf, write } from "../helpers.ts";
+import { CONTRACT, DESIGN_JSON, fakeWeb, project, tgzOf, write } from "../helpers.ts";
 import { events, loadHarness, openWindow, run, useFakeWorker } from "./fake-pi.ts";
 import { DOWNLOADS, DRAFT_DOWNLOADS, sha256 } from "../../src/plan/downloads.ts";
 
@@ -36,7 +36,7 @@ test("a plan with a download: the run fetches it first, commits it, every worktr
   const dir = twoMilestones(); const w = workers(dir);
   const f = await loadHarness(); const c = f.ctx(dir);
   await f.factory("approve", f.ctx(dir, { hasUI: true }));
-  assert.equal(lastNote(f), "factory: approved 5 files, and 1 download the harness will fetch at the start of a run", "the approval says what will be fetched");
+  assert.equal(lastNote(f), "factory: approved 6 files, and 1 download the harness will fetch at the start of a run", "the approval says what will be fetched");
   assert.equal(events(dir, "approved")[0].downloads, 1);
   assert.equal(existsSync(join(dir, "vendor/lib.js")), false, "nothing is fetched before a run");
   await f.factory("run", c);
@@ -197,6 +197,8 @@ const ok = add && add(1, 2) === 3 && add(2, 2) === 4; console.log(ok ? "PASS" : 
   await f.factory("next", c);
   assert.deepEqual(web.calls, [URL_TGZ, URL_TGZ], "each list was tried once");
   assert.deepEqual([existsSync(join(dir, "lib")), existsSync(join(dir, DOWNLOADS))], [false, false], "the try put nothing into the project");
+  assert.match(f.sent.at(-1)!.text, /^# Planning stage 3 of 6: Design/);
+  write(dir, { "factory/design.json": DESIGN_JSON }); await f.factory("next", c);
   write(dir, { "factory/acceptance/m1.test.mjs": TEST }); await f.factory("next", c);
   assert.equal(JSON.parse(readFileSync(join(dir, "factory/planning.json"), "utf8")).stage, "testcheck");
   assert.deepEqual(web.calls, [URL_TGZ, URL_TGZ], "the same list is not fetched again by the next stage's check");
