@@ -39,7 +39,9 @@
     "src/context/experience.ts",
     "src/core/paths.ts",
     "src/plan/clock.ts",
-    "src/project/scaffold.ts"
+    "src/project/scaffold.ts",
+    "src/core/keepout.ts",
+    "src/sessions/mainwatch.ts"
   ],
   "ratchet": {
     "src/index.ts": {

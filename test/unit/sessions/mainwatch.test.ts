@@ -18,6 +18,8 @@ test("#273: the same call with the same result is refused the fourth time, also 
   assert.match(w.call("bash", sed(190)), /3 times/);
   assert.equal(w.call("bash", sed(100)), "", "another call is free");
   assert.equal(w.call("read", sed(195)), "", "another tool is another call");
+  for (let i = 0; i < 3; i++) w.result("ls", undefined, "a.py", false);
+  assert.match(w.call("ls", undefined), /3 times/, "a call without input is a call");
 });
 
 test("a result that changes, something written in between, or a new stage make the call new again", () => {
@@ -36,6 +38,7 @@ test("a stage's budget of turns and output tokens: said once, then it starts aga
   const w = mainWatch({ turns: 3, tokens: 5000, repeats: 3 }, THINK_DEFAULTS); w.stage("discovery");
   assert.deepEqual([w.turn(10), w.turn(10), w.turn(10), w.turn(10)], ["", "", "3 turns (the limit of a planning stage is 3)", ""]);
   assert.equal(w.turn(6000), "6k output tokens (the limit of a planning stage is 5k)");
+  assert.equal(mainWatch({ turns: 9, tokens: 50, repeats: 3 }, THINK_DEFAULTS).turn(60), "60 output tokens (the limit of a planning stage is 50)");
   w.turn(4000); w.stage("contract"); assert.equal(w.turn(4000), "", "a new stage has its own budget");
 });
 

@@ -39,6 +39,6 @@ test("the tools that take a path are judged by it", () => {
   assert.equal(tool("read", { path: "../../../dataset.jsonl" }), `${BENCH}/run1/dataset.jsonl`);
   assert.equal(tool("ls", { path: "~/bench/a b" }), `${BENCH}/a b`);
   assert.equal(tool("read", { path: "docs/index.txt" }), ""); assert.equal(tool("grep", { pattern: "x" }), ""); assert.equal(tool("read", undefined), "");
-  assert.deepEqual(namedPaths("echo hi", ROOT, HOME), []);
+  assert.deepEqual(namedPaths("echo hi", ROOT, HOME), []); assert.deepEqual(namedPaths("", ROOT, HOME), []);
   assert.ok(keepOutReason("/x").includes(KEEP_OUT_MARK));
 });

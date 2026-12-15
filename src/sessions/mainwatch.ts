@@ -23,7 +23,8 @@ export function planningLimits(setting: unknown): PlanningLimits | null {
   const num = (k: keyof PlanningLimits) => (typeof s[k] === "number" && (s[k] as number) > 0 ? (s[k] as number) : PLANNING_DEFAULTS[k]);
   return { turns: num("turns"), tokens: num("tokens"), repeats: num("repeats") };
 }
-const hash = (x: unknown) => createHash("sha256").update(JSON.stringify(x ?? null)).digest("hex");
+/** A short name for a call or a result (never undefined: a call is a pair, a result is what the tool gave back). */
+const hash = (x: unknown) => createHash("sha256").update(JSON.stringify(x)).digest("hex");
 const k = (n: number) => (n >= 2000 ? `${Math.round(n / 1000)}k` : String(n));
 
 /** Follows pi's own session through one planning stage at a time. Every method that judges gives back why, or "". */
