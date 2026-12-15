@@ -2,7 +2,7 @@
  {
   "state": {
    "tryout": null,
-   "name": "pf-test-0iXgQ1",
+   "name": "pf-test-tROnGU",
    "root": "~/code/greet",
    "approvals": {
     "ok": false,
@@ -54,98 +54,98 @@
    "snapshots": [],
    "events": [
     {
-     "at": "2026-12-15T20:27:15.088Z",
+     "at": "2026-12-15T20:54:21.652Z",
      "event": "path",
      "by": "person",
      "text": "fix"
     },
     {
-     "at": "2026-12-15T20:27:15.096Z",
+     "at": "2026-12-15T20:54:21.681Z",
      "event": "starter-installed",
      "text": ""
     },
     {
-     "at": "2026-12-15T20:27:15.102Z",
+     "at": "2026-12-15T20:54:21.689Z",
      "event": "planning",
      "text": "fix"
     },
     {
-     "at": "2026-12-15T20:27:15.105Z",
+     "at": "2026-12-15T20:54:21.692Z",
      "event": "code-search",
      "text": "no code search while planning: Semble is not installed: neither semble nor uvx is on the PATH (uv tool install 'semble[mcp]==0.9.0')"
     },
     {
-     "at": "2026-12-15T20:27:15.151Z",
+     "at": "2026-12-15T20:54:21.847Z",
      "event": "path-exit",
      "text": "the note names 5 files to change (src/greet.mjs, src/names.mjs, src/format.mjs, src/cli.mjs, src/index.mjs), and a fix changes at most 4"
     },
     {
-     "at": "2026-12-15T20:27:15.153Z",
+     "at": "2026-12-15T20:54:21.851Z",
      "event": "notice",
      "text": "factory: this is more than a fix: the note names 5 files to change (src/greet.mjs, src/names.mjs, src/format.mjs, src/cli.mjs, src/index.mjs), and a fix changes at most 4. Take the light-change path with /factory bigger, or the full path with /factory full, or change the note."
     },
     {
-     "at": "2026-12-15T20:27:15.158Z",
+     "at": "2026-12-15T20:54:21.857Z",
      "event": "notice",
      "text": "factory: this stage is not done:\n- This is more than a fix: the note names 5 files to change (src/greet.mjs, src/names.mjs, src/format.mjs, src/cli.mjs, src/index.mjs), and a fix changes at most 4. It needs a bigger path"
     },
     {
-     "at": "2026-12-15T20:27:15.192Z",
+     "at": "2026-12-15T20:54:21.978Z",
      "event": "path-left",
      "text": "the note names 5 files to change (src/greet.mjs, src/names.mjs, src/format.mjs, src/cli.mjs, src/index.mjs), and a fix changes at most 4"
     },
     {
-     "at": "2026-12-15T20:27:15.253Z",
+     "at": "2026-12-15T20:54:22.213Z",
      "event": "starter-installed",
      "text": ""
     },
     {
-     "at": "2026-12-15T20:27:15.257Z",
+     "at": "2026-12-15T20:54:22.219Z",
      "event": "planning",
      "text": "light-change"
     },
     {
-     "at": "2026-12-15T20:27:15.260Z",
+     "at": "2026-12-15T20:54:22.222Z",
      "event": "code-search",
      "text": "no code search while planning: Semble is not installed: neither semble nor uvx is on the PATH (uv tool install 'semble[mcp]==0.9.0')"
     },
     {
-     "at": "2026-12-15T20:27:15.275Z",
+     "at": "2026-12-15T20:54:22.277Z",
      "event": "command",
      "text": ""
     },
     {
-     "at": "2026-12-15T20:27:15.311Z",
+     "at": "2026-12-15T20:54:22.310Z",
      "event": "command-done",
      "text": ""
     },
     {
-     "at": "2026-12-15T20:27:15.313Z",
+     "at": "2026-12-15T20:54:22.314Z",
      "event": "command",
      "text": ""
     },
     {
-     "at": "2026-12-15T20:27:15.344Z",
+     "at": "2026-12-15T20:54:22.345Z",
      "event": "command-done",
      "text": ""
     },
     {
-     "at": "2026-12-15T20:27:15.346Z",
+     "at": "2026-12-15T20:54:22.350Z",
      "event": "command",
      "text": ""
     },
     {
-     "at": "2026-12-15T20:27:15.376Z",
+     "at": "2026-12-15T20:54:22.382Z",
      "event": "command-done",
      "text": ""
     },
     {
-     "at": "2026-12-15T20:27:15.400Z",
+     "at": "2026-12-15T20:54:22.452Z",
      "event": "planning",
      "text": ""
     }
    ],
-   "at": "2026-12-15T20:27:15.400Z",
+   "at": "2026-12-15T20:54:22.452Z",
    "hasPlan": true,
    "planning": {
     "active": true,
@@ -159,7 +159,7 @@
      "factory/tests.json": "cf4feba106177be36a542abbd2d96bf2d7e7b2c754f390f11cb04b9fd573cf70",
      "test/empty.test.mjs": "0f44ed4da7621ef70bddfec90c5b9f472a593721304d7012a18825c398ec8bfd",
      "test/blank.test.mjs": "aa02c6989336a8e207f110d4caababbdde1d63f734684d9f81e3139a6d4662a3",
-     "factory/plan.json": "6e986ae08991f12427a54f86e15694a7895123f7b0ca625bc80db55af3b697c5",
+     "factory/plan.json": "299942906bda207c4969ab598bd013bc65394b38ce50b69af2081d3e483ab9be",
      "tools/lint.mjs": "3e167e00711425790f6f3cd8a1ada8321627ab34aa2462c1c818164f4ae5252c"
     },
     "light": true,
@@ -511,7 +511,7 @@
    },
    "sessions": [
     {
-     "at": "2026-12-15T20:27:15.102Z",
+     "at": "2026-12-15T20:54:21.689Z",
      "id": "main-session",
      "file": "~/code/greet/.main-session.jsonl",
      "reason": "fix",
@@ -640,12 +640,12 @@
     {
      "role": "tool",
      "text": "factory: this is more than a fix: the note names 5 files to change (src/greet.mjs, src/names.mjs, src/format.mjs, src/cli.mjs, src/index.mjs), and a fix changes at most 4. Take the light-change path with /factory bigger, or the full path with /factory full, or change the note.",
-     "at": "2026-12-15T20:27:15.153Z"
+     "at": "2026-12-15T20:54:21.851Z"
     },
     {
      "role": "tool",
      "text": "factory: this stage is not done:\n- This is more than a fix: the note names 5 files to change (src/greet.mjs, src/names.mjs, src/format.mjs, src/cli.mjs, src/index.mjs), and a fix changes at most 4. It needs a bigger path",
-     "at": "2026-12-15T20:27:15.158Z"
+     "at": "2026-12-15T20:54:21.857Z"
     }
    ],
    "working": false,

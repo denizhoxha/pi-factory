@@ -2,7 +2,7 @@
 // repeats itself is stopped after loopAfter characters; anything is stopped at stopAt.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { REPEAT_SHARE, THINK_DEFAULTS, repeatShare, thinkLimits, thinkWatch } from "../../../src/sessions/thinking.ts";
+import { LEVELS, LEVEL_ROLES, REPEAT_SHARE, THINK_DEFAULTS, isLevel, levelFor, repeatShare, thinkLimits, thinkWatch, withLevel } from "../../../src/sessions/thinking.ts";
 
 const fresh = (n: number) => Array.from({ length: n }, (_, i) => `Step ${i}: the corner piece number ${i * 7919} goes to slot ${i % 8} next.`).join(" ");
 const loop = (n: number) => Array.from({ length: n }, (_, i) => `Wait, let me reconsider whether the corner goes first. ${i % 2 ? "Actually the edge must come before it." : "No, the corner must come first here."}`).join(" ");
@@ -35,4 +35,28 @@ test("thinking that repeats itself is stopped after loopAfter; a new turn starts
   assert.match(why, /^it thought for 6\dk characters in one turn without doing anything, repeating itself \(\d+% of its recent sentences came before\)$/);
   w.reset(); assert.equal(w.chars, 0); assert.equal(w.add("short"), "");
   const small = thinkWatch({ loopAfter: 10, stopAt: 1500 }); assert.equal(small.add("x".repeat(1000)), ""); assert.match(small.add("x".repeat(1000)), /thought for 2000 characters .*limit is 1500/);
+});
+
+// ---------- #280: how hard each kind of agent thinks ----------
+test("#280 the level of a session: its kind's own, else the worker's for a fixer, else the one for all agents; the variable wins; what is not a level counts as not set", () => {
+  assert.deepEqual([...LEVELS], ["off", "minimal", "low", "medium", "high", "xhigh"], "the levels pi takes with --thinking");
+  assert.deepEqual([isLevel("high"), isLevel("max"), isLevel(undefined)], [true, false, false]);
+  const s = { loopAfter: 1, level: "low", levels: { worker: "high", reviewer: "off", checker: "max" } };
+  assert.deepEqual(["worker", "fixer", "reviewer", "checker", "triage"].map((r) => levelFor(s, r, {})), ["high", "high", "off", "low", "low"]);
+  assert.equal(levelFor({ levels: { fixer: "minimal", worker: "high" } }, "fixer", {}), "minimal", "a fixer's own level wins over the worker's");
+  assert.deepEqual([levelFor(undefined, "worker", {}), levelFor({ level: "loud" }, "worker", {}), levelFor("high", "worker", {}), levelFor({ levels: "x" }, "worker", {})], ["", "", "", ""], "nothing set: pi's default");
+  assert.equal(levelFor(s, "worker", { PI_FACTORY_THINKING: "xhigh" }), "xhigh", "one level for the whole run");
+  assert.equal(levelFor(s, "worker", { PI_FACTORY_THINKING: "loud" }), "high", "a variable that is not a level is not used");
+  assert.equal(typeof levelFor(s, "worker"), "string");
+  assert.ok(["worker", "fixer", "reviewer", "checker", "reference", "decider", "planner", "triage"].every((r) => LEVEL_ROLES.includes(r)));
+});
+
+test("#280 setting and taking away a level keeps the loop limits and leaves no empty parts", () => {
+  assert.deepEqual(withLevel({ stopAt: 5 }, "", "low"), { stopAt: 5, level: "low" });
+  assert.deepEqual(withLevel({ stopAt: 5, level: "low" }, "", ""), { stopAt: 5 });
+  assert.deepEqual(withLevel({ level: "low" }, "worker", "high"), { level: "low", levels: { worker: "high" } });
+  assert.deepEqual(withLevel({ levels: { worker: "high", checker: "off" } }, "worker", ""), { levels: { checker: "off" } });
+  assert.deepEqual(withLevel({ levels: { worker: "high" } }, "worker", ""), {});
+  assert.deepEqual(withLevel(undefined, "worker", ""), {});
+  assert.deepEqual(withLevel({ levels: "x" }, "worker", "low"), { levels: { worker: "low" } });
 });

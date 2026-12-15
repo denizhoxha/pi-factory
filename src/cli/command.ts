@@ -64,6 +64,9 @@ export type CommandHost = {
   runTriage: (idea: string, ctx: any) => Promise<any>;
   /** How a shell command is judged (#245). */
   why: (text: string) => string;
+  /** The level of thinking per kind of agent (#280). */
+  setThinking: (role: string, level: string) => { text: string; level: "info" | "warning" };
+  thinkingView: () => { level: string; levels: Record<string, unknown>; forced: string; all: string[]; roles: string[] };
   savePlanning: () => void;
   setLimits: (msg: { cap?: unknown; tokens?: unknown; minutes?: unknown; turns?: unknown; runMinutes?: unknown; }) => { text: string; level: string; } | null;
   signoffView: () => { due: { shown: undefined; last: { decision: "approve" | "reject"; note: string; user: string; at: string; } | null; key: string; id: string; title: string; role: string; when: Signoff["when"]; fields: SignoffField[]; milestone: string; evidence: Record<string, unknown>; }[]; given: { id: string; title: string; when: "run" | "planning" | "milestone"; milestone: string; decision: "approve" | "reject"; line: string; }[]; };
@@ -151,6 +154,12 @@ export async function factoryCommand(args: string, ctx: any, h: CommandHost): Pr
       `  log:    ${r.log_file ? (isAbsolute(r.log_file) ? r.log_file : join(r.root, r.log_file)) : "not saved"}`, `  folder: ${join(r.root, r.cwd || ".")}${r.worktree ? " (worktree, removed after the merge)" : ""}`,
       `  branch: ${r.branch || "-"}${r.commit_sha ? `  commit: ${r.commit_sha}` : ""}`, r.parent ? `  started by: pi session ${r.parent}` : "", r.files.length ? `  changed: ${r.files.map((f: any) => f.path + (f.off_plan ? " (off plan)" : "")).join(", ")}` : "",
       `  open:   cd '${r.root}' && pi ${r.role === "main" ? `--session ${r.pi_session}` : `--session-dir factory/.sessions --${r.worktree ? "fork" : "session"} ${r.id}`}`].filter(Boolean).join("\n")).join("\n\n"), "info");
+  }
+  if (cmd === "thinking") {   // #280: thinking [<kind of agent>] [<level> | default]
+    const w = rest.split(/\s+/).filter(Boolean); const v = h.thinkingView();
+    if (!w.length) return ctx.ui.notify([`factory: level of thinking, all agents: ${v.level || "pi's default"}`, ...Object.entries(v.levels).map(([r, l]) => `- ${r}: ${l}`),
+      ...(v.forced ? [`PI_FACTORY_THINKING=${v.forced} is set and wins over these.`] : []), `Set one with /factory thinking [${v.roles.join(" | ")}] <${v.all.join(" | ")} | default>.`].join("\n"), "info");
+    const said = w.length === 1 ? h.setThinking("", w[0]) : h.setThinking(w[0], w[1]); return ctx.ui.notify(said.text, said.level);
   }
   if (cmd === "why") return ctx.ui.notify(h.why(rest), "info");
   if (cmd === "validate") { const f = validatePlan(h.root); return ctx.ui.notify(f.length ? `factory: plan faults:\n- ${f.join("\n- ")}` : "factory: plan.json: no fault", f.length ? "warning" : "info"); }

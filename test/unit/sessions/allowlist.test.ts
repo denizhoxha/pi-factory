@@ -22,6 +22,7 @@ test("a session gets the union of default, its role and its stage, each name onc
 test("pi arguments turn discovery off and load exactly what was allowed", () => {
   const none = { skills: [], extensions: [], prompts: [], mcp: [] };
   assert.deepEqual(piArgs(none, "/p"), LOCKED_DOWN);
+  assert.deepEqual(piArgs(none, "/p", [], false, "high"), [...LOCKED_DOWN, "--thinking", "high"], "#280: the level of thinking of this kind of agent");
   assert.deepEqual(piArgs({ skills: ["factory/skills/a"], extensions: ["tools/e.ts"], prompts: ["factory/prompts/t.md"], mcp: ["docs"] }, "/p"), [
     "--no-extensions", "--no-skills", "--no-prompt-templates", "-e", "/p/tools/e.ts", "--skill", "/p/factory/skills/a", "--prompt-template", "/p/factory/prompts/t.md",
     "-e", "builtin:mcp", "-e", "builtin:codemode", "-e", "builtin:tool-search"]);

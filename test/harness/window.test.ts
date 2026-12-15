@@ -32,6 +32,15 @@ test("the window: the first state is in the page; documents, prompts, the model 
     await win.msg({ type: "agent-model", role: "nobody", model: "x" });
     assert.deepEqual(win.pushed().at(-1).prompts.agentModels, {});
     assert.deepEqual(events(dir, "agent-model").map((e) => [e.role, e.model]), [["worker", "local/small"], ["worker", "(same as main session)"]]);
+    // #280: the level of thinking, for all agents and for one kind; the page gets the levels and the kinds to offer.
+    assert.deepEqual([prompts.thinking.level, prompts.thinking.levels, prompts.thinking.forced, prompts.thinking.all.length, prompts.thinking.roles.includes("worker")], ["", {}, "", 6, true]);
+    await win.msg({ type: "agent-thinking", role: "", level: "low" }); await win.msg({ type: "agent-thinking", role: "worker", level: "high" });
+    assert.deepEqual([win.pushed().at(-1).prompts.thinking.level, win.pushed().at(-1).prompts.thinking.levels], ["low", { worker: "high" }]);
+    await win.msg({ type: "agent-thinking", role: "worker", level: "loud" });
+    assert.match(f.notes.at(-1)!.text, /"loud" is not a level of thinking/);
+    await win.msg({ type: "agent-thinking", role: "worker", level: "" }); await win.msg({ type: "agent-thinking", role: "", level: "" });
+    assert.deepEqual([win.pushed().at(-1).prompts.thinking.level, win.pushed().at(-1).prompts.thinking.levels, JSON.parse(read(dir, "factory/settings.json")).thinking], ["", {}, undefined]);
+    assert.deepEqual(events(dir, "agent-thinking").map((e) => [e.role, e.level]), [["all", "low"], ["worker", "high"], ["worker", "default"], ["all", "default"]]);
 
     await win.msg({ type: "session", id: "no-such-session" });
     assert.deepEqual(win.pushed().at(-1).sessionDetail, { id: "no-such-session", task: "", lines: [], summary: "", context: null });

@@ -50,3 +50,32 @@ export function thinkWatch(limits: ThinkLimits) {
     reset() { text = ""; judged = 0; },
   };
 }
+
+// ---------- How hard a model thinks (#280) ----------
+/** The levels pi itself takes (`pi --thinking <level>`). pi lowers a level a model does not have to the nearest one it has. */
+export const LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh"] as const;
+/** The kinds of agent a level can be set for. A fixer without one of its own takes the worker's. */
+export const LEVEL_ROLES = ["worker", "fixer", "reviewer", "checker", "reference", "decider", "planner", "triage"];
+export const isLevel = (v: unknown): v is (typeof LEVELS)[number] => (LEVELS as readonly unknown[]).includes(v);
+
+/**
+ * The level a session of `role` runs with, or "" for pi's own default. From factory/settings.json:
+ * `"thinking": { "level": "low", "levels": { "worker": "high" } }`. PI_FACTORY_THINKING sets one level for every agent of
+ * a run and wins over the settings (a run without a window). A value that is not a level counts as not set.
+ */
+export function levelFor(setting: unknown, role: string, env: Record<string, string | undefined> = process.env): string {
+  if (isLevel(env.PI_FACTORY_THINKING)) return env.PI_FACTORY_THINKING;
+  const s = (setting && typeof setting === "object" ? setting : {}) as { level?: unknown; levels?: Record<string, unknown> };
+  const by = s.levels && typeof s.levels === "object" ? s.levels : {};
+  return [by[role], role === "fixer" ? by.worker : undefined, s.level].find(isLevel) || "";
+}
+
+/** The settings' "thinking" with a level set for `role` ("" = the default for all agents), or taken away when `level` is "". The loop limits (#181) in it are kept. */
+export function withLevel(setting: unknown, role: string, level: string): Record<string, unknown> {
+  const s = { ...((setting && typeof setting === "object" ? setting : {}) as Record<string, unknown>) };
+  if (!role) { if (level) s.level = level; else delete s.level; return s; }
+  const by = { ...((s.levels && typeof s.levels === "object" ? s.levels : {}) as Record<string, unknown>) };
+  if (level) by[role] = level; else delete by[role];
+  if (Object.keys(by).length) s.levels = by; else delete s.levels;
+  return s;
+}

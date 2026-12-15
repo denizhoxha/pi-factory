@@ -11,7 +11,7 @@ import { analyze } from "../../../src/sessions/metrics.ts";
 function host(root: string, over: Record<string, any> = {}) {
   const calls: any[] = []; const pushed: any[] = [];
   const spy = (name: string, ret?: (...a: any[]) => any) => (...a: any[]) => { calls.push([name, ...a]); return ret ? ret(...a) : undefined; };
-  const names = ["log", "promptsPayload", "doRun", "say", "savePlanning", "tellPi", "startPlanning", "sessionMetrics", "runTestcheck", "reworkPlan", "recordMetrics", "loadPlanOnly", "gate", "approvalDiff", "adaptWork", "adaptRefusal", "adaptCommand", "stopByHuman", "startPath", "leavePath", "settings", "setLimits", "runTriage", "runCommand", "reopenPlanning", "refreshProblems", "publishFromWindow", "pinCheck", "nextStage", "liveState", "lastEvent", "humanPlanChange", "healthProceed", "hashFile", "evidenceText", "doApprove", "diffFor", "changesText", "autoFix", "approveRefusal", "approveApproach", "approveAdapt", "answerSignoff", "addTokens", "addChat", "adaptVersion", "acceptTestcheck", "acceptFindings", "tryAgent", "rejectApproach"];
+  const names = ["log", "promptsPayload", "doRun", "say", "savePlanning", "tellPi", "startPlanning", "sessionMetrics", "runTestcheck", "reworkPlan", "recordMetrics", "loadPlanOnly", "gate", "approvalDiff", "adaptWork", "adaptRefusal", "adaptCommand", "stopByHuman", "startPath", "leavePath", "settings", "setLimits", "setThinking", "runTriage", "runCommand", "reopenPlanning", "refreshProblems", "publishFromWindow", "pinCheck", "nextStage", "liveState", "lastEvent", "humanPlanChange", "healthProceed", "hashFile", "evidenceText", "doApprove", "diffFor", "changesText", "autoFix", "approveRefusal", "approveApproach", "approveAdapt", "answerSignoff", "addTokens", "addChat", "adaptVersion", "acceptTestcheck", "acceptFindings", "tryAgent", "rejectApproach"];
   const answers: Record<string, (...a: any[]) => any> = { liveState: () => ({}), sessionMetrics: () => ({ signals: [] }), gate: () => ({ pass: true, ms: 1, output: "ok" }), runCommand: () => ({ text: "ran" }), humanPlanChange: () => [], settings: () => ({}), ...over.answers };
   const ops = Object.fromEntries(names.map((n) => [n, spy(n, answers[n])]));
   const execs: any[] = [];
@@ -87,6 +87,14 @@ test("metrics, improve, prompts and the prompt files", async () => {
   assert.equal(readdirSync(join(dir, "factory/.archive")).length, 1);
   await t.send({ type: "prompt-reset", file: "0-discovery.md" }); assert.deepEqual(t.called("log").at(-1)[1], "prompt-reset");
   assert.equal(t.called("log").filter((c) => c[1] === "prompt-reset").length, 1);
+});
+
+test("#280 agent-thinking hands the role and the level to the host, shows a refusal, and sends the prompts again", async () => {
+  const t = host(project(), { answers: { setThinking: (r: string) => (r === "boss" ? { text: "no such agent", level: "warning" } : { text: "set", level: "info" }) } });
+  await t.send({ type: "agent-thinking", role: "worker", level: "high" }); await t.send({ type: "agent-thinking", level: "low" }); await t.send({ type: "agent-thinking", role: "boss", level: "x" });
+  assert.deepEqual(t.called("setThinking").map((c) => c.slice(1)), [["worker", "high"], ["", "low"], ["boss", "x"]]);
+  assert.deepEqual(t.notes, [["no such agent", "warning"]]);
+  assert.equal(t.called("promptsPayload").length, 3);
 });
 
 test("agent-model sets or clears a role's model; other roles are ignored", async () => {

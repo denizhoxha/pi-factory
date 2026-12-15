@@ -136,8 +136,8 @@ function prepare(o, row, tdir, repo, py) {
 function runPi(o, tdir, src) {
   return new Promise((done) => {
     const [cmd, ...pre] = o.pi.split(" ");
-    const env = { ...process.env, PI_FACTORY_AUTOPILOT: "1", PI_FACTORY_NO_WINDOW: "1", PI_FACTORY_HOME: join(tdir, "home"), ...L.closedEnv(o), ...(o.noDocker ? {} : { PATH: `${join(tdir, "bin")}:${process.env.PATH}` }) };
-    const p = spawn(cmd, [...pre, "--mode", "rpc", ...(o.model ? ["--model", o.model] : [])], { cwd: src, env, stdio: ["pipe", "pipe", "pipe"] });
+    const env = { ...process.env, PI_FACTORY_AUTOPILOT: "1", PI_FACTORY_NO_WINDOW: "1", PI_FACTORY_HOME: join(tdir, "home"), ...L.closedEnv(o), ...(o.thinking ? { PI_FACTORY_THINKING: o.thinking } : {}), ...(o.noDocker ? {} : { PATH: `${join(tdir, "bin")}:${process.env.PATH}` }) };
+    const p = spawn(cmd, [...pre, "--mode", "rpc", ...(o.model ? ["--model", o.model] : []), ...(o.thinking ? ["--thinking", o.thinking] : [])], { cwd: src, env, stdio: ["pipe", "pipe", "pipe"] });
     const transcript = join(tdir, "rpc.jsonl"); const errLog = join(tdir, "pi-stderr.log"); writeFileSync(transcript, ""); writeFileSync(errLog, "");
     const main = { in: 0, out: 0 }; let finished = false; let decided = false;
     // Signs of life (#216): a line from pi, or a new line in the factory's log. Silence for --stall-minutes ends the task.
@@ -276,7 +276,7 @@ async function main() {
   const py = o.noDocker && !o.grade ? null : venv(o);
   const repo = o.dataset ? "" : taskRepo(o, ids, meta);
   o.factory = sh("git", ["rev-parse", "--short", "HEAD"], { cwd: new URL("../..", import.meta.url).pathname }).stdout.trim();
-  Object.assign(meta, { model: o.model, decider: o.decider, path: o.path || "triage", hours: o.hours, stallMinutes: o.stallMinutes, runHours: o.runHours, gold: o.gold, ids: ids.length, factory: o.factory });
+  Object.assign(meta, { model: o.model, decider: o.decider, thinking: o.thinking, path: o.path || "triage", hours: o.hours, stallMinutes: o.stallMinutes, runHours: o.runHours, gold: o.gold, ids: ids.length, factory: o.factory });
   writeFileSync(join(run, "run.json"), JSON.stringify(meta, null, 2) + "\n");
   const rows = dataset(o, run, ids, repo, py);
   const t0 = Date.now(); let cut = "";

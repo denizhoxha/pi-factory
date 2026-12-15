@@ -113,6 +113,8 @@ sent('33-adapt-publish', 'pinned', 'publish', `cache.pubTarget = ${safe('github.
 // and the full one; and the light note of the same request, with two requirements and two tests, ready to approve.
 sent('65-bigger-path', 'paths', 'bigger', "tab = 'light';");
 sent('66-light-change', 'paths', 'light', "tab = 'light';");
+// 67. The level of thinking (#280) on the Prompts tab, on the worker's prompt: high for the workers, low for all agents.
+sent('67-thinking-level', 'paths', 'thinking', "cache.pfile = 'worker.md'; tab = 'prompts';");
 // 34 to 42. One project from the interview to a build (scripts/sample-flow/calc), at six moments the harness sent the window.
 // A part further down a tab is scrolled to after the first render, as 05b does: `into(test)` brings the first element that
 // passes the test to the bottom edge of what scrolls it.

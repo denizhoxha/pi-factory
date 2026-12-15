@@ -24,6 +24,8 @@ official harness and prints a summary. Results: ~/.pi-factory/swebench/<run-id>/
   --path <fix|light|full>  force one path for every task (default: the factory's triage chooses per task)
   --compare <a,b,c>        print one table that compares finished runs (their run ids) task by task, and run nothing
   --decider <provider/id>  the model that answers the factory's questions (default: the workers' model)
+  --thinking <level>       how hard the model thinks, in pi's session and in every agent: off, minimal, low, medium, high
+                           or xhigh (default: pi's own default)
   --limit <n>              only the first n tasks
   --instances <a,b>        only these instance ids (no Hugging Face needed)
   --redo <a,b>             run these finished tasks of the run again: instance ids, or how a task ended (gave-up, stalled,
@@ -42,9 +44,11 @@ official harness and prints a summary. Results: ~/.pi-factory/swebench/<run-id>/
   --home <dir>             where runs, the venv and the task repo live (default: ~/.pi-factory/swebench)
 `;
 
+/** pi's levels of thinking (#280). The same list as LEVELS in src/sessions/thinking.ts; a test holds the two together. */
+export const THINKING = ["off", "minimal", "low", "medium", "high", "xhigh"];
 /** The options, with defaults. Throws with a message for a wrong one; `help` is set for -h. */
 export function parseArgs(argv, now = new Date()) {
-  const o = { model: "", decider: "", limit: 0, instances: [], hours: 1, stallMinutes: 15, runHours: 12, runId: now.toISOString().slice(0, 16).replace(/[-:]/g, "").replace("T", "-"),
+  const o = { model: "", decider: "", thinking: "", limit: 0, instances: [], hours: 1, stallMinutes: 15, runHours: 12, runId: now.toISOString().slice(0, 16).replace(/[-:]/g, "").replace("T", "-"),
     path: "", compare: [], redo: [], gradeOnly: false, gold: false, grade: true, buildImages: false, workers: 2, pi: "pi", home: join(homedir(), ".pi-factory", "swebench"), dataset: "", noDocker: false, help: false };
   const val = (i, name) => { const v = argv[i + 1]; if (v === undefined || v.startsWith("--")) throw new Error(`${name} needs a value`); return v; };
   const num = (v, name) => { const n = Number(v); if (!Number.isFinite(n) || n <= 0) throw new Error(`${name} must be a number above 0, not ${v}`); return n; };
@@ -53,6 +57,7 @@ export function parseArgs(argv, now = new Date()) {
     if (a === "-h" || a === "--help") o.help = true;
     else if (a === "--model") o.model = val(i++, a);
     else if (a === "--decider") o.decider = val(i++, a);
+    else if (a === "--thinking") { o.thinking = val(i++, a); if (!THINKING.includes(o.thinking)) throw new Error(`--thinking must be one of ${THINKING.join(", ")}, not ${o.thinking}`); }
     else if (a === "--path") { o.path = val(i++, a); if (!PATHS.includes(o.path)) throw new Error(`--path must be one of ${PATHS.join(", ")}, not ${o.path}`); }
     else if (a === "--compare") o.compare = val(i++, a).split(",").map((s) => s.trim()).filter(Boolean);
     else if (a === "--limit") o.limit = Math.floor(num(val(i++, a), a));
@@ -422,7 +427,7 @@ export function summary(o, results, report) {
   const total = results.length;
   const mins = (s) => (s / 60).toFixed(0);
   const lines = [`# SWE-bench run ${o.runId}`, "",
-    `Model: ${o.gold ? "the reference patches (gold)" : o.model || "pi's default"}${o.decider ? `, decisions by ${o.decider}` : ""}. Tasks: ${total}.`, ""];
+    `Model: ${o.gold ? "the reference patches (gold)" : o.model || "pi's default"}${o.decider ? `, decisions by ${o.decider}` : ""}${o.thinking ? `, thinking ${o.thinking}` : ""}. Tasks: ${total}.`, ""];
   if (report) lines.push(`**Resolved: ${resolved.size} of ${total} (${total ? ((100 * resolved.size) / total).toFixed(1) : "0.0"}%).** Graded by ${SWEBENCH}; every task counts, an empty patch as unresolved.`, "");
   else lines.push("Not graded yet: run again with --grade-only.", "");
   // Code search per task: a run where it failed to start in every task must not look like a run that had it.

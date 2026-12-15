@@ -16,7 +16,8 @@
 //              Its window/ folder holds what the harness sent the window at six moments
 //   paths/     a bug fix that is more than a fix (#278): a project with tests of its own, where the note names five files.
 //              The harness offers the light plan; taken, the light note with two requirements and two tests is ready to
-//              approve. Its window/ folder holds what the harness sent the window at these two moments
+//              approve. Then the level of thinking is set (#280). Its window/ folder holds what the harness sent the
+//              window at these three moments
 //   stops/     the moments a run stops for the person (docs/when-it-stops.html): eight runs of one small project, each
 //              ending where the window asks. Its window/ folder holds what the harness sent the window then
 //   go/        a Go service with the go-service bundle (#136) in an empty folder: the scaffold is written and proven, then
@@ -415,6 +416,9 @@ if (want('paths')) {
   await f.factory('next', c);
   console.log('paths, light:', f.notes.at(-1)?.text.split('\n')[0]);
   keepWindow('paths', 'light', [{ state: win.state() }], dir, AS);
+  // The level of thinking (#280), set as the Prompts tab sets it: low for all agents, high for the workers.
+  await win.msg({ type: 'prompts' }); await win.msg({ type: 'agent-thinking', role: '', level: 'low' }); await win.msg({ type: 'agent-thinking', role: 'worker', level: 'high' });
+  keepWindow('paths', 'thinking', [{ state: win.state() }, { prompts: win.pushed().findLast((m) => m.prompts).prompts }], dir, AS);
   win.close();
   keep(dir, 'paths', ['factory', 'src', 'test']);
   rmSync(join(OUT, 'paths/factory/.archive'), { recursive: true, force: true });   // the fix attempt the harness put aside

@@ -1,18 +1,20 @@
-{"at":"2026-12-15T20:27:15.088Z","event":"path","path":"fix","by":"person"}
-{"at":"2026-12-15T20:27:15.096Z","event":"starter-installed","files":["tools/lint.mjs","factory/plan.json"]}
-{"at":"2026-12-15T20:27:15.102Z","event":"planning","stage":"fix","mode":"change","session":"main-session","path":"fix"}
-{"at":"2026-12-15T20:27:15.105Z","event":"code-search","on":false,"for":"planning","why":"Semble is not installed: neither semble nor uvx is on the PATH (uv tool install 'semble[mcp]==0.9.0')","summary":"no code search while planning: Semble is not installed: neither semble nor uvx is on the PATH (uv tool install 'semble[mcp]==0.9.0')"}
-{"at":"2026-12-15T20:27:15.151Z","event":"path-exit","from":"fix","kind":"files","why":"the note names 5 files to change (src/greet.mjs, src/names.mjs, src/format.mjs, src/cli.mjs, src/index.mjs), and a fix changes at most 4","to":["light-change","full"]}
-{"at":"2026-12-15T20:27:15.153Z","event":"notice","level":"warning","summary":"factory: this is more than a fix: the note names 5 files to change (src/greet.mjs, src/names.mjs, src/format.mjs, src/cli.mjs, src/index.mjs), and a fix changes at most 4. Take the light-change path with /factory bigger, or the full path with /factory full, or change the note."}
-{"at":"2026-12-15T20:27:15.158Z","event":"notice","level":"warning","summary":"factory: this stage is not done:\n- This is more than a fix: the note names 5 files to change (src/greet.mjs, src/names.mjs, src/format.mjs, src/cli.mjs, src/index.mjs), and a fix changes at most 4. It needs a bigger path"}
-{"at":"2026-12-15T20:27:15.192Z","event":"path-left","from":"fix","to":"light-change","kind":"files","why":"the note names 5 files to change (src/greet.mjs, src/names.mjs, src/format.mjs, src/cli.mjs, src/index.mjs), and a fix changes at most 4","archived":"factory/.archive/2026-12-15T20-27-15-191Z"}
-{"at":"2026-12-15T20:27:15.253Z","event":"starter-installed","files":["tools/lint.mjs","factory/plan.json"]}
-{"at":"2026-12-15T20:27:15.257Z","event":"planning","stage":"light","mode":"change","session":"main-session","path":"light-change"}
-{"at":"2026-12-15T20:27:15.260Z","event":"code-search","on":false,"for":"planning","why":"Semble is not installed: neither semble nor uvx is on the PATH (uv tool install 'semble[mcp]==0.9.0')","summary":"no code search while planning: Semble is not installed: neither semble nor uvx is on the PATH (uv tool install 'semble[mcp]==0.9.0')"}
-{"at":"2026-12-15T20:27:15.275Z","event":"command","what":"a check of the planning stage light","cmd":"node 'test/empty.test.mjs'","limitMs":600000}
-{"at":"2026-12-15T20:27:15.311Z","event":"command-done","what":"a check of the planning stage light","cmd":"node 'test/empty.test.mjs'","code":1,"ms":36}
-{"at":"2026-12-15T20:27:15.313Z","event":"command","what":"a check of the planning stage light","cmd":"node 'test/blank.test.mjs'","limitMs":600000}
-{"at":"2026-12-15T20:27:15.344Z","event":"command-done","what":"a check of the planning stage light","cmd":"node 'test/blank.test.mjs'","code":1,"ms":31}
-{"at":"2026-12-15T20:27:15.346Z","event":"command","what":"a check of the planning stage light","cmd":"node test/greet.test.mjs","limitMs":600000}
-{"at":"2026-12-15T20:27:15.376Z","event":"command-done","what":"a check of the planning stage light","cmd":"node test/greet.test.mjs","code":0,"ms":30}
-{"at":"2026-12-15T20:27:15.400Z","event":"planning","stage":"approve"}
+{"at":"2026-12-15T20:54:21.652Z","event":"path","path":"fix","by":"person"}
+{"at":"2026-12-15T20:54:21.681Z","event":"starter-installed","files":["tools/lint.mjs","factory/plan.json"]}
+{"at":"2026-12-15T20:54:21.689Z","event":"planning","stage":"fix","mode":"change","session":"main-session","path":"fix"}
+{"at":"2026-12-15T20:54:21.692Z","event":"code-search","on":false,"for":"planning","why":"Semble is not installed: neither semble nor uvx is on the PATH (uv tool install 'semble[mcp]==0.9.0')","summary":"no code search while planning: Semble is not installed: neither semble nor uvx is on the PATH (uv tool install 'semble[mcp]==0.9.0')"}
+{"at":"2026-12-15T20:54:21.847Z","event":"path-exit","from":"fix","kind":"files","why":"the note names 5 files to change (src/greet.mjs, src/names.mjs, src/format.mjs, src/cli.mjs, src/index.mjs), and a fix changes at most 4","to":["light-change","full"]}
+{"at":"2026-12-15T20:54:21.851Z","event":"notice","level":"warning","summary":"factory: this is more than a fix: the note names 5 files to change (src/greet.mjs, src/names.mjs, src/format.mjs, src/cli.mjs, src/index.mjs), and a fix changes at most 4. Take the light-change path with /factory bigger, or the full path with /factory full, or change the note."}
+{"at":"2026-12-15T20:54:21.857Z","event":"notice","level":"warning","summary":"factory: this stage is not done:\n- This is more than a fix: the note names 5 files to change (src/greet.mjs, src/names.mjs, src/format.mjs, src/cli.mjs, src/index.mjs), and a fix changes at most 4. It needs a bigger path"}
+{"at":"2026-12-15T20:54:21.978Z","event":"path-left","from":"fix","to":"light-change","kind":"files","why":"the note names 5 files to change (src/greet.mjs, src/names.mjs, src/format.mjs, src/cli.mjs, src/index.mjs), and a fix changes at most 4","archived":"factory/.archive/2026-12-15T20-54-21-978Z"}
+{"at":"2026-12-15T20:54:22.213Z","event":"starter-installed","files":["tools/lint.mjs","factory/plan.json"]}
+{"at":"2026-12-15T20:54:22.219Z","event":"planning","stage":"light","mode":"change","session":"main-session","path":"light-change"}
+{"at":"2026-12-15T20:54:22.222Z","event":"code-search","on":false,"for":"planning","why":"Semble is not installed: neither semble nor uvx is on the PATH (uv tool install 'semble[mcp]==0.9.0')","summary":"no code search while planning: Semble is not installed: neither semble nor uvx is on the PATH (uv tool install 'semble[mcp]==0.9.0')"}
+{"at":"2026-12-15T20:54:22.277Z","event":"command","what":"a check of the planning stage light","cmd":"node 'test/empty.test.mjs'","limitMs":600000}
+{"at":"2026-12-15T20:54:22.310Z","event":"command-done","what":"a check of the planning stage light","cmd":"node 'test/empty.test.mjs'","code":1,"ms":33}
+{"at":"2026-12-15T20:54:22.314Z","event":"command","what":"a check of the planning stage light","cmd":"node 'test/blank.test.mjs'","limitMs":600000}
+{"at":"2026-12-15T20:54:22.345Z","event":"command-done","what":"a check of the planning stage light","cmd":"node 'test/blank.test.mjs'","code":1,"ms":31}
+{"at":"2026-12-15T20:54:22.350Z","event":"command","what":"a check of the planning stage light","cmd":"node test/greet.test.mjs","limitMs":600000}
+{"at":"2026-12-15T20:54:22.382Z","event":"command-done","what":"a check of the planning stage light","cmd":"node test/greet.test.mjs","code":0,"ms":32}
+{"at":"2026-12-15T20:54:22.452Z","event":"planning","stage":"approve"}
+{"at":"2026-12-15T20:54:22.462Z","event":"agent-thinking","role":"all","level":"low"}
+{"at":"2026-12-15T20:54:22.467Z","event":"agent-thinking","role":"worker","level":"high"}

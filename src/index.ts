@@ -21,7 +21,7 @@ import { designDerive, leaveOf, fullRequest, fixSourceFaults, planningOwn, requi
 import { mkdtempSync, renameSync } from "node:fs";
 import { DOWNLOADS, DOWNLOAD_LOCK, DRAFT_DOWNLOADS, declaredDownloads, downloadFaults, downloadsOf, draftFaults, fetchDownloads, mergeDraft, readRecords, writeRecords } from "./plan/downloads.ts";
 import { analyze, figuresOnly, signalsText } from "./sessions/metrics.ts";
-import { families, fileHistory, forgetProject, snapshotDb, stats, syncDb, trend, whereSession, type StopKind } from "./store/db.ts";
+import { modelLabel, families, fileHistory, forgetProject, snapshotDb, stats, syncDb, trend, whereSession, type StopKind } from "./store/db.ts";
 import { readEvents } from "./view/ui.ts";
 import { tmpdir } from "node:os";
 import { parseDecision, routed, unmet } from "./sessions/decide.ts";
@@ -56,7 +56,7 @@ import { makeTestcheckRun } from "./planning/testcheck-run.ts";
 import { type WindowHost, handleWindowMessage } from "./window/window.ts";
 import { autopilotNote, autopilotSettings, makeAutopilot } from "./run/autopilot.ts";
 import { BASH_WRITES, type GuardDeps, type Session, WRITE_TOOLS, toolCallVerdict, tryCurlFor, whyCommand, within } from "./run/guard.ts";
-import { thinkLimits, thinkWatch } from "./sessions/thinking.ts";
+import { LEVELS, LEVEL_ROLES, isLevel, levelFor, thinkLimits, thinkWatch, withLevel } from "./sessions/thinking.ts";
 import { mainWatch, planningLimits } from "./sessions/mainwatch.ts";
 import { lateNote, mainStallText, runMinutes, stallLimits, timeCapText, timeUp, wasLate, sessionBeat, whereTimeWent, withBeat } from "./plan/clock.ts";
 import { tooBigLine } from "./plan/sizing.ts";
@@ -853,7 +853,7 @@ export default async function (rawPi: any) {
     const bridge: WindowHost = { get root() { return root; }, get plan() { return plan; }, get planning() { return planning; }, get running() { return running; }, get scanning() { return scanning; }, get working() { return working; }, get tryAgentState() { return tryAgentState; },
       get pending() { return pending; }, set pending(v) { pending = v; }, get notice() { return notice; }, set notice(v) { notice = v; }, get triage() { return triage; }, set triage(v) { triage = v; }, get modelError() { return modelError; }, set modelError(v) { modelError = v; }, get metricsWatch() { return metricsWatch; }, set metricsWatch(v) { metricsWatch = v; },
       pi, agents, rejected, PLAN, APPROVALS, SETTINGS, ACCEPTED, FACTORY_ROOT: ROOT,
-      pushState, abs, log, promptsPayload, doRun, say, savePlanning, tellPi, tail, startPath, leavePath, startPlanning, sessionMetrics, runTestcheck, reworkPlan, recordMetrics, loadPlanOnly, gate, approvalDiff, adaptWork, adaptRefusal, adaptCommand, stopByHuman, settings, setLimits, runTriage, runCommand, reopenPlanning, refreshProblems, publishFromWindow, pinCheck, nextStage, liveState, lastEvent, humanPlanChange, healthProceed, approveSplit, lessonAnswer, hashFile, evidenceText, doApprove, diffFor, changesText, autoFix, approveRefusal, approveApproach, approveAdapt, answerSignoff, addTokens, addChat, adaptVersion, acceptTestcheck, acceptFindings, tryAgent, rejectApproach, autopilot };
+      pushState, abs, log, promptsPayload, doRun, say, savePlanning, tellPi, tail, startPath, leavePath, startPlanning, sessionMetrics, runTestcheck, reworkPlan, recordMetrics, loadPlanOnly, gate, approvalDiff, adaptWork, adaptRefusal, adaptCommand, stopByHuman, settings, setLimits, setThinking, runTriage, runCommand, reopenPlanning, refreshProblems, publishFromWindow, pinCheck, nextStage, liveState, lastEvent, humanPlanChange, healthProceed, approveSplit, lessonAnswer, hashFile, evidenceText, doApprove, diffFor, changesText, autoFix, approveRefusal, approveApproach, approveAdapt, answerSignoff, addTokens, addChat, adaptVersion, acceptTestcheck, acceptFindings, tryAgent, rejectApproach, autopilot };
     // A click is answered with the newest context, not the one the window was opened with (#178), and a failure is said in
     // the window instead of ending pi.
     win.on("message", (msg: any) => handleWindowMessage(msg, tap(latestCtx) || ctx, bridge).catch((e: any) => {
@@ -895,7 +895,7 @@ export default async function (rawPi: any) {
     let models: string[] = [];
     try { const scoped = (ctx.scopedModels || []).map((x: any) => x.model); const all = scoped.length ? scoped : ctx.modelRegistry.getAvailable(); models = all.map((m: any) => `${m.provider}/${m.id}`); } catch { /* no registry */ }
     const main = ctx.model?.provider && ctx.model?.id ? `${ctx.model.provider}/${ctx.model.id}` : "";
-    return { list: promptList(root), tools: TOOLS, models: [...new Set(models)].sort(), agentModels: settings().models || {}, main };
+    return { list: promptList(root), tools: TOOLS, models: [...new Set(models)].sort(), agentModels: settings().models || {}, main, thinking: thinkingView() };
   }
 
   // ---------- metrics ----------
@@ -928,7 +928,7 @@ export default async function (rawPi: any) {
       const id = f.replace(/\.jsonl$/, "").split("_").pop() || f; const r = byId.get(id);
       const label = !r ? "Other sessions" : r.role === "worker" ? `Workers: ${r.milestone}` : r.role === "reviewer" || r.role === "fixer" ? `Review and fixes: ${r.milestone}` : r.role === "checker" ? "Checker" : r.stage === "triage" ? "Checks before the build (triage, test check)" : `${r.role}: ${r.milestone || ""}`;
       const es = readSession(join(dir, f)); if (!es.some((e) => e.type === "message")) continue;
-      n++; let first = true; for (const e of es) { out.push({ ...e, __s: `w:${id}`, __model: r?.model || "", ...(first && e.type === "message" ? { __label: label } : {}) }); if (e.type === "message") first = false; }
+      n++; let first = true; for (const e of es) { out.push({ ...e, __s: `w:${id}`, __model: r ? modelLabel(r) : "", ...(first && e.type === "message" ? { __label: label } : {}) }); if (e.type === "message") first = false; }
     }
     return { entries: out, sessions: n };
   }
@@ -1605,6 +1605,21 @@ export default async function (rawPi: any) {
   const settings = (): { models?: Record<string, string>; flow?: string; testcheck?: unknown; thinking?: unknown; autopilot?: unknown; progress?: unknown; stall?: unknown; planning?: unknown } => { try { return JSON.parse(readFileSync(abs(SETTINGS), "utf8")); } catch { return {}; } };
   const roleOf = (label: string) => (label === "reference" || label === "checker" ? label : "worker");
   const modelRole = (role: string) => (role === "fixer" ? "worker" : role);
+  /** The levels of thinking as the settings have them (#280), for the window and `/factory thinking`. `forced`: PI_FACTORY_THINKING, which wins. */
+  const thinkingView = () => { const t = (settings().thinking || {}) as { level?: unknown; levels?: Record<string, unknown> };
+    return { level: isLevel(t.level) ? t.level : "", levels: Object.fromEntries(Object.entries(t.levels || {}).filter(([r, l]) => LEVEL_ROLES.includes(r) && isLevel(l))), forced: isLevel(process.env.PI_FACTORY_THINKING) ? process.env.PI_FACTORY_THINKING : "", all: [...LEVELS], roles: LEVEL_ROLES }; };
+  /** Set the level for one kind of agent, or for all with role "" ("" or "default" as the level takes it away). Returns what to tell the person. */
+  function setThinking(role: string, level: string): { text: string; level: "info" | "warning" } {
+    const lv = level === "default" ? "" : level;
+    if (role && !LEVEL_ROLES.includes(role)) return { text: `factory: no kind of agent is called "${role}". A level can be set for: ${LEVEL_ROLES.join(", ")}, or for all of them without a name.`, level: "warning" };
+    if (lv && !isLevel(lv)) return { text: `factory: "${level}" is not a level of thinking. The levels are ${LEVELS.join(", ")}; "default" takes a setting away.`, level: "warning" };
+    const st = settings(); const next = withLevel(st.thinking, role, lv);
+    if (Object.keys(next).length) st.thinking = next; else delete st.thinking;
+    mkdirSync(abs("factory"), { recursive: true }); writeFileSync(abs(SETTINGS), JSON.stringify(st, null, 1) + "\n");
+    log("agent-thinking", { role: role || "all", level: lv || "default" });
+    const forced = thinkingView().forced;
+    return { text: `factory: ${role ? `the ${role}` : "every agent without a level of its own"} now ${lv ? `thinks at level ${lv}` : role ? "takes the level set for all agents" : "thinks at pi's default level"}, from its next session on.${forced ? ` PI_FACTORY_THINKING=${forced} is set and wins while it is.` : ""}`, level: "info" };
+  }
   /**
    * Run one fresh `pi -p` process. Deterministic orchestration: code decides who runs, when, and with which files.
    * Each one is a saved pi session with its own id, recorded with its task, tokens and cost in factory/agents.jsonl.
@@ -1618,12 +1633,13 @@ export default async function (rawPi: any) {
     return new Promise((done) => {
       const t0 = Date.now(); const id = randomUUID();
       const ms = settings().models || {}; const model = (meta.role === "decider" ? ms.decider || ms.worker : (meta.modelRole && ms[meta.modelRole]) || ms[modelRole(meta.role)]) || modelArg;
+      const thinking = levelFor(settings().thinking, meta.role);   // #280
       // Nothing the user installed in pi is loaded: only pi-factory and what the approved plan allows this role and stage (allowlist.ts).
       const allowed = allowedFor(plan, meta.role, meta.stage);
       if (meta.skills?.length) allowed.skills = [...new Set([...allowed.skills, ...meta.skills])];   // a flow's agent stage (#47)
       const search = getsSearch(codeSearch, meta.role) && !allowed.mcp.includes(SEARCH_SERVER);   // code search (#168): pi starts and stops the server with this session
       if (search) allowed.mcp = [...allowed.mcp, SEARCH_SERVER];
-      const args = [...(process.argv[1] ? [process.argv[1]] : []), "--mode", "json", "-p", "--session-dir", abs("factory/.sessions"), "--session-id", id, ...piArgs(allowed, root, userMcpServers(), directOnly(allowed.mcp, search)), "-e", SELF, ...(model ? ["--model", model] : []), prompt];
+      const args = [...(process.argv[1] ? [process.argv[1]] : []), "--mode", "json", "-p", "--session-dir", abs("factory/.sessions"), "--session-id", id, ...piArgs(allowed, root, userMcpServers(), directOnly(allowed.mcp, search), thinking), "-e", SELF, ...(model ? ["--model", model] : []), prompt];
       // PI_FACTORY_LOADED: where the session writes what it had loaded (capabilities.ts). PI_FACTORY_ALLOWED: what it was given on purpose.
       const loadedFile = abs(`factory/.sessions/${id}.loaded.json`);
       const given = JSON.stringify({ mcp: allowed.mcp, paths: allowedPaths(allowed, root), mcpFile: abs(MCP_FILE), args: args.slice(process.argv[1] ? 1 : 0, -1), ...(search ? { servers: { [SEARCH_SERVER]: codeSearch!.server } } : {}) });
@@ -1638,7 +1654,7 @@ export default async function (rawPi: any) {
       const marks = limits ? fileMarks(cwd, meta.files!) : {}; let wrote = !limits || !watched(meta.rework || 0, marks);
       let lastEvent = Date.now(), guard = "", lastErr = "";   // lastErr: the provider's error, when the last model call failed
       const stopFor = (verdict: string, why: string) => { if (guard || rec.verdict) return; guard = verdict; rec.verdict = verdict; rec.guard = why; note(`stopped: ${why}`); proc.kill("SIGTERM"); setTimeout(() => { try { proc.kill("SIGKILL"); } catch { /* gone */ } }, 5000); };
-      const rec: Rec = { id, run: runNo, label, role: meta.role, milestone: meta.milestone || "", stage: meta.stage || "", step: meta.step, rework: meta.rework, model: model || "", started: t0, parent: session.id, allowed,
+      const rec: Rec = { id, run: runNo, label, role: meta.role, milestone: meta.milestone || "", stage: meta.stage || "", step: meta.step, rework: meta.rework, model: model || "", ...(thinking ? { thinking } : {}), started: t0, parent: session.id, allowed,
         turns: 0, tokensIn: 0, tokensOut: 0, cost: 0, worktree: meta.worktree ? relative(root, meta.worktree) : "", branch: meta.branch || G.branch, files: meta.files, task: prompt, lines: [], now: "starting…", ...(meta.context ? { context: meta.context } : {}) };
       agents.push(rec); if (agents.length > 120) agents.splice(0, agents.length - 120);
       const note = (line: string) => { rec.now = line; rec.lines.push(`${new Date().toTimeString().slice(0, 8)}  ${line}`); if (rec.lines.length > 14) rec.lines.shift(); pushAgents(); };
@@ -2740,7 +2756,7 @@ export default async function (rawPi: any) {
     get root() { return root; }, get running() { return running; }, get triage() { return triage; }, get win() { return win; }, set win(v) { win = v; },
     get winTimer() { return winTimer; }, why, pathIds: () => pathFlows().map((f) => f.id), startByTriage, startPath, leavePath, APPROVALS, PLAN, abs, acceptFindings, acceptTestcheck, adaptCommand, addTokens, answerSignoff, approveApproach, approveRefusal,
     approvedHashes, capNow, chat, checkApprovals, doApprove, doRun, dueSignoff, fillChanged, flowSettings, gate, healthOpen, healthProceed, approveSplit, lessonAnswer, lessonList: () => readLessons(root).lessons, isDelivered, loadPlan, loadPlanOnly, log,
-    modeNow, nextStage, openWindow, recordMetrics, reopenPlanning, reworkPlan, runTestcheck, runTriage, savePlanning, setLimits, signoffView, sinceApproved,
+    modeNow, nextStage, openWindow, recordMetrics, reopenPlanning, reworkPlan, runTestcheck, runTriage, savePlanning, setLimits, setThinking, thinkingView, signoffView, sinceApproved,
     startPlanning, stopByHuman, autopilot
   });
   pi.registerCommand("factory", {

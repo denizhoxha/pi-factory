@@ -1423,6 +1423,14 @@ function renderViewNow() {
     const stageFile = stageNow === 'testcheck' ? (S.mode === 'change' ? 'reference-change.md' : 'reference.md') : ((S.stages || []).find((x) => x.id === stageNow) || {}).prompt;
     if (!cache.pfile) cache.pfile = stageFile || P.list[0].file;
     const ROLE = { 'reference.md': 'reference', 'reference-change.md': 'reference', 'worker.md': 'worker', 'checker.md': 'checker', 'decider.md': 'decider', 'split.md': 'planner' };
+    // #280: how hard each kind of agent thinks. One level for all agents, and one per kind that wins over it.
+    const THINK = { ...ROLE, 'triage.md': 'triage', 'review.md': 'reviewer', 'security.md': 'reviewer', 'fix.md': 'fixer' };
+    const thinkRow = (T, role) => { if (!T) return ''; const sel = 'font:inherit;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text)';
+      const opts = (now) => T.all.map((l) => `<option value="${l}" ${now === l ? 'selected' : ''}>${l}</option>`).join('');
+      const inherit = role === 'fixer' && T.levels.worker ? `the worker's: ${T.levels.worker}` : T.level || "pi's default";
+      return `<tr><td>Thinking</td><td>${role ? `<select id="pThink" style="${sel}"><option value="">Same as all agents (${esc(inherit)})</option>${opts(T.levels[role])}</select> ` : ''}
+        <span class="note" style="margin:0 4px 0 ${role ? 10 : 0}px">All agents</span><select id="pThinkAll" style="${sel}"><option value="">pi's default</option>${opts(T.level)}</select>
+        <div class="note" style="margin:4px 0 0">How hard the model thinks before it answers. A higher level costs output tokens and time; pi lowers a level the model does not have. Each session records its level, and Metrics counts it beside the model.${T.forced ? ` <b>PI_FACTORY_THINKING=${esc(T.forced)}</b> is set for this run and wins over both.` : ''}</div></td></tr>`; };
     const cur = P.list.find((x) => x.file === cache.pfile) || P.list[0]; const draft = cache['pdraft:' + cur.file] ?? cur.text; const changed = draft !== cur.text;
     v.innerHTML = `<p class="note" style="margin:0 0 8px">Everything the factory says to a model: instructions for your main session, and the tasks of the agents it starts. These are not pi skills. Nothing else is sent, apart from gate output and your chat messages.</p>
       <div style="display:grid;grid-template-columns:250px minmax(0,1fr);gap:12px;flex:1;min-height:0">
@@ -1438,7 +1446,7 @@ function renderViewNow() {
             ${cur.kind === 'agent' ? `<tr><td>Model</td><td><select id="pModel" style="font:inherit;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text);max-width:100%">
               <option value="">Same as the main session${P.main ? ` (${esc(P.main.split('/').pop())})` : ''}</option>
               ${(P.models || []).map((m) => `<option value="${esc(m)}" ${(P.agentModels || {})[ROLE[cur.file]] === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select>
-              <div class="note" style="margin:4px 0 0">For this project. A local model has to be loaded in its server when the agent starts; two large local models may not fit in memory together.</div></td></tr>` : ''}${cur.file === 'worker.md' ? `<tr><td>Stronger model</td><td><select id="pModelUp" style="font:inherit;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text);max-width:100%">
+              <div class="note" style="margin:4px 0 0">For this project. A local model has to be loaded in its server when the agent starts; two large local models may not fit in memory together.</div></td></tr>${thinkRow(P.thinking, THINK[cur.file])}` : ''}${cur.file === 'worker.md' ? `<tr><td>Stronger model</td><td><select id="pModelUp" style="font:inherit;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text);max-width:100%">
               <option value="">None: a stage that stays too big is tried again on the model above</option>
               ${(P.models || []).map((m) => `<option value="${esc(m)}" ${(P.agentModels || {}).escalation === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select>
               <div class="note" style="margin:4px 0 0">Used only for a stage of a split step whose worker was stopped again as too big: its next attempt runs on this model.</div></td></tr>` : ''}<tr><td>When</td><td>${esc(cur.when)}</td></tr><tr><td>Where it comes from</td><td>${esc(cur.origin)}</td></tr>
@@ -1455,6 +1463,8 @@ function renderViewNow() {
         </div></div>`;
     document.querySelectorAll('[data-pf]').forEach((el) => (el.onclick = () => { cache.pfile = el.dataset.pf; renderView(); }));
     if ($('pModel')) $('pModel').onchange = () => send({ type: 'agent-model', role: ROLE[cur.file], model: $('pModel').value });
+    if ($('pThink')) $('pThink').onchange = () => send({ type: 'agent-thinking', role: THINK[cur.file], level: $('pThink').value });
+    if ($('pThinkAll')) $('pThinkAll').onchange = () => send({ type: 'agent-thinking', role: '', level: $('pThinkAll').value });
     if ($('pModelUp')) $('pModelUp').onchange = () => send({ type: 'agent-model', role: 'escalation', model: $('pModelUp').value });
     $('pView').onclick = () => { cache.pmode = 'view'; renderView(); }; $('pCode').onclick = () => { cache.pmode = 'code'; renderView(); if ($('pText')) $('pText').focus(); };
     if ($('pText')) $('pText').oninput = () => { cache['pdraft:' + cur.file] = $('pText').value; const ch = $('pText').value === cur.text; $('pSave').disabled = ch; $('pSaveAll').disabled = ch; };

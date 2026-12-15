@@ -61,6 +61,7 @@ export type WindowHost = {
   leavePath: Fn;
   settings: Fn;
   setLimits: Fn;
+  setThinking: Fn;
   runTriage: Fn;
   runCommand: Fn;
   reopenPlanning: Fn;
@@ -104,7 +105,7 @@ const INTERVIEW_SAYS = {
 
 /** One message from the window. A fault is said in the terminal and the window, never thrown. */
 export async function handleWindowMessage(msg: any, ctx: any, h: WindowHost): Promise<void> {
-  const { pi, agents, PLAN, APPROVALS, SETTINGS, ACCEPTED, FACTORY_ROOT, pushState, abs, log, promptsPayload, doRun, say, savePlanning, tellPi, tail, startPath, leavePath, startPlanning, sessionMetrics, runTestcheck, reworkPlan, recordMetrics, loadPlanOnly, gate, approvalDiff, adaptWork, adaptRefusal, adaptCommand, stopByHuman, settings, setLimits, runTriage, runCommand, reopenPlanning, refreshProblems, publishFromWindow, pinCheck, nextStage, liveState, lastEvent, humanPlanChange, healthProceed, hashFile, evidenceText, doApprove, diffFor, changesText, autoFix, approveRefusal, approveApproach, approveAdapt, answerSignoff, addTokens, addChat, adaptVersion, acceptTestcheck, acceptFindings, tryAgent, rejectApproach } = h;
+  const { pi, agents, PLAN, APPROVALS, SETTINGS, ACCEPTED, FACTORY_ROOT, pushState, abs, log, promptsPayload, doRun, say, savePlanning, tellPi, tail, startPath, leavePath, startPlanning, sessionMetrics, runTestcheck, reworkPlan, recordMetrics, loadPlanOnly, gate, approvalDiff, adaptWork, adaptRefusal, adaptCommand, stopByHuman, settings, setLimits, setThinking, runTriage, runCommand, reopenPlanning, refreshProblems, publishFromWindow, pinCheck, nextStage, liveState, lastEvent, humanPlanChange, healthProceed, hashFile, evidenceText, doApprove, diffFor, changesText, autoFix, approveRefusal, approveApproach, approveAdapt, answerSignoff, addTokens, addChat, adaptVersion, acceptTestcheck, acceptFindings, tryAgent, rejectApproach } = h;
   try {
     // The plan on disk is the plan (#123): a person may have edited the file since it was read. Every message from the window
     // reads it again first. Not during a run: that plan is the approved one, and its lock stops the run when the file changes.
@@ -140,6 +141,10 @@ export async function handleWindowMessage(msg: any, ctx: any, h: WindowHost): Pr
     else if (msg.type === "prompt-reset") {
       const f = `factory/stages/${msg.file}`;
       if (PROMPTS.some((p) => p.file === msg.file) && existsSync(abs(f))) { const dest = `factory/.archive/${new Date().toISOString().replace(/[:.]/g, "-")}`; mkdirSync(abs(dest), { recursive: true }); renameSync(abs(f), abs(join(dest, msg.file))); log("prompt-reset", { file: msg.file }); }
+      pushState({ prompts: promptsPayload(ctx) });
+    }
+    else if (msg.type === "agent-thinking") {   // #280: the level of thinking for one kind of agent, or for all (no role)
+      const said = setThinking(String(msg.role || ""), String(msg.level || "")); if (said.level === "warning") ctx.ui.notify(said.text, said.level);
       pushState({ prompts: promptsPayload(ctx) });
     }
     else if (msg.type === "agent-model") {
