@@ -14,7 +14,7 @@ import { milestoneGraph, stageGraph } from "../plan/graph.ts";
 import { type Flow, type Limits, INSTALLED_FLOWS, RESOLVED, cmd, flowFor, flowPipeline, profileOf, projectFlow } from "../flow/flow.ts";
 import { deriveBundle, deriveFaults, scaffoldFaults } from "../project/scaffold.ts";
 import { TOOLS_DIR, VENV, bundleFaults, bundlePrompt, catalog, installBundles, installedBundles, offlineOf, selfTest, toolchainFaults } from "../project/bundles.ts";
-import { type Mode, COMMAND_KEYS, isFactoryPaper, DISCOVERY_HEADS, FIX_HEADS, FIX_ASSERTS, readFixNote, baselineFaults, changeContractFaults, changePlanFaults, changeSupportFiles, changeTestFiles, checkChangeTests, checkDiscovery, fixNoteFaults, fixPlan, fixSizeFaults, fixTestRed, moduleOf, nearbyGreen, oneTestFaults, planningStrays, projectMode, readTests, runTest, takesTest } from "../project/brownfield.ts";
+import { type Mode, COMMAND_KEYS, brokenTest, isFactoryPaper, DISCOVERY_HEADS, FIX_HEADS, FIX_ASSERTS, readFixNote, baselineFaults, changeContractFaults, changePlanFaults, changeSupportFiles, changeTestFiles, checkChangeTests, checkDiscovery, fixNoteFaults, fixPlan, fixSizeFaults, fixTestRed, moduleOf, nearbyGreen, oneTestFaults, planningStrays, projectMode, readTests, runTest, takesTest } from "../project/brownfield.ts";
 
 const TESTS_FILE = "factory/tests.json";
 const here = ROOT;   // the package root: the shipped folders are there, not next to this file (#211)
@@ -496,7 +496,8 @@ export const CHECKS: Record<string, Check> = {
     const gate = planJson(root)?.milestones?.[0]?.gate; if (!gate) return [];
     const r = await exec(gate, root, 120_000);
     if (r.code === 0) return ["The gate already passes. The new test must fail until the behaviour is built"];
-    return /SyntaxError|Cannot find module .*acceptance/.test(r.out) ? [`The gate fails because the test itself is broken, not because the behaviour is missing: ${r.out.trim().split("\n").slice(-2).join(" ").slice(0, 200)}`] : [];
+    const broken = brokenTest(r.out) || (/Cannot find module .*acceptance.*/.exec(r.out)?.[0] || "").slice(0, 200);
+    return broken ? [`The gate fails because the test itself is broken, not because the behaviour is missing. Its run printed: ${broken}`] : [];
   } },
   "plan-baseline": { about: "The existing suite (the baseline) is green before the change", ifClean: true, run: ({ root, exec }) => baselineFaults(root, exec) },
 };

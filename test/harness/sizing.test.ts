@@ -215,3 +215,32 @@ test("#199 point 5: a stage may carry a test the planner wrote; the harness writ
   assert.match(recs(dir).find((r) => r.step === "ab.second").task, new RegExp(`Your step is done when this passes: node ${T.replace(/[.\/]/g, "\\$&")}`));
   assert.ok(events(dir, "delivered").length, "M1 is delivered");
 });
+
+test("#270: two too-big steps where one needs the other are split and built in order; a split that would make the plan faulty is not approved", async () => {
+  const two = { milestones: [{ id: "M1", goal: "write a and b", gate: "node factory/acceptance/m1.test.mjs", steps: [{ id: "ab", goal: "write a.js and b.js", files: ["a.js", "b.js"] }, { id: "cd", goal: "write c.js and d.js", files: ["c.js", "d.js"], needs: ["ab"] }] }] };
+  const stages = (x: string, y: string) => '```json\n' + JSON.stringify({ stages: [{ id: "first", goal: `write ${x}`, files: [x], check: `test -f ${x}` }, { id: "second", goal: `write ${y}`, files: [y], check: `test -f ${y}` }] }) + '\n```';
+  const dir = makeProject(plan({ ...two, cap: { runTokens: 1_000_000 } }));
+  useFakeWorker([
+    { match: "^Step M1/ab:", text: "still reading", tokens: 50_000 }, { match: "^Step M1/cd:", text: "still reading", tokens: 50_000 },
+    { match: "^Step M1/ab of the plan was too big", text: stages("a.js", "b.js") }, { match: "^Step M1/cd of the plan was too big", text: stages("c.js", "d.js") },
+    ...[["ab.first", "a.js"], ["ab.second", "b.js"], ["cd.first", "c.js"], ["cd.second", "d.js"]].map(([id, file]) => ({ match: `^Step M1/${id}:`, write: { [file]: `${file[0].toUpperCase()}\n` }, text: "DONE" })),
+  ], dir);
+  const f = await loadHarness();
+  await approveAndRun(f, dir);
+  assert.deepEqual(events(dir, "split-proposed").map((e) => e.step).sort(), ["ab", "cd"]);
+  await f.factory("approve-split", f.ctx(dir));
+  assert.deepEqual(events(dir, "plan-fault"), [], "the first stage of cd waits for the last stage of ab");
+  assert.deepEqual(events(dir, "worker").filter((e) => e.verdict === "done").map((e) => e.step), ["ab.first", "ab.second", "cd.first", "cd.second"]);
+  assert.ok(events(dir, "delivered").length, "M1 is delivered");
+
+  // A stage whose id is another step's id already: the plan with the split applied has two steps of one name.
+  const clash = { milestones: [{ ...ONE.milestones[0], steps: [...ONE.milestones[0].steps, { id: "ab.first", goal: "write c.js", files: ["c.js"] }] }] };
+  const other = makeProject(plan(clash));
+  useFakeWorker([{ match: "^Step M1/ab:", text: "still reading", tokens: 50_000 }, { match: "^Step M1/ab.first:", write: { "c.js": "C\n" }, text: "DONE" }, { match: "^Step M1/ab of the plan was too big", text: SPLIT }], other);
+  const g = await loadHarness();
+  await approveAndRun(g, other);
+  await g.factory("approve-split", g.ctx(other));
+  assert.deepEqual(events(other, "split-refused").map((e) => e.problems), [["M1: two steps have the same id"]]);
+  assert.deepEqual(events(other, "split-approved"), []);
+  assert.match(g.notes.at(-1)!.text, /the split of M1 would make the plan faulty: M1: two steps have the same id/);
+});

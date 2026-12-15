@@ -11,6 +11,7 @@
  *
  * The harness's state and its ways out come in as an AutopilotHost (the window's buttons, by the same code).
  */
+import { FINISH_STAGE } from "../sessions/mainwatch.ts";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { inRequest } from "../planning/planning.ts";
@@ -564,12 +565,15 @@ export function makeAutopilot(h: AutopilotHost) {
     h.reworkPlan(ctx, milestone);
   }
 
-  /** The main session's turn was interrupted because it went silent (#216). In planning it is told to go on, twice; a run's stop is answered by the policy. */
-  function stalled(ctx: any, why: string, running: boolean) {
+  /**
+   * The main session's turn was interrupted: it went silent (#216), or a guard of the planning stage held it (`held`, #273:
+   * thinking in a loop, the stage's budget used up). In planning it is told to go on, twice; a run's stop is answered by the policy.
+   */
+  function stalled(ctx: any, why: string, running: boolean, held = false) {
     if (!on() || running) return;
-    if (count("main-stalled", 1) > 2) return end("gave-up", `pi's own session went silent 3 times: ${why}`);
-    did("main session silent", "tell pi to go on", { why: why.slice(0, 300) });
-    setTimeout(() => { if (on()) h.say("Your last turn was interrupted because nothing came from you for a long time. Go on where you stopped.", ctx); }, 1000);
+    if (count("main-stalled", 1) > 2) return end("gave-up", `pi's own session ${held ? "was interrupted" : "went silent"} 3 times: ${why}`);
+    did(held ? "main session held" : "main session silent", held ? "tell pi to finish the stage" : "tell pi to go on", { why: why.slice(0, 300) });
+    setTimeout(() => { if (on()) h.say(held ? FINISH_STAGE : "Your last turn was interrupted because nothing came from you for a long time. Go on where you stopped.", ctx); }, 1000);
   }
   return {
     on, start, end, poke, tick, answerQuestion, deciderModel, stalled,

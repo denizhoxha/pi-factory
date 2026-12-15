@@ -289,7 +289,8 @@ describe("the light path's checks", () => {
     const dir = validProject(light(), { "factory/CONTRACT.md": LIGHT_CONTRACT });
     assert.deepEqual(await checkLight(dir, fakeExec({ m1: { code: 0, out: "" } })), ["The gate already passes. The new test must fail until the behaviour is built"]);
     const broken = await checkLight(dir, fakeExec({ m1: { code: 1, out: "a\nb\nSyntaxError: Unexpected token\n" } }));
-    assert.deepEqual(broken, ["The gate fails because the test itself is broken, not because the behaviour is missing: b SyntaxError: Unexpected token"]);
+    assert.deepEqual(broken, ["The gate fails because the test itself is broken, not because the behaviour is missing. Its run printed: SyntaxError: Unexpected token"]);
+    assert.deepEqual(await checkLight(dir, fakeExec({ m1: { code: 1, out: "app.TemplateSyntaxError: unexpected keyword\nAssertionError: 'a SyntaxError' != ''\n" } })), [], "#271: an error of the project is the missing behaviour");
     const missing = await checkLight(dir, fakeExec({ m1: { code: 1, out: "Error: Cannot find module '/x/factory/acceptance/m1.test.mjs'" } }));
     assert.match(missing[0], /^The gate fails because the test itself is broken/);
   });

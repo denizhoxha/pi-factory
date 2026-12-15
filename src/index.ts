@@ -56,8 +56,10 @@ import { type WindowHost, handleWindowMessage } from "./window/window.ts";
 import { autopilotNote, autopilotSettings, makeAutopilot } from "./run/autopilot.ts";
 import { BASH_WRITES, type GuardDeps, type Session, WRITE_TOOLS, toolCallVerdict, tryCurlFor, whyCommand, within } from "./run/guard.ts";
 import { thinkLimits, thinkWatch } from "./sessions/thinking.ts";
+import { mainWatch, planningLimits } from "./sessions/mainwatch.ts";
 import { lateNote, mainStallText, runMinutes, stallLimits, timeCapText, timeUp, wasLate, sessionBeat, whereTimeWent, withBeat } from "./plan/clock.ts";
 import { tooBigLine } from "./plan/sizing.ts";
+import { KEEP_OUT_ENV, keepOutList } from "./core/keepout.ts";
 import { MAX_STAGES, MIN_STAGES, SPLITS, STAGE_BULLET, type Split, TOO_BIG, applySplits, fileMarks, noProgress, noteStageFaults, noteStages, progressLimits, readSplits, splitFile, splitHash, splitKey, stageFaults, watched, wroteAny } from "./plan/sizing.ts";
 import { type Ready as SearchReady, type Runner, SERVER as SEARCH_SERVER, getsSearch, planningLine, prepare as prepareSearch } from "./sessions/codesearch.ts";
 import { type StageState, blockedBy, limiter, milestoneGraph, nextInLine, readyToStart, stageGraph, stagesReady } from "./plan/graph.ts";
@@ -175,7 +177,7 @@ const GATE_MS = Number(process.env.PI_FACTORY_GATE_MS) || 600_000;          // l
 const BASELINE_MS = Number(process.env.PI_FACTORY_BASELINE_MS) || 1_800_000; // longest the existing suite of a change may run
 const CMD_LIMIT_S = Number(process.env.PI_FACTORY_CMD_LIMIT) || 120;        // longest a spawned agent's shell command may run
 /** What this process is, for the tool guard (guard.ts). */
-const SESSION: Session = { spawned: SPAWNED, readOnly: READ_ONLY, workerFiles: WORKER_FILES, projectRoot: PROJECT_ROOT, fetchHosts: FETCH_HOSTS, allowedMcp: ALLOWED.mcp, cmdLimitS: CMD_LIMIT_S, get reference() { return process.env.PI_FACTORY_REFERENCE === "1"; }, tryOrigin: TRY_ORIGIN };
+const SESSION: Session = { keepOut: keepOutList(process.env[KEEP_OUT_ENV]), spawned: SPAWNED, readOnly: READ_ONLY, workerFiles: WORKER_FILES, projectRoot: PROJECT_ROOT, fetchHosts: FETCH_HOSTS, allowedMcp: ALLOWED.mcp, cmdLimitS: CMD_LIMIT_S, get reference() { return process.env.PI_FACTORY_REFERENCE === "1"; }, tryOrigin: TRY_ORIGIN };
 
 export default async function (rawPi: any) {
   // Loaded once per process, even when it is both installed globally and passed with -e.
@@ -645,6 +647,9 @@ export default async function (rawPi: any) {
     const open = openSplits(id); if (!open.length) return `no split waits for approval for ${id || "that milestone"}`;
     const a = readApprovals(); a.splits = { ...(a.splits || {}) };
     for (const s of open) { const st = plan!.milestones.find((m) => m.id === id)!.steps!.find((x) => x.id === s.step.id)!; a.splits[splitKey(id, st.id)] = splitHash({ ...s, step: { ...s.step, files: st.files } }); }
+    // The plan as it would run with these splits must hold (#270): a split that makes it faulty is not approved.
+    const after = planOnDisk(a.splits)?.milestones.find((m) => m.id === id); const faults = after ? deriveWaves(after).faults : [];
+    if (faults.length) { log("split-refused", { milestone: id, steps: open.map((s) => s.step.id), problems: faults }); return `the split of ${id} would make the plan faulty: ${faults.join("; ")}`; }
     writeFileSync(abs(APPROVALS), JSON.stringify(a, null, 1) + "\n");
     log("split-approved", { milestone: id, steps: open.map((s) => s.step.id), stages: open.reduce((n, s) => n + s.stages.length, 0), source: "too-big", by });
     loadPlanOnly(); await doRun(ctx); return "";
@@ -864,11 +869,11 @@ export default async function (rawPi: any) {
   /** How many test checks this process is running now: their "running" state on disk is real, not left over (#112). */
   let checking = 0;
   /** The plan as it runs: plan.json with its bundles, and each step that has an approved split replaced by its stages (#199). */
-  function planOnDisk(): Plan | null {
+  function planOnDisk(approved = readApprovals().splits): Plan | null {
     try {
       if (!existsSync(join(root, PLAN))) return null;
       const p = wholePlan(withBundles(JSON.parse(readFileSync(join(root, PLAN), "utf8")), root));
-      return applySplits(p, readSplits(root), readApprovals().splits);
+      return applySplits(p, readSplits(root), approved);
     } catch { return null; }
   }
   function loadPlan(cwd: string) {
@@ -1579,7 +1584,7 @@ export default async function (rawPi: any) {
   const mainModel = (ctx: any): string => (ctx?.model?.provider && ctx?.model?.id ? `${ctx.model.provider}/${ctx.model.id}` : modelArg);
   // Per-project choice of model for each kind of agent (factory/settings.json). Only the human sets it, in the window.
   const SETTINGS = "factory/settings.json";
-  const settings = (): { models?: Record<string, string>; flow?: string; testcheck?: unknown; thinking?: unknown; autopilot?: unknown; progress?: unknown; stall?: unknown } => { try { return JSON.parse(readFileSync(abs(SETTINGS), "utf8")); } catch { return {}; } };
+  const settings = (): { models?: Record<string, string>; flow?: string; testcheck?: unknown; thinking?: unknown; autopilot?: unknown; progress?: unknown; stall?: unknown; planning?: unknown } => { try { return JSON.parse(readFileSync(abs(SETTINGS), "utf8")); } catch { return {}; } };
   const roleOf = (label: string) => (label === "reference" || label === "checker" ? label : "worker");
   const modelRole = (role: string) => (role === "fixer" ? "worker" : role);
   /**
@@ -2308,15 +2313,16 @@ export default async function (rawPi: any) {
     const text = typeof m.content === "string" ? m.content : (m.content || []).filter((c: any) => c.type === "text").map((c: any) => c.text).join("\n");
     // A stage prompt is long and written by the harness: show one line for it, not the whole text.
     const stage = m.role === "user" && text.match(/^# (Planning stage [^\n]+)/);
-    if (m.role === "assistant") { clearLive(); if (text.trim()) lastAssistant = text; }
+    if (m.role === "assistant") { watch?.message(); clearLive(); if (text.trim()) lastAssistant = text; }
     addChat(stage ? "tool" : m.role, stage ? `harness → pi: ${stage[1]}` : text);
   });
   // Live text: what the model is writing and thinking right now, sent to the window a few times per second.
   let live = { text: "", thinking: "" }; let liveTimer: any = null;
   const pushLive = () => { liveTimer = null; if (win) { try { win.send(`window.__factory(${JSON.stringify({ live }).replace(/</g, "\\u003c")});`); } catch { /* closed */ } } };
-  pi.on("message_update", async (event: any) => {
-    if (!win) return;
+  pi.on("message_update", async (event: any, ctx: any) => {
     const m = event.message; const d = event.assistantMessageEvent;
+    if (d?.type === "thinking_delta" && d.delta) { const why = planWatch()?.thinking(String(d.delta)); if (why) holdMain(ctx, "thinking", why); }
+    if (!win) return;
     if (m && Array.isArray(m.content) && m.content.length) {
       live = { text: m.content.filter((c: any) => c.type === "text").map((c: any) => c.text || "").join("\n").slice(-6000),
         thinking: m.content.filter((c: any) => c.type === "thinking").map((c: any) => c.thinking || c.text || "").join("\n").slice(-600) };
@@ -2408,7 +2414,34 @@ export default async function (rawPi: any) {
   const guardDeps = (o: { log?: GuardDeps["log"]; session?: Session; unattended?: boolean } = {}): GuardDeps => ({ root, plan, planning, log: o.log || log, isLocked, isDownload, lockedDocs, downloadPaths, outsideTool, session: o.session || SESSION,
     factoryActive: !!planning?.active || running || scanning, unattended: o.unattended ?? (!SPAWNED && autopilot.on()), ownCommands: () => ownCommands(root),
     tracked: (p) => spawnSync("git", ["ls-files", "--error-unmatch", "--", p], { cwd: root, stdio: "ignore" }).status === 0 });
-  pi.on("tool_call", async (event: any) => toolCallVerdict(event, guardDeps()));
+  // pi's own session in a planning stage (#273, sessions/mainwatch.ts): the same call with the same result is refused, its
+  // thinking is held to a worker's limits, and a stage has a budget of turns and tokens.
+  let watch: ReturnType<typeof mainWatch> | null | undefined;
+  function planWatch() {
+    if (SPAWNED || WORKER_FILES || READ_ONLY || running || !planning?.active) return null;
+    if (watch === undefined) { const l = planningLimits(settings().planning); watch = l ? mainWatch(l, thinkLimits(settings().thinking)) : null; }
+    watch?.stage(planning.stage); return watch;
+  }
+  /** Interrupt pi's turn in a planning stage and say why: a person reads it, autopilot tells the session to finish the stage (three times at most). */
+  function holdMain(ctx: any, kind: "thinking" | "budget", why: string) {
+    const stage = planning?.stage || "";
+    const text = `pi's own session was interrupted in planning stage ${stage}: ${kind === "budget" ? `the stage used ${why}` : why}. Nothing was lost: say "go on" in Chat`;
+    log("main-held", { kind, stage, why }); addChat("error", text); watch?.message();
+    try { ctx?.ui.notify(`factory: ${text}`, "warning"); } catch { /* no terminal */ }
+    try { ctx?.abort?.(); } catch { /* no turn to interrupt */ }
+    autopilot.stalled(ctx, text, false, true);
+  }
+  pi.on("tool_call", async (event: any) => {
+    const no = toolCallVerdict(event, guardDeps()); if (no) return no;
+    const again = planWatch()?.call(event.toolName, event.input);
+    if (again) { log("regulated", { rule: "same-call", stage: planning?.stage, ...(typeof event.input?.command === "string" ? { command: event.input.command.slice(0, 160) } : { tool: event.toolName }) }); return { block: true, reason: again }; }
+  });
+  /** What a tool call returned, for the watch: a call that wrote something makes every result new again. */
+  function watchResult(event: any) {
+    const result = event.content ?? event.result ?? event.details; if (result === undefined) return;
+    const cmd = event.toolName === "bash" ? String(event.input?.command || "") : "";
+    planWatch()?.result(event.toolName, event.input, [result, !!event.isError], WRITE_TOOLS.has(event.toolName) || BASH_WRITES.test(cmd) || redirectTargets(cmd).some((t) => !t.startsWith("/dev/")));
+  }
   /** /factory why [--role worker] [--autopilot] <command> (#245). */
   function why(text: string): string {
     let rest = text.trim(); let role: "main" | "worker" = "main"; let auto: boolean | undefined;
@@ -2419,6 +2452,7 @@ export default async function (rawPi: any) {
 
   // Lint hook: project-specific deterministic checks run right after each edit, so bugs surface one turn later, not at the gate.
   pi.on("tool_result", async (event: any) => {
+    watchResult(event);
     if (!Array.isArray(plan?.lint) || !WRITE_TOOLS.has(event.toolName) || event.isError || !event.input?.path) return;
     const file = rel(event.input.path); const found: string[] = [];
     for (const l of plan!.lint!) {
@@ -2480,7 +2514,11 @@ export default async function (rawPi: any) {
 
   pi.on("turn_end", async (event: any, ctx: any) => {
     metricsChanged();
-    if (!running && planning?.active && !WORKER_FILES && !READ_ONLY && !SPAWNED) planUse(event.message?.usage, ctx);
+    if (!running && planning?.active && !WORKER_FILES && !READ_ONLY && !SPAWNED) {
+      planUse(event.message?.usage, ctx);
+      const u = event.message?.usage; const over = planWatch()?.turn(u?.output || u?.outputTokens || 0);
+      if (over) holdMain(ctx, "budget", over);
+    }
     if (!running || !plan) return;
     turns++; msTurns++;
     const u = event.message?.usage;

@@ -218,7 +218,9 @@ export function applySplits<P extends { milestones?: { id: string; steps?: PlanS
     const last = new Map(mine.map((s) => [s.step.id, `${s.step.id}.${s.stages[s.stages.length - 1].id}`]));
     return { ...m, steps: m.steps!.flatMap((st) => {
       const s = mine.find((x) => x.step.id === st.id);
-      return s ? stageSteps(st, s.stages) : [{ ...st, ...(st.needs ? { needs: st.needs.map((n) => last.get(n) || n) } : {}) }];
+      // A split step that waited for another split step waits for that one's last stage too (#270).
+      const waits = { ...st, ...(st.needs ? { needs: st.needs.map((n) => last.get(n) || n) } : {}) };
+      return s ? stageSteps(waits, s.stages) : [waits];
     }) };
   }) };
 }

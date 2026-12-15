@@ -136,7 +136,7 @@ function prepare(o, row, tdir, repo, py) {
 function runPi(o, tdir, src) {
   return new Promise((done) => {
     const [cmd, ...pre] = o.pi.split(" ");
-    const env = { ...process.env, PI_FACTORY_AUTOPILOT: "1", PI_FACTORY_NO_WINDOW: "1", PI_FACTORY_HOME: join(tdir, "home"), ...(o.noDocker ? {} : { PATH: `${join(tdir, "bin")}:${process.env.PATH}` }) };
+    const env = { ...process.env, PI_FACTORY_AUTOPILOT: "1", PI_FACTORY_NO_WINDOW: "1", PI_FACTORY_HOME: join(tdir, "home"), ...L.closedEnv(o), ...(o.noDocker ? {} : { PATH: `${join(tdir, "bin")}:${process.env.PATH}` }) };
     const p = spawn(cmd, [...pre, "--mode", "rpc", ...(o.model ? ["--model", o.model] : [])], { cwd: src, env, stdio: ["pipe", "pipe", "pipe"] });
     const transcript = join(tdir, "rpc.jsonl"); const errLog = join(tdir, "pi-stderr.log"); writeFileSync(transcript, ""); writeFileSync(errLog, "");
     const main = { in: 0, out: 0 }; let finished = false; let decided = false;
@@ -197,6 +197,13 @@ function diffOf(src, setup, baseFiles) {
   return { patch: d.stdout.endsWith("\n") || !d.stdout ? d.stdout : d.stdout + "\n", files: keep };
 }
 
+/** #272: the calls of a task's sessions (pi's own and the ones the factory started) that read a closed folder and were not refused. */
+function outside(o, tdir) {
+  const text = (f) => (existsSync(f) ? readFileSync(f, "utf8") : ""); const dir = join(tdir, "repo/factory/.sessions");
+  const saved = existsSync(dir) ? readdirSync(dir).filter((n) => n.endsWith(".jsonl")).flatMap((n) => L.sessionCalls(L.readJsonlText(text(join(dir, n))))) : [];
+  return L.outsideCalls([...L.readJsonlText(text(join(tdir, "rpc.jsonl"))), ...saved], L.closedFolders(o), join(tdir, "repo")).slice(0, 20);
+}
+
 async function runTask(o, row, run, repo, py) {
   const tdir = join(run, "tasks", row.instance_id); const t0 = Date.now();
   // Each result names the pi-factory commit that made it: a run that goes on after an update holds results of several.
@@ -221,10 +228,11 @@ async function runTask(o, row, run, repo, py) {
  * A task's result, with its tokens counted again from the files of the task folder (#266): results made before the fix
  * hold the main session twice. A result that changes is written back, so --compare reads the same figures.
  */
-function recounted(tdir) {
+function recounted(o, tdir) {
   const f = join(tdir, "result.json"); const before = readJson(f); if (!before) return null;
   const text = (p) => (existsSync(join(tdir, p)) ? readFileSync(join(tdir, p), "utf8") : "");
-  const after = L.recount(before, L.readJsonlText(text("repo/factory/agents.jsonl")), L.readJsonlText(text("rpc.jsonl")));
+  const counted = L.recount(before, L.readJsonlText(text("repo/factory/agents.jsonl")), L.readJsonlText(text("rpc.jsonl")));
+  const after = before.ended === "gold" ? counted : { ...counted, outside: outside(o, tdir) };
   if (JSON.stringify(after) !== JSON.stringify(before)) writeFileSync(f, JSON.stringify(after, null, 2) + "\n");
   return after;
 }
@@ -287,7 +295,7 @@ async function main() {
       say(`  ${r.ended}${r.why ? ` (${r.why})` : ""}, ${Math.round(r.seconds / 60)} min, ${r.files.length} file(s) in the patch`);
     }
   }
-  const results = rows.map((r) => recounted(join(run, "tasks", r.instance_id)) || { instance_id: r.instance_id, ended: "not-run", why: cut, seconds: 0, files: [] });
+  const results = rows.map((r) => recounted(o, join(run, "tasks", r.instance_id)) || { instance_id: r.instance_id, ended: "not-run", why: cut, seconds: 0, files: [] });
   const report = o.grade ? grade(o, run, rows, repo, py) : null;
   const text = L.summary(o, results, report); writeFileSync(join(run, "summary.md"), text);
   say(`\n${text}\nWritten to ${join(run, "summary.md")}`);
