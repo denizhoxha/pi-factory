@@ -232,7 +232,7 @@ function recounted(o, tdir) {
   const f = join(tdir, "result.json"); const before = readJson(f); if (!before) return null;
   const text = (p) => (existsSync(join(tdir, p)) ? readFileSync(join(tdir, p), "utf8") : "");
   const counted = L.recount(before, L.readJsonlText(text("repo/factory/agents.jsonl")), L.readJsonlText(text("rpc.jsonl")));
-  const after = before.ended === "gold" ? counted : { ...counted, outside: outside(o, tdir) };
+  const after = before.ended === "gold" ? counted : { ...counted, outside: outside(o, tdir), refused: L.refusals(L.readJsonlText(text("repo/factory/progress.jsonl")), tdir) };
   if (JSON.stringify(after) !== JSON.stringify(before)) writeFileSync(f, JSON.stringify(after, null, 2) + "\n");
   return after;
 }

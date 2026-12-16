@@ -574,11 +574,12 @@ export function makeAutopilot(h: AutopilotHost) {
 
   /**
    * The main session's turn was interrupted: it went silent (#216), or a guard of the planning stage held it (`held`, #273:
-   * thinking in a loop, the stage's budget used up). In planning it is told to go on, twice; a run's stop is answered by the policy.
+   * thinking in a loop, the stage's budget used up). In planning it is told to go on, twice in one stage; a run's stop is answered by the policy.
    */
   function stalled(ctx: any, why: string, running: boolean, held = false) {
     if (!on() || running) return;
-    if (count("main-stalled", 1) > 2) return end("gave-up", `pi's own session ${held ? "was interrupted" : "went silent"} 3 times: ${why}`);
+    // Counted for the stage it is in, on the path it is on (#287): a stage that ends after it was told to is not a task that is stuck.
+    if (count(`main-stalled:${h.profile()}:${h.planning?.active ? h.planning.stage : ""}`, 1) > 2) return end("gave-up", `pi's own session ${held ? "was interrupted" : "went silent"} 3 times in one stage: ${why}`);
     did(held ? "main session held" : "main session silent", held ? "tell pi to finish the stage" : "tell pi to go on", { why: why.slice(0, 300) });
     setTimeout(() => { if (on()) h.say(held ? FINISH_STAGE : "Your last turn was interrupted because nothing came from you for a long time. Go on where you stopped.", ctx); }, 1000);
   }

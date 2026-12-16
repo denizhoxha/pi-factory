@@ -118,7 +118,7 @@ test("on autopilot in planning, a silent main session is told to go on twice, th
     if (i < 3) assert.ok(await until(() => f.sent.filter((x: any) => /^Your last turn was interrupted because nothing came from you for a long time\. Go on where you stopped\.$/.test(x.text)).length === i, 5000), `told to go on, time ${i}`);
   }
   assert.ok(await until(() => events(dir, "autopilot-gave-up").length === 1));
-  assert.match(events(dir, "autopilot-gave-up")[0].why, /^pi's own session went silent 3 times: pi's own session gave no sign of life for \d+ s \(planning, stage \w+\)/);
+  assert.match(events(dir, "autopilot-gave-up")[0].why, /^pi's own session went silent 3 times in one stage: pi's own session gave no sign of life for \d+ s \(planning, stage \w+\)/);
   assert.deepEqual(events(dir, "autopilot").filter((e) => e.point === "main session silent").map((e) => e.choice), ["tell pi to go on", "tell pi to go on"]);
 });
 

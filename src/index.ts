@@ -24,7 +24,7 @@ import { analyze, figuresOnly, signalsText } from "./sessions/metrics.ts";
 import { modelLabel, families, fileHistory, forgetProject, snapshotDb, stats, syncDb, trend, whereSession, type StopKind } from "./store/db.ts";
 import { readEvents } from "./view/ui.ts";
 import { tmpdir } from "node:os";
-import { parseDecision, routed, unmet } from "./sessions/decide.ts";
+import { NO_ANSWER, parseDecision, routed, unanswered, unmet } from "./sessions/decide.ts";
 import { inventory, origin } from "./sessions/capabilities.ts";
 import { MCP_FILE, allowedFor, allowedPaths, mcpServers, piArgs, serverOf, toolVerdict, userMcpServers, type Grant } from "./sessions/allowlist.ts";
 import { FACTORY_HELP, fillCommand } from "./plan/commands.ts";
@@ -1985,10 +1985,15 @@ export default async function (rawPi: any) {
     const files = productFiles().filter((f) => !f.startsWith("tools/")); const paths = pathFlows();
     const prompt = stagePrompt("triage.md", { idea: fullRequest(idea, root).slice(0, 8000), files: files.length ? files.slice(0, 40).join(", ") : "(none: there is no product code here yet)", plan: plan ? `yes ("${plan.name}", ${plan.milestones.length} milestone${plan.milestones.length === 1 ? "" : "s"})` : "no",
       paths: paths.map((f) => `- ${f.id}: ${about(f)}`).join("\n"), names: paths.map((f) => `"${f.id}"`).join(" | ") }, root);
-    const r = await runPi(prompt, { PI_FACTORY_READONLY: "1" }, "triage", 5, root, { role: "triage", stage: "triage" });
+    // A model server that did not answer is asked again, as autopilot does for every other session (#286).
+    const { retries, retryMs } = autopilotSettings(settings().autopilot, process.env).limits;
+    const ask = () => runPi(prompt, { PI_FACTORY_READONLY: "1" }, "triage", 5, root, { role: "triage", stage: "triage" });
+    let r = await ask();
+    for (let n = 1; r.end === "model-error" && n < retries; n++) { log("triage-retry", { try: n, why: r.why.slice(0, 200) }); await new Promise((go) => setTimeout(go, retryMs)); r = await ask(); }
     // The model names the kind and a path; code checks what the path needs here (#242). In doubt the smaller path stands: its own exit moves the task up.
-    const here = { ...await folderNow(), unattended: autopilot.on() || autopilotWanted(auto) };
-    const d = routed(parseDecision(r.text, [...paths.map((f) => f.id), "full", "talk"], "full", 0), here, paths.map((f) => ({ id: f.id, ...f.entry })));
+    const here = { ...await folderNow(), unattended: autopilot.on() || autopilotWanted(auto) }; const entries = paths.map((f) => ({ id: f.id, ...f.entry }));
+    const said = r.end === "self" ? parseDecision(r.text, [...paths.map((f) => f.id), "full", "talk"], "full", 0) : null;
+    const d = said && said.forced !== NO_ANSWER ? routed(said, here, entries) : unanswered(said ? "its answer was not in the asked form" : r.why, here, entries);
     triage = { state: "done", idea, ...d, existing: here.existing, model: r.rec.model, tokensOut: r.tokensOut, cost: r.rec.cost, seconds: Math.round(r.ms / 1000) };
     log("triage", { kind: d.kind, path: d.path, confidence: d.confidence, forced: d.forced, reasons: d.reasons, idea: idea.slice(0, 160) }); pushState();
   }

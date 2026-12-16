@@ -195,13 +195,13 @@ export function planningHint(row) {
 export function agentsText(row, docker) {
   return `# Working in this project
 
-This is ${row.repo}, a Python project. ${docker
+This is ${row.repo}, a Python project. Everything here is about the project folder: the folder you start in, with the project's \`.git\`. This file lies one folder above it; that folder and everything else outside the project is closed to you, and nothing you need is there. ${docker
     ? "`python`, `python3`, `pip` and `pytest` run inside the project's prepared environment (a Docker container with every dependency installed), in the same folder you call them from. Use them as usual."
     : "`python` runs with this machine's Python."}
 
 - ${testHint(row)}
 - Do not install, upgrade or remove packages: the environment is fixed.
-- The issue is in SWE_ISSUE.md. Fix it in the library's code; tests you add are for your own checking.
+- The issue is in SWE_ISSUE.md in the project folder (\`./SWE_ISSUE.md\` from where you start), and \`factory/\` is in the project folder too. Fix the issue in the library's code; tests you add are for your own checking.
 ${planningHint(row).map((l) => `- ${l}`).join("\n")}
 `;
 }
@@ -325,9 +325,19 @@ export function searchOf(events, rpc = []) {
 export const closedEnv = (o) => ({ [KEEP_OUT_ENV]: closedFolders(o).join(delimiter) });
 export const closedFolders = (o, env = process.env, home = homedir()) => [resolve(o.home), join(env.PI_CODING_AGENT_DIR || join(home, ".pi", "agent"), "sessions")];
 /** The tool calls of a saved pi session (a worker's, a reviewer's), in the form of the main session's stream. */
-export const sessionCalls = (entries) => entries.flatMap((e) => { const m = e?.message || {};
-  if (m.role === "toolResult") return [{ type: "tool_execution_end", toolCallId: m.toolCallId, result: m.content }];
-  return (Array.isArray(m.content) ? m.content : []).filter((c) => c?.type === "toolCall").map((c) => ({ type: "tool_execution_start", toolCallId: c.id, toolName: c.name, args: c.arguments })); });
+export const sessionCalls = (entries) => { const cwd = entries.find((e) => e?.type === "session" && typeof e.cwd === "string")?.cwd;   // the folder the session ran in, from the file's first line
+  return entries.flatMap((e) => { const m = e?.message || {};
+    if (m.role === "toolResult") return [{ type: "tool_execution_end", toolCallId: m.toolCallId, result: m.content }];
+    return (Array.isArray(m.content) ? m.content : []).filter((c) => c?.type === "toolCall").map((c) => ({ type: "tool_execution_start", toolCallId: c.id, toolName: c.name, args: c.arguments, ...(cwd ? { cwd } : {}) })); }); };
+/**
+ * The calls the factory refused at a closed folder (#289), from its log: how many named the task's own folder (a session
+ * that looked beside its project) and how many another folder (another task, the references, pi's transcripts).
+ */
+export function refusals(events, taskDir) {
+  const at = events.filter((e) => e?.event === "regulated" && e.rule === "keep-out").map((e) => String(e.path || ""));
+  const own = at.filter((p) => p === taskDir || p.startsWith(`${taskDir}/`)).length;
+  return { own, other: at.length - own };
+}
 /**
  * The tool calls of a task that named a closed path and were not refused: what the task may have seen that it should not.
  * With the folders closed the factory refuses such a call, so this stays empty; a result from before, or a call the check
@@ -336,7 +346,8 @@ export const sessionCalls = (entries) => entries.flatMap((e) => { const m = e?.m
 export function outsideCalls(records, keepOut, root, home = homedir()) {
   const refused = new Set(records.filter((r) => r?.type === "tool_execution_end" && r.toolCallId && JSON.stringify(r.result ?? "").includes(KEEP_OUT_MARK)).map((r) => r.toolCallId));
   return records.filter((r) => r?.type === "tool_execution_start" && !refused.has(r.toolCallId)).flatMap((r) => {
-    const path = keptOut({ toolName: String(r.toolName), input: r.args }, keepOut, [root], home);
+    // As the guard reads it (#288): from the folder the session ran in (a worker's worktree), with the project open.
+    const path = keptOut({ toolName: String(r.toolName), input: r.args }, keepOut, [r.cwd || root, root], home);
     return path ? [{ path, call: String(r.args?.command || r.toolName).slice(0, 200) }] : [];
   });
 }
@@ -437,6 +448,8 @@ export function summary(o, results, report) {
     lines.push(`Code search (Semble): on in ${withSearch.length} of ${searched.length} tasks, ${searched.reduce((n, r) => n + (r.search.calls || 0), 0)} calls by the planning sessions.${whys.length ? ` Off because: ${whys.slice(0, 3).join("; ")}.` : ""}`, "");
   }
   // #272: a task that read outside its folder may have seen the answer; its result is shown, and the score is given without it too.
+  const sum = (k) => results.reduce((n, r) => n + (r.refused?.[k] || 0), 0); const reached = results.filter((r) => r.refused?.other);
+  if (sum("own") || sum("other")) lines.push(`Calls refused at a closed folder: ${sum("other")} that named another folder than the task's own${reached.length ? ` (${reached.map((r) => r.instance_id).join(", ")})` : ""}, ${sum("own")} that named the task's own folder.`, "");
   const out = results.filter((r) => r.outside?.length);
   if (out.length) lines.push(`Read outside the task folder: ${out.length} task(s) (${out.map((r) => r.instance_id).join(", ")}); the calls are in their result.json.${report ? ` Resolved without them: ${[...resolved].filter((id) => !out.some((r) => r.instance_id === id)).length} of ${total}.` : ""}`, "");
   lines.push("| Task | Path | Run ended | Minutes | Tokens in / out | Files in patch | Resolved |", "|---|---|---|---|---|---|---|");

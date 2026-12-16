@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { routed, takes, unmet, REQUIRES, KINDS, parseDecision } from "../../../src/sessions/decide.ts";
+import { routed, takes, unanswered, unmet, REQUIRES, KINDS, parseDecision } from "../../../src/sessions/decide.ts";
 
 const opts = ["light", "full", "talk"];
 const careful = { path: "full", confidence: 0, reasons: [{ label: "No clear answer", text: "The model did not give a usable answer, so the careful path is suggested." }], files: [], forced: "no answer" };
@@ -101,4 +101,14 @@ test("#278 takes: a bigger path takes more files or tests when its own limit all
   assert.equal(takes(light, { kind: "red" }), true, "a build that stayed red goes one path up");
   // A path that sets no limit takes any number, and a reason without a count asks for nothing.
   assert.deepEqual([takes({}, { kind: "files", count: 99 }), takes(undefined, { kind: "assert-tests", count: 9 }), takes(light, { kind: "files" }), takes(undefined, { kind: "decision" })], [true, true, true, false]);
+});
+
+test("#286 a triage without an answer takes the smallest path the folder allows, and says why there was none", () => {
+  const paths = [{ id: "fix", kinds: ["defect"], requires: ["product-files", "own-tests"] }, { id: "light", kinds: ["change", "defect"], requires: ["product-files", "factory-built"] }];
+  const pick = (here: { files: number; existing: boolean }) => { const d = unanswered("stopped at its time limit of 5 min", here, paths); return [d.path, d.kind, d.forced, d.confidence]; };
+  assert.deepEqual(pick({ files: 12, existing: true }), ["fix", "defect", "no answer: stopped at its time limit of 5 min", 0]);
+  assert.deepEqual(pick({ files: 12, existing: false }), ["light", "change", "no answer: stopped at its time limit of 5 min", 0]);
+  assert.deepEqual(pick({ files: 0, existing: false }), ["full", "change", "no answer: stopped at its time limit of 5 min", 0]);
+  assert.match(unanswered("x", { files: 12, existing: true }, paths).reasons[0].text, /^Triage gave no answer \(x\), so the smallest path that can run here is taken\./);
+  assert.match(unanswered("x", { files: 0, existing: false }, paths).reasons[0].text, /only the full path can run here\.$/);
 });
