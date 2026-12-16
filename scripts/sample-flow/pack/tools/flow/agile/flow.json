@@ -1,0 +1,27 @@
+{
+  "id": "agile",
+  "version": "7.2.1",
+  "title": "Agile stories",
+  "description": "Plan with stories: an analyst and a product manager clarify, an architect designs, a product owner writes stories, then a script imports the stories into the factory's contract and plan; tests, test check, approval and the build are the factory's own.",
+  "extends": "standard@1.0.0",
+  "stages": [
+    { "id": "interview", "title": "Clarify (analyst, PM)", "prompt": "agile-clarify.md", "produces": "_agile-output/",
+      "skills": ["{pack}/skills/agile-agent-analyst", "{pack}/skills/agile-agent-pm"] },
+    { "id": "architecture", "before": "contract", "title": "Architecture (architect)", "kind": "ask", "prompt": "agile-architecture.md", "produces": "_agile-output/",
+      "skills": ["{pack}/skills/agile-agent-architect"],
+      "checks": [{ "run": "node {pack}/import.mjs --check architecture", "about": "An architecture document (arch….md) is in _agile-output/" }] },
+    { "id": "stories", "before": "contract", "title": "Stories (product owner)", "kind": "ask", "prompt": "agile-stories.md", "produces": "_agile-output/",
+      "skills": ["{pack}/skills/agile-agent-po"],
+      "checks": [{ "run": "node {pack}/import.mjs --check stories", "about": "Every story can be imported: EARS lines, verification, prerequisites without a cycle" }] },
+    { "id": "import", "before": "contract", "title": "Import the stories", "kind": "command", "run": "node {pack}/import.mjs", "produces": "factory/CONTRACT.md" },
+    { "id": "contract", "prompt": "agile-contract.md",
+      "checks": [{ "run": "node {pack}/import.mjs --check contract", "about": "The contract's requirements are the ones imported from the stories" }] },
+    { "id": "tests", "prompt": "agile-tests.md" },
+    { "id": "plan", "prompt": "agile-plan.md",
+      "checks": [{ "run": "node {pack}/import.mjs --check plan", "about": "The plan's milestones (id, gate, needs, requirements) are the ones imported from the stories" }] }
+  ],
+  "pipeline": { "add": [
+    { "id": "agile-review", "title": "Agile code review (advisory)", "kind": "agent", "prompt": "agile-review.md", "blocking": false,
+      "skills": ["{pack}/skills/agile-code-review"] }
+  ] }
+}

@@ -1,0 +1,7 @@
+{"at":"2026-12-16T18:41:40.247Z","event":"pack-installed","packs":["agile"]}
+{"at":"2026-12-16T18:41:40.248Z","event":"command","what":"a check","cmd":"node tools/flow/agile/self-test.mjs","limitMs":300000}
+{"at":"2026-12-16T18:41:40.301Z","event":"command-done","what":"a check","cmd":"node tools/flow/agile/self-test.mjs","code":0,"ms":53}
+{"at":"2026-12-16T18:41:40.355Z","event":"flow-remembered","flow":"agile@7.2.1"}
+{"at":"2026-12-16T18:41:40.357Z","event":"planning","stage":"interview","mode":"new","flow":"agile@7.2.1","session":"main-session"}
+{"at":"2026-12-16T18:41:40.367Z","event":"planning","stage":"architecture"}
+{"at":"2026-12-16T18:41:40.404Z","event":"planning","stage":"stories"}

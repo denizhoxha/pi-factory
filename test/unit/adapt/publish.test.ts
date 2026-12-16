@@ -33,7 +33,7 @@ const plan = (root: string, id: string, target: string) => { const p = publishPl
 test("tagVersion, sourceVersion, newerThan: the version a tag names, read from its text", () => {
   assert.equal(packTag("acme", "1.1.0"), "acme-v1.1.0");
   assert.equal(tagVersion("acme-v1.1.0", "acme"), "1.1.0");
-  assert.equal(tagVersion("acme-bmad-v2.0.3", "acme-bmad"), "2.0.3");
+  assert.equal(tagVersion("acme-agile-v2.0.3", "acme-agile"), "2.0.3");
   assert.equal(tagVersion("v1.0.0", "acme"), "1.0.0");
   assert.equal(tagVersion("1.0.0", "acme"), "1.0.0");
   assert.equal(tagVersion("other-v1.1.0", "acme"), null, "a tag of another pack");
@@ -50,8 +50,8 @@ test("sourceFolder: the folder a source names, or nothing for an address", () =>
 });
 
 test("newerPacks: a source that points at a higher version of a pack in the chain", () => {
-  const sources = { acme: "git:github.com/acme/p#acme-v1.1.0", bmad: "git:github.com/acme/p#main", same: "git:github.com/acme/p#same-v1.0.0" };
-  assert.deepEqual(newerPacks(["project@1.0.0", "acme@1.0.0", "bmad@7.2.1", "same@1.0.0", "standard@1.0.0", "not a ref"], sources),
+  const sources = { acme: "git:github.com/acme/p#acme-v1.1.0", agile: "git:github.com/acme/p#main", same: "git:github.com/acme/p#same-v1.0.0" };
+  assert.deepEqual(newerPacks(["project@1.0.0", "acme@1.0.0", "agile@7.2.1", "same@1.0.0", "standard@1.0.0", "not a ref"], sources),
     [{ id: "acme", have: "1.0.0", version: "1.1.0", source: "git:github.com/acme/p#acme-v1.1.0" }]);
   assert.deepEqual(newerPacks(["acme@1.1.0"], sources), []);
 });
@@ -197,10 +197,10 @@ test("#115 a pack an older pi-factory pinned, with keys the engine no longer rea
 });
 
 test("listFlows and flowPick: the flows the person's settings name a source for are offered, and the default flow is shown first where it fits", () => {
-  const offers = [{ id: "acme", version: "1.0.0", source: "git:/srv/p#acme-v1.0.0" }, { id: "notag", version: null, source: "git:/srv/p#main" }, { id: "bmad", version: "7.2.1", source: "git:/srv/p#v7.2.1" }];
+  const offers = [{ id: "acme", version: "1.0.0", source: "git:/srv/p#acme-v1.0.0" }, { id: "notag", version: null, source: "git:/srv/p#main" }, { id: "agile", version: "7.2.1", source: "git:/srv/p#v7.2.1" }];
   const fresh = project();
   assert.deepEqual(listFlows(fresh, "new", SHIPPED, offers).map((f) => [f.ref, f.where, f.fault || ""]), [
-    ["standard@1.0.0", "shipped", ""], ["bmad@7.2.1", "shipped", ""],
+    ["standard@1.0.0", "shipped", ""], ["agile@7.2.1", "shipped", ""],
     ["acme@1.0.0", "settings", ""],
     ["notag", "settings", "the tag of git:/srv/p#main names no version, so name the flow yourself: /factory new --flow notag@<version> <idea>"],
   ]);
@@ -216,7 +216,7 @@ test("listFlows and flowPick: the flows the person's settings name a source for 
   assert.equal(flowPick(fresh, "change", false, undefined, user).preselect, "standard-change@1.0.0", "not fetched yet, so nobody knows it is for changes");
   assert.equal(flowPick(fresh, "new", true, undefined, user).preselect, "standard@1.0.0", "the standard flow was chosen for this project");
   assert.equal(flowPick(fresh, "new", false, undefined, { offers, defaultFlow: "gone@1.0.0" }).preselect, "standard@1.0.0", "a default nothing offers");
-  assert.equal(flowPick(fresh, "new", false, SHIPPED, { defaultFlow: "bmad@7.2.1" }).preselect, "bmad@7.2.1", "a shipped pack as the default");
+  assert.equal(flowPick(fresh, "new", false, SHIPPED, { defaultFlow: "agile@7.2.1" }).preselect, "agile@7.2.1", "a shipped pack as the default");
   assert.equal(flowPick(fresh, "new").default, "");
   const change = project(pinned("fix", "1.0.0", "standard-change@1.0.0"));
   const pick = flowPick(change, "change", true, undefined, { defaultFlow: "fix@1.0.0" });
@@ -225,7 +225,7 @@ test("listFlows and flowPick: the flows the person's settings name a source for 
 });
 
 test("chainEnd: the flow a chain ends at, from the project's copies and the shipped flows; unknown when a flow is missing", () => {
-  const root = project({ ...pinned("acme", "1.0.0", "bmad@7.2.1"), ...pinned("fix", "1.0.0", "standard-change@1.0.0"), ...pinned("a", "1.0.0", "b@1.0.0"), ...pinned("b", "1.0.0", "a@1.0.0"), ...pinned("lost", "1.0.0", "nowhere@1.0.0") });
+  const root = project({ ...pinned("acme", "1.0.0", "agile@7.2.1"), ...pinned("fix", "1.0.0", "standard-change@1.0.0"), ...pinned("a", "1.0.0", "b@1.0.0"), ...pinned("b", "1.0.0", "a@1.0.0"), ...pinned("lost", "1.0.0", "nowhere@1.0.0") });
   assert.equal(chainEnd(root, "acme@1.0.0", SHIPPED), "standard");
   assert.equal(chainEnd(root, "acme@1.0.0"), null, "#279: the pack it extends is not shipped, and the project does not hold it");
   assert.equal(chainEnd(root, "fix@1.0.0"), "standard-change");
@@ -238,13 +238,13 @@ test("chainEnd: the flow a chain ends at, from the project's copies and the ship
 });
 
 test("installIfEndsAt: a default flow is put into the project only when its chain ends at the mode's flow", () => {
-  const b = bare(); const src = project({ ...pinned("acme", "1.0.0", "bmad@7.2.1"), ...pinned("patch", "1.0.0", "standard-change@1.0.0") });
+  const b = bare(); const src = project({ ...pinned("acme", "1.0.0", "agile@7.2.1"), ...pinned("patch", "1.0.0", "standard-change@1.0.0") });
   assert.deepEqual(publish(src, plan(src, "acme", b), true).faults, []); assert.deepEqual(publish(src, plan(src, "patch", b), true).faults, []);
   const sources = { acme: `git:${b}#acme-v1.0.0`, patch: `git:${b}#patch-v1.0.0` };
   const root = project({ "tools/flow/keep/flow.json": "{}" });
-  assert.deepEqual(installIfEndsAt(root, "acme@1.0.0", "standard", sources, runGit, SHIPPED), { faults: [], installed: ["acme", "bmad"], end: "standard" });
+  assert.deepEqual(installIfEndsAt(root, "acme@1.0.0", "standard", sources, runGit, SHIPPED), { faults: [], installed: ["acme", "agile"], end: "standard" });
   assert.equal(installedPack(root, "acme")!.origin.from, `git:${b}#acme-v1.0.0`);
-  assert.ok(installedPack(root, "bmad"), "the shipped pack it extends came along");
+  assert.ok(installedPack(root, "agile"), "the shipped pack it extends came along");
   // A flow for changes is not installed into a new product, and the other way round.
   assert.deepEqual(installIfEndsAt(root, "patch@1.0.0", "standard", sources), { faults: [], installed: [], end: "standard-change" });
   assert.equal(existsSync(join(root, "tools/flow/patch")), false);

@@ -33,7 +33,7 @@ test("parseAdapt: an id of its own and at least one link", () => {
   assert.match((parseAdapt("acme") as any).error, /^use/);
   assert.match((parseAdapt("Acme x.md") as any).error, /"Acme" is not a pack id/);
   assert.match((parseAdapt("acme.x x.md") as any).error, /not a pack id/);
-  assert.match((parseAdapt("standard https://docs.bmad-method.org/") as any).error, /is a flow pi-factory ships.*acme-standard/);
+  assert.match((parseAdapt("standard https://docs.agile-method.example/") as any).error, /is a flow pi-factory ships.*acme-standard/);
   assert.deepEqual(parseAdapt("  acme  https://a.example/x  docs/how.md "), { id: "acme", links: ["https://a.example/x", "docs/how.md"] });
 });
 
@@ -406,11 +406,11 @@ test("pinAdapted: only what passed, unchanged since; then it is a plain pack", a
   write(root, { [`${draftDir("acme")}/extra.md`]: "x" });
   assert.match(pinAdapted(root), /^the draft changed after it passed/);
   execFileSync("rm", [join(root, draftDir("acme"), "extra.md")]);
-  write(root, { [TESTED]: JSON.stringify({ "bmad@7.2.1": { piFactory: "0.2.0" } }) });
+  write(root, { [TESTED]: JSON.stringify({ "agile@7.2.1": { piFactory: "0.2.0" } }) });
   assert.equal(pinAdapted(root), "");
   assert.deepEqual(JSON.parse(read(root, "tools/flow/acme/.origin.json")).from, ["how.md"]);
   assert.equal(read(root, "tools/flow/acme/MAPPING.md"), read(root, MAPPING));
-  assert.deepEqual(Object.keys(JSON.parse(read(root, TESTED))), ["bmad@7.2.1", "acme@1.0.0"]);
+  assert.deepEqual(Object.keys(JSON.parse(read(root, TESTED))), ["agile@7.2.1", "acme@1.0.0"]);
   assert.equal(readAdapt(root)!.step, "pinned");
   assert.deepEqual(resolveFor(root, "acme@1.0.0").chain, ["acme@1.0.0", "standard@1.0.0"]);
   assert.equal(pinAdapted(root), "there is no adapted pack waiting for approval");

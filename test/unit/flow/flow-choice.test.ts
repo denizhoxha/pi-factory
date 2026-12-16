@@ -20,21 +20,21 @@ describe("listFlows", () => {
     assert.deepEqual(listFlows(dir, "new"), [{ ref: "standard@1.0.0", id: "standard", version: "1.0.0", title: "New product", where: "shipped", head: false }], "#279: pi-factory ships no pack of its own");
     assert.deepEqual(listFlows(dir, "new", shippedWithPack()), [
       { ref: "standard@1.0.0", id: "standard", version: "1.0.0", title: "New product", where: "shipped", head: false },
-      { ref: "bmad@7.2.1", id: "bmad", version: "7.2.1", title: "BMad Method 7.2.1", where: "shipped", extends: "standard@1.0.0", head: false },
+      { ref: "agile@7.2.1", id: "agile", version: "7.2.1", title: "Agile stories", where: "shipped", extends: "standard@1.0.0", head: false },
     ]);
-    assert.deepEqual(refs(listFlows(dir, "change", shippedWithPack())), ["standard-change@1.0.0"], "bmad extends the new-product flow, so a change is not offered it");
+    assert.deepEqual(refs(listFlows(dir, "change", shippedWithPack())), ["standard-change@1.0.0"], "agile extends the new-product flow, so a change is not offered it");
   });
   test("installed flows by folder: id@version, title, what each extends, and whether it is a head", () => {
-    const dir = project({ ...pack("acme-bmad", { extends: "bmad@7.2.1" }), ...pack("bmad", { version: "7.2.1", extends: "standard@1.0.0" }), ...pack("lean", { title: "" }),
+    const dir = project({ ...pack("acme-agile", { extends: "agile@7.2.1" }), ...pack("agile", { version: "7.2.1", extends: "standard@1.0.0" }), ...pack("lean", { title: "" }),
       [`${INSTALLED_FLOWS}/.git/flow.json`]: "{}", [`${INSTALLED_FLOWS}/README.md`]: "not a folder" });
     const l = listFlows(dir, "new");
-    assert.deepEqual(refs(l), ["standard@1.0.0", "acme-bmad@1.0.0", "bmad@7.2.1", "lean@1.0.0"], "the project's copy of bmad stands for the shipped one");
+    assert.deepEqual(refs(l), ["standard@1.0.0", "acme-agile@1.0.0", "agile@7.2.1", "lean@1.0.0"], "the project's copy of agile stands for the shipped one");
     assert.deepEqual(l.slice(1), [
-      { ref: "acme-bmad@1.0.0", id: "acme-bmad", version: "1.0.0", title: "ACME-BMAD", where: "installed", extends: "bmad@7.2.1", head: true },
-      { ref: "bmad@7.2.1", id: "bmad", version: "7.2.1", title: "BMAD", where: "installed", extends: "standard@1.0.0", head: false },
+      { ref: "acme-agile@1.0.0", id: "acme-agile", version: "1.0.0", title: "ACME-AGILE", where: "installed", extends: "agile@7.2.1", head: true },
+      { ref: "agile@7.2.1", id: "agile", version: "7.2.1", title: "AGILE", where: "installed", extends: "standard@1.0.0", head: false },
       { ref: "lean@1.0.0", id: "lean", version: "1.0.0", title: "lean", where: "installed", head: true },
     ]);
-    assert.deepEqual(refs(listFlows(dir, "change")), ["standard-change@1.0.0", "acme-bmad@1.0.0", "bmad@7.2.1", "lean@1.0.0"]);
+    assert.deepEqual(refs(listFlows(dir, "change")), ["standard-change@1.0.0", "acme-agile@1.0.0", "agile@7.2.1", "lean@1.0.0"]);
   });
   test("a flow that cannot be read, or whose id is not its folder's name, is listed with its fault", () => {
     const dir = project({ [`${INSTALLED_FLOWS}/broken/flow.json`]: "{ not json", [`${INSTALLED_FLOWS}/empty/pack.json`]: "{}", [`${INSTALLED_FLOWS}/three/flow.json`]: "3",
@@ -64,8 +64,8 @@ describe("flowPick: what the start does when no flow is named", () => {
     assert.equal(flowPick(project(), "change").preselect, "standard-change@1.0.0");
   });
   test("one head and no project flow: the person is asked, and the head is preselected", () => {
-    const dir = project({ ...pack("acme-bmad", { extends: "bmad@7.2.1" }), ...pack("bmad", { version: "7.2.1", extends: "standard@1.0.0" }) });
-    assert.deepEqual([flowPick(dir, "new").ask, flowPick(dir, "new").preselect], [true, "acme-bmad@1.0.0"]);
+    const dir = project({ ...pack("acme-agile", { extends: "agile@7.2.1" }), ...pack("agile", { version: "7.2.1", extends: "standard@1.0.0" }) });
+    assert.deepEqual([flowPick(dir, "new").ask, flowPick(dir, "new").preselect], [true, "acme-agile@1.0.0"]);
     assert.deepEqual([flowPick(dir, "new", true).ask, flowPick(dir, "new", true).preselect], [false, "standard@1.0.0"], "the standard flow was chosen for this project");
   });
   test("several heads, or one that cannot be read: asked, and nothing is preselected", () => {
@@ -78,10 +78,10 @@ describe("flowPick: what the start does when no flow is named", () => {
     assert.deepEqual([p.own, p.ask, p.preselect], [true, false, ""]);
   });
   test("the terminal's answer names the installed flows and the exact command for each choice", () => {
-    const one = flowPick(project({ ...pack("acme-bmad", { extends: "bmad@7.2.1" }), ...pack("bmad", { version: "7.2.1" }) }), "new");
+    const one = flowPick(project({ ...pack("acme-agile", { extends: "agile@7.2.1" }), ...pack("agile", { version: "7.2.1" }) }), "new");
     assert.equal(askFlowText(one, "a tip calculator"), [
-      "factory: planning did not start. This project holds the flow acme-bmad@1.0.0 (tools/flow/acme-bmad/), and no flow was named. Say which flow to plan with:",
-      "  /factory new --flow acme-bmad@1.0.0 a tip calculator",
+      "factory: planning did not start. This project holds the flow acme-agile@1.0.0 (tools/flow/acme-agile/), and no flow was named. Say which flow to plan with:",
+      "  /factory new --flow acme-agile@1.0.0 a tip calculator",
       "  /factory new --flow standard@1.0.0 a tip calculator   (the standard flow)",
       'The choice is remembered for this project, so you are asked once. In the window, pick the flow next to "Start planning".',
     ].join("\n"));

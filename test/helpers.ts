@@ -19,22 +19,22 @@ export function write(dir: string, files: Record<string, string>): void {
 }
 export const read = (dir: string, p: string) => readFileSync(join(dir, p), "utf8");
 
-/** The BMad example pack (#279). pi-factory does not ship it: a project names where it comes from, as for any outside pack. */
-export const BMAD = join(REPO, "examples/bmad");
+/** A pack for the tests: stories that a converter script imports. pi-factory ships no pack; a project names where one comes from. */
+export const AGILE = join(REPO, "test/fixtures/packs/agile");
 let withPack = ""; let packRepo = "";
-/** pi-factory's flows/ with a pack beside them (the example one): what a pack the factory ships looks like to the code that serves one. */
+/** pi-factory's flows/ with the test pack beside them: what a pack the factory ships looks like to the code that serves one. */
 export function shippedWithPack(): string {
-  if (!withPack) { withPack = mkdtempSync(join(tmpdir(), "pf-shipped-")); cpSync(join(REPO, "flows"), withPack, { recursive: true }); cpSync(BMAD, join(withPack, "bmad"), { recursive: true }); }
+  if (!withPack) { withPack = mkdtempSync(join(tmpdir(), "pf-shipped-")); cpSync(join(REPO, "flows"), withPack, { recursive: true }); cpSync(AGILE, join(withPack, "agile"), { recursive: true }); }
   return withPack;
 }
-/** The source to name for the example pack: a git repository made from this clone's examples/, tagged, as a project fetches it. */
-export function bmadSource(): string {
+/** The source to name for the test pack: a git repository that holds it, tagged, as a project fetches it. */
+export function agileSource(): string {
   if (!packRepo) {
-    packRepo = mkdtempSync(join(tmpdir(), "pf-examples-")); cpSync(BMAD, join(packRepo, "examples/bmad"), { recursive: true });
+    packRepo = mkdtempSync(join(tmpdir(), "pf-packs-")); cpSync(AGILE, join(packRepo, "agile"), { recursive: true });
     const git = (...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd: packRepo, stdio: "ignore" });
-    git("init", "-q", "-b", "main"); git("add", "-A"); git("commit", "-q", "-m", "examples"); git("tag", "bmad-v7.2.1");
+    git("init", "-q", "-b", "main"); git("add", "-A"); git("commit", "-q", "-m", "agile 7.2.1"); git("tag", "agile-v7.2.1");
   }
-  return `git:${packRepo}#bmad-v7.2.1`;
+  return `git:${packRepo}#agile-v7.2.1`;
 }
 
 /** The starter part of every plan (lint, rules, commands), as the harness installs it. */

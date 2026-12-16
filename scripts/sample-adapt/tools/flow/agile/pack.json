@@ -1,0 +1,17 @@
+{
+  "id": "agile",
+  "version": "7.2.1",
+  "title": "Agile stories, imported by a script",
+  "extends": "standard@1.0.0",
+  "description": "A pack for the tests and the documentation samples of pi-factory: an analyst and a product manager clarify, an architect designs, a product owner writes stories, and a converter script hands the stories to the factory.",
+  "selfTest": "node {pack}/self-test.mjs",
+  "examples": [
+    {
+      "name": "shop",
+      "in": "examples/shop/in",
+      "run": "node {pack}/import.mjs",
+      "expect": "pass",
+      "out": "examples/shop/out"
+    }
+  ]
+}

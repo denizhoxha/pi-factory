@@ -455,7 +455,7 @@ describe("flowPreview", () => {
   });
   test("#98: the text lists what runs between the gate and the commit: the plan's stages, the flow's, and its hooks", () => {
     const after = (plan: any, flow?: any) => { const l = flowPreview(plan, flow).lines; return l.slice(2, l.indexOf("")); };
-    const flow = { pipeline: { add: [{ id: "bmad-review", title: "BMad code review (advisory)", kind: "agent", prompt: "bmad-review.md", blocking: false }] },
+    const flow = { pipeline: { add: [{ id: "agile-review", title: "Agile code review (advisory)", kind: "agent", prompt: "agile-review.md", blocking: false }] },
       hooks: { beforeCommit: ["node tools/licences.mjs", { run: "node tools/secrets.mjs", about: "no secret is committed" }] } };
     const pipeline = [{ id: "review", title: "Review", kind: "agent", prompt: "review.md", rounds: 1, fixCycles: 1 }, { id: "e2e", title: "End to end", kind: "command", run: "node tools/e2e.mjs {milestone}", only: ["M1", "M2"] },
       { id: "sec", title: "Security", kind: "agent", blocking: false, rounds: 2 }];
@@ -464,7 +464,7 @@ describe("flowPreview", () => {
       "       1. Review: agent, 1 look at most; blocking: up to 1 fix cycles, then it stops for you",
       "       2. End to end: command `node tools/e2e.mjs {milestone}`; blocking: up to 3 fix cycles, then it stops for you; only M1, M2",
       "       3. Security: agent, 2 looks at most; advisory: it only reports",
-      "       4. BMad code review (advisory): agent, 1 look at most; advisory: it only reports  (added by the flow)",
+      "       4. Agile code review (advisory): agent, 1 look at most; advisory: it only reports  (added by the flow)",
       "       before the commit: `node tools/licences.mjs`  (the flow's hook: it can only refuse)",
       "       before the commit: `node tools/secrets.mjs` (no secret is committed)  (the flow's hook: it can only refuse)"]);
     assert.deepEqual(after({ pipeline: [] }, null), ["     after a green gate a milestone is committed: the plan has no build stage"]);

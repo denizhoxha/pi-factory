@@ -22,8 +22,6 @@
     "src/view/flowview.ts",
     "src/core/treeguard.ts",
     "src/flow/packs.ts",
-    "examples/bmad/import.mjs",
-    "examples/bmad/pack-check.mjs",
     "src/adapt/adapt.ts",
     "src/flow/userconfig.ts",
     "src/adapt/publish.ts",

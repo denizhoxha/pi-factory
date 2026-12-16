@@ -26,8 +26,8 @@ test("#109 the window offers adapt, and its form says what is wrong before anyth
 
   p.click("#adaptStart");
   assert.match(p.text(), /Give the pack an id: lower-case letters, digits and dashes, for example acme-way\./); assert.match(p.text(), /Name at least one source\./);
-  p.type("#adaptId", "Acme BMad"); p.type("#adaptSrc0", "  "); p.click("#adaptStart");
-  assert.match(p.text(), /"Acme BMad" is not a pack id: lower-case letters, digits and dashes\./);
+  p.type("#adaptId", "Acme Agile"); p.type("#adaptSrc0", "  "); p.click("#adaptStart");
+  assert.match(p.text(), /"Acme Agile" is not a pack id: lower-case letters, digits and dashes\./);
   assert.deepEqual(p.sent, [], "a form with a fault sends nothing");
 
   // Rows: add two, remove the first; the values typed stay.
@@ -35,12 +35,12 @@ test("#109 the window offers adapt, and its form says what is wrong before anyth
   assert.deepEqual(p.find("[data-src]").map((e) => e.value), ["https://github.com/acme/ways", " docs/how-we-ship.md ", ""]);
   p.click('[data-srcdel="0"]');
   assert.deepEqual(p.find("[data-src]").map((e) => e.value), [" docs/how-we-ship.md ", ""]);
-  p.type("#adaptId", "bmad"); p.key("#adaptSrc0", "Enter");
-  assert.deepEqual(p.sent, [{ type: "adapt-start", id: "bmad", links: ["docs/how-we-ship.md"] }]);
+  p.type("#adaptId", "agile"); p.key("#adaptSrc0", "Enter");
+  assert.deepEqual(p.sent, [{ type: "adapt-start", id: "agile", links: ["docs/how-we-ship.md"] }]);
 
   // The factory answers: a fault is shown at its field and the form stays; no fault, and the form gives way to the run.
-  p.push({ state: none, adaptForm: { faults: { id: '"bmad" is a flow pi-factory ships. Give the adapted pack an id of its own, for example acme-bmad' } } });
-  assert.match(p.text(), /"bmad" is a flow pi-factory ships/); assert.equal(p.find("#adaptId")[0].value, "bmad");
+  p.push({ state: none, adaptForm: { faults: { id: '"agile" is a flow pi-factory ships. Give the adapted pack an id of its own, for example acme-agile' } } });
+  assert.match(p.text(), /"agile" is a flow pi-factory ships/); assert.equal(p.find("#adaptId")[0].value, "agile");
   p.push({ state: none, adaptForm: { faults: { form: "adapt is already running" } } });
   assert.match(p.text(), /adapt is already running Start Cancel$/);
   p.type("#adaptId", "acme"); p.click("#adaptStart");

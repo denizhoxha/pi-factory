@@ -134,7 +134,7 @@ test("chat and the interview's two buttons", async () => {
 test("new, triage, the shorter paths and the way up from one", async () => {
   const dir = project({ "factory/plan.json": "{}", "factory/evidence/M1/x.txt": "e" });
   const t = host(dir, { triage: { x: 1 }, plan: plan({ name: "the plan" }), answers: { lastEvent: (pred: any) => { assert.equal(pred({ event: "escalate" }), true); return { reasons: [{ title: "big", detail: "5 files" }] }; } } });
-  await t.send({ type: "new", idea: "an app", mode: "change", flow: "bmad" }); assert.equal(t.h.triage, null); assert.deepEqual(t.called("startPlanning")[0].slice(1, 2).concat(t.called("startPlanning")[0].slice(3)), ["an app", "change", "bmad", false]);
+  await t.send({ type: "new", idea: "an app", mode: "change", flow: "agile" }); assert.equal(t.h.triage, null); assert.deepEqual(t.called("startPlanning")[0].slice(1, 2).concat(t.called("startPlanning")[0].slice(3)), ["an app", "change", "agile", false]);
   await t.send({ type: "new", idea: "on its own", autopilot: true }); assert.equal(t.called("startPlanning")[1][5], true, "Start planning with Autopilot ticked (#190)");
   await t.send({ type: "new", mode: "odd" }); assert.deepEqual(t.called("startPlanning")[2].slice(3), [undefined, undefined, false]);
   await t.send({ type: "triage", idea: "x" }); await t.send({ type: "triage" }); assert.deepEqual(t.called("runTriage").map((c) => c[1]), ["x", ""]);

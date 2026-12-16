@@ -1,7 +1,7 @@
-# Mapping for acme-bmad
+# Mapping for acme-agile
 
 ## Covered
-- Analyst and PM clarify the idea; architect; product owner cuts stories — the bmad@7.2.1 pack's stages
+- Analyst and PM clarify the idea; architect; product owner cuts stories — the agile@7.2.1 pack's stages
 - Every story has an owner — Contract stage, check node {pack}/check.mjs
 - Lint before every commit — beforeCommit hook
 

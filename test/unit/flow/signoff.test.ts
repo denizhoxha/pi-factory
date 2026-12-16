@@ -230,7 +230,7 @@ describe("adapt: a person's decision is a sign-off, and every Covered line is ca
       'Covered: "QA sign-off by a tester — beforeAccept session on plan" has a person decide, but gives the step to something else. Only a sign-off carries a person\'s decision: write "<their step> — sign-off <id> (planning, milestone or run)"',
       'Covered: "Merge approval by the tech lead" has a person decide, but gives the step to something else. Only a sign-off carries a person\'s decision: write "<their step> — sign-off <id> (planning, milestone or run)"']);
   });
-  const full: Flow = { id: "acme", version: "1.0.0", title: "Acme", chain: ["acme@1.0.0", "bmad@7.2.1", "standard@1.0.0"], stages: [
+  const full: Flow = { id: "acme", version: "1.0.0", title: "Acme", chain: ["acme@1.0.0", "agile@7.2.1", "standard@1.0.0"], stages: [
     { id: "intake", title: "Intake brief", kind: "ask", prompt: "intake.md", produces: "factory/draft/BRIEF.md", checks: ["decisions", { run: "node tools/flow/acme/checks/owner.mjs factory/CONTRACT.md", about: "The contract names an owner" }, { run: "true" }],
       skills: ["tools/flow/acme/skills/analyst", "tools/flow/acme/skills/legal/SKILL.md"], beforeAccept: ["node tools/flow/acme/checks/brief.mjs"] },
     { id: "convert", title: "Convert", kind: "command", prompt: "", produces: "", run: "node tools/flow/acme/import.mjs", checks: [] }],
@@ -243,7 +243,7 @@ describe("adapt: a person's decision is a sign-off, and every Covered line is ca
     assert.deepEqual(n.signoffs, [" security ", " security review ", " po validation ", " product owner validation "]);
     for (const name of [" intake ", " intake brief ", " intake md ", " factory draft brief md ", " decisions ", " the contract names an owner ", " owner mjs ", " tools flow acme skills analyst ", " analyst ", " legal ", " brief mjs ",
       " convert ", " node tools flow acme import mjs ", " licence headers ", " licence mjs ", " beforecommit ", " on delivered ", " on approved ", " sbom ", " software bill of materials ", " lens md ", " tools flow acme skills lens ",
-      " security review ", " po validation ", " bmad 7 2 1 ", " bmad ", " standard "]) assert.ok(n.all.includes(name), name);
+      " security review ", " po validation ", " agile 7 2 1 ", " agile ", " standard "]) assert.ok(n.all.includes(name), name);
     assert.equal(n.all.includes(" x "), false, "a name of one or two letters says nothing");
     assert.equal(new Set(n.all).size, n.all.length);
     assert.deepEqual(flowNames(bare), { signoffs: [], all: [] });
@@ -251,7 +251,7 @@ describe("adapt: a person's decision is a sign-off, and every Covered line is ca
   });
   test("coveredFaults: a line that names nothing, and a person's decision without a declared sign-off", () => {
     assert.deepEqual(coveredFaults(map(["PM writes an intake brief — stage Intake brief", "Every contract names an owner — check owner.mjs", "Licence headers before each commit — beforeCommit hook", "SBOM for every milestone — build stage sbom",
-      "Stories come from BMad — the bmad@7.2.1 pack's stages", "Security sign-off by the security engineer — sign-off security (milestone)", "The product owner signs off the release — sign-off `po-validation`, once per run"]), full), []);
+      "Stories come from Agile — the agile@7.2.1 pack's stages", "Security sign-off by the security engineer — sign-off security (milestone)", "The product owner signs off the release — sign-off `po-validation`, once per run"]), full), []);
     assert.deepEqual(coveredFaults(map(["Daily standup notes — handled by the pack", "QA sign-off by a tester — ask stage intake", "Architecture approval by the architect — sign-off architecture"]), full), [
       'Covered: "Daily standup notes — handled by the pack" names nothing the pack\'s flow has. Give the stage, check, skill, hook, build stage or sign-off that carries it an id or title that is in the line; a step with nothing behind it belongs under "Not covered"',
       'Covered: "QA sign-off by a tester — ask stage intake" has a person decide, but the flow declares no sign-off that the line names. Add an entry to "signoffs" in flow.json (id, title, when, role) whose id or title is in the line. A person\'s decision is never an ask or agent stage, a beforeAccept hook or a command that checks a file',

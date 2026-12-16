@@ -1,0 +1,161 @@
+{
+ "id": "agile",
+ "version": "7.2.1",
+ "title": "Agile stories",
+ "description": "Plan with stories: an analyst and a product manager clarify, an architect designs, a product owner writes stories, then a script imports the stories into the factory's contract and plan; tests, test check, approval and the build are the factory's own.",
+ "extends": "standard@1.0.0",
+ "pipeline": {
+  "add": [
+   {
+    "id": "agile-review",
+    "title": "Agile code review (advisory)",
+    "kind": "agent",
+    "prompt": "agile-review.md",
+    "blocking": false,
+    "skills": [
+     "tools/flow/agile/skills/agile-code-review"
+    ]
+   }
+  ]
+ },
+ "chain": [
+  "agile@7.2.1",
+  "standard@1.0.0"
+ ],
+ "stages": [
+  {
+   "id": "interview",
+   "title": "Clarify (analyst, PM)",
+   "kind": "ask",
+   "prompt": "agile-clarify.md",
+   "produces": "_agile-output/",
+   "checks": [
+    "decisions"
+   ],
+   "skills": [
+    "tools/flow/agile/skills/agile-agent-analyst",
+    "tools/flow/agile/skills/agile-agent-pm"
+   ]
+  },
+  {
+   "id": "architecture",
+   "title": "Architecture (architect)",
+   "kind": "ask",
+   "prompt": "agile-architecture.md",
+   "produces": "_agile-output/",
+   "skills": [
+    "tools/flow/agile/skills/agile-agent-architect"
+   ],
+   "checks": [
+    {
+     "run": "node tools/flow/agile/import.mjs --check architecture",
+     "about": "An architecture document (arch….md) is in _agile-output/"
+    }
+   ]
+  },
+  {
+   "id": "stories",
+   "title": "Stories (product owner)",
+   "kind": "ask",
+   "prompt": "agile-stories.md",
+   "produces": "_agile-output/",
+   "skills": [
+    "tools/flow/agile/skills/agile-agent-po"
+   ],
+   "checks": [
+    {
+     "run": "node tools/flow/agile/import.mjs --check stories",
+     "about": "Every story can be imported: EARS lines, verification, prerequisites without a cycle"
+    }
+   ]
+  },
+  {
+   "id": "import",
+   "title": "Import the stories",
+   "kind": "command",
+   "run": "node tools/flow/agile/import.mjs",
+   "produces": "factory/CONTRACT.md",
+   "prompt": "",
+   "checks": []
+  },
+  {
+   "id": "contract",
+   "title": "Contract",
+   "kind": "ask",
+   "prompt": "agile-contract.md",
+   "produces": "factory/CONTRACT.md",
+   "checks": [
+    "contract-exists",
+    "contract-sections",
+    "requirements-numbered",
+    "contract-not-vague",
+    "requirements-examples",
+    {
+     "run": "node tools/flow/agile/import.mjs --check contract",
+     "about": "The contract's requirements are the ones imported from the stories"
+    }
+   ]
+  },
+  {
+   "id": "design",
+   "title": "Design",
+   "kind": "ask",
+   "prompt": "design.md",
+   "produces": "factory/design.json",
+   "checks": [
+    "design-valid",
+    "design-covers-contract",
+    "design-fits-bundle"
+   ]
+  },
+  {
+   "id": "tests",
+   "title": "Acceptance tests",
+   "kind": "ask",
+   "prompt": "agile-tests.md",
+   "produces": "factory/acceptance/",
+   "checks": [
+    "tests-exist",
+    "tests-cover-requirements",
+    "tests-fail-first"
+   ]
+  },
+  {
+   "id": "testcheck",
+   "title": "Test the tests",
+   "kind": "agent",
+   "prompt": "",
+   "produces": "",
+   "checks": []
+  },
+  {
+   "id": "plan",
+   "title": "Plan",
+   "kind": "ask",
+   "prompt": "agile-plan.md",
+   "produces": "factory/plan.json",
+   "checks": [
+    "plan-bundles",
+    "plan-valid",
+    "bundle-self-test",
+    "plan-tryout",
+    "design-valid",
+    "design-covers-contract",
+    "design-fits-bundle",
+    "plan-follows-design",
+    {
+     "run": "node tools/flow/agile/import.mjs --check plan",
+     "about": "The plan's milestones (id, gate, needs, requirements) are the ones imported from the stories"
+    }
+   ]
+  },
+  {
+   "id": "approve",
+   "title": "Approve",
+   "kind": "human",
+   "prompt": "",
+   "produces": "",
+   "checks": []
+  }
+ ]
+}

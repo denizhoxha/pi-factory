@@ -153,13 +153,13 @@ test("#98: an unknown subcommand and a test check without planning are answered 
 
 test("#98: /factory flow lists what runs between the gate and the commit, the flow's stages and hooks included", async () => {
   const STANDARD = json(join(import.meta.dirname, "../.."), "flows/standard/flow.json");
-  const flow = { ...STANDARD, pipeline: { add: [{ id: "bmad-review", title: "BMad code review (advisory)", kind: "agent", prompt: "review.md", blocking: false }] }, hooks: { beforeCommit: [{ run: "node tools/licences.mjs", about: "licence headers" }] } };
+  const flow = { ...STANDARD, pipeline: { add: [{ id: "agile-review", title: "Agile code review (advisory)", kind: "agent", prompt: "review.md", blocking: false }] }, hooks: { beforeCommit: [{ run: "node tools/licences.mjs", about: "licence headers" }] } };
   const dir = makeProject(plan({ pipeline: [review] }), { [RESOLVED]: JSON.stringify(flow) });
   const f = await loadHarness();
   await f.factory("flow", f.ctx(dir));
   assert.match(lastNote(f), new RegExp(["     after a green gate every milestone passes these, then it is committed:",
     "       1\\. Review: agent, 3 looks at most; blocking: up to 3 fix cycles, then it stops for you",
-    "       2\\. BMad code review \\(advisory\\): agent, 1 look at most; advisory: it only reports  \\(added by the flow\\)",
+    "       2\\. Agile code review \\(advisory\\): agent, 1 look at most; advisory: it only reports  \\(added by the flow\\)",
     "       before the commit: `node tools/licences\\.mjs` \\(licence headers\\)  \\(the flow's hook: it can only refuse\\)", "", "M1  write a and b"].join("\n")));
   // Without a resolved flow: the plan's own stages.
   const plain = makeProject(plan({ pipeline: [] }));
@@ -206,13 +206,13 @@ test("#95: a light plan in a project planned with a flow keeps the flow, and num
 
 test("#95 part 3: a light plan in a project whose flow wrote planning documents says they will fall behind", async () => {
   const STANDARD = json(join(import.meta.dirname, "../.."), "flows/standard/flow.json");
-  const stories = { id: "stories", title: "Stories", kind: "ask", prompt: "", produces: "_bmad-output/", checks: [] };
+  const stories = { id: "stories", title: "Stories", kind: "ask", prompt: "", produces: "_agile-output/", checks: [] };
   const flow = { ...STANDARD, id: "acme", chain: ["acme@1.0.0", "standard@1.0.0"], stages: [STANDARD.stages[0], stories, ...STANDARD.stages.slice(1)] };
-  const dir = makeProject(plan({ flow: "acme@1.0.0" }), { [RESOLVED]: JSON.stringify(flow), "_bmad-output/epic/story-a.md": "# Story" });
+  const dir = makeProject(plan({ flow: "acme@1.0.0" }), { [RESOLVED]: JSON.stringify(flow), "_agile-output/epic/story-a.md": "# Story" });
   const f = await loadHarness(); const c = f.ctx(dir);
   await f.factory("light add a --json flag", c);
-  assert.deepEqual(events(dir, "planning").at(-1).behind, ["_bmad-output/"]);
-  assert.match(f.notes.at(-1)!.text, /a light plan adds its requirements to the contract only\. _bmad-output\/ \(written by this project's flow while planning\) will not be updated/);
+  assert.deepEqual(events(dir, "planning").at(-1).behind, ["_agile-output/"]);
+  assert.match(f.notes.at(-1)!.text, /a light plan adds its requirements to the contract only\. _agile-output\/ \(written by this project's flow while planning\) will not be updated/);
   // The same flow before any such document exists: there is nothing to fall behind.
   const bare = makeProject(plan({ flow: "acme@1.0.0" }), { [RESOLVED]: JSON.stringify(flow) });
   const g = await loadHarness();

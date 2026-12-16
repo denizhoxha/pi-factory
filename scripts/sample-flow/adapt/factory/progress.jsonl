@@ -1,5 +1,5 @@
-{"at":"2026-12-15T21:11:06.794Z","event":"adapt-start","id":"acme-bmad","version":"1.0.0","links":["docs/bmad-method.md","docs/how-we-ship.md"],"hosts":[]}
-{"at":"2026-12-15T21:11:06.832Z","event":"adapt-mapping","round":1,"ok":true}
-{"at":"2026-12-15T21:11:06.952Z","event":"command","what":"a check","cmd":"node tools/flow/acme-bmad/self-test.mjs","limitMs":300000}
-{"at":"2026-12-15T21:11:06.977Z","event":"command-done","what":"a check","cmd":"node tools/flow/acme-bmad/self-test.mjs","code":0,"ms":25}
-{"at":"2026-12-15T21:11:06.996Z","event":"adapt-validate","round":1,"ok":true}
+{"at":"2026-12-16T18:41:39.994Z","event":"adapt-start","id":"acme-agile","version":"1.0.0","links":["docs/agile-method.md","docs/how-we-ship.md"],"hosts":[]}
+{"at":"2026-12-16T18:41:40.046Z","event":"adapt-mapping","round":1,"ok":true}
+{"at":"2026-12-16T18:41:40.138Z","event":"command","what":"a check","cmd":"node tools/flow/acme-agile/self-test.mjs","limitMs":300000}
+{"at":"2026-12-16T18:41:40.165Z","event":"command-done","what":"a check","cmd":"node tools/flow/acme-agile/self-test.mjs","code":0,"ms":27}
+{"at":"2026-12-16T18:41:40.173Z","event":"adapt-validate","round":1,"ok":true}

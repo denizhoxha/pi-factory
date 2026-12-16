@@ -168,9 +168,6 @@ export function installedPack(root: string, id: string): { dir: string; m: PackM
   return m ? { dir, m, origin: readJson(join(dir, ORIGIN)) || {} } : null;
 }
 
-/** A pack pi-factory shipped once and no longer does (flows/moved.json): the source to name for it, else "". */
-const moved = (shippedDir: string, id: string): string => { const to = readJson(join(shippedDir, "moved.json"))?.[id]; return typeof to === "string" && id !== "about" ? to : ""; };
-
 /** Copies a pack folder into tools/flow/<id>/ and records where it came from. */
 function place(root: string, id: string, from: string, origin: Record<string, string>) {
   const dest = join(root, INSTALLED_FLOWS, id);
@@ -179,7 +176,7 @@ function place(root: string, id: string, from: string, origin: Record<string, st
   writeFileSync(join(dest, ORIGIN), JSON.stringify(origin, null, 1) + "\n");
 }
 
-/** Fetches `id` at the source's tag into tools/flow/<id>/. The repository holds the pack at its root, in <id>/ or in examples/<id>/. */
+/** Fetches `id` at the source's tag into tools/flow/<id>/. The repository holds the pack at its root or in <id>/. */
 export function fetchPack(root: string, id: string, version: string, src: string, compatible: boolean, git: Git = runGit): string[] {
   const s = parseSource(src, root);
   if (!s) return [`the source of ${id} must be git:<repo>#<tag>, for example git:github.com/acme/factory-packs#v1.0.0, not ${src}`];
@@ -188,9 +185,9 @@ export function fetchPack(root: string, id: string, version: string, src: string
     try { git(["-c", "advice.detachedHead=false", "clone", "--quiet", "--depth", "1", "--branch", s.tag, s.url, "repo"], tmp); }
     catch (e: any) { return [`cannot fetch ${id} from ${src}: ${String(e.stderr || e.message).trim().split("\n").slice(-2).join(" ")}`]; }
     const repo = join(tmp, "repo"); const commit = git(["rev-parse", "HEAD"], repo).trim();
-    const dir = readJson(join(repo, PACK))?.id === id ? repo : [join(repo, id), join(repo, "examples", id)].find((d) => existsSync(join(d, PACK))) || join(repo, id);
+    const dir = readJson(join(repo, PACK))?.id === id ? repo : join(repo, id);
     const m = readJson(join(dir, PACK));
-    if (!m) return [`${src} has no pack "${id}" (no ${PACK} with that id at its root, in ${id}/ or in examples/${id}/)`];
+    if (!m) return [`${src} has no pack "${id}" (no ${PACK} with that id at its root or in ${id}/)`];
     if (!versionFits(m.version, version, compatible)) return [`${src} holds ${id} version ${m.version}, not ${version}`];
     const faults = packFaults(dir); if (faults.length) return faults.map((f) => `${src}: ${f}`);
     place(root, id, dir, { source: "git", from: src, commit });
@@ -221,7 +218,6 @@ export function installPacks(root: string, ref: string, sources: Record<string, 
         ? (place(root, r.id, shipped, { source: "built-in", from: `pi-factory/flows/${r.id}` }), [])
         : have ? [`${INSTALLED_FLOWS}/${r.id} holds ${r.id} version ${have.m.version}, not ${r.version}; name where to fetch ${r.id}@${r.version} in "flowSources"`]
         : existsSync(join(root, INSTALLED_FLOWS, r.id, "flow.json")) ? []
-        : moved(shippedDir, r.id) ? [`flow "${r.id}" is no longer shipped with pi-factory: it is an example pack now. Name where to fetch it, in factory/flow.json or in your settings: "flowSources": { "${r.id}": "${moved(shippedDir, r.id)}" }`]
         : [`flow "${r.id}" does not exist: pi-factory does not ship it and ${INSTALLED_FLOWS}/${r.id} does not hold it; name where to fetch it in "flowSources", for example { "${r.id}": "git:github.com/<owner>/<repo>#v${r.version}" }`];
       if (no.length) { faults.push(...no); break; }
       if (installedPack(root, r.id)) installed.push(r.id);

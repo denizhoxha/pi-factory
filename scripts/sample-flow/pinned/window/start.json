@@ -2,7 +2,7 @@
  {
   "state": {
    "tryout": null,
-   "name": "pf-test-THcwUP",
+   "name": "pf-test-oNNIag",
    "root": "~/code/shop",
    "approvals": {
     "ok": false,
@@ -28,37 +28,37 @@
    "snapshots": [],
    "events": [
     {
-     "at": "2026-12-15T21:11:07.526Z",
+     "at": "2026-12-16T18:41:40.703Z",
      "event": "adapt-start",
      "text": ""
     },
     {
-     "at": "2026-12-15T21:11:07.559Z",
+     "at": "2026-12-16T18:41:40.737Z",
      "event": "adapt-mapping",
      "text": ""
     },
     {
-     "at": "2026-12-15T21:11:07.672Z",
+     "at": "2026-12-16T18:41:40.828Z",
      "event": "command",
      "text": ""
     },
     {
-     "at": "2026-12-15T21:11:07.697Z",
+     "at": "2026-12-16T18:41:40.858Z",
      "event": "command-done",
      "text": ""
     },
     {
-     "at": "2026-12-15T21:11:07.716Z",
+     "at": "2026-12-16T18:41:40.867Z",
      "event": "adapt-validate",
      "text": ""
     },
     {
-     "at": "2026-12-15T21:11:07.721Z",
+     "at": "2026-12-16T18:41:40.872Z",
      "event": "adapt-pinned",
      "text": ""
     }
    ],
-   "at": "2026-12-15T21:11:07.735Z",
+   "at": "2026-12-16T18:41:40.890Z",
    "hasPlan": false,
    "planning": null,
    "tcStamp": null,
@@ -288,7 +288,7 @@
    "flowRefused": null,
    "adapt": null,
    "adapting": false,
-   "adaptSince": 1797369067525,
+   "adaptSince": 1797446500702,
    "adaptSessions": [],
    "signoffs": {
     "due": [],
@@ -306,21 +306,21 @@
        "head": false
       },
       {
-       "ref": "acme-bmad@1.0.0",
-       "id": "acme-bmad",
+       "ref": "acme-agile@1.0.0",
+       "id": "acme-agile",
        "version": "1.0.0",
        "title": "Acme",
        "where": "installed",
-       "extends": "bmad@7.2.1",
+       "extends": "agile@7.2.1",
        "head": true
       },
       {
-       "ref": "bmad@7.2.1",
-       "id": "bmad",
+       "ref": "agile@7.2.1",
+       "id": "agile",
        "version": "7.2.1",
-       "title": "bmad",
+       "title": "agile",
        "where": "settings",
-       "source": "git:github.com/denizhoxha/pi-factory#bmad-v7.2.1",
+       "source": "git:github.com/agile-example/factory-pack#agile-v7.2.1",
        "head": false
       }
      ],
@@ -328,7 +328,7 @@
      "own": false,
      "ask": true,
      "default": "",
-     "preselect": "acme-bmad@1.0.0"
+     "preselect": "acme-agile@1.0.0"
     },
     "change": {
      "flows": [
@@ -341,21 +341,21 @@
        "head": false
       },
       {
-       "ref": "acme-bmad@1.0.0",
-       "id": "acme-bmad",
+       "ref": "acme-agile@1.0.0",
+       "id": "acme-agile",
        "version": "1.0.0",
        "title": "Acme",
        "where": "installed",
-       "extends": "bmad@7.2.1",
+       "extends": "agile@7.2.1",
        "head": true
       },
       {
-       "ref": "bmad@7.2.1",
-       "id": "bmad",
+       "ref": "agile@7.2.1",
+       "id": "agile",
        "version": "7.2.1",
-       "title": "bmad",
+       "title": "agile",
        "where": "settings",
-       "source": "git:github.com/denizhoxha/pi-factory#bmad-v7.2.1",
+       "source": "git:github.com/agile-example/factory-pack#agile-v7.2.1",
        "head": false
       }
      ],
@@ -363,7 +363,7 @@
      "own": false,
      "ask": true,
      "default": "",
-     "preselect": "acme-bmad@1.0.0"
+     "preselect": "acme-agile@1.0.0"
     }
    },
    "pipelineEditable": true,
@@ -394,14 +394,14 @@
    "pipeline": [],
    "agents": [
     {
-     "id": "b9a9f100-58cd-4f3a-81c2-03e2955d8988",
+     "id": "1ae9a221-90e6-46b8-9465-033ad8952852",
      "run": 0,
      "label": "adapt-read",
      "role": "explorer",
      "milestone": "",
      "stage": "adapt-read",
      "model": "fake/main-model",
-     "started": 1797369067531,
+     "started": 1797446500709,
      "parent": "",
      "allowed": {
       "skills": [],
@@ -416,25 +416,25 @@
      "worktree": "",
      "branch": "",
      "lines": [
-      "21:11:07  says: I read both sources."
+      "18:41:40  says: I read both sources."
      ],
      "now": "finished",
      "cwd": ".",
-     "ended": 1797369067557,
-     "logFile": "factory/.sessions/2026-01-01_b9a9f100-58cd-4f3a-81c2-03e2955d8988.jsonl",
+     "ended": 1797446500735,
+     "logFile": "factory/.sessions/2026-01-01_1ae9a221-90e6-46b8-9465-033ad8952852.jsonl",
      "summary": "- The weekly release meeting — a meeting of people, outside pi-factory\n\n## Refused\n- Hotfixes skip code review — R7: a hotfix would be committed while its blocking review is not green — instead: a hotfix runs the same review; a person can waive a stage, and the waiver is recorded",
-     "report": "I read both sources.\n\n# Mapping for acme-bmad\n\n## Covered\n- Analyst and PM clarify the idea; architect; product owner cuts stories — the bmad@7.2.1 pack's stages\n- Every story has an owner — Contract stage, check node {pack}/check.mjs\n- Lint before every commit — beforeCommit hook\n\n## Not covered\n- The weekly release meeting — a meeting of people, outside pi-factory\n\n## Refused\n- Hotfixes skip code review — R7: a hotfix would be committed while its blocking review is not green — instead: a hotfix runs the same review; a person can waive a stage, and the waiver is recorded",
+     "report": "I read both sources.\n\n# Mapping for acme-agile\n\n## Covered\n- Analyst and PM clarify the idea; architect; product owner cuts stories — the agile@7.2.1 pack's stages\n- Every story has an owner — Contract stage, check node {pack}/check.mjs\n- Lint before every commit — beforeCommit hook\n\n## Not covered\n- The weekly release meeting — a meeting of people, outside pi-factory\n\n## Refused\n- Hotfixes skip code review — R7: a hotfix would be committed while its blocking review is not green — instead: a hotfix runs the same review; a person can waive a stage, and the waiver is recorded",
      "seconds": 0
     },
     {
-     "id": "ba032fdd-ccd1-4861-8d5b-55a06ae56e5f",
+     "id": "06cef1cb-1dca-43c7-a6ea-aee3b3f11a77",
      "run": 0,
      "label": "adapt-generate",
      "role": "worker",
      "milestone": "",
      "stage": "adapt-generate",
      "model": "fake/main-model",
-     "started": 1797369067563,
+     "started": 1797446500742,
      "parent": "",
      "allowed": {
       "skills": [],
@@ -449,19 +449,19 @@
      "worktree": "",
      "branch": "",
      "lines": [
-      "21:11:07  write factory/adapt/pack/acme-bmad/pack.json",
-      "21:11:07  write factory/adapt/pack/acme-bmad/flow.json",
-      "21:11:07  write factory/adapt/pack/acme-bmad/stages/acme-interview.md",
-      "21:11:07  write factory/adapt/pack/acme-bmad/stages/2-contract.md",
-      "21:11:07  write factory/adapt/pack/acme-bmad/skills/acme-analyst/SKILL.md",
-      "21:11:07  write factory/adapt/pack/acme-bmad/check.mjs",
-      "21:11:07  write factory/adapt/pack/acme-bmad/self-test.mjs",
-      "21:11:07  says: DONE"
+      "18:41:40  write factory/adapt/pack/acme-agile/pack.json",
+      "18:41:40  write factory/adapt/pack/acme-agile/flow.json",
+      "18:41:40  write factory/adapt/pack/acme-agile/stages/acme-interview.md",
+      "18:41:40  write factory/adapt/pack/acme-agile/stages/2-contract.md",
+      "18:41:40  write factory/adapt/pack/acme-agile/skills/acme-analyst/SKILL.md",
+      "18:41:40  write factory/adapt/pack/acme-agile/check.mjs",
+      "18:41:40  write factory/adapt/pack/acme-agile/self-test.mjs",
+      "18:41:40  says: DONE"
      ],
      "now": "finished",
      "cwd": ".",
-     "ended": 1797369067590,
-     "logFile": "factory/.sessions/2026-01-01_ba032fdd-ccd1-4861-8d5b-55a06ae56e5f.jsonl",
+     "ended": 1797446500776,
+     "logFile": "factory/.sessions/2026-01-01_06cef1cb-1dca-43c7-a6ea-aee3b3f11a77.jsonl",
      "summary": "DONE",
      "report": "DONE",
      "seconds": 0
@@ -470,7 +470,7 @@
    "changed": [],
    "tests": [],
    "product": [
-    "docs/bmad-method.md",
+    "docs/agile-method.md",
     "docs/how-we-ship.md"
    ],
    "exists": {
@@ -823,14 +823,14 @@
     "open": "",
     "changed": [],
     "code": [
-     "docs/bmad-method.md",
+     "docs/agile-method.md",
      "docs/how-we-ship.md"
     ],
     "pinned": [
      {
       "kind": "flow",
-      "ref": "acme-bmad@1.0.0",
-      "dir": "tools/flow/acme-bmad",
+      "ref": "acme-agile@1.0.0",
+      "dir": "tools/flow/acme-agile",
       "files": 8
      }
     ]

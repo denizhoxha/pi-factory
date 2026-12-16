@@ -731,15 +731,6 @@
        "title": "New product",
        "where": "shipped",
        "head": false
-      },
-      {
-       "ref": "bmad@7.2.1",
-       "id": "bmad",
-       "version": "7.2.1",
-       "title": "BMad Method 7.2.1",
-       "where": "shipped",
-       "extends": "standard@1.0.0",
-       "head": false
       }
      ],
      "standard": "standard@1.0.0",

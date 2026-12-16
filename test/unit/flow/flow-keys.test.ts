@@ -23,7 +23,7 @@ const INVENTED = { extends: "standard@1.0.0", title: "Acme", skills: ["{pack}/sk
 
 describe("unknown keys", () => {
   test("every shipped flow, and every key the engine reads, is known", () => {
-    for (const id of ["standard", "standard-change", "fix", "light", "light-change", "../examples/bmad"]) assert.deepEqual(writtenFaults(JSON.parse(readFileSync(join(FLOWS, id, "flow.json"), "utf8"))), [], id);   // the example pack too (#279)
+    for (const id of ["standard", "standard-change", "fix", "light", "light-change", "../test/fixtures/packs/agile"]) assert.deepEqual(writtenFaults(JSON.parse(readFileSync(join(FLOWS, id, "flow.json"), "utf8"))), [], id);   // the example pack too (#279)
     const all = { id: "a", version: "1.0.0", title: "t", description: "d", extends: "standard@1.0.0", flowSources: { x: "git:x#v1" },
       profile: "fix", mode: "change", entry: { kinds: ["defect"], requires: ["own-tests"], about: "a" }, exits: { bigger: "full" },
       limits: { files: 4, noteLines: 60, tests: 1, assertTests: 2, attempts: 2, checker: false, runTokens: 1, budget: { minutes: 1, turns: 1, tokens: 1, maxOverruns: 1 } },

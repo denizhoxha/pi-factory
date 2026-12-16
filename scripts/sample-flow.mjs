@@ -4,9 +4,9 @@
 //   planning/  planning stopped at the contract, where the company's own check refuses it
 //   build/     an approved plan of two milestones, run: M1 delivered, M2 stopped by the company's beforeCommit hook
 //   refused/   a flow that leaves out the test check, refused before planning starts
-//   adapt/     /factory adapt (#50) on BMad docs and a company's way of shipping, waiting for approval
-//   bmad/      planning with the example pack bmad@7.2.1 (#49, #279), at the Stories stage, with BMad's sample stories
-//   pack/      a company pack fetched from a git tag named in flowSources (#51), on top of bmad@7.2.1
+//   adapt/     /factory adapt (#50) on Agile docs and a company's way of shipping, waiting for approval
+//   agile/      planning with the tests' pack agile@7.2.1 (#49), at the Stories stage, with its sample stories
+//   pack/      a company pack fetched from a git tag named in flowSources (#51), on top of agile@7.2.1
 //   signoff/   a flow with sign-offs (#113): the plan waits for the architect, M1 is delivered with the security engineer's
 //              answer, M2 waits for it. Its window/ folder holds what the harness sent the window at three moments
 //   pinned/    /factory adapt, approved and pinned (#110, #111). Its window/ folder holds what the harness sent the window
@@ -40,16 +40,16 @@ import { fileURLToPath } from 'node:url';
 const F = join(dirname(fileURLToPath(import.meta.url)), '..');
 process.env.PI_FACTORY_DB = join(mkdtempSync(join(tmpdir(), 'pf-db-')), 'metrics.db');   // never the machine's own metrics store
 process.env.PI_FACTORY_HOME = mkdtempSync(join(tmpdir(), 'pf-home-'));   // nor the person's own settings (#110)
-// BMad is an example pack outside the factory (#279): the samples fetch it as a project does, from a git copy of examples/
-// that the settings name. In the samples the copy is written as the repository it stands for.
-const EXAMPLES = mkdtempSync(join(tmpdir(), 'pf-examples-')); const EXAMPLES_AS = 'github.com/denizhoxha/pi-factory';
-cpSync(join(F, 'examples/bmad'), join(EXAMPLES, 'examples/bmad'), { recursive: true });
-execSync('git init -q -b main && git add -A && git -c user.email=you@example.com -c user.name=you commit -qm examples && git tag bmad-v7.2.1', { cwd: EXAMPLES });
+// The samples' base pack is the tests' one (test/fixtures/packs/agile): they fetch it as a project fetches any pack, from a
+// git repository that the settings name. In the samples that repository is written as a made-up address.
+const EXAMPLES = mkdtempSync(join(tmpdir(), 'pf-packs-')); const EXAMPLES_AS = 'github.com/agile-example/factory-pack';
+cpSync(join(F, 'test/fixtures/packs/agile'), join(EXAMPLES, 'agile'), { recursive: true });
+execSync('git init -q -b main && git add -A && git -c user.email=you@example.com -c user.name=you commit -qm agile && git tag agile-v7.2.1', { cwd: EXAMPLES });
 const { project, write, starter, CONTRACT } = await import(`${F}/test/helpers.ts`);
 const { loadHarness, openWindow, useFakeWorker } = await import(`${F}/test/harness/fake-pi.ts`);
 const { startFlow, RESOLVED } = await import(`${F}/src/flow/flow.ts`);
 mkdirSync(process.env.PI_FACTORY_HOME, { recursive: true });   // the settings folder the harness reads, whichever import set it last
-writeFileSync(join(process.env.PI_FACTORY_HOME, 'config.json'), JSON.stringify({ flowSources: { bmad: `git:${EXAMPLES}#bmad-v7.2.1` } }));
+writeFileSync(join(process.env.PI_FACTORY_HOME, 'config.json'), JSON.stringify({ flowSources: { agile: `git:${EXAMPLES}#agile-v7.2.1` } }));
 const OUT = join(F, 'scripts/sample-flow');
 const only = process.argv.slice(2); const want = (name) => !only.length || only.includes(name);
 
@@ -79,7 +79,7 @@ const keep = (dir, name, paths) => {
   const out = join(OUT, name); rmSync(out, { recursive: true, force: true }); mkdirSync(out, { recursive: true });
   for (const p of paths) { try { cpSync(join(dir, p), join(out, p), { recursive: true }); } catch { /* not made in this run */ } }
   for (const p of ['factory/.sessions', 'factory/.snapshots', 'factory/.approved', 'factory/.accepted', 'factory/sessions.jsonl']) rmSync(join(out, p), { recursive: true, force: true });
-  // The example pack's stand-in repository is written as the one it stands for (#279).
+  // The pack's temporary repository is written as a made-up address.
   let packs = []; try { packs = readdirSync(join(out, 'tools/flow')); } catch { /* the sample installs no pack */ }
   for (const id of packs) {
     const o = join(out, 'tools/flow', id, '.origin.json'); try { writeFileSync(o, readFileSync(o, 'utf8').split(EXAMPLES).join(EXAMPLES_AS)); } catch { /* no origin record */ }
@@ -165,46 +165,46 @@ if (want('refused')) {
   keep(dir, 'refused', ['factory']);
 }
 
-// 4. AI adapt (#50): the scripted model maps BMad and Acme's way of shipping; the engine checks the mapping and the pack.
+// 4. AI adapt (#50): the scripted model maps Agile and Acme's way of shipping; the engine checks the mapping and the pack.
 if (want('adapt')) {
-  const { MAPPING_BMAD, packFiles, under } = await import(`${F}/test/fixtures/adapt/sample.ts`);
-  const dir = project({ 'docs/bmad-method.md': readFileSync(join(F, 'test/fixtures/adapt/bmad-method.md'), 'utf8'), 'docs/how-we-ship.md': readFileSync(join(F, 'test/fixtures/adapt/how-we-ship.md'), 'utf8') });
-  useFakeWorker([{ match: '^You are mapping a way of working', text: MAPPING_BMAD },
-    { match: '^You are writing the flow pack', write: under('factory/adapt/pack/acme-bmad', packFiles('acme-bmad', 'bmad@7.2.1')), text: 'DONE' }], dir);
+  const { MAPPING_AGILE, packFiles, under } = await import(`${F}/test/fixtures/adapt/sample.ts`);
+  const dir = project({ 'docs/agile-method.md': readFileSync(join(F, 'test/fixtures/adapt/agile-method.md'), 'utf8'), 'docs/how-we-ship.md': readFileSync(join(F, 'test/fixtures/adapt/how-we-ship.md'), 'utf8') });
+  useFakeWorker([{ match: '^You are mapping a way of working', text: MAPPING_AGILE },
+    { match: '^You are writing the flow pack', write: under('factory/adapt/pack/acme-agile', packFiles('acme-agile', 'agile@7.2.1')), text: 'DONE' }], dir);
   const f = await loadHarness();
-  await f.factory('adapt acme-bmad docs/bmad-method.md docs/how-we-ship.md', f.ctx(dir));
+  await f.factory('adapt acme-agile docs/agile-method.md docs/how-we-ship.md', f.ctx(dir));
   console.log('adapt:', f.notes.at(-1)?.text.split('\n')[0]);
   keep(dir, 'adapt', ['factory']);
 }
-// 5. The BMad pack (#49): Clarify and Architecture accepted, the product owner's stories pass the import check.
-if (want('bmad')) {
-  const shop = join(F, 'examples/bmad/examples/shop/in');
+// 5. The Agile pack (#49): Clarify and Architecture accepted, the product owner's stories pass the import check.
+if (want('agile')) {
+  const shop = join(F, 'test/fixtures/packs/agile/examples/shop/in');
   const dir = project({});
-  cpSync(join(shop, '_bmad-output'), join(dir, '_bmad-output'), { recursive: true });
+  cpSync(join(shop, '_agile-output'), join(dir, '_agile-output'), { recursive: true });
   const f = await loadHarness(); const c = f.ctx(dir);
-  await f.factory('new --flow bmad@7.2.1 --product A tiny shop: list products, add them to a cart, check out.', c);
+  await f.factory('new --flow agile@7.2.1 --product A tiny shop: list products, add them to a cart, check out.', c);
   write(dir, { 'factory/draft/DECISIONS.md': '## Decisions\n1. A web page and a small JSON API.\n2. Prices are cents.\n3. Products come from a JSON file.\n## Out of scope\nPayments.\n## Anti-goals\nNo accounts.\n## Open questions\nNone\n' });
   await f.factory('next', c);   // Clarify -> Architecture
   await f.factory('next', c);   // Architecture -> Stories
   await f.emit('agent_settled', {}, c);   // pi ends its turn: the stage's checks run on the stories
-  console.log('bmad:', f.notes.map((n) => n.text.split('\n')[0]).join(' | '));
-  keep(dir, 'bmad', ['factory', '_bmad-output']);
+  console.log('agile:', f.notes.map((n) => n.text.split('\n')[0]).join(' | '));
+  keep(dir, 'agile', ['factory', '_agile-output']);
 }
 
-// 6. A company pack from git (#51): the project names acme-bmad@1.0.0 and where it comes from; acme-bmad extends bmad@7.2.1.
+// 6. A company pack from git (#51): the project names acme-agile@1.0.0 and where it comes from; acme-agile extends agile@7.2.1.
 if (want('pack')) {
   const { packFiles } = await import(`${F}/test/fixtures/adapt/sample.ts`);
-  const dir = project({ 'factory/flow.json': JSON.stringify({ extends: 'acme-bmad@1.0.0', flowSources: { 'acme-bmad': 'git:../acme-factory-packs#v1.0.0' } }, null, 2) + '\n' });
+  const dir = project({ 'factory/flow.json': JSON.stringify({ extends: 'acme-agile@1.0.0', flowSources: { 'acme-agile': 'git:../acme-factory-packs#v1.0.0' } }, null, 2) + '\n' });
   const repo = join(dir, '..', 'acme-factory-packs'); rmSync(repo, { recursive: true, force: true }); mkdirSync(repo, { recursive: true });
-  for (const [p, text] of Object.entries(packFiles('acme-bmad', 'bmad@7.2.1'))) { mkdirSync(dirname(join(repo, p)), { recursive: true }); writeFileSync(join(repo, p), text); }
+  for (const [p, text] of Object.entries(packFiles('acme-agile', 'agile@7.2.1'))) { mkdirSync(dirname(join(repo, p)), { recursive: true }); writeFileSync(join(repo, p), text); }
   const { execSync } = await import('node:child_process');
-  execSync('git init -q && git add -A && git -c user.email=acme@example.com -c user.name=acme commit -qm "acme-bmad 1.0.0" && git tag v1.0.0', { cwd: repo });
+  execSync('git init -q && git add -A && git -c user.email=acme@example.com -c user.name=acme commit -qm "acme-agile 1.0.0" && git tag v1.0.0', { cwd: repo });
   const f = await loadHarness(); const c = f.ctx(dir);
   await f.factory('new --product A tiny shop: list products, add them to a cart, check out.', c);
   console.log('pack:', f.notes.map((n) => n.text.split('\n')[0]).join(' | '));
   keep(dir, 'pack', ['factory', 'tools']);
-  // The copy of bmad@7.2.1 is the example pack, byte for byte: its vendored skills are left out of the sample to keep it small.
-  rmSync(join(OUT, 'pack/tools/flow/bmad/skills'), { recursive: true, force: true });
+  // The copy of agile@7.2.1 is the tests' pack, byte for byte: its skills are left out of the sample to keep it small.
+  rmSync(join(OUT, 'pack/tools/flow/agile/skills'), { recursive: true, force: true });
   rmSync(repo, { recursive: true, force: true });
 }
 
@@ -263,19 +263,19 @@ if (want('signoff')) {
 // rehearse publishing it. The second moment is the same project as a colleague's clone has it: tools/flow/ with the pack,
 // without the adapt run's working folder, so the Start tab only asks which flow to plan with.
 if (want('pinned')) {
-  const { MAPPING_BMAD, packFiles, under } = await import(`${F}/test/fixtures/adapt/sample.ts`);
-  const dir = project({ 'docs/bmad-method.md': readFileSync(join(F, 'test/fixtures/adapt/bmad-method.md'), 'utf8'), 'docs/how-we-ship.md': readFileSync(join(F, 'test/fixtures/adapt/how-we-ship.md'), 'utf8') });
-  useFakeWorker([{ match: '^You are mapping a way of working', text: MAPPING_BMAD },
-    { match: '^You are writing the flow pack', write: under('factory/adapt/pack/acme-bmad', packFiles('acme-bmad', 'bmad@7.2.1')), text: 'DONE' }], dir);
+  const { MAPPING_AGILE, packFiles, under } = await import(`${F}/test/fixtures/adapt/sample.ts`);
+  const dir = project({ 'docs/agile-method.md': readFileSync(join(F, 'test/fixtures/adapt/agile-method.md'), 'utf8'), 'docs/how-we-ship.md': readFileSync(join(F, 'test/fixtures/adapt/how-we-ship.md'), 'utf8') });
+  useFakeWorker([{ match: '^You are mapping a way of working', text: MAPPING_AGILE },
+    { match: '^You are writing the flow pack', write: under('factory/adapt/pack/acme-agile', packFiles('acme-agile', 'agile@7.2.1')), text: 'DONE' }], dir);
   const AS = '~/code/shop';
   const f = await loadHarness(); const win = await openWindow(f, dir);
-  await f.factory('adapt acme-bmad docs/bmad-method.md docs/how-we-ship.md', win.ctx);
+  await f.factory('adapt acme-agile docs/agile-method.md docs/how-we-ship.md', win.ctx);
   await f.factory('adapt approve', win.ctx);
   await win.msg({ type: 'adapt-publish', target: 'github.com/acme/factory-packs', go: false });
   keepWindow('pinned', 'publish', [{ state: win.state() }, { adaptPublish: win.pushed().findLast((m) => m.adaptPublish).adaptPublish }], dir, AS);
   console.log('pinned:', f.notes.at(-1)?.text.split('\n')[0]);
   keep(dir, 'pinned', ['factory', 'tools', 'docs']);
-  rmSync(join(OUT, 'pinned/tools/flow/bmad/skills'), { recursive: true, force: true });   // the example pack's vendored skills, as in pack/
+  rmSync(join(OUT, 'pinned/tools/flow/agile/skills'), { recursive: true, force: true });   // the pack's skills, as in pack/
   rmSync(join(dir, 'factory/adapt'), { recursive: true, force: true });
   await f.factory('ui', win.ctx);
   keepWindow('pinned', 'start', [{ state: win.state() }], dir, AS);

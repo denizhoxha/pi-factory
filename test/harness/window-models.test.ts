@@ -68,13 +68,13 @@ test("#92: the window state's msTokens is the whole budget window of the milesto
 
 test("#95 part 3: the Light plan page is told which planning documents the light plan does not update", async () => {
   const STANDARD = JSON.parse(readFileSync(join(import.meta.dirname, "../../flows/standard/flow.json"), "utf8"));
-  const stories = { id: "stories", title: "Stories", kind: "ask", prompt: "", produces: "_bmad-output/", checks: [] };
+  const stories = { id: "stories", title: "Stories", kind: "ask", prompt: "", produces: "_agile-output/", checks: [] };
   const flow = { ...STANDARD, id: "acme", chain: ["acme@1.0.0", "standard@1.0.0"], stages: [STANDARD.stages[0], stories, ...STANDARD.stages.slice(1)] };
-  const dir = makeProject(plan({ flow: "acme@1.0.0" }), { [RESOLVED]: JSON.stringify(flow), "_bmad-output/epic/story-a.md": "# Story" });
+  const dir = makeProject(plan({ flow: "acme@1.0.0" }), { [RESOLVED]: JSON.stringify(flow), "_agile-output/epic/story-a.md": "# Story" });
   const f = await loadHarness(); const win = await openWindow(f, dir);
   try {
     await f.factory("light add a --json flag", win.ctx);
     await f.factory("ui", win.ctx);
-    assert.deepEqual(win.state().light.behind, ["_bmad-output/"]);
+    assert.deepEqual(win.state().light.behind, ["_agile-output/"]);
   } finally { win.close(); }
 });

@@ -1,6 +1,6 @@
 # How ACME ships software
 
-We plan with the BMad Method and add our own steps. Every piece of work goes through these steps, in this order.
+We plan with the Agile Method and add our own steps. Every piece of work goes through these steps, in this order.
 
 1. **Intake.** A product manager writes a one-page brief: the problem, who has it, and how we will know it is solved. Every brief names a ticket id from our tracker, like ACME-1234.
 2. **PRD.** The product manager and an analyst turn the brief into a PRD with numbered requirements.
