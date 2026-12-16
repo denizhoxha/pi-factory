@@ -89,13 +89,13 @@ test("a change to an existing Node project: dirty tree refused, Discovery, chang
 
   // The human's uncommitted work: planning a change refuses to start, and says which files.
   write(dir, { "src/greet.mjs": "export const greet = (name) => `Hi, ${name}!`;\n" });
-  await f.factory("new add a shout function", c);
+  await f.factory("new --full add a shout function", c);
   assert.match(lastNote(f), /^factory: cannot start a change on a dirty working tree\. Commit or stash these first, the factory never commits them: src\/greet\.mjs$/);
   assert.equal(existsSync(join(dir, "factory/planning.json")), false);
   git(dir, "checkout", "--", "src/greet.mjs");
 
   // Clean: detected as an existing project, planning starts with Discovery and a summary made by code.
-  await f.factory("new add a shout function", c);
+  await f.factory("new --full add a shout function", c);
   assert.equal(stage(dir), "discovery");
   assert.match(f.sent.at(-1)!.text, /^# Planning stage 1 of 7: Discovery\n\nThe human wants to change this existing project: \*\*add a shout function\*\*/);
   assert.match(f.sent.at(-1)!.text, /4 tracked files\.\nFolders: \(top level\) 2, src\/ 1, test\/ 1/);
@@ -214,7 +214,7 @@ test("a Python project: Discovery runs its suite; a red suite needs the known fa
   useFakeWorker([], scratch());
   const f = await loadHarness();
   const c = f.ctx(dir);
-  await f.factory("new add multiply", c);
+  await f.factory("new --full add multiply", c);
   assert.equal(stage(dir), "discovery");
   assert.match(f.sent.at(-1)!.text, /Manifests and CI files: pyproject\.toml/);
   write(dir, { "factory/DISCOVERY.md": DISCOVERY("python3 -m unittest discover -s tests -t .") });

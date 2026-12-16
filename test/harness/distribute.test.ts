@@ -241,7 +241,7 @@ test("the default flow: a new product in an empty folder starts with it; a chang
   const repo = project({ "package.json": '{ "name": "x", "scripts": { "test": "node --test" } }\n', "src/a.mjs": "export const a = 1;\n" });
   git(repo, "init", "-q", "-b", "main"); git(repo, "add", "-A"); git(repo, "commit", "-q", "-m", "start");
   const j = await loadHarness();
-  await j.factory("new add b", j.ctx(repo));
+  await j.factory("new --full add b", j.ctx(repo));
   assert.ok(j.notes.some((n) => n.text === "factory: your default flow acme@1.0.0 is not used here: it is built on standard, and a change to an existing project needs a flow built on standard-change. Planning with standard-change@1.0.0. To choose another, name it with --flow"), notes(j));
   assert.deepEqual(json(repo, RESOLVED).chain, ["standard-change@1.0.0"]);
   assert.equal(existsSync(join(repo, "tools/flow")), false, "nothing of the default flow was copied in");

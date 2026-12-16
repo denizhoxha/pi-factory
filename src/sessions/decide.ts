@@ -6,6 +6,8 @@
  */
 export type Decision = { path: string; confidence: number; reasons: { label: string; text: string }[]; files: string[]; forced?: string; /** What kind of request it is (#242), when the answer says so. */ kind?: string };
 
+/** What `forced` says when the answer could not be read. */
+export const NO_ANSWER = "no answer";
 /** The last JSON object in the text. A model that does not answer in the asked form gets the careful default. */
 export function parseDecision(text: string, options: string[], careful: string, minConfidence = 60): Decision {
   let d: any = null;
@@ -14,7 +16,7 @@ export function parseDecision(text: string, options: string[], careful: string, 
     try { const o = JSON.parse(text.slice(s, e + 1)); if (o && typeof o.path === "string") { d = o; break outer; } } catch { /* not this span */ }
     if (s === 0) break;
   }
-  if (!d || !options.includes(d.path)) return { path: careful, confidence: 0, reasons: [{ label: "No clear answer", text: "The model did not give a usable answer, so the careful path is suggested." }], files: [], forced: "no answer" };
+  if (!d || !options.includes(d.path)) return { path: careful, confidence: 0, reasons: [{ label: "No clear answer", text: "The model did not give a usable answer, so the careful path is suggested." }], files: [], forced: NO_ANSWER };
   const out: Decision = { path: d.path, confidence: Math.max(0, Math.min(100, Math.round(Number(d.confidence) || 0))),
     reasons: (Array.isArray(d.reasons) ? d.reasons : []).slice(0, 4).map((r: any) => ({ label: String(r?.label || "").slice(0, 40), text: String(r?.text || r || "").slice(0, 200) })),
     files: (Array.isArray(d.files) ? d.files : []).slice(0, 8).map(String), ...(typeof d.kind === "string" ? { kind: d.kind.slice(0, 20) } : {}) };
@@ -38,6 +40,16 @@ const NEEDS: Record<string, { ok: (here: Folder) => boolean; why: string }> = {
 export const REQUIRES = Object.keys(NEEDS);
 /** The first thing a path requires that this folder is not, in words; "" when the path can be taken here. */
 export const unmet = (requires: string[] = [], here: Folder): string => { const r = requires.find((x) => NEEDS[x] && !NEEDS[x].ok(here)); return r ? NEEDS[r].why : ""; };
+/**
+ * The path for a triage that gave no answer (#286), with `why` it gave none: the model's server failed, the session was
+ * cut off, or what it wrote is not the asked form. None of these says the task is large, so the smallest path this folder
+ * allows is taken: a task that is more leaves it for a larger one by itself (#278). The full path where no other can run.
+ */
+export function unanswered(why: string, here: Folder, paths: PathEntry[]): Decision {
+  const p = paths.find((x) => !unmet(x.requires, here));
+  return { path: p?.id || "full", confidence: 0, files: [], forced: `${NO_ANSWER}: ${why}`,   // no kind: nobody read the request
+    reasons: [{ label: "No answer", text: p ? `Triage gave no answer (${why}), so the smallest path that can run here is taken. A task that is more than it takes leaves it for a larger path.` : `Triage gave no answer (${why}), and only the full path can run here.` }] };
+}
 /**
  * Whether a path with these limits takes a task that left a smaller one for this reason (#278). More files or more tests
  * than the smaller path takes go to a path whose own limit is at least that many (a path without the limit takes any). A

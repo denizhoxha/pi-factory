@@ -2,6 +2,8 @@
 // turn's thinking is held to a worker's limits, and a stage has a budget of turns; autopilot gives up the third time.
 // Run: npm test
 import { test } from "node:test";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import assert from "node:assert/strict";
 import "./setup.ts";
 import { project } from "../helpers.ts";
@@ -52,6 +54,19 @@ test("thinking in a loop in a planning stage is interrupted; on autopilot pi is 
   }
   assert.equal(f.aborted(), 3);
   assert.ok(await until(() => events(dir, "autopilot-gave-up").length === 1));
-  assert.match(events(dir, "autopilot-gave-up")[0].why, /^pi's own session was interrupted 3 times: pi's own session was interrupted in planning stage \w+: it thought for 114 characters in one turn without doing anything \(the limit is 100\)/);
+  assert.match(events(dir, "autopilot-gave-up")[0].why, /^pi's own session was interrupted 3 times in one stage: pi's own session was interrupted in planning stage \w+: it thought for 114 characters in one turn without doing anything \(the limit is 100\)/);
   assert.deepEqual(events(dir, "autopilot").filter((e) => e.point === "main session held").map((e) => e.choice), ["tell pi to finish the stage", "tell pi to finish the stage"]);
+});
+
+test("interruptions are counted for one stage: two in a stage that then ends and one in the next do not end autopilot (#287)", { timeout: 60_000 }, async () => {
+  const { dir, f, c } = await planning({ thinking: { stopAt: 100 } }, true);
+  const think = () => f.emit("message_update", { assistantMessageEvent: { type: "thinking_delta", delta: "Let me reconsider. ".repeat(6) }, message: null }, c);
+  const told = () => f.sent.filter((x: any) => /^Your last turn was interrupted by the harness/.test(x.text)).length;
+  for (let i = 1; i <= 2; i++) { await think(); await f.emit("agent_settled", { aborted: true }, c); assert.ok(await until(() => told() === i, 5000), `told to finish, time ${i}`); }
+  writeFileSync(join(dir, "factory/draft/DECISIONS.md"), "## Decisions\n1. a\n2. b\n3. c\n## Out of scope\nx\n## Anti-goals\ny\n## Open questions\nNone\n");
+  await f.factory("next", c);
+  await think(); await f.emit("agent_settled", { aborted: true }, c);
+  assert.deepEqual(events(dir, "main-held").map((e) => e.stage), ["interview", "interview", "contract"]);
+  assert.ok(await until(() => told() === 3, 5000), "told to finish the next stage too");
+  assert.deepEqual(events(dir, "autopilot-gave-up"), []);
 });

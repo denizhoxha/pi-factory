@@ -104,6 +104,16 @@ export function designFaults(root: string): string[] {
 /** The files a contract's Seams name: what is in backticks and has the shape of a path with a file extension. */
 export const seamFiles = (seams: string): string[] =>
   [...new Set([...seams.matchAll(/`([^`\s]+)`/g)].map((m) => m[1].replace(/^\.\//, "")).filter((n) => /^[\w.@+-]+(\/[\w.@+-]+)*\.(m?js|cjs|tsx?|jsx|py|go|java|html|css|json|md|sql|ya?ml|toml|sh)$/.test(n)))];
+/** The folders a module's glob lies in, from the project's root down, as far as they are written out: "tests/orders/**" gives tests, orders. */
+const literalFolders = (glob: string): string[] => { const dirs = glob.split("/").slice(0, -1); const star = dirs.findIndex((x) => x.includes("*")); return star < 0 ? dirs : dirs.slice(0, star); };
+/**
+ * The paths from the project's root a name in the Seams can stand for under a glob (#285): a bare file name in any of the
+ * glob's folders, and a path that starts at one of those folders (`orders/models.py` under "tests/orders/**").
+ */
+const meant = (glob: string, f: string): string[] => { const lit = literalFolders(glob); const first = f.split("/")[0];
+  return lit.flatMap((dir, i) => (!f.includes("/") ? [`${lit.slice(0, i + 1).join("/")}/${f}`] : i > 0 && dir === first ? [`${lit.slice(0, i).join("/")}/${f}`] : [])); };
+/** The module that owns a file the Seams name: by its path from the project's root, or by what the name can stand for in one of the module's folders. */
+const seamOwner = (d: Design, f: string): Module | undefined => ownerOf(d, f) || d.modules.find((m) => m.files.some((g) => meant(g, f).some((at) => owns(g, at))));
 /**
  * Whether the design is whole against the contract (the check `design-covers-contract`): every requirement has a module
  * that carries it, every file the Seams name has an owner, and nothing comes from outside that the contract does not name.
@@ -113,7 +123,8 @@ export function coverFaults(d: Design, contract: { requirements: string[]; seams
   const none = contract.requirements.filter((r) => !carried.has(r));
   if (none.length) p.push(`no module of the design carries ${none.join(", ")}: name each requirement under "requirements" of the module that fulfils it`);
   for (const m of d.modules) for (const r of m.requirements) if (!contract.requirements.includes(r)) p.push(`module "${m.id}" carries ${r}, which the contract does not have`);
-  for (const f of seamFiles(contract.seams)) if (!ownerOf(d, f)) p.push(`the contract's Seams name ${f}, and no module of the design owns it`);
+  // Only what a module may own is asked for (the rule of `design-valid`, #285), and a name can be given from a module's folder.
+  for (const f of seamFiles(contract.seams)) if (FILES.test(f) && !seamOwner(d, f)) p.push(`the contract's Seams name ${f}, and no module of the design owns it: add it to "files" of the module it belongs to. If it is not a file the product is built of, ask to have the Seams reworded`);
   for (const e of d.external) if (!contract.text.toLowerCase().includes(e.name.toLowerCase())) p.push(`the design takes "${e.name}" from outside, and the contract does not name it: a dependency is the human's to allow, in the contract's Decisions`);
   return p;
 }

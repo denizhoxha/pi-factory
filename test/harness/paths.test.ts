@@ -227,10 +227,10 @@ test("triage chooses the path of /factory new: a small change goes light, a larg
   await f.factory("new make it better", c);
   assert.equal(lastNote(f), "factory: the request is not clear enough to plan yet. Say more about it, or name a path yourself.");
   assert.deepEqual([readFileSync(join(dir, "factory/planning.json"), "utf8"), last()], [before, ["talk", "change", "triage"]]);
-  // No usable answer: the careful path.
+  // No usable answer says nothing about the size of the task (#286): the smallest path this folder allows, which a larger task leaves by itself.
   useFakeWorker([{ match: TRIAGE, text: "I cannot say." }], dir);
   await f.factory("new something", c);
-  assert.deepEqual([planning(dir).stage, last()[0], last()[2]], ["interview", "full", "triage"]);
+  assert.deepEqual([planning(dir).stage, last()[0], last()[2], events(dir, "triage").at(-1).forced], ["light", "light", "triage", "no answer: its answer was not in the asked form"]);
   // A flag names the path: no triage runs.
   triaged = says({ kind: "change", path: "full" });
   await f.factory("new --full a second product", c);
@@ -501,4 +501,32 @@ test("#278 two moves up are allowed: fix to light for five files, light to full 
   await g.factory("bigger", d);
   assert.deepEqual(events(mine, "path-left").at(-1).to, "full");
   assert.equal(planning(mine).stage, "discovery");
+});
+
+test("#286 a triage that gets no answer is not a large task: after a model error it is asked again, and with no answer the smallest path starts", { timeout: 120_000 }, async () => {
+  process.env.PI_FACTORY_AUTOPILOT_RETRY_MS = "10";
+  try {
+    // The model's server fails once and answers the second time: the answer stands.
+    const dir = repo({ ...NODE_PROJECT });
+    const w = useFakeWorker([{ match: TRIAGE, times: 1, error: "server is shutting down" }, { match: TRIAGE, text: answer({ kind: "defect", path: "fix" }) }], join(dir, "..", "scratch"));
+    const f = await loadHarness(); const c = f.ctx(dir, { hasUI: true });
+    await f.emit("session_start", { reason: "startup" }, c);
+    await f.factory(`triage ${BUG}`, c);
+    assert.deepEqual(events(dir, "triage-retry").map((e) => [e.try, e.why]), [[1, "the model did not answer: server is shutting down (fake/main-model)"]]);
+    assert.deepEqual(events(dir, "triage").map((e) => [e.path, e.forced]), [["fix", undefined]]);
+    assert.equal(w.log().length, 2);
+    // It fails every time: asked as often as autopilot asks any session, then the smallest path this folder allows, and the line says why.
+    useFakeWorker([{ match: TRIAGE, error: "server is shutting down" }], join(dir, "..", "scratch"));
+    await f.factory(`triage ${BUG}`, c);
+    assert.deepEqual(events(dir, "triage").slice(1).map((e) => [e.path, e.kind, e.forced]), [["fix", undefined, "no answer: the model did not answer: server is shutting down (fake/main-model)"]]);
+    assert.equal(events(dir, "triage-retry").length, 1 + 2, "three tries in all");
+    // Cut off before it answered, and an answer that is not in the asked form: the same, each with its reason.
+    useFakeWorker([{ match: TRIAGE, text: "It is hard to say.", exit: 1 }], join(dir, "..", "scratch"));
+    await f.factory(`triage ${BUG}`, c);
+    assert.deepEqual([events(dir, "triage").at(-1).path, events(dir, "triage").at(-1).forced], ["fix", "no answer: its session ended with exit 1"]);
+    useFakeWorker([{ match: TRIAGE, text: "It is hard to say." }], join(dir, "..", "scratch"));
+    await f.factory(`triage ${BUG}`, c);
+    assert.deepEqual([events(dir, "triage").at(-1).path, events(dir, "triage").at(-1).forced], ["fix", "no answer: its answer was not in the asked form"]);
+    assert.equal(events(dir, "triage-retry").length, 3, "only a model error is asked again");
+  } finally { delete process.env.PI_FACTORY_AUTOPILOT_RETRY_MS; }
 });

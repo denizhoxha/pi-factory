@@ -94,6 +94,22 @@ test("the design is whole against the contract", () => {
   assert.match(f[2], /Seams name src\/data\/db\.ts, and no module/);
   assert.match(f[3], /takes "redis" from outside, and the contract does not name it/);
 });
+test("#285 the Seams ask for an owner only of what a module may own, and a name can be given from a module's folder", () => {
+  const c = { requirements: ["R1", "R2", "R3"], text: "Decisions: 4. better-SQLite3 for storage" };
+  const d = parsed({ modules: [mod("api", "src/api/**", [], ["R1", "R2", "R3"]), mod("combine-tests", "tests/delete_combine/**", ["api"], [])] });
+  assert.deepEqual(faults(design({ modules: [mod("api", ["src/api/**"], [], ["R1", "R2", "R3"]), mod("combine-tests", ["tests/delete_combine/**"], ["api"], [])], external: [] })), []);
+  // The factory's own folders can have no owner (design-valid forbids it), so none is asked for.
+  assert.deepEqual(coverFaults(d, { ...c, seams: "`factory/tests.json`, `tools/lint.mjs`, `node_modules/x/index.js`" }), []);
+  // A bare name and a path from a folder above the file are found in the module that holds them.
+  assert.deepEqual(coverFaults(d, { ...c, seams: "`tests/delete_combine/models.py`, `delete_combine/models.py`, `models.py`, `__init__.py`, `orders.ts`" }), []);
+  // What lies in no module's folder is still a fault, and the message says both ways out.
+  assert.deepEqual(coverFaults(d, { ...c, seams: "`docs/index.html`, `other/models.py`, `src/data/db.ts`" }).map((x) => x.split(",")[0]), ["the contract's Seams name docs/index.html", "the contract's Seams name other/models.py", "the contract's Seams name src/data/db.ts"]);
+  assert.match(coverFaults(d, { ...c, seams: "`docs/index.html`" })[0], /owns it: add it to "files" of the module it belongs to\. If it is not a file the product is built of, ask to have the Seams reworded$/);
+  // A module of single files, and one that owns everything.
+  assert.deepEqual(coverFaults(parsed({ modules: [mod("api", "src/api/orders.ts", [], ["R1", "R2", "R3"])] }), { ...c, seams: "`orders.ts`, `api/orders.ts`, `total.ts`" }).length, 1);
+  assert.deepEqual(coverFaults(parsed({ modules: [mod("all", "**", [], ["R1", "R2", "R3"])] }), { ...c, seams: "`index.html`, `a/b.py`" }), []);
+  assert.deepEqual(coverFaults(parsed({ modules: [mod("api", "src/*/orders/**", [], ["R1", "R2", "R3"])] }), { ...c, seams: "`total.ts`, `orders/total.ts`" }).length, 2, "folders behind a star are not guessed");
+});
 test("a module lies in one layer of the bundle and uses what the layer may use", () => {
   const t = { id: "ts-three-tier", layers: { ui: "src/ui/**", api: "src/api/**", data: "src/data/**" }, allow: [["ui", "api"], ["api", "data"]] as [string, string][] };
   assert.deepEqual(bundleFitFaults(parsed(), t), []);

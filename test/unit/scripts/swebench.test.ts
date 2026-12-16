@@ -160,6 +160,8 @@ test("the files a task folder gets: the issue, AGENTS.md per project, the shims"
   const row = { repo: "django/django", problem_statement: "  Broken\nvalidator  \n" };
   assert.equal(L.issueText(row), "# The issue to resolve (django/django)\n\nBroken\nvalidator\n");
   assert.match(L.agentsText(row, true), /Docker container[^]*python tests\/runtests\.py/);
+  // #289: the file lies beside the project, so it says where the issue and factory/ are, and that the folder above is closed.
+  assert.match(L.agentsText(row, true), /the folder you start in[^]*one folder above it; that folder and everything else outside the project is closed to you[^]*The issue is in SWE_ISSUE\.md in the project folder \(`\.\/SWE_ISSUE\.md` from where you start\), and `factory\/` is in the project folder too\./);
   assert.match(L.agentsText({ repo: "sphinx-doc/sphinx" }, false), /this machine.s Python[^]*python -m pytest -q tests\/<file>\.py/);
   assert.match(L.testHint({ repo: "x/y" }), /python -m pytest -q <file>/);
   const shim = L.shimText("pf-swe-c1", "python3");
@@ -419,6 +421,16 @@ test("#272 the folders closed to a task, and the calls that read them all the sa
   const rpc = [start("1", "ls src"), start("2", "cat /b/home/swe-bench-tasks/tasks/t/gold.patch"), start("3", "jq .patch ../../../dataset.jsonl"),
     { type: "tool_execution_end", toolCallId: "3", result: { content: [{ type: "text", text: "/b/home/run/dataset.jsonl is closed to this session: it is outside" }] } }, { type: "tool_execution_end", toolCallId: "2", result: "diff" }];
   assert.deepEqual(L.outsideCalls([...rpc, ...saved], keep, root, "/Users/me"), [{ path: "/b/home/swe-bench-tasks/tasks/t/gold.patch", call: "cat /b/home/swe-bench-tasks/tasks/t/gold.patch" }, { path: "/b/home/run/preds.jsonl", call: "read" }]);
+  // #288: a session's calls are read from the folder it ran in, as the guard reads them: a worker's `../` is the project's own folder of worktrees.
+  const worker = (cwd?: string) => L.sessionCalls([{ type: "session", ...(cwd ? { cwd } : {}) }, { type: "message", message: { role: "assistant", content: [{ type: "toolCall", id: "w2", name: "bash", arguments: { command: "ls factory/ 2>/dev/null; echo ---; ls ../ ; echo ---; pwd" } }] } }]);
+  assert.deepEqual(L.outsideCalls(worker(`${root}/.worktrees/M1-fix`), keep, root, "/Users/me"), []);
+  assert.deepEqual(L.outsideCalls(worker(`${root}/.worktrees/M1-fix`).map((r: any) => ({ ...r, args: { command: "ls ../../.." } })), keep, root, "/Users/me").map((x: any) => x.path), ["/b/home/run/tasks/t"]);
+  assert.deepEqual(L.outsideCalls(worker(), keep, root, "/Users/me").map((x: any) => x.path), ["/b/home/run/tasks/t"], "from the project folder itself ../ is the closed task folder");
+  // #289: refusals of the task's own folder are counted apart from those of another folder.
+  const reg = (path: string, rule = "keep-out") => ({ event: "regulated", rule, path });
+  assert.deepEqual(L.refusals([reg("/b/home/run/tasks/t"), reg("/b/home/run/tasks/t/SWE_ISSUE.md"), reg("/b/home/run/tasks/t2/repo"), reg("/b/home"), reg("/b/home/run/tasks/t", "same-call"), { event: "gate" }], "/b/home/run/tasks/t"), { own: 2, other: 2 });
+  assert.match(L.summary({ runId: "r" }, [{ instance_id: "a", ended: "done", seconds: 60, files: [], refused: { own: 5, other: 0 } }, { instance_id: "b", ended: "done", seconds: 60, files: [], refused: { own: 1, other: 2 } }], null), /Calls refused at a closed folder: 2 that named another folder than the task's own \(b\), 6 that named the task's own folder\./);
+  assert.doesNotMatch(L.summary({ runId: "r" }, [{ instance_id: "a", ended: "done", seconds: 60, files: [] }], null), /Calls refused/);
   const results = [{ instance_id: "a", ended: "done", seconds: 60, files: [], outside: [{ path: "/p", call: "c" }] }, { instance_id: "b", ended: "done", seconds: 60, files: [], outside: [] }];
   const text = L.summary({ runId: "r" }, results, { resolved_ids: ["a", "b"] });
   assert.match(text, /Read outside the task folder: 1 task\(s\) \(a\); the calls are in their result\.json\. Resolved without them: 1 of 2\./);
