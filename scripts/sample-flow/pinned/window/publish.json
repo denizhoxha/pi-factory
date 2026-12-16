@@ -2,7 +2,7 @@
  {
   "state": {
    "tryout": null,
-   "name": "pf-test-THcwUP",
+   "name": "pf-test-oNNIag",
    "root": "~/code/shop",
    "approvals": {
     "ok": false,
@@ -28,37 +28,37 @@
    "snapshots": [],
    "events": [
     {
-     "at": "2026-12-15T21:11:07.526Z",
+     "at": "2026-12-16T18:41:40.703Z",
      "event": "adapt-start",
      "text": ""
     },
     {
-     "at": "2026-12-15T21:11:07.559Z",
+     "at": "2026-12-16T18:41:40.737Z",
      "event": "adapt-mapping",
      "text": ""
     },
     {
-     "at": "2026-12-15T21:11:07.672Z",
+     "at": "2026-12-16T18:41:40.828Z",
      "event": "command",
      "text": ""
     },
     {
-     "at": "2026-12-15T21:11:07.697Z",
+     "at": "2026-12-16T18:41:40.858Z",
      "event": "command-done",
      "text": ""
     },
     {
-     "at": "2026-12-15T21:11:07.716Z",
+     "at": "2026-12-16T18:41:40.867Z",
      "event": "adapt-validate",
      "text": ""
     },
     {
-     "at": "2026-12-15T21:11:07.721Z",
+     "at": "2026-12-16T18:41:40.872Z",
      "event": "adapt-pinned",
      "text": ""
     }
    ],
-   "at": "2026-12-15T21:11:07.725Z",
+   "at": "2026-12-16T18:41:40.876Z",
    "hasPlan": false,
    "planning": null,
    "tcStamp": null,
@@ -287,10 +287,10 @@
    },
    "flowRefused": null,
    "adapt": {
-    "id": "acme-bmad",
+    "id": "acme-agile",
     "version": "1.0.0",
     "links": [
-     "docs/bmad-method.md",
+     "docs/agile-method.md",
      "docs/how-we-ship.md"
     ],
     "hosts": [],
@@ -299,11 +299,11 @@
     "faults": [],
     "sources": [
      {
-      "link": "docs/bmad-method.md",
-      "file": "factory/adapt/sources/01-bmad-method.md",
+      "link": "docs/agile-method.md",
+      "file": "factory/adapt/sources/01-agile-method.md",
       "kind": "file",
-      "bytes": 337,
-      "read": "file, 337 bytes"
+      "bytes": 338,
+      "read": "file, 338 bytes"
      },
      {
       "link": "docs/how-we-ship.md",
@@ -313,38 +313,38 @@
       "read": "file, 298 bytes"
      }
     ],
-    "started": "2026-12-15T21:11:07.526Z",
-    "at": "2026-12-15T21:11:07.721Z",
+    "started": "2026-12-16T18:41:40.703Z",
+    "at": "2026-12-16T18:41:40.872Z",
     "changes": [
      "Interview: title Interview → Clarify (analyst, PM)",
      "Interview: prompt 1-interview.md → acme-interview.md",
-     "Interview: produces factory/draft/DECISIONS.md → _bmad-output/",
-     "Interview: adds the skill tools/flow/bmad/skills/bmad-agent-analyst",
-     "Interview: adds the skill tools/flow/bmad/skills/bmad-agent-pm",
-     "Interview: adds the skill tools/flow/acme-bmad/skills/acme-analyst",
-     "adds the ask stage \"Architecture (architect)\", which writes _bmad-output/",
-     "adds the ask stage \"Stories (product owner)\", which writes _bmad-output/",
+     "Interview: produces factory/draft/DECISIONS.md → _agile-output/",
+     "Interview: adds the skill tools/flow/agile/skills/agile-agent-analyst",
+     "Interview: adds the skill tools/flow/agile/skills/agile-agent-pm",
+     "Interview: adds the skill tools/flow/acme-agile/skills/acme-analyst",
+     "adds the ask stage \"Architecture (architect)\", which writes _agile-output/",
+     "adds the ask stage \"Stories (product owner)\", which writes _agile-output/",
      "adds the command stage \"Import the stories\", which writes factory/CONTRACT.md",
-     "Contract: prompt 2-contract.md → bmad-contract.md",
+     "Contract: prompt 2-contract.md → agile-contract.md",
      "Contract: adds the check \"The contract's requirements are the ones imported from the stories\"",
      "Contract: adds the check \"CONTRACT.md says what changes and what must not change\"",
      "Contract: adds the check \"The contract names an owner\"",
-     "Acceptance tests: prompt 3-tests.md → bmad-tests.md",
-     "Plan: prompt 5-plan.md → bmad-plan.md",
+     "Acceptance tests: prompt 3-tests.md → agile-tests.md",
+     "Plan: prompt 5-plan.md → agile-plan.md",
      "Plan: adds the check \"The plan's milestones (id, gate, needs, requirements) are the ones imported from the stories\"",
-     "before each delivery commit, runs node tools/flow/acme-bmad/check.mjs",
-     "adds the build stage \"BMad code review (advisory)\" to every milestone"
+     "before each delivery commit, runs node tools/flow/acme-agile/check.mjs",
+     "adds the build stage \"Agile code review (advisory)\" to every milestone"
     ],
     "chain": [
-     "acme-bmad@1.0.0",
-     "bmad@7.2.1",
+     "acme-agile@1.0.0",
+     "agile@7.2.1",
      "standard@1.0.0"
     ],
-    "sha256": "38546f12604f8578e9a3f5aaec4b6932b1f362bdd5742b23e0fe8ee748c54a3f",
-    "mapping": "6d92a0adf40f119a3b0e0c6a02a074c615cf424c38a7f2fabc1e987ff0b8dd10",
-    "ref": "acme-bmad@1.0.0",
+    "sha256": "03249558e2f164a9de41a1ce274243afddfb24fe283b4a41aff04407924312e1",
+    "mapping": "a03a3ab0ee227119ee387624969b13bd6e34e9e03599423737b5a5f4304b7964",
+    "ref": "acme-agile@1.0.0",
     "covered": [
-     "Analyst and PM clarify the idea; architect; product owner cuts stories — the bmad@7.2.1 pack's stages",
+     "Analyst and PM clarify the idea; architect; product owner cuts stories — the agile@7.2.1 pack's stages",
      "Every story has an owner — Contract stage, check node {pack}/check.mjs",
      "Lint before every commit — beforeCommit hook"
     ],
@@ -365,25 +365,25 @@
     "stop": "pinned"
    },
    "adapting": false,
-   "adaptSince": 1797369067525,
+   "adaptSince": 1797446500702,
    "adaptSessions": [
     {
-     "id": "b9a9f100-58cd-4f3a-81c2-03e2955d8988",
+     "id": "1ae9a221-90e6-46b8-9465-033ad8952852",
      "label": "adapt-read",
      "model": "fake/main-model",
-     "started": 1797369067531,
-     "ended": 1797369067557,
+     "started": 1797446500709,
+     "ended": 1797446500735,
      "turns": 1,
      "tokensOut": 50,
      "now": "finished",
      "saved": true
     },
     {
-     "id": "ba032fdd-ccd1-4861-8d5b-55a06ae56e5f",
+     "id": "06cef1cb-1dca-43c7-a6ea-aee3b3f11a77",
      "label": "adapt-generate",
      "model": "fake/main-model",
-     "started": 1797369067563,
-     "ended": 1797369067590,
+     "started": 1797446500742,
+     "ended": 1797446500776,
      "turns": 8,
      "tokensOut": 85,
      "now": "finished",
@@ -406,21 +406,21 @@
        "head": false
       },
       {
-       "ref": "acme-bmad@1.0.0",
-       "id": "acme-bmad",
+       "ref": "acme-agile@1.0.0",
+       "id": "acme-agile",
        "version": "1.0.0",
        "title": "Acme",
        "where": "installed",
-       "extends": "bmad@7.2.1",
+       "extends": "agile@7.2.1",
        "head": true
       },
       {
-       "ref": "bmad@7.2.1",
-       "id": "bmad",
+       "ref": "agile@7.2.1",
+       "id": "agile",
        "version": "7.2.1",
-       "title": "bmad",
+       "title": "agile",
        "where": "settings",
-       "source": "git:github.com/denizhoxha/pi-factory#bmad-v7.2.1",
+       "source": "git:github.com/agile-example/factory-pack#agile-v7.2.1",
        "head": false
       }
      ],
@@ -428,7 +428,7 @@
      "own": false,
      "ask": true,
      "default": "",
-     "preselect": "acme-bmad@1.0.0"
+     "preselect": "acme-agile@1.0.0"
     },
     "change": {
      "flows": [
@@ -441,21 +441,21 @@
        "head": false
       },
       {
-       "ref": "acme-bmad@1.0.0",
-       "id": "acme-bmad",
+       "ref": "acme-agile@1.0.0",
+       "id": "acme-agile",
        "version": "1.0.0",
        "title": "Acme",
        "where": "installed",
-       "extends": "bmad@7.2.1",
+       "extends": "agile@7.2.1",
        "head": true
       },
       {
-       "ref": "bmad@7.2.1",
-       "id": "bmad",
+       "ref": "agile@7.2.1",
+       "id": "agile",
        "version": "7.2.1",
-       "title": "bmad",
+       "title": "agile",
        "where": "settings",
-       "source": "git:github.com/denizhoxha/pi-factory#bmad-v7.2.1",
+       "source": "git:github.com/agile-example/factory-pack#agile-v7.2.1",
        "head": false
       }
      ],
@@ -463,7 +463,7 @@
      "own": false,
      "ask": true,
      "default": "",
-     "preselect": "acme-bmad@1.0.0"
+     "preselect": "acme-agile@1.0.0"
     }
    },
    "pipelineEditable": true,
@@ -494,14 +494,14 @@
    "pipeline": [],
    "agents": [
     {
-     "id": "b9a9f100-58cd-4f3a-81c2-03e2955d8988",
+     "id": "1ae9a221-90e6-46b8-9465-033ad8952852",
      "run": 0,
      "label": "adapt-read",
      "role": "explorer",
      "milestone": "",
      "stage": "adapt-read",
      "model": "fake/main-model",
-     "started": 1797369067531,
+     "started": 1797446500709,
      "parent": "",
      "allowed": {
       "skills": [],
@@ -516,25 +516,25 @@
      "worktree": "",
      "branch": "",
      "lines": [
-      "21:11:07  says: I read both sources."
+      "18:41:40  says: I read both sources."
      ],
      "now": "finished",
      "cwd": ".",
-     "ended": 1797369067557,
-     "logFile": "factory/.sessions/2026-01-01_b9a9f100-58cd-4f3a-81c2-03e2955d8988.jsonl",
+     "ended": 1797446500735,
+     "logFile": "factory/.sessions/2026-01-01_1ae9a221-90e6-46b8-9465-033ad8952852.jsonl",
      "summary": "- The weekly release meeting — a meeting of people, outside pi-factory\n\n## Refused\n- Hotfixes skip code review — R7: a hotfix would be committed while its blocking review is not green — instead: a hotfix runs the same review; a person can waive a stage, and the waiver is recorded",
-     "report": "I read both sources.\n\n# Mapping for acme-bmad\n\n## Covered\n- Analyst and PM clarify the idea; architect; product owner cuts stories — the bmad@7.2.1 pack's stages\n- Every story has an owner — Contract stage, check node {pack}/check.mjs\n- Lint before every commit — beforeCommit hook\n\n## Not covered\n- The weekly release meeting — a meeting of people, outside pi-factory\n\n## Refused\n- Hotfixes skip code review — R7: a hotfix would be committed while its blocking review is not green — instead: a hotfix runs the same review; a person can waive a stage, and the waiver is recorded",
+     "report": "I read both sources.\n\n# Mapping for acme-agile\n\n## Covered\n- Analyst and PM clarify the idea; architect; product owner cuts stories — the agile@7.2.1 pack's stages\n- Every story has an owner — Contract stage, check node {pack}/check.mjs\n- Lint before every commit — beforeCommit hook\n\n## Not covered\n- The weekly release meeting — a meeting of people, outside pi-factory\n\n## Refused\n- Hotfixes skip code review — R7: a hotfix would be committed while its blocking review is not green — instead: a hotfix runs the same review; a person can waive a stage, and the waiver is recorded",
      "seconds": 0
     },
     {
-     "id": "ba032fdd-ccd1-4861-8d5b-55a06ae56e5f",
+     "id": "06cef1cb-1dca-43c7-a6ea-aee3b3f11a77",
      "run": 0,
      "label": "adapt-generate",
      "role": "worker",
      "milestone": "",
      "stage": "adapt-generate",
      "model": "fake/main-model",
-     "started": 1797369067563,
+     "started": 1797446500742,
      "parent": "",
      "allowed": {
       "skills": [],
@@ -549,19 +549,19 @@
      "worktree": "",
      "branch": "",
      "lines": [
-      "21:11:07  write factory/adapt/pack/acme-bmad/pack.json",
-      "21:11:07  write factory/adapt/pack/acme-bmad/flow.json",
-      "21:11:07  write factory/adapt/pack/acme-bmad/stages/acme-interview.md",
-      "21:11:07  write factory/adapt/pack/acme-bmad/stages/2-contract.md",
-      "21:11:07  write factory/adapt/pack/acme-bmad/skills/acme-analyst/SKILL.md",
-      "21:11:07  write factory/adapt/pack/acme-bmad/check.mjs",
-      "21:11:07  write factory/adapt/pack/acme-bmad/self-test.mjs",
-      "21:11:07  says: DONE"
+      "18:41:40  write factory/adapt/pack/acme-agile/pack.json",
+      "18:41:40  write factory/adapt/pack/acme-agile/flow.json",
+      "18:41:40  write factory/adapt/pack/acme-agile/stages/acme-interview.md",
+      "18:41:40  write factory/adapt/pack/acme-agile/stages/2-contract.md",
+      "18:41:40  write factory/adapt/pack/acme-agile/skills/acme-analyst/SKILL.md",
+      "18:41:40  write factory/adapt/pack/acme-agile/check.mjs",
+      "18:41:40  write factory/adapt/pack/acme-agile/self-test.mjs",
+      "18:41:40  says: DONE"
      ],
      "now": "finished",
      "cwd": ".",
-     "ended": 1797369067590,
-     "logFile": "factory/.sessions/2026-01-01_ba032fdd-ccd1-4861-8d5b-55a06ae56e5f.jsonl",
+     "ended": 1797446500776,
+     "logFile": "factory/.sessions/2026-01-01_06cef1cb-1dca-43c7-a6ea-aee3b3f11a77.jsonl",
      "summary": "DONE",
      "report": "DONE",
      "seconds": 0
@@ -570,7 +570,7 @@
    "changed": [],
    "tests": [],
    "product": [
-    "docs/bmad-method.md",
+    "docs/agile-method.md",
     "docs/how-we-ship.md"
    ],
    "exists": {
@@ -923,14 +923,14 @@
     "open": "",
     "changed": [],
     "code": [
-     "docs/bmad-method.md",
+     "docs/agile-method.md",
      "docs/how-we-ship.md"
     ],
     "pinned": [
      {
       "kind": "flow",
-      "ref": "acme-bmad@1.0.0",
-      "dir": "tools/flow/acme-bmad",
+      "ref": "acme-agile@1.0.0",
+      "dir": "tools/flow/acme-agile",
       "files": 8
      }
     ]
@@ -941,10 +941,10 @@
   "adaptPublish": {
    "target": "github.com/acme/factory-packs",
    "kind": "remote",
-   "tag": "acme-bmad-v1.0.0",
-   "pack": "acme-bmad 1.0.0",
+   "tag": "acme-agile-v1.0.0",
+   "pack": "acme-agile 1.0.0",
    "ok": true,
-   "text": "Publish acme-bmad 1.0.0 to github.com/acme/factory-packs:\n  1. clone https://github.com/acme/factory-packs.git into a scratch folder\n  2. copy tools/flow/acme-bmad/ into its folder acme-bmad/ (8 files: acme-bmad/MAPPING.md, acme-bmad/check.mjs, acme-bmad/flow.json, acme-bmad/pack.json, acme-bmad/self-test.mjs, acme-bmad/skills/acme-analyst/SKILL.md, and 2 more)\n  3. commit \"acme-bmad 1.0.0\" and tag it acme-bmad-v1.0.0\n  4. push nothing and delete the scratch folder: this is a rehearsal. Run it again with --push to publish"
+   "text": "Publish acme-agile 1.0.0 to github.com/acme/factory-packs:\n  1. clone https://github.com/acme/factory-packs.git into a scratch folder\n  2. copy tools/flow/acme-agile/ into its folder acme-agile/ (8 files: acme-agile/MAPPING.md, acme-agile/check.mjs, acme-agile/flow.json, acme-agile/pack.json, acme-agile/self-test.mjs, acme-agile/skills/acme-analyst/SKILL.md, and 2 more)\n  3. commit \"acme-agile 1.0.0\" and tag it acme-agile-v1.0.0\n  4. push nothing and delete the scratch folder: this is a rehearsal. Run it again with --push to publish"
   }
  }
 ]

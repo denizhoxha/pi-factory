@@ -1,4 +1,4 @@
-# Mapping for acme-bmad
+# Mapping for acme-agile
 
 ## Covered
 - Intake brief (problem, who has it, how solved, tracker ticket id) — stage prompt on the contract stage: an extra ask that requires the one-page brief and the ACME-xxxx ticket id before the contract is drafted, plus a skill that turns a brief into numbered contract requirements

@@ -28,7 +28,7 @@ const Q1 = `\n## Questions\n### What does "QA sign-off" mean in your team?\n- A 
 const Q2 = `\n## Questions\n1. Where do the **release notes** go?\n- CHANGELOG.md\n- The wiki (recommended)\n2) Who cuts the release?\n`;
 
 test("adaptForm and idFault: the window's form is checked as the terminal command is", () => {
-  assert.deepEqual(adaptForm(" acme-bmad ", [" docs/how.md", "", "https://docs.example/ ", "docs/how.md"]), { id: "acme-bmad", links: ["docs/how.md", "https://docs.example/"], faults: {} });
+  assert.deepEqual(adaptForm(" acme-agile ", [" docs/how.md", "", "https://docs.example/ ", "docs/how.md"]), { id: "acme-agile", links: ["docs/how.md", "https://docs.example/"], faults: {} });
   assert.deepEqual(adaptForm("", []).faults, { id: "Give the pack an id: lower-case letters, digits and dashes, for example acme-way.",
     links: "Name at least one source: a link to a git repository (GitHub, GitLab, Bitbucket or any link that ends with .git; also a branch, folder or file in it), a link to a web page, or a file or folder of this project." });
   assert.deepEqual(adaptForm("Acme", ["x"]).faults, { id: '"Acme" is not a pack id: lower-case letters, digits and dashes.' });

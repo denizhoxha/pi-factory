@@ -1,0 +1,5 @@
+{
+ "source": "git",
+ "from": "git:github.com/agile-example/factory-pack#agile-v7.2.1",
+ "commit": "96a3d872efa4a567f85dc8823ad342bb170e0baf"
+}

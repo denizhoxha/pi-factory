@@ -42,11 +42,11 @@ test("versionFits: a pin is exact; an extends takes the same major at that versi
 });
 
 test("readFlow and resolveFlow: an extends inherits a newer minor of its parent, a pin does not, and the chain is recorded", () => {
-  const dir = project({ "standard/flow.json": JSON.stringify({ ...STANDARD, version: "1.2.0" }), ...pack("bmad", "7.2.1", "standard@1.0.0") });
+  const dir = project({ "standard/flow.json": JSON.stringify({ ...STANDARD, version: "1.2.0" }), ...pack("agile", "7.2.1", "standard@1.0.0") });
   assert.throws(() => readFlow("standard@1.0.0", dir), /flow "standard" is version 1\.2\.0, not 1\.0\.0$/);
   assert.throws(() => readFlow("standard@1.3.0", dir, true), /is version 1\.2\.0, not 1\.3\.0 or a later 1\.x/);
-  const flow = resolveFlow(readFlow("bmad@7.2.1", dir), (ref, c) => readFlow(ref, dir, c));
-  assert.deepEqual(flow.chain, ["bmad@7.2.1", "standard@1.2.0"]);
+  const flow = resolveFlow(readFlow("agile@7.2.1", dir), (ref, c) => readFlow(ref, dir, c));
+  assert.deepEqual(flow.chain, ["agile@7.2.1", "standard@1.2.0"]);
   assert.equal(flow.stages.length, STANDARD.stages.length);
   assert.deepEqual(resolveFlow(STANDARD).chain, ["standard@1.0.0"]);
 });
@@ -77,7 +77,7 @@ test("packHash: the files and their names, in order, without .git and the origin
 
 test("packFaults: a good pack has none; every fault is named", () => {
   const skill = { "skills/pm/SKILL.md": "Ask like a PM.\n", "one.md": "x" };
-  const root = project(pack("good", "1.0.0", "standard@1.0.0", { sources: [{ repo: "github.com/bmad-code-org/BMAD-METHOD", tag: "v7.2.1", path: "skills/pm" }, { repo: "r", tag: "t", path: "one.md", sha256: createHash("sha256").update("x").digest("hex") }], selfTest: "true", examples: [{ name: "e", run: "true", in: "skills", out: "skills" }], flowSources: { standard: "git:github.com/a/b#v1" } }, {}, skill));
+  const root = project(pack("good", "1.0.0", "standard@1.0.0", { sources: [{ repo: "github.com/agile-example/agile-method", tag: "v7.2.1", path: "skills/pm" }, { repo: "r", tag: "t", path: "one.md", sha256: createHash("sha256").update("x").digest("hex") }], selfTest: "true", examples: [{ name: "e", run: "true", in: "skills", out: "skills" }], flowSources: { standard: "git:github.com/a/b#v1" } }, {}, skill));
   const dir = join(root, "good");
   assert.deepEqual(packFaults(dir), []);
   const tree = packHash(join(dir, "skills/pm"));
@@ -123,11 +123,11 @@ test("fetchPack: from a tag at the repository root or in <id>/, recording the co
   assert.deepEqual(origin, { source: "git", from: `git:${src}#v1.0.0`, commit: git(src, "rev-parse", "HEAD").trim() });
   assert.equal(existsSync(join(root, "tools/flow/acme/.git")), false);
 
-  const multi = repo({ ...pack("bmad", "7.2.1", "standard@1.0.0"), ...pack("acme", "1.1.0", "bmad@7.2.1") });
-  assert.deepEqual(fetchPack(root, "bmad", "7.2.0", `git:${multi}#v1.0.0`, true), [], "an extends takes a later minor");
-  assert.equal(installedPack(root, "bmad")!.m.version, "7.2.1");
+  const multi = repo({ ...pack("agile", "7.2.1", "standard@1.0.0"), ...pack("acme", "1.1.0", "agile@7.2.1") });
+  assert.deepEqual(fetchPack(root, "agile", "7.2.0", `git:${multi}#v1.0.0`, true), [], "an extends takes a later minor");
+  assert.equal(installedPack(root, "agile")!.m.version, "7.2.1");
   assert.deepEqual(fetchPack(root, "acme", "1.0.0", `git:${multi}#v1.0.0`, false), [`git:${multi}#v1.0.0 holds acme version 1.1.0, not 1.0.0`]);
-  assert.deepEqual(fetchPack(root, "nope", "1.0.0", `git:${multi}#v1.0.0`, false), [`git:${multi}#v1.0.0 has no pack "nope" (no pack.json with that id at its root, in nope/ or in examples/nope/)`]);
+  assert.deepEqual(fetchPack(root, "nope", "1.0.0", `git:${multi}#v1.0.0`, false), [`git:${multi}#v1.0.0 has no pack "nope" (no pack.json with that id at its root or in nope/)`]);
   assert.match(fetchPack(root, "acme", "1.0.0", `git:${multi}#v9`, false)[0], new RegExp(`^cannot fetch acme from git:${multi.replace(/[/.]/g, "\\$&")}#v9: .*v9`));
   assert.deepEqual(fetchPack(root, "acme", "1.0.0", "github.com/acme/x", false), ["the source of acme must be git:<repo>#<tag>, for example git:github.com/acme/factory-packs#v1.0.0, not github.com/acme/x"]);
   const broken = repo({ "pack.json": JSON.stringify({ id: "broken", version: "1.0.0", title: "b" }) });
@@ -138,16 +138,16 @@ test("fetchPack: from a tag at the repository root or in <id>/, recording the co
 });
 
 test("installPacks: walks the chain, copies shipped packs, fetches the rest once, and keeps a copy that fits", () => {
-  const shipped = project({ ...pack("bmad", "7.2.1", "standard@1.0.0", { flowSources: { acme: "git:ignored#v0" } }), "standard/flow.json": JSON.stringify(STANDARD) });
-  const src = repo({ ...pack("acme", "1.0.0", "bmad@7.2.1") });
+  const shipped = project({ ...pack("agile", "7.2.1", "standard@1.0.0", { flowSources: { acme: "git:ignored#v0" } }), "standard/flow.json": JSON.stringify(STANDARD) });
+  const src = repo({ ...pack("acme", "1.0.0", "agile@7.2.1") });
   const root = project();
   const calls: string[][] = []; const spy = (a: string[], c: string) => { calls.push(a); return runGit(a, c); };
-  assert.deepEqual(installPacks(root, "acme@1.0.0", { acme: `git:${src}#v1.0.0` }, spy, shipped), { faults: [], installed: ["acme", "bmad"] });
-  assert.equal(calls.filter((a) => a.includes("clone")).length, 1, "the shipped bmad pack is copied, not fetched");
-  assert.deepEqual(JSON.parse(readFileSync(join(root, "tools/flow/bmad", ORIGIN), "utf8")), { source: "built-in", from: "pi-factory/flows/bmad" });
+  assert.deepEqual(installPacks(root, "acme@1.0.0", { acme: `git:${src}#v1.0.0` }, spy, shipped), { faults: [], installed: ["acme", "agile"] });
+  assert.equal(calls.filter((a) => a.includes("clone")).length, 1, "the shipped agile pack is copied, not fetched");
+  assert.deepEqual(JSON.parse(readFileSync(join(root, "tools/flow/agile", ORIGIN), "utf8")), { source: "built-in", from: "pi-factory/flows/agile" });
   assert.equal(existsSync(join(root, "tools/flow/standard")), false, "a plain shipped flow is not copied");
   // Fetched once: the copies fit, so nothing is fetched or copied again, even when the tag moved.
-  write(src, { "acme/flow.json": JSON.stringify({ id: "acme", version: "1.0.0", title: "moved", extends: "bmad@7.2.1", stages: [] }) });
+  write(src, { "acme/flow.json": JSON.stringify({ id: "acme", version: "1.0.0", title: "moved", extends: "agile@7.2.1", stages: [] }) });
   git(src, "commit", "-qam", "moved"); git(src, "tag", "-f", "v1.0.0");
   assert.deepEqual(installPacks(root, "acme@1.0.0", { acme: `git:${src}#v1.0.0` }, spy, shipped), { faults: [], installed: [] });
   assert.equal(calls.filter((a) => a.includes("clone")).length, 1);
@@ -203,10 +203,10 @@ test("packsToTest, testPack and testPacks: new, untested and after a minor updat
 });
 
 test("promptPath finds a pack's prompts after the project's and the bundles', nearest pack first", () => {
-  const root = project({ "tools/flow/acme/stages/1-interview.md": "acme", "tools/flow/bmad/stages/1-interview.md": "bmad", "tools/flow/bmad/stages/x.md": "bx", "factory/flow.resolved.json": JSON.stringify({ chain: ["acme@1.0.0", "bmad@7.2.1", "standard@1.0.0"] }) });
+  const root = project({ "tools/flow/acme/stages/1-interview.md": "acme", "tools/flow/agile/stages/1-interview.md": "agile", "tools/flow/agile/stages/x.md": "bx", "factory/flow.resolved.json": JSON.stringify({ chain: ["acme@1.0.0", "agile@7.2.1", "standard@1.0.0"] }) });
   assert.equal(promptPath("1-interview.md", root), join(root, "tools/flow/acme/stages/1-interview.md"));
-  assert.equal(promptPath("1-interview.md", root, ["bmad@7.2.1"]), join(root, "tools/flow/bmad/stages/1-interview.md"));
-  assert.equal(packPrompt(root, "x.md"), join(root, "tools/flow/bmad/stages/x.md"));
+  assert.equal(promptPath("1-interview.md", root, ["agile@7.2.1"]), join(root, "tools/flow/agile/stages/1-interview.md"));
+  assert.equal(packPrompt(root, "x.md"), join(root, "tools/flow/agile/stages/x.md"));
   assert.equal(promptList(root).find((p) => p.file === "1-interview.md")!.source, "pack");
   assert.equal(packPrompt(root, "none.md"), "");
   assert.equal(packPrompt(project(), "1-interview.md"), "", "no resolved flow yet: no chain");
@@ -222,18 +222,18 @@ test("a pack's source repository can be a path relative to the project", () => {
 });
 
 test("installPacks: a source named for an id wins over the pack pi-factory ships under that id (bug #70)", () => {
-  const shipped = project({ ...pack("bmad", "7.2.1", "standard@1.0.0", {}, { title: "shipped" }), "standard/flow.json": JSON.stringify(STANDARD) });
-  const company = repo({ ...pack("bmad", "7.2.1", "standard@1.0.0", {}, { title: "company" }) });
+  const shipped = project({ ...pack("agile", "7.2.1", "standard@1.0.0", {}, { title: "shipped" }), "standard/flow.json": JSON.stringify(STANDARD) });
+  const company = repo({ ...pack("agile", "7.2.1", "standard@1.0.0", {}, { title: "company" }) });
   const root = project();
-  assert.deepEqual(installPacks(root, "bmad@7.2.1", { bmad: `git:${company}#v1.0.0` }, runGit, shipped), { faults: [], installed: ["bmad"] });
-  assert.equal(JSON.parse(readFileSync(join(root, "tools/flow/bmad/flow.json"), "utf8")).title, "company");
+  assert.deepEqual(installPacks(root, "agile@7.2.1", { agile: `git:${company}#v1.0.0` }, runGit, shipped), { faults: [], installed: ["agile"] });
+  assert.equal(JSON.parse(readFileSync(join(root, "tools/flow/agile/flow.json"), "utf8")).title, "company");
   // Named by a pack further up the chain, too.
-  const top = repo({ ...pack("acme", "1.0.0", "bmad@7.2.1", { flowSources: { bmad: `git:${company}#v1.0.0` } }) });
+  const top = repo({ ...pack("acme", "1.0.0", "agile@7.2.1", { flowSources: { agile: `git:${company}#v1.0.0` } }) });
   const r2 = project();
   assert.deepEqual(installPacks(r2, "acme@1.0.0", { acme: `git:${top}#v1.0.0` }, runGit, shipped).faults, []);
-  assert.equal(JSON.parse(readFileSync(join(r2, "tools/flow/bmad/flow.json"), "utf8")).title, "company");
+  assert.equal(JSON.parse(readFileSync(join(r2, "tools/flow/agile/flow.json"), "utf8")).title, "company");
   // With no source named, the shipped pack is used as before.
   const r3 = project();
-  installPacks(r3, "bmad@7.2.1", {}, runGit, shipped);
-  assert.equal(JSON.parse(readFileSync(join(r3, "tools/flow/bmad/flow.json"), "utf8")).title, "shipped");
+  installPacks(r3, "agile@7.2.1", {}, runGit, shipped);
+  assert.equal(JSON.parse(readFileSync(join(r3, "tools/flow/agile/flow.json"), "utf8")).title, "shipped");
 });

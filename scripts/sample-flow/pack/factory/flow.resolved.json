@@ -2,33 +2,33 @@
  "id": "project",
  "version": "1.0.0",
  "title": "This project's flow",
- "extends": "acme-bmad@1.0.0",
+ "extends": "acme-agile@1.0.0",
  "flowSources": {
-  "acme-bmad": "git:../acme-factory-packs#v1.0.0"
+  "acme-agile": "git:../acme-factory-packs#v1.0.0"
  },
  "chain": [
   "project@1.0.0",
-  "acme-bmad@1.0.0",
-  "bmad@7.2.1",
+  "acme-agile@1.0.0",
+  "agile@7.2.1",
   "standard@1.0.0"
  ],
  "hooks": {
   "beforeCommit": [
    {
-    "run": "node tools/flow/acme-bmad/check.mjs"
+    "run": "node tools/flow/acme-agile/check.mjs"
    }
   ]
  },
  "pipeline": {
   "add": [
    {
-    "id": "bmad-review",
-    "title": "BMad code review (advisory)",
+    "id": "agile-review",
+    "title": "Agile code review (advisory)",
     "kind": "agent",
-    "prompt": "bmad-review.md",
+    "prompt": "agile-review.md",
     "blocking": false,
     "skills": [
-     "tools/flow/bmad/skills/bmad-code-review"
+     "tools/flow/agile/skills/agile-code-review"
     ]
    }
   ]
@@ -39,29 +39,29 @@
    "title": "Clarify (analyst, PM)",
    "kind": "ask",
    "prompt": "acme-interview.md",
-   "produces": "_bmad-output/",
+   "produces": "_agile-output/",
    "checks": [
     "decisions"
    ],
    "skills": [
-    "tools/flow/bmad/skills/bmad-agent-analyst",
-    "tools/flow/bmad/skills/bmad-agent-pm",
-    "tools/flow/acme-bmad/skills/acme-analyst"
+    "tools/flow/agile/skills/agile-agent-analyst",
+    "tools/flow/agile/skills/agile-agent-pm",
+    "tools/flow/acme-agile/skills/acme-analyst"
    ]
   },
   {
    "id": "architecture",
    "title": "Architecture (architect)",
    "kind": "ask",
-   "prompt": "bmad-architecture.md",
-   "produces": "_bmad-output/",
+   "prompt": "agile-architecture.md",
+   "produces": "_agile-output/",
    "skills": [
-    "tools/flow/bmad/skills/bmad-agent-architect"
+    "tools/flow/agile/skills/agile-agent-architect"
    ],
    "checks": [
     {
-     "run": "node tools/flow/bmad/import.mjs --check architecture",
-     "about": "An architecture document (arch….md) is in _bmad-output/"
+     "run": "node tools/flow/agile/import.mjs --check architecture",
+     "about": "An architecture document (arch….md) is in _agile-output/"
     }
    ]
   },
@@ -69,14 +69,14 @@
    "id": "stories",
    "title": "Stories (product owner)",
    "kind": "ask",
-   "prompt": "bmad-stories.md",
-   "produces": "_bmad-output/",
+   "prompt": "agile-stories.md",
+   "produces": "_agile-output/",
    "skills": [
-    "tools/flow/bmad/skills/bmad-agent-po"
+    "tools/flow/agile/skills/agile-agent-po"
    ],
    "checks": [
     {
-     "run": "node tools/flow/bmad/import.mjs --check stories",
+     "run": "node tools/flow/agile/import.mjs --check stories",
      "about": "Every story can be imported: EARS lines, verification, prerequisites without a cycle"
     }
    ]
@@ -85,7 +85,7 @@
    "id": "import",
    "title": "Import the stories",
    "kind": "command",
-   "run": "node tools/flow/bmad/import.mjs",
+   "run": "node tools/flow/agile/import.mjs",
    "produces": "factory/CONTRACT.md",
    "prompt": "",
    "checks": []
@@ -94,7 +94,7 @@
    "id": "contract",
    "title": "Contract",
    "kind": "ask",
-   "prompt": "bmad-contract.md",
+   "prompt": "agile-contract.md",
    "produces": "factory/CONTRACT.md",
    "checks": [
     "contract-exists",
@@ -103,12 +103,12 @@
     "contract-not-vague",
     "requirements-examples",
     {
-     "run": "node tools/flow/bmad/import.mjs --check contract",
+     "run": "node tools/flow/agile/import.mjs --check contract",
      "about": "The contract's requirements are the ones imported from the stories"
     },
     "contract-change",
     {
-     "run": "node tools/flow/acme-bmad/check.mjs",
+     "run": "node tools/flow/acme-agile/check.mjs",
      "about": "The contract names an owner"
     }
    ]
@@ -129,7 +129,7 @@
    "id": "tests",
    "title": "Acceptance tests",
    "kind": "ask",
-   "prompt": "bmad-tests.md",
+   "prompt": "agile-tests.md",
    "produces": "factory/acceptance/",
    "checks": [
     "tests-exist",
@@ -149,7 +149,7 @@
    "id": "plan",
    "title": "Plan",
    "kind": "ask",
-   "prompt": "bmad-plan.md",
+   "prompt": "agile-plan.md",
    "produces": "factory/plan.json",
    "checks": [
     "plan-bundles",
@@ -161,7 +161,7 @@
     "design-fits-bundle",
     "plan-follows-design",
     {
-     "run": "node tools/flow/bmad/import.mjs --check plan",
+     "run": "node tools/flow/agile/import.mjs --check plan",
      "about": "The plan's milestones (id, gate, needs, requirements) are the ones imported from the stories"
     }
    ]

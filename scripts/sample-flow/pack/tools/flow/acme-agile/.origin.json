@@ -1,0 +1,5 @@
+{
+ "source": "git",
+ "from": "git:../acme-factory-packs#v1.0.0",
+ "commit": "7243b844a8c3afe3654d6ad3c9d186a4dc08550f"
+}

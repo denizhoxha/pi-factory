@@ -32,7 +32,7 @@ Then follow [Getting started](https://denizhoxha.github.io/pi-factory/getting-st
 
 ## Your company's way, on top
 
-The planning stages are data: a **flow**. pi-factory ships a standard flow for a new product and one for a change. A team that works another way brings its own as a **pack**; [`examples/bmad/`](examples/bmad/) is a worked example, a pack that plans the BMad Method way.
+The planning stages are data: a **flow**. pi-factory ships a standard flow for a new product and one for a change. A team that works another way brings its own as a **pack**.
 
 - **Write a flow.** A project adds its own checks, stages, hooks and build stages in `factory/flow.json`. A flow can leave out the interview when it plans from a document ([Writing a flow](https://denizhoxha.github.io/pi-factory/writing-flows.html)).
 - **Sign-offs.** A flow declares the decisions only a person can make: a security review before a milestone is committed, a product owner's validation before the run is done. The run pauses with a card in the window, and the harness records who answered. A model cannot sign ([Sign-offs](https://denizhoxha.github.io/pi-factory/writing-flows.html#signoffs)).
@@ -50,7 +50,7 @@ Eight rules hold whatever a flow adds: approved files are locked, every requirem
 | [How it works](https://denizhoxha.github.io/pi-factory/how-it-works.html) | The eight rules, planning, the test check, the build, sign-offs, cost. |
 | [The window](https://denizhoxha.github.io/pi-factory/window.html) | Every tab and what it is for. |
 | [Reference](https://denizhoxha.github.io/pi-factory/reference.html) | Every command, the plan file, the flow file, the files in a project, your settings. |
-| [Writing a flow](https://denizhoxha.github.io/pi-factory/writing-flows.html) | Stages, checks, hooks, sign-offs, packs, and the BMad pack as an example of onboarding an existing process. |
+| [Writing a flow](https://denizhoxha.github.io/pi-factory/writing-flows.html) | Stages, checks, hooks, sign-offs, packs. |
 | [Adapt](https://denizhoxha.github.io/pi-factory/adapt.html) | One real adapt run step by step, then publish and install. |
 | [Using bundles](https://denizhoxha.github.io/pi-factory/using-bundles.html) | How a plan picks ready-made checks for its kind of project, and what they do in a run. |
 | [Writing a bundle](https://denizhoxha.github.io/pi-factory/writing-bundles.html) | How to write a bundle of ready-made checks for a kind of project. |

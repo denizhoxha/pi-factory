@@ -32,13 +32,13 @@ export function packFiles(id: string, ext = "standard@1.0.0", over: { pack?: any
 /** The same files under a folder, as a writer in the project would write them. */
 export const under = (dir: string, files: Record<string, string>) => Object.fromEntries(Object.entries(files).map(([k, v]) => [`${dir}/${k}`, v]));
 
-/** What the read session answers for these sources: BMad's roles and Acme's steps; the hotfix shortcut is refused. */
-export const MAPPING_BMAD = `I read both sources.
+/** What the read session answers for these sources: Agile's roles and Acme's steps; the hotfix shortcut is refused. */
+export const MAPPING_AGILE = `I read both sources.
 
-# Mapping for acme-bmad
+# Mapping for acme-agile
 
 ## Covered
-- Analyst and PM clarify the idea; architect; product owner cuts stories — the bmad@7.2.1 pack's stages
+- Analyst and PM clarify the idea; architect; product owner cuts stories — the agile@7.2.1 pack's stages
 - Every story has an owner — Contract stage, check node {pack}/check.mjs
 - Lint before every commit — beforeCommit hook
 

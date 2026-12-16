@@ -69,7 +69,7 @@ page('26-adapt-start', { ...base(FL.flowFor('new')), adapt: null }, `tab = 'star
   ];
   page('27-adapt-questions', { ...base(FL.flowFor('new')), adapt: { ...rest, step: 'questions', stop: 'questions', asked: 1, questions } }, "tab = 'start';");
 }
-// 25. Planning with the pinned pack (/factory new --flow acme-bmad@1.0.0 <idea>): the chain and the ten stages,
+// 25. Planning with the pinned pack (/factory new --flow acme-agile@1.0.0 <idea>): the chain and the ten stages,
 // with the steps to come unfolded (the panel folds them into "9 more steps" until "show" is clicked).
 {
   const flow = JSON.parse(read(FL.RESOLVED)); const P = JSON.parse(read('factory/planning.json'));

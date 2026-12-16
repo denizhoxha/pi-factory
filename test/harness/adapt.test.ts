@@ -1,50 +1,50 @@
-// AI adapt (#50, journey J4 of #43): a model maps a framework (BMad Method) and a company's way of shipping onto a pack,
+// AI adapt (#50, journey J4 of #43): a model maps a framework (Agile Method) and a company's way of shipping onto a pack,
 // the engine checks the mapping and the pack, a person approves, and from then on the pack is plain files. Run: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import "./setup.ts";
-import { bmadSource, project, read } from "../helpers.ts";
+import { agileSource, project, read } from "../helpers.ts";
 import { events, loadHarness, useFakeWorker } from "./fake-pi.ts";
 import { ADAPT_STATE, MAPPING, adaptView, draftDir } from "../../src/adapt/adapt.ts";
 import { RESOLVED } from "../../src/flow/flow.ts";
 import { TESTED } from "../../src/flow/packs.ts";
-import { MAPPING_BMAD, packFiles, under } from "../fixtures/adapt/sample.ts";
+import { MAPPING_AGILE, packFiles, under } from "../fixtures/adapt/sample.ts";
 
 const FIX = join(import.meta.dirname, "../fixtures/adapt");
 const lastNote = (f: any) => f.notes.at(-1)!.text;
 
-test("J4: BMad docs and Acme's way of shipping become acme-bmad@1.0.0; skipping review for hotfixes is refused under R7", async () => {
+test("J4: Agile docs and Acme's way of shipping become acme-agile@1.0.0; skipping review for hotfixes is refused under R7", async () => {
   const dir = project({ "src/app.js": "keep\n" });
   // #279: the pack it builds on is an example outside the factory; the person's settings name where it comes from.
-  writeFileSync(join(process.env.PI_FACTORY_HOME!, "config.json"), JSON.stringify({ flowSources: { bmad: bmadSource() } }));
-  cpSync(join(FIX, "bmad-method.md"), join(dir, "docs/bmad-method.md")); cpSync(join(FIX, "how-we-ship.md"), join(dir, "docs/how-we-ship.md"));
+  writeFileSync(join(process.env.PI_FACTORY_HOME!, "config.json"), JSON.stringify({ flowSources: { agile: agileSource() } }));
+  cpSync(join(FIX, "agile-method.md"), join(dir, "docs/agile-method.md")); cpSync(join(FIX, "how-we-ship.md"), join(dir, "docs/how-we-ship.md"));
   const w = useFakeWorker([
-    { match: "^You are mapping a way of working", text: MAPPING_BMAD },
+    { match: "^You are mapping a way of working", text: MAPPING_AGILE },
     // The writer also tries to change the product: the harness puts it back (R6).
-    { match: "^You are writing the flow pack", write: { ...under(draftDir("acme-bmad"), packFiles("acme-bmad", "bmad@7.2.1")), "src/app.js": "changed\n" }, text: "DONE" },
+    { match: "^You are writing the flow pack", write: { ...under(draftDir("acme-agile"), packFiles("acme-agile", "agile@7.2.1")), "src/app.js": "changed\n" }, text: "DONE" },
   ], dir);
   const f = await loadHarness(); const c = f.ctx(dir);
 
-  await f.factory("adapt standard docs/bmad-method.md", c);
+  await f.factory("adapt standard docs/agile-method.md", c);
   assert.match(lastNote(f), /"standard" is a flow pi-factory ships/);
 
-  await f.factory("adapt acme-bmad docs/bmad-method.md docs/how-we-ship.md", c);
-  assert.match(lastNote(f), /^factory: the pack acme-bmad@1\.0\.0 passed the engine's checks and its self-test/);
+  await f.factory("adapt acme-agile docs/agile-method.md docs/how-we-ship.md", c);
+  assert.match(lastNote(f), /^factory: the pack acme-agile@1\.0\.0 passed the engine's checks and its self-test/);
   const [reader, writer] = w.log();
   assert.deepEqual([reader.readonly, reader.files], [true, ""], "the read session writes nothing");
-  assert.deepEqual([writer.readonly, JSON.parse(writer.files)], [false, ["factory/adapt/pack/acme-bmad/"]], "the writer writes only the draft");
+  assert.deepEqual([writer.readonly, JSON.parse(writer.files)], [false, ["factory/adapt/pack/acme-agile/"]], "the writer writes only the draft");
   assert.equal(read(dir, "src/app.js"), "keep\n");
   assert.deepEqual(events(dir, "off-plan-reverted").map((e) => e.paths), [["src/app.js"]]);
   assert.ok(existsSync(join(dir, "factory/adapt/sources/02-how-we-ship.md")));
 
   const mapping = read(dir, MAPPING);
-  assert.ok(mapping.startsWith("# Mapping for acme-bmad"));
+  assert.ok(mapping.startsWith("# Mapping for acme-agile"));
   const st = JSON.parse(read(dir, ADAPT_STATE));
-  assert.deepEqual(st.chain, ["acme-bmad@1.0.0", "bmad@7.2.1", "standard@1.0.0"]);
-  assert.ok(st.changes.some((x: string) => /adds the build stage "BMad code review \(advisory\)"/.test(x)), "the diff against standard shows what bmad adds too");
-  assert.ok(st.changes.includes("before each delivery commit, runs node tools/flow/acme-bmad/check.mjs"));
+  assert.deepEqual(st.chain, ["acme-agile@1.0.0", "agile@7.2.1", "standard@1.0.0"]);
+  assert.ok(st.changes.some((x: string) => /adds the build stage "Agile code review \(advisory\)"/.test(x)), "the diff against standard shows what agile adds too");
+  assert.ok(st.changes.includes("before each delivery commit, runs node tools/flow/acme-agile/check.mjs"));
 
   // What the window and the approval show: the refused step with its rule and what the pack does instead.
   const v = adaptView(dir)!;
@@ -54,15 +54,15 @@ test("J4: BMad docs and Acme's way of shipping become acme-bmad@1.0.0; skipping 
   await f.factory("adapt approve", c);
   assert.match(lastNote(f), /a pack is approved by a person at the keyboard/);
   await f.factory("adapt approve", f.ctx(dir, { hasUI: true }));
-  assert.match(lastNote(f), /^factory: acme-bmad@1\.0\.0 is pinned in tools\/flow\/acme-bmad\//);
-  assert.equal(JSON.parse(read(dir, "tools/flow/acme-bmad/.origin.json")).source, "adapted");
-  assert.ok(JSON.parse(read(dir, TESTED))["acme-bmad@1.0.0"]);
-  assert.deepEqual(events(dir, "adapt-pinned").map((e) => e.pack), ["acme-bmad@1.0.0"]);
+  assert.match(lastNote(f), /^factory: acme-agile@1\.0\.0 is pinned in tools\/flow\/acme-agile\//);
+  assert.equal(JSON.parse(read(dir, "tools/flow/acme-agile/.origin.json")).source, "adapted");
+  assert.ok(JSON.parse(read(dir, TESTED))["acme-agile@1.0.0"]);
+  assert.deepEqual(events(dir, "adapt-pinned").map((e) => e.pack), ["acme-agile@1.0.0"]);
 
   // From now on the pack is plain files: planning with it calls no model to decide the flow.
   const before = w.log().length;
-  await f.factory("new --product --flow acme-bmad@1.0.0 a shop", c);
-  assert.deepEqual(JSON.parse(read(dir, RESOLVED)).chain, ["acme-bmad@1.0.0", "bmad@7.2.1", "standard@1.0.0"]);
+  await f.factory("new --product --flow acme-agile@1.0.0 a shop", c);
+  assert.deepEqual(JSON.parse(read(dir, RESOLVED)).chain, ["acme-agile@1.0.0", "agile@7.2.1", "standard@1.0.0"]);
   assert.equal(w.log().length, before, "no session ran to decide the flow");
   assert.match(f.sent.at(-1)!.text, /Ask like Acme does\./);
 });
