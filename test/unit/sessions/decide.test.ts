@@ -105,10 +105,10 @@ test("#278 takes: a bigger path takes more files or tests when its own limit all
 
 test("#286 a triage without an answer takes the smallest path the folder allows, and says why there was none", () => {
   const paths = [{ id: "fix", kinds: ["defect"], requires: ["product-files", "own-tests"] }, { id: "light", kinds: ["change", "defect"], requires: ["product-files", "factory-built"] }];
-  const pick = (here: { files: number; existing: boolean }) => { const d = unanswered("stopped at its time limit of 5 min", here, paths); return [d.path, d.kind, d.forced, d.confidence]; };
-  assert.deepEqual(pick({ files: 12, existing: true }), ["fix", "defect", "no answer: stopped at its time limit of 5 min", 0]);
-  assert.deepEqual(pick({ files: 12, existing: false }), ["light", "change", "no answer: stopped at its time limit of 5 min", 0]);
-  assert.deepEqual(pick({ files: 0, existing: false }), ["full", "change", "no answer: stopped at its time limit of 5 min", 0]);
+  const pick = (here: { files: number; existing: boolean }) => { const d = unanswered("stopped at its time limit of 5 min", here, paths); return [d.path, "kind" in d, d.forced, d.confidence]; };
+  assert.deepEqual(pick({ files: 12, existing: true }), ["fix", false, "no answer: stopped at its time limit of 5 min", 0]);
+  assert.deepEqual(pick({ files: 12, existing: false }), ["light", false, "no answer: stopped at its time limit of 5 min", 0]);
+  assert.deepEqual(pick({ files: 0, existing: false }), ["full", false, "no answer: stopped at its time limit of 5 min", 0]);
   assert.match(unanswered("x", { files: 12, existing: true }, paths).reasons[0].text, /^Triage gave no answer \(x\), so the smallest path that can run here is taken\./);
   assert.match(unanswered("x", { files: 0, existing: false }, paths).reasons[0].text, /only the full path can run here\.$/);
 });

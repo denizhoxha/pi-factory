@@ -518,7 +518,7 @@ test("#286 a triage that gets no answer is not a large task: after a model error
     // It fails every time: asked as often as autopilot asks any session, then the smallest path this folder allows, and the line says why.
     useFakeWorker([{ match: TRIAGE, error: "server is shutting down" }], join(dir, "..", "scratch"));
     await f.factory(`triage ${BUG}`, c);
-    assert.deepEqual(events(dir, "triage").slice(1).map((e) => [e.path, e.kind, e.forced]), [["fix", "defect", "no answer: the model did not answer: server is shutting down (fake/main-model)"]]);
+    assert.deepEqual(events(dir, "triage").slice(1).map((e) => [e.path, e.kind, e.forced]), [["fix", undefined, "no answer: the model did not answer: server is shutting down (fake/main-model)"]]);
     assert.equal(events(dir, "triage-retry").length, 1 + 2, "three tries in all");
     // Cut off before it answered, and an answer that is not in the asked form: the same, each with its reason.
     useFakeWorker([{ match: TRIAGE, text: "It is hard to say.", exit: 1 }], join(dir, "..", "scratch"));

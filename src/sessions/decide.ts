@@ -47,7 +47,7 @@ export const unmet = (requires: string[] = [], here: Folder): string => { const 
  */
 export function unanswered(why: string, here: Folder, paths: PathEntry[]): Decision {
   const p = paths.find((x) => !unmet(x.requires, here));
-  return { path: p?.id || "full", kind: p?.kinds?.[0] || "change", confidence: 0, files: [], forced: `${NO_ANSWER}: ${why}`,
+  return { path: p?.id || "full", confidence: 0, files: [], forced: `${NO_ANSWER}: ${why}`,   // no kind: nobody read the request
     reasons: [{ label: "No answer", text: p ? `Triage gave no answer (${why}), so the smallest path that can run here is taken. A task that is more than it takes leaves it for a larger path.` : `Triage gave no answer (${why}), and only the full path can run here.` }] };
 }
 /**
