@@ -207,10 +207,10 @@ pi "/factory ui"</code></pre>
 <div class="see"><b>You should see</b>a last commit <code>factory: CHANGE.md</code> on the factory branch, and your own branch as you left it.</div>
 </section>
 
-<h2 id="flow">Plan with BMad, or your company's flow</h2>
-<p>Everything above used pi-factory's standard flow. A flow is the list of planning stages with their checks, and it can be another one. Two other ways to start:</p>
+<h2 id="flow">Plan with your company's flow</h2>
+<p>Everything above used pi-factory's standard flow. A flow is the list of planning stages with their checks, and it can be another one:</p>
 <ul>
-  <li><b>The BMad Method.</b> <code>/factory new --flow bmad@7.2.1 &lt;idea&gt;</code> plans the BMad way: BMad's analyst and product manager clarify the idea, its architect writes the architecture, its product owner writes the stories, and a script imports them into the contract and the plan. From the contract on, the factory's own checks, tests, test check and approval apply. <a href="writing-flows.html#bmad">More on the BMad pack</a></li>
+  <li><b>An existing method, for example BMad.</b> pi-factory does not ship a method of its own beside the standard flow. Its repository holds one as a worked example: a pack that plans the BMad way. Name its source once, <code>/factory flow add bmad git:github.com/denizhoxha/pi-factory#bmad-v7.2.1</code>, and <code>/factory new --flow bmad@7.2.1 &lt;idea&gt;</code> then plans with it: BMad's analyst and product manager clarify the idea, its architect writes the architecture, its product owner writes the stories, and a script imports them into the contract and the plan. From the contract on, the factory's own checks, tests, test check and approval apply. <a href="writing-flows.html#bmad">How that pack was made, and how to do the same for your process</a></li>
   <li><b>Your company's flow.</b> Pick it in the <b>Flow</b> list on the Start tab, or name it with <code>--flow</code>. The factory remembers the choice in <code>factory/flow.json</code>, so you choose once per project. A project that holds a flow in <code>tools/flow/</code> is asked before it is planned with the standard flow. The planning panel shows the chain and every change the flow makes. <a href="writing-flows.html#choose">Choosing the flow</a></li>
 </ul>
 <figure>
@@ -224,10 +224,10 @@ pi "/factory ui"</code></pre>
   <li><b>Everyone else installs it</b>, once per machine: <code>/factory flow add &lt;id&gt; git:&lt;repository&gt;#&lt;tag&gt;</code>. The pack is then in the <b>Flow</b> list of every project. <a href="adapt.html#install">Install it everywhere else</a></li>
 </ol>
 <p>A flow can also ask for <b>sign-offs</b>: a security review before each milestone is committed, a product owner's validation before the run is done. The run then pauses with a card, and a person answers it in the window. <a href="writing-flows.html#signoffs">Sign-offs</a></p>
-<p>With the BMad pack, planning looks like this:</p>
+<p>With the example BMad pack, planning looks like this:</p>
 <figure>
-  <img src="img/20-bmad-planning.png" alt="The planning panel under bmad@7.2.1 at the Stories stage: nine stages, the stage card with the product owner's skill and the import check, and a green box." width="2880" height="1800">
-  <figcaption><b>You should see</b>, with <code>--flow bmad@7.2.1</code>, nine stages on the left (<b>show</b> unfolds them) and the chain <code>bmad@7.2.1 → standard@1.0.0</code> under the idea.</figcaption>
+  <img src="img/20-bmad-planning.png" alt="The planning panel under bmad@7.2.1 at the Stories stage: ten stages, the stage card with the product owner's skill and the import check, and a green box." width="2880" height="1800">
+  <figcaption><b>You should see</b>, with <code>--flow bmad@7.2.1</code>, ten stages on the left (<b>show</b> unfolds them) and the chain <code>bmad@7.2.1 → standard@1.0.0</code> under the idea.</figcaption>
 </figure>
 
 <h2>What just happened</h2>

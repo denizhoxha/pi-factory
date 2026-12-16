@@ -9,6 +9,7 @@ import { join } from "node:path";
 // @ts-expect-error plain JavaScript without types
 import * as L from "../../../scripts/swebench/lib.mjs";
 import { IGNORE } from "../../../src/run/git.ts";
+import { LEVELS } from "../../../src/sessions/thinking.ts";
 import { FACTORY_PAPERS, isFactoryPaper } from "../../../src/project/brownfield.ts";
 import { changedCodeLines } from "../../../src/planning/planning.ts";
 
@@ -25,6 +26,10 @@ test("options: defaults, values, numbers and refusals", () => {
     ["litellm/qwen", "x/y", 3, ["a", "b"], 0.5, "r1", true, true, false, true, 4, "node fake.mjs", "/h", "d.jsonl", true, true]);
   assert.throws(() => L.parseArgs(["--limit", "0"]), /--limit must be a number above 0/);
   assert.throws(() => L.parseArgs(["--model"]), /--model needs a value/);
+  // #280: one level of thinking for the run, in pi's session and in every agent.
+  assert.deepEqual([L.parseArgs(["--thinking", "low"]).thinking, L.parseArgs([]).thinking], ["low", ""]);
+  assert.deepEqual(L.THINKING, [...LEVELS], "the script offers the levels the factory takes");
+  assert.throws(() => L.parseArgs(["--thinking", "max"]), /--thinking must be one of off, minimal, low, medium, high, xhigh, not max/);
   assert.throws(() => L.parseArgs(["--model", "--gold"]), /--model needs a value/);
   assert.throws(() => L.parseArgs(["--run-id", "a/b"]), /--run-id may hold only/);
   assert.throws(() => L.parseArgs(["--fast"]), /unknown option --fast/);

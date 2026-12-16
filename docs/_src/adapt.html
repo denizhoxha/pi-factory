@@ -17,7 +17,7 @@ One person runs adapt, once per company. A model writes the pack, so two runs fr
 <p>There are three ways to make the factory plan your way. Pick the smallest one that does the job.</p>
 <table class="wrapfirst">
   <tr><th>Way</th><th>Use it when</th><th>Who writes the flow</th></tr>
-  <tr><td>A ready pack, such as <code>bmad@7.2.1</code></td><td>Your team plans the way a framework says, with nothing of its own on top. <a href="writing-flows.html#bmad">The BMad pack</a></td><td>Nobody. It ships with pi-factory.</td></tr>
+  <tr><td>A ready pack, such as the example <code>bmad@7.2.1</code></td><td>Your team plans the way a framework says, with nothing of its own on top. <a href="writing-flows.html#bmad">The BMad pack</a></td><td>Whoever published it. You name its source once.</td></tr>
   <tr><td><code>factory/flow.json</code>, by hand</td><td>You know the few checks, stages or hooks you want, and one project needs them. <a href="writing-flows.html">Writing a flow</a></td><td>You.</td></tr>
   <tr><td><code>/factory adapt</code></td><td>Your way of shipping is written down as prose, a wiki page or a framework's documentation, and you want a first draft of a whole pack, with its scripts and a self-test, to read and correct.</td><td>A model drafts it. Code checks it. You approve it.</td></tr>
 </table>
@@ -80,7 +80,7 @@ pi "/factory ui"</code></pre>
 </figure>
 <p>From the terminal, the same start is one command in pi. The first word is the id of the new pack. The rest are your files, folders and links.</p>
 <pre><code>/factory adapt acme-bmad docs/how-we-ship.md</code></pre>
-<p>The id is lower-case letters, digits and dashes. It cannot be the id of a flow pi-factory ships, such as <code>bmad</code> or <code>standard</code>. An id that exists already gets its <a href="#versions">next version</a>. You can name several sources, for example a framework's documentation and your own file:</p>
+<p>The id is lower-case letters, digits and dashes. It cannot be the id of a flow pi-factory ships, such as <code>standard</code>. An id that exists already gets its <a href="#versions">next version</a>. You can name several sources, for example a framework's documentation and your own file:</p>
 <pre><code>/factory adapt acme-bmad https://docs.bmad-method.org/ docs/how-we-ship.md</code></pre>
 <p>A source can also be a git repository, for example the repository a framework is written in:</p>
 <pre><code>/factory adapt acme-bmad https://github.com/bmad-code-org/BMAD-METHOD docs/how-we-ship.md</code></pre>
@@ -288,7 +288,7 @@ acme-bmad: flow.json: pipeline.add stage "licence-header" has the key "checks", 
 <h2 id="plan">Plan with the pack</h2>
 <p>Start planning and name the pack. In the window, click <b>Plan with acme-bmad@1.0.0</b> on the pinned card, or look at the <b>Flow</b> list under the text box for your idea: it has the pinned pack selected already. In the terminal:</p>
 <pre><code>/factory new --flow acme-bmad@1.0.0 A command-line unit converter in Node.js: km to miles and back, kg to pounds and back, with clear errors for bad input</code></pre>
-<p>The factory copies the BMad pack that ACME's pack extends into <code>tools/flow/bmad/</code>, resolves the chain, checks it against the rules again, and starts the first stage. It also writes <code>{ "extends": "acme-bmad@1.0.0" }</code> to <code>factory/flow.json</code> and says so, so the next idea in this project runs the pack without <code>--flow</code>. If you start without naming a flow, planning does not begin on the standard flow: the factory names the pinned pack and asks which flow you want (<a href="writing-flows.html#choose">Choosing the flow</a>).</p>
+<p>The factory fetches the BMad pack that ACME's pack extends from the source your settings name (<a href="writing-flows.html#bmad">the BMad pack</a>), copies it into <code>tools/flow/bmad/</code>, resolves the chain, checks it against the rules again, and starts the first stage. It also writes <code>{ "extends": "acme-bmad@1.0.0" }</code> to <code>factory/flow.json</code> and says so, so the next idea in this project runs the pack without <code>--flow</code>. If you start without naming a flow, planning does not begin on the standard flow: the factory names the pinned pack and asks which flow you want (<a href="writing-flows.html#choose">Choosing the flow</a>).</p>
 <figure>
   <img src="img/25-adapt-planning.png" alt="The window with the tab bar above both columns and, on the left, the planning panel at step 1 of 10, Clarify (analyst, PM), with all steps shown. Under the idea: Flow acme-bmad@1.0.0, bmad@7.2.1, standard@1.0.0, 17 changes from standard@1.0.0. The stages: Clarify, then Architecture, Stories and Import the stories added by bmad@7.2.1, then Contract, Acceptance tests, Test the tests, Plan, Security sign-off by the security engineer added by acme-bmad@1.0.0, and Approve." width="2880" height="1800">
   <figcaption><b>You should see</b> "planning · step 1 of 10" at the top, the chain <code>acme-bmad@1.0.0 → bmad@7.2.1 → standard@1.0.0</code> under the idea, and the current stage with a line <b>9 more steps</b>. Click <b>show</b> on that line to see all ten, as in this picture. Each added stage names the pack that added it: three from BMad, and ACME's security sign-off as step 9. Click <b>17 changes from standard@1.0.0</b> to list them again.</figcaption>
@@ -538,7 +538,7 @@ Other projects get it with:
 <table class="wrapfirst">
   <tr><th>You see</th><th>What it means, and what to do</th></tr>
   <tr><td><code>use /factory adapt &lt;pack id&gt; &lt;link or file&gt; …</code></td><td>The id or the sources are missing. The id comes first.</td></tr>
-  <tr><td><code>"bmad" is a flow pi-factory ships. Give the adapted pack an id of its own</code></td><td>Pick another id, for example <code>acme-bmad</code>.</td></tr>
+  <tr><td><code>"standard" is a flow pi-factory ships. Give the adapted pack an id of its own</code></td><td>Pick another id, for example <code>acme-bmad</code>.</td></tr>
   <tr><td><code>… is neither a URL nor a file or folder here</code>, or <code>cannot fetch …</code></td><td>A source could not be read. Fix the path or the link and start again. A web page needs <code>https://</code> in front. <a href="#sources">What a source can be</a></td></tr>
   <tr><td><code>cannot read the repository …</code>, followed by what git said</td><td>git could not fetch the repository: the name is wrong, the branch or tag does not exist, or the repository is private and git has no access. Try <code>git clone</code> with the same link in a terminal.</td></tr>
   <tr><td><code>…: the repository has no docs/guide at main</code></td><td>The link names a folder or file that the branch or tag does not have. Open the link in the browser and copy it again.</td></tr>
@@ -569,7 +569,7 @@ Other projects get it with:
 
 <h2>Where to go next</h2>
 <ul>
-  <li><a href="writing-flows.html">Writing a flow</a>: every key of <code>flow.json</code>, sign-offs, packs and the BMad pack.</li>
+  <li><a href="writing-flows.html">Writing a flow</a>: every key of <code>flow.json</code>, sign-offs, packs and the BMad pack as an example.</li>
   <li><a href="how-it-works.html#rules">The eight rules</a>, and what holds each one.</li>
   <li><a href="reference.html#commands">Reference</a>: the adapt and flow commands, the files adapt writes, and <a href="reference.html#user">your settings file</a>.</li>
 </ul>

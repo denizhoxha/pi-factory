@@ -68,7 +68,7 @@ export const pipelineOf = (plan: any): StageDef[] => {
 /** One model session the harness started or drove: a worker, a reviewer, a fixer, the checker, or the main session's share of a milestone. */
 export type Rec = {
   id: string; run: number; label: string; role: string; milestone: string; stage: string; step?: string; rework?: number;
-  model: string; started: number; ended?: number; turns: number; tokensIn: number; tokensOut: number; cost: number;
+  model: string; /** The level of thinking it was started with (#280); none: pi's default. */ thinking?: string; started: number; ended?: number; turns: number; tokensIn: number; tokensOut: number; cost: number;
   verdict?: string; guard?: string; /** The provider's error, when the last model call of the session failed (#119). */ error?: string; worktree?: string; branch?: string; commit?: string; files?: string[]; offPlan?: string[];
   task?: string; lines: string[]; now: string; summary?: string;
   /** The session's last answer, longer than the summary (#141): what the next attempt at the same work can be told. */

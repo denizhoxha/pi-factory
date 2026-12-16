@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import "./setup.ts";
-import { project, read } from "../helpers.ts";
+import { bmadSource, project, read } from "../helpers.ts";
 import { events, loadHarness, useFakeWorker } from "./fake-pi.ts";
 import { ADAPT_STATE, MAPPING, adaptView, draftDir } from "../../src/adapt/adapt.ts";
 import { RESOLVED } from "../../src/flow/flow.ts";
@@ -17,6 +17,8 @@ const lastNote = (f: any) => f.notes.at(-1)!.text;
 
 test("J4: BMad docs and Acme's way of shipping become acme-bmad@1.0.0; skipping review for hotfixes is refused under R7", async () => {
   const dir = project({ "src/app.js": "keep\n" });
+  // #279: the pack it builds on is an example outside the factory; the person's settings name where it comes from.
+  writeFileSync(join(process.env.PI_FACTORY_HOME!, "config.json"), JSON.stringify({ flowSources: { bmad: bmadSource() } }));
   cpSync(join(FIX, "bmad-method.md"), join(dir, "docs/bmad-method.md")); cpSync(join(FIX, "how-we-ship.md"), join(dir, "docs/how-we-ship.md"));
   const w = useFakeWorker([
     { match: "^You are mapping a way of working", text: MAPPING_BMAD },
@@ -25,8 +27,8 @@ test("J4: BMad docs and Acme's way of shipping become acme-bmad@1.0.0; skipping 
   ], dir);
   const f = await loadHarness(); const c = f.ctx(dir);
 
-  await f.factory("adapt bmad docs/bmad-method.md", c);
-  assert.match(lastNote(f), /"bmad" is a flow pi-factory ships/);
+  await f.factory("adapt standard docs/bmad-method.md", c);
+  assert.match(lastNote(f), /"standard" is a flow pi-factory ships/);
 
   await f.factory("adapt acme-bmad docs/bmad-method.md docs/how-we-ship.md", c);
   assert.match(lastNote(f), /^factory: the pack acme-bmad@1\.0\.0 passed the engine's checks and its self-test/);

@@ -1,3 +1,5 @@
-{"at":"2026-12-09T19:56:37.847Z","event":"adapt-start","id":"acme-bmad","links":["docs/bmad-method.md","docs/how-we-ship.md"],"hosts":[]}
-{"at":"2026-12-09T19:56:37.880Z","event":"adapt-mapping","round":1,"ok":true}
-{"at":"2026-12-09T19:56:37.974Z","event":"adapt-validate","round":1,"ok":true}
+{"at":"2026-12-15T21:11:06.794Z","event":"adapt-start","id":"acme-bmad","version":"1.0.0","links":["docs/bmad-method.md","docs/how-we-ship.md"],"hosts":[]}
+{"at":"2026-12-15T21:11:06.832Z","event":"adapt-mapping","round":1,"ok":true}
+{"at":"2026-12-15T21:11:06.952Z","event":"command","what":"a check","cmd":"node tools/flow/acme-bmad/self-test.mjs","limitMs":300000}
+{"at":"2026-12-15T21:11:06.977Z","event":"command-done","what":"a check","cmd":"node tools/flow/acme-bmad/self-test.mjs","code":0,"ms":25}
+{"at":"2026-12-15T21:11:06.996Z","event":"adapt-validate","round":1,"ok":true}

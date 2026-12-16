@@ -1,0 +1,1375 @@
+[
+ {
+  "state": {
+   "tryout": null,
+   "name": "pf-test-tROnGU",
+   "root": "~/code/greet",
+   "approvals": {
+    "ok": false,
+    "problems": [
+     "not approved yet: run /factory approve"
+    ]
+   },
+   "running": false,
+   "scanning": false,
+   "elsewhere": false,
+   "currentId": "",
+   "budget": {
+    "minutes": 30,
+    "turns": 40,
+    "tokens": 50000,
+    "maxOverruns": 1
+   },
+   "maxAttempts": 2,
+   "humanGates": [],
+   "features": {
+    "lint": 4,
+    "rules": 4,
+    "commands": [
+     "lint",
+     "gates",
+     "failing",
+     "test-file",
+     "nearby"
+    ],
+    "allowed": "reading and searching (ls, cat, head, tail, grep, rg, find, sed, awk, diff, wc, sort, jq); files inside the project (mkdir, touch, cp, mv, rm); git status, diff, log, show; npm test, npm run; this project's own commands (node)",
+    "refused": []
+   },
+   "milestones": [
+    {
+     "id": "M1",
+     "goal": "An empty name, or one of spaces, is greeted as a stranger, in every module that passes a name on.",
+     "gate": "node 'test/empty.test.mjs' && node 'test/blank.test.mjs'",
+     "status": "unknown",
+     "attempts": 0,
+     "minutes": 0,
+     "tokensOut": 0,
+     "turns": 0,
+     "blocked": 0,
+     "lint": 0,
+     "budget": 0,
+     "out": ""
+    }
+   ],
+   "snapshots": [],
+   "events": [
+    {
+     "at": "2026-12-15T20:54:21.652Z",
+     "event": "path",
+     "by": "person",
+     "text": "fix"
+    },
+    {
+     "at": "2026-12-15T20:54:21.681Z",
+     "event": "starter-installed",
+     "text": ""
+    },
+    {
+     "at": "2026-12-15T20:54:21.689Z",
+     "event": "planning",
+     "text": "fix"
+    },
+    {
+     "at": "2026-12-15T20:54:21.692Z",
+     "event": "code-search",
+     "text": "no code search while planning: Semble is not installed: neither semble nor uvx is on the PATH (uv tool install 'semble[mcp]==0.9.0')"
+    },
+    {
+     "at": "2026-12-15T20:54:21.847Z",
+     "event": "path-exit",
+     "text": "the note names 5 files to change (src/greet.mjs, src/names.mjs, src/format.mjs, src/cli.mjs, src/index.mjs), and a fix changes at most 4"
+    },
+    {
+     "at": "2026-12-15T20:54:21.851Z",
+     "event": "notice",
+     "text": "factory: this is more than a fix: the note names 5 files to change (src/greet.mjs, src/names.mjs, src/format.mjs, src/cli.mjs, src/index.mjs), and a fix changes at most 4. Take the light-change path with /factory bigger, or the full path with /factory full, or change the note."
+    },
+    {
+     "at": "2026-12-15T20:54:21.857Z",
+     "event": "notice",
+     "text": "factory: this stage is not done:\n- This is more than a fix: the note names 5 files to change (src/greet.mjs, src/names.mjs, src/format.mjs, src/cli.mjs, src/index.mjs), and a fix changes at most 4. It needs a bigger path"
+    },
+    {
+     "at": "2026-12-15T20:54:21.978Z",
+     "event": "path-left",
+     "text": "the note names 5 files to change (src/greet.mjs, src/names.mjs, src/format.mjs, src/cli.mjs, src/index.mjs), and a fix changes at most 4"
+    },
+    {
+     "at": "2026-12-15T20:54:22.213Z",
+     "event": "starter-installed",
+     "text": ""
+    },
+    {
+     "at": "2026-12-15T20:54:22.219Z",
+     "event": "planning",
+     "text": "light-change"
+    },
+    {
+     "at": "2026-12-15T20:54:22.222Z",
+     "event": "code-search",
+     "text": "no code search while planning: Semble is not installed: neither semble nor uvx is on the PATH (uv tool install 'semble[mcp]==0.9.0')"
+    },
+    {
+     "at": "2026-12-15T20:54:22.277Z",
+     "event": "command",
+     "text": ""
+    },
+    {
+     "at": "2026-12-15T20:54:22.310Z",
+     "event": "command-done",
+     "text": ""
+    },
+    {
+     "at": "2026-12-15T20:54:22.314Z",
+     "event": "command",
+     "text": ""
+    },
+    {
+     "at": "2026-12-15T20:54:22.345Z",
+     "event": "command-done",
+     "text": ""
+    },
+    {
+     "at": "2026-12-15T20:54:22.350Z",
+     "event": "command",
+     "text": ""
+    },
+    {
+     "at": "2026-12-15T20:54:22.382Z",
+     "event": "command-done",
+     "text": ""
+    },
+    {
+     "at": "2026-12-15T20:54:22.452Z",
+     "event": "planning",
+     "text": ""
+    },
+    {
+     "at": "2026-12-15T20:54:22.462Z",
+     "event": "agent-thinking",
+     "text": ""
+    },
+    {
+     "at": "2026-12-15T20:54:22.467Z",
+     "event": "agent-thinking",
+     "text": ""
+    }
+   ],
+   "at": "2026-12-15T20:54:22.471Z",
+   "hasPlan": true,
+   "planning": {
+    "active": true,
+    "idea": "greet(\"\") returns \"Hello, !\" but it should return \"Hello, stranger!\"",
+    "mode": "change",
+    "stage": "approve",
+    "problems": [],
+    "tried": "A fix attempt at this request was stopped: the note names 5 files to change (src/greet.mjs, src/names.mjs, src/format.mjs, src/cli.mjs, src/index.mjs), and a fix changes at most 4. Plan from the project as it is now.",
+    "accepted": {
+     "factory/CONTRACT.md": "16813e9e575cc5d6291eee2e1b5fcdc430e6ddebc973e6a782e2c411466bc262",
+     "factory/tests.json": "cf4feba106177be36a542abbd2d96bf2d7e7b2c754f390f11cb04b9fd573cf70",
+     "test/empty.test.mjs": "0f44ed4da7621ef70bddfec90c5b9f472a593721304d7012a18825c398ec8bfd",
+     "test/blank.test.mjs": "aa02c6989336a8e207f110d4caababbdde1d63f734684d9f81e3139a6d4662a3",
+     "factory/plan.json": "299942906bda207c4969ab598bd013bc65394b38ce50b69af2081d3e483ab9be",
+     "tools/lint.mjs": "3e167e00711425790f6f3cd8a1ada8321627ab34aa2462c1c818164f4ae5252c"
+    },
+    "light": true,
+    "fix": false,
+    "note": true
+   },
+   "tcStamp": null,
+   "tcRuns": [],
+   "tcSettings": {
+    "required": 80,
+    "acceptFloor": 30,
+    "slowBugs": 6,
+    "faults": []
+   },
+   "revision": 0,
+   "ideaDraft": "",
+   "gateWatch": null,
+   "triage": null,
+   "light": {
+    "note": true,
+    "fix": false,
+    "bug": "",
+    "cause": "",
+    "change": "An empty name, or one of spaces, is greeted as a stranger, in every module that passes a name on.",
+    "keep": "- greet(\"Bob\") still returns \"Hello, Bob!\"",
+    "nearby": "node test/greet.test.mjs",
+    "leaves": "",
+    "above": [
+     "full"
+    ],
+    "limits": {
+     "files": 8,
+     "noteLines": 80,
+     "tests": 3,
+     "assertTests": 2,
+     "attempts": 2,
+     "checker": false,
+     "budget": {
+      "minutes": 30,
+      "turns": 40,
+      "tokens": 50000,
+      "maxOverruns": 1
+     },
+     "runTokens": 250000
+    },
+    "task": "",
+    "notDoing": "",
+    "requirements": "- R1. `greet(\"\")` returns `\"Hello, stranger!\"`.\n- R2. `greet(\" \")` returns `\"Hello, stranger!\"`.",
+    "goal": "An empty name, or one of spaces, is greeted as a stranger, in every module that passes a name on.",
+    "gate": "node 'test/empty.test.mjs' && node 'test/blank.test.mjs'",
+    "files": [
+     "src/greet.mjs",
+     "src/names.mjs",
+     "src/format.mjs",
+     "src/cli.mjs",
+     "src/index.mjs"
+    ],
+    "steps": [
+     {
+      "id": "change-1",
+      "goal": "Make the change the note describes (factory/CONTRACT.md) in your files, so that the new tests pass and the nearby tests stay green. Change nothing else"
+     },
+     {
+      "id": "change-2",
+      "goal": "Make the change the note describes (factory/CONTRACT.md) in your files, so that the new tests pass and the nearby tests stay green. Change nothing else"
+     }
+    ],
+    "budget": {
+     "minutes": 30,
+     "turns": 40,
+     "tokens": 50000,
+     "maxOverruns": 1
+    },
+    "cap": 250000,
+    "tests": [
+     "test/empty.test.mjs",
+     "test/blank.test.mjs"
+    ],
+    "ready": true,
+    "behind": []
+   },
+   "build": {
+    "stages": [
+     {
+      "id": "build",
+      "title": "Build",
+      "kind": "workers"
+     },
+     {
+      "id": "gate",
+      "title": "Gate",
+      "kind": "command"
+     },
+     {
+      "id": "review",
+      "title": "Review",
+      "kind": "agent",
+      "advisory": false
+     },
+     {
+      "id": "commit",
+      "title": "Commit",
+      "kind": "harness"
+     }
+    ],
+    "milestones": [
+     {
+      "id": "M1",
+      "goal": "An empty name, or one of spaces, is greeted as a stranger, in every module that passes a name on.",
+      "gate": "node 'test/empty.test.mjs' && node 'test/blank.test.mjs'",
+      "approach": false,
+      "steps": [
+       "change-1",
+       "change-2"
+      ],
+      "waitsApproach": false,
+      "stages": {
+       "gate": {
+        "status": "none",
+        "note": ""
+       },
+       "build": {
+        "status": "none",
+        "note": "2 steps"
+       },
+       "review": {
+        "status": "none",
+        "note": ""
+       },
+       "commit": {
+        "status": "none",
+        "note": ""
+       }
+      },
+      "inFlight": false,
+      "waitsToMerge": false,
+      "needs": [],
+      "delivered": false,
+      "commit": "",
+      "tokensOut": 0,
+      "tokensIn": 0,
+      "cost": 0,
+      "ms": 0,
+      "budget": 50000,
+      "gateOut": "",
+      "earlier": null
+     }
+    ],
+    "now": {
+     "state": "idle",
+     "title": "The plan is locked. Nothing is running",
+     "sub": "Run starts the build. Delivered milestones are skipped"
+    },
+    "health": null,
+    "blocked": null,
+    "signoff": null,
+    "escalate": null,
+    "runs": 0,
+    "revision": 0,
+    "stopped": null,
+    "light": true,
+    "sessions": [],
+    "totals": {
+     "tokensOut": 0,
+     "cost": 0,
+     "cap": 250000,
+     "planCap": 250000,
+     "capUsed": 0,
+     "ms": 0,
+     "sessions": 0,
+     "earlier": null
+    },
+    "git": {
+     "branch": "",
+     "base": "",
+     "commits": []
+    },
+    "mainId": "main-session"
+   },
+   "modelError": null,
+   "notice": null,
+   "flowView": {
+    "chain": [
+     "light-change@1.0.0"
+    ],
+    "changes": [],
+    "stages": [
+     {
+      "id": "light",
+      "title": "Change note",
+      "kind": "ask",
+      "produces": "factory/CONTRACT.md",
+      "prompt": "light-change.md",
+      "run": "",
+      "from": "",
+      "promptFrom": "built-in",
+      "skills": [],
+      "checks": [
+       {
+        "label": "The note has its sections, is one page, and names the files and the command for the tests nearby",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "factory/tests.json lists the new tests, as many as the path takes, in the project's own runner",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "The task is no more than its path takes: few files, no new dependency, no open design decision",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "Where the project has a design, the task changes only files its modules own",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "Every new test fails now, because the behaviour is wrong or missing",
+        "engine": true,
+        "from": ""
+       },
+       {
+        "label": "The existing tests around the change pass now: they are its baseline",
+        "engine": true,
+        "from": ""
+       }
+      ],
+      "beforeAccept": []
+     },
+     {
+      "id": "plan",
+      "title": "Plan",
+      "kind": "engine",
+      "produces": "factory/plan.json",
+      "prompt": "",
+      "run": "",
+      "from": "",
+      "promptFrom": "",
+      "skills": [],
+      "checks": [
+       {
+        "label": "plan.json is valid: milestones, gates, steps, files, pipeline, capabilities, downloads",
+        "engine": true,
+        "from": ""
+       }
+      ],
+      "beforeAccept": []
+     },
+     {
+      "id": "approve",
+      "title": "Approve",
+      "kind": "human",
+      "produces": "",
+      "prompt": "",
+      "run": "",
+      "from": "",
+      "promptFrom": "",
+      "skills": [],
+      "checks": [],
+      "beforeAccept": []
+     }
+    ],
+    "beforeCommit": [],
+    "on": [],
+    "pipeline": [
+     {
+      "id": "review",
+      "title": "Review",
+      "from": ""
+     }
+    ],
+    "signoffs": []
+   },
+   "flowRefused": null,
+   "adapt": null,
+   "adapting": false,
+   "adaptSince": 0,
+   "adaptSessions": [],
+   "signoffs": {
+    "due": [],
+    "given": []
+   },
+   "flowPick": null,
+   "pipelineEditable": true,
+   "stageTemplates": [
+    {
+     "id": "review",
+     "title": "Review",
+     "kind": "agent",
+     "prompt": "review.md",
+     "blocking": true
+    },
+    {
+     "id": "e2e",
+     "title": "End to end",
+     "kind": "command",
+     "run": "node tools/e2e.mjs {milestone}",
+     "blocking": true,
+     "missing": "tools/e2e.mjs"
+    },
+    {
+     "id": "security",
+     "title": "Security",
+     "kind": "agent",
+     "prompt": "security.md",
+     "blocking": false
+    }
+   ],
+   "pipeline": [
+    {
+     "id": "review",
+     "title": "Review",
+     "kind": "agent",
+     "prompt": "review.md",
+     "blocking": true,
+     "rounds": 1,
+     "fixCycles": 1
+    }
+   ],
+   "agents": [],
+   "changed": [],
+   "tests": [
+    "test/empty.test.mjs",
+    "test/blank.test.mjs"
+   ],
+   "product": [
+    "README.md",
+    "package.json",
+    "src/greet.mjs",
+    "test/blank.test.mjs",
+    "test/empty.test.mjs",
+    "test/greet.test.mjs",
+    "tools/lint.mjs"
+   ],
+   "exists": {
+    "factory/draft/DECISIONS.md": false,
+    "factory/CONTRACT.md": true,
+    "factory/plan.json": true,
+    "factory/IMPROVEMENTS.md": false,
+    "factory/DISCOVERY.md": false,
+    "factory/tests.json": true,
+    "factory/CHANGE.md": false
+   },
+   "session": {
+    "id": "main-session",
+    "file": "~/code/greet/.main-session.jsonl"
+   },
+   "sessions": [
+    {
+     "at": "2026-12-15T20:54:21.689Z",
+     "id": "main-session",
+     "file": "~/code/greet/.main-session.jsonl",
+     "reason": "fix",
+     "model": "fake/main-model",
+     "stage": "fix"
+    }
+   ],
+   "question": null,
+   "flow": {
+    "lines": [
+     "RUN  cap: 250000 output tokens · a run stops after 120 min · per milestone: 30 min / 40 turns / 50000 tokens · 2 attempts · up to 3 workers at once",
+     "     every gate is run first: a green milestone is skipped with no model call",
+     "     after a green gate a milestone is committed: the plan has no build stage",
+     "",
+     "M1  An empty name, or one of spaces, is greeted as a stranger, in every module that passes a name on.",
+     "  wave 1: 1 worker",
+     "    • change-1: Make the change the note describes (factory/CONTRACT.md) in your files, so that the new tests pass and the nearby tests stay green. Change nothing else  [writes src/greet.mjs, src/names.mjs, src/format.mjs, src/cli.mjs]",
+     "  wave 2: 1 worker",
+     "    • change-2: Make the change the note describes (factory/CONTRACT.md) in your files, so that the new tests pass and the nearby tests stay green. Change nothing else  [writes src/index.mjs]  (needs change-1)",
+     "  gate: node 'test/empty.test.mjs' && node 'test/blank.test.mjs'",
+     "    red → only the failed steps are reworked (up to 2 rounds), then the main session takes over",
+     "",
+     "END  no checker"
+    ],
+    "faults": [],
+    "data": {
+     "run": {
+      "cap": 250000,
+      "runMinutes": 120,
+      "budget": {
+       "minutes": 30,
+       "turns": 40,
+       "tokens": 50000,
+       "maxOverruns": 1
+      },
+      "maxAttempts": 2,
+      "parallel": 3,
+      "checker": false,
+      "humanGates": [],
+      "tryout": "none",
+      "reworkRounds": 2
+     },
+     "pipeline": [],
+     "milestones": [
+      {
+       "id": "M1",
+       "goal": "An empty name, or one of spaces, is greeted as a stranger, in every module that passes a name on.",
+       "gate": "node 'test/empty.test.mjs' && node 'test/blank.test.mjs'",
+       "approach": false,
+       "derived": [],
+       "edges": [
+        {
+         "from": "change-1",
+         "to": "change-2",
+         "kind": "needs"
+        }
+       ],
+       "stepFaults": [],
+       "stuck": [],
+       "stages": [],
+       "waves": [
+        [
+         {
+          "id": "change-1",
+          "goal": "Make the change the note describes (factory/CONTRACT.md) in your files, so that the new tests pass and the nearby tests stay green. Change nothing else",
+          "files": [
+           "src/greet.mjs",
+           "src/names.mjs",
+           "src/format.mjs",
+           "src/cli.mjs"
+          ],
+          "needs": [],
+          "check": ""
+         }
+        ],
+        [
+         {
+          "id": "change-2",
+          "goal": "Make the change the note describes (factory/CONTRACT.md) in your files, so that the new tests pass and the nearby tests stay green. Change nothing else",
+          "files": [
+           "src/index.mjs"
+          ],
+          "needs": [
+           "change-1"
+          ],
+          "check": ""
+         }
+        ]
+       ]
+      }
+     ]
+    }
+   },
+   "bundles": [],
+   "scaffold": null,
+   "stages": [
+    {
+     "id": "light",
+     "title": "Change note",
+     "prompt": "light-change.md"
+    },
+    {
+     "id": "plan",
+     "title": "Plan",
+     "prompt": ""
+    },
+    {
+     "id": "approve",
+     "title": "Approve",
+     "prompt": ""
+    }
+   ],
+   "flowRef": "standard-change@1.0.0",
+   "mode": "change",
+   "repo": {
+    "git": true,
+    "top": true,
+    "commits": true,
+    "existing": true,
+    "branch": "main",
+    "tracked": 4,
+    "dirty": [],
+    "reason": "a git repository on main with 4 tracked files"
+   },
+   "chat": [
+    {
+     "role": "tool",
+     "text": "factory: this is more than a fix: the note names 5 files to change (src/greet.mjs, src/names.mjs, src/format.mjs, src/cli.mjs, src/index.mjs), and a fix changes at most 4. Take the light-change path with /factory bigger, or the full path with /factory full, or change the note.",
+     "at": "2026-12-15T20:54:21.851Z"
+    },
+    {
+     "role": "tool",
+     "text": "factory: this stage is not done:\n- This is more than a fix: the note names 5 files to change (src/greet.mjs, src/names.mjs, src/format.mjs, src/cli.mjs, src/index.mjs), and a fix changes at most 4. It needs a bigger path",
+     "at": "2026-12-15T20:54:21.857Z"
+    }
+   ],
+   "working": false,
+   "awaiting": "",
+   "autopilot": null,
+   "approaches": [],
+   "splits": [],
+   "spent": {
+    "runTokens": 0,
+    "cap": 250000,
+    "runMinutes": 120,
+    "runSince": 0,
+    "msTokens": 0,
+    "msCap": 50000
+   },
+   "commands": [
+    {
+     "name": "lint",
+     "description": "Lint every source file",
+     "takesArgs": false
+    },
+    {
+     "name": "gates",
+     "description": "One line per test file of factory/tests.json: pass or FAIL",
+     "takesArgs": false
+    },
+    {
+     "name": "failing",
+     "description": "Only the failing lines of one test file of factory/tests.json, e.g. args \"test/empty.test.mjs\"",
+     "takesArgs": true
+    },
+    {
+     "name": "test-file",
+     "description": "Run one test file with the project's runner, e.g. args \"tests/test_x.py\"",
+     "takesArgs": true
+    },
+    {
+     "name": "nearby",
+     "description": "The existing tests around the change, which must stay green",
+     "takesArgs": false
+    }
+   ],
+   "lessons": {
+    "proposed": [],
+    "more": 0,
+    "accepted": [],
+    "retired": [],
+    "version": "",
+    "refused": []
+   },
+   "knowledge": {
+    "items": [],
+    "roles": [
+     "worker",
+     "fixer",
+     "main",
+     "reviewer"
+    ],
+    "version": "",
+    "changed": false,
+    "proposals": []
+   },
+   "contextPolicy": [],
+   "docs": {
+    "stages": [
+     {
+      "id": "discovery",
+      "n": 1,
+      "title": "Discovery",
+      "kind": "ask",
+      "from": "",
+      "status": "done",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [
+       {
+        "path": "factory/DISCOVERY.md",
+        "name": "Discovery",
+        "locked": false,
+        "since": "",
+        "state": "missing"
+       }
+      ],
+      "checks": [
+       {
+        "label": "DISCOVERY.md has its sections, and the install, build and test commands it found really run",
+        "engine": true,
+        "from": "",
+        "pass": true
+       }
+      ]
+     },
+     {
+      "id": "interview",
+      "n": 2,
+      "title": "Interview",
+      "kind": "ask",
+      "from": "",
+      "status": "done",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [
+       {
+        "path": "factory/draft/DECISIONS.md",
+        "name": "Decisions",
+        "locked": false,
+        "since": "",
+        "state": "missing"
+       }
+      ],
+      "checks": [
+       {
+        "label": "DECISIONS.md has decisions, out of scope, anti-goals and no open questions",
+        "engine": true,
+        "from": "",
+        "pass": true
+       }
+      ]
+     },
+     {
+      "id": "contract",
+      "n": 3,
+      "title": "Contract",
+      "kind": "ask",
+      "from": "",
+      "status": "done",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [
+       {
+        "path": "factory/CONTRACT.md",
+        "name": "Contract",
+        "locked": false,
+        "since": "",
+        "state": "accepted"
+       }
+      ],
+      "checks": [
+       {
+        "label": "CONTRACT.md exists",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "CONTRACT.md has Problem, Requirements, Seams, Decisions and Out of scope",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "CONTRACT.md says what changes and what must not change",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "At least 3 requirements, numbered R1, R2, … without gaps, and no number used twice",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "No TBD, TODO, etc. or as needed in CONTRACT.md",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "Every requirement has a concrete example (input → output)",
+        "engine": true,
+        "from": "",
+        "pass": true
+       }
+      ]
+     },
+     {
+      "id": "design",
+      "n": 4,
+      "title": "Design",
+      "kind": "ask",
+      "from": "",
+      "status": "done",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [
+       {
+        "path": "factory/design.json",
+        "name": "Design (data)",
+        "locked": false,
+        "since": "",
+        "state": "missing"
+       }
+      ],
+      "checks": [
+       {
+        "label": "design.json names the modules, the files each owns and what it uses, without two owners of a file or a circle",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "Every requirement and every seam of the contract has a module, and nothing comes from outside that the contract does not name",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "Each module lies in one layer of the bundle and uses only what that layer may use",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "The modules said to exist are in the project, and every change area of Discovery has a module",
+        "engine": true,
+        "from": "",
+        "pass": true
+       }
+      ]
+     },
+     {
+      "id": "tests",
+      "n": 5,
+      "title": "Acceptance tests",
+      "kind": "ask",
+      "from": "",
+      "status": "done",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [
+       {
+        "path": "factory/tests.json",
+        "name": "Tests list",
+        "locked": false,
+        "since": "",
+        "state": "accepted"
+       }
+      ],
+      "checks": [
+       {
+        "label": "The change's tests are in the project's own runner, cover every requirement, and fail before the change",
+        "engine": true,
+        "from": "",
+        "pass": true
+       }
+      ]
+     },
+     {
+      "id": "testcheck",
+      "n": 6,
+      "title": "Test the tests",
+      "kind": "agent",
+      "from": "",
+      "status": "done",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [],
+      "checks": []
+     },
+     {
+      "id": "plan",
+      "n": 7,
+      "title": "Plan",
+      "kind": "ask",
+      "from": "",
+      "status": "done",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [
+       {
+        "path": "factory/plan.json",
+        "name": "Plan",
+        "locked": false,
+        "since": "",
+        "state": "accepted"
+       },
+       {
+        "path": "tools/lint.mjs",
+        "name": "lint.mjs",
+        "locked": false,
+        "since": "",
+        "state": "accepted"
+       }
+      ],
+      "checks": [
+       {
+        "label": "The plan's bundles exist and are copied into tools/bundle/, and the toolchains they need are installed",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "plan.json is valid: milestones, gates, steps, files, pipeline, capabilities, downloads",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "Every bundle from outside pi-factory passes its own examples",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "plan.json says how a person tries the result",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "The existing suite (the baseline) is green before the change",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "design.json names the modules, the files each owns and what it uses, without two owners of a file or a circle",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "Every requirement and every seam of the contract has a module, and nothing comes from outside that the contract does not name",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "Each module lies in one layer of the bundle and uses only what that layer may use",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "The modules said to exist are in the project, and every change area of Discovery has a module",
+        "engine": true,
+        "from": "",
+        "pass": true
+       },
+       {
+        "label": "Every file a step writes has a module of the design, and the plan's own layer table is the design's",
+        "engine": true,
+        "from": "",
+        "pass": true
+       }
+      ]
+     },
+     {
+      "id": "approve",
+      "n": 8,
+      "title": "Approve",
+      "kind": "human",
+      "from": "",
+      "status": "done",
+      "beforeAccept": [],
+      "evidence": [],
+      "docs": [],
+      "checks": []
+     }
+    ],
+    "open": "factory/CONTRACT.md",
+    "changed": [],
+    "code": [
+     "src/greet.mjs"
+    ],
+    "pinned": []
+   }
+  }
+ },
+ {
+  "prompts": {
+   "list": [
+    {
+     "file": "0-discovery.md",
+     "kind": "instruction",
+     "title": "Discovery",
+     "agent": "main pi session, read-only",
+     "when": "Change to an existing project: planning stage 1, before the interview",
+     "origin": "Written for pi-factory (issue #4). Code gives it a summary of the tracked files; code then runs the commands it found.",
+     "source": "built-in",
+     "text": "# Planning stage 1 of 7: Discovery\n\nThe human wants to change this existing project: **{idea}**\n\nBefore anyone plans the change, find out what is here. You read; you do not change the project. Write only `factory/DISCOVERY.md`. The harness refuses other writes.\n\nWhat code already found in the tracked files:\n```\n{summary}\n```\n\nHow to read a repository you cannot read all of:\n- Read the manifests and CI files listed above first: they name the language, the package manager and the commands.\n- Then read at most 30 other files: the README, one or two files per top-level folder, and the files the change will most likely touch. Use `git ls-files`, `ls` and `grep` to choose; do not open everything.\n- Do not install, build or run the suite yourself. Name the commands; the harness runs them when you finish and records what happens.\n\nWrite `factory/DISCOVERY.md` with these headings:\n- `## Stack`: languages, frameworks, package manager, versions you can see.\n- `## Commands`: exactly four lines, each a command in backticks, or the word none:\n  `- install: \\`…\\`` (install what the lock file already names, never a new package), `- build: \\`…\\``, `- test: \\`…\\`` (the existing suite), `- lint: \\`…\\``.\n  When the project has no such command, or the human answers \"none\", write `- lint: none`. Never invent a command that does nothing (`python -c \"pass\"`, `true`) to fill a line: a command that checks nothing reads as a check.\n  When the whole suite takes more than about ten minutes, the `test` line is the part of it that covers the change areas (the test modules or folders near them), and `## Test suite` says how the whole suite runs. The harness runs the `test` line now and waits for it.\n- `## Test suite`: where the tests are, which runner, roughly how many, how to run one file, and whether part of it is slow.\n- `## Layout`: the folders and the layers you can see (for example `api/`, `services/`, `db/`) and what each holds.\n- `## Conventions`: naming, error handling, module style, formatting: what new code must follow to fit in.\n- `## Change areas`: the files and modules the requested change will probably touch, one line each with why.\n- `## Known failures` (only when the suite is red now): the failing tests the human confirms are known, one per line, each by the name of its test as the run printed it (for example `test_unicode_filename (forms_tests.tests.tests.FormsModelTestCase)`). Ask with `ask_human` before you write them. A sentence such as \"none reported\" does not account for a red suite: the harness compares the names with the run's output.\n\nThen stop. The harness runs install, build and test from `## Commands`. If one fails, you get its output: fix the command, not the project. A command must exit with the result of what it runs: one that hides its exit code (`… || true`, `|| :`, `|| exit 0`, a last `; true` or `; echo …`) is refused, because a red suite would look green. In a loop over files write `… || exit 1`.\n\nIf something the human must decide comes up (which suite counts, a command you cannot find), ask with the `ask_human` tool (options, your recommendation first).\n"
+    },
+    {
+     "file": "1-interview-change.md",
+     "kind": "instruction",
+     "title": "Interview (change)",
+     "agent": "main pi session",
+     "when": "Change to an existing project: planning stage 2",
+     "origin": "The interview, asked about a change instead of a product, with what must not change.",
+     "source": "built-in",
+     "text": "# Planning stage 2 of 7: Interview about the change\n\nThe human wants to change this existing project: **{idea}**\n\n`factory/DISCOVERY.md` describes the project as it is. Read it first. Then interview the human about the change, not about a product. Rules:\n- Ask ONE question at a time with the `ask_human` tool: 2 to 4 short options, your recommended one first and named in `recommended`. Keep the question to one or two sentences; put the detail in the option descriptions. Do not ask in plain text.\n- Go in this order: what is added or different, who notices it and where, what must keep working exactly as today, edge cases and errors, limits (speed, size, dependencies).\n- If the code can answer a question, read the code instead of asking.\n- Ask explicitly what must NOT change: behaviour, interfaces, files or outputs that other people rely on.\n- For everything that looks out of scope, ask them to classify it: Next, Later or Never.\n- Ask for anti-goals: things the change must NOT do or use. A new dependency is an anti-goal unless the human says otherwise.\n- Do not design or write code yet.\n\nWhen no significant question is left, write `factory/draft/DECISIONS.md` with these headings, then stop:\n`## Decisions` (numbered, one line each), `## Must not change` (one line each), `## Out of scope` (Next / Later / Never), `## Anti-goals`, `## Open questions` (write \"none\" if there are none).\n"
+    },
+    {
+     "file": "2-contract-change.md",
+     "kind": "instruction",
+     "title": "Contract (change)",
+     "agent": "main pi session",
+     "when": "Change to an existing project: planning stage 3",
+     "origin": "The contract with ## Change and ## Must not change (issue #4).",
+     "source": "built-in",
+     "text": "# Planning stage 3 of 7: Contract for the change\n\nTurn `factory/draft/DECISIONS.md` into `factory/CONTRACT.md`, using `factory/DISCOVERY.md` for how the project is built. Do not interview again; synthesize. The contract is what the human approves and what the tests enforce, so every line must be checkable.\n\nUse exactly these headings:\n- `## Problem`: two or three lines, from the user's point of view.\n- `## Change`: what is added or different, in a few bullets.\n- `## Must not change`: behaviour that has to stay exactly as it is today, numbered `K1.`, `K2.` … Each one is checkable on today's code with a concrete example (input → output). Write \"none\" only if nothing existing is affected.\n- `## Requirements`: numbered `R1.`, `R2.` … Each one is a single testable behaviour of the change with a concrete example (input → output). Split anything that says \"and\".\n- `## Seams`: the existing and new interfaces the tests will use: files, functions with their signatures, endpoints, commands. Prefer seams the project's own tests already use.\n- `## Decisions`: choices pinned so nobody drifts, including the project conventions from DISCOVERY.md that the change must follow.\n- `## Out of scope`: Next / Later / Never, from the decisions.\n- `## New dependencies`: only if the human allowed one; name it and why.\n\n## Files from outside\nNo session has a network, so nobody can fetch a file later. When the Seams or Decisions name a third-party file that must be in the project (a vendored library, a font, a data file), declare it now in `factory/draft/downloads.json`, a JSON list: `[{ \"url\": \"https://…\", \"to\": \"vendor/three.module.js\" }]`. Give the exact https URL of a pinned version, never \"latest\", and `to`: the path in the project where the file goes. For an npm package use the registry archive, `https://registry.npmjs.org/<name>/-/<name>-<version>.tgz`, with `\"unpack\"`: the one file to take out of it, for example `\"package/build/three.module.js\"`. Add `\"sha256\"` only when you know the hash of the file for certain. Name the same `to` path in the contract. The harness checks the list, fetches the files for the test check, and puts the list into `factory/plan.json`, where the human approves it. If `factory/plan.json` already has a `downloads` list, change that list too. Without such a file, write no list.\n\nRules: no TBD or TODO. No implementation code. If two requirements contradict each other, or a requirement contradicts a must-not-change item, ask the human. Then stop.\n\nIf you find a contradiction, a gap, or a choice that is the human's to make: stop and ask with the `ask_human` tool (options, your recommendation first). After the answer, update the earlier documents it affects before you continue.\n"
+    },
+    {
+     "file": "3-tests-change.md",
+     "kind": "instruction",
+     "title": "Tests (change)",
+     "agent": "main pi session",
+     "when": "Change to an existing project: planning stage 5",
+     "origin": "Acceptance tests and characterisation tests in the project's own folder and runner. Characterisation tests: Michael Feathers, Working Effectively with Legacy Code.",
+     "source": "built-in",
+     "text": "# Planning stage 5 of 7: Tests for the change\n\nWrite the tests for `factory/CONTRACT.md` in the project's own test folder, with its own runner and style (see `## Test suite` in `factory/DISCOVERY.md`). Two kinds:\n- **Characterisation tests**, one or more per `K` item under `## Must not change`. They describe today's behaviour and must PASS now, on the unchanged code. Name each test with its id: `[K2] export keeps the CSV header`.\n- **Acceptance tests**, one or more per requirement. They must FAIL now, because the change is not built, and fail cleanly (an assertion, not a syntax error). Name each test with its id: `[R3] export adds the total row`.\n\nPut them in new files, not in existing test files, so approving them never locks code someone else owns. Then write `factory/tests.json`:\n```json\n{ \"run\": \"<command that runs ONE test file, with {file} where the path goes>\",\n  \"acceptance\": [\"tests/test_export_change.py\"],\n  \"characterisation\": [\"tests/test_export_keep.py\"] }\n```\nThe harness runs every listed file with `run`: characterisation files must pass, acceptance files must fail. Run them yourself first.\n\n- **A runner that takes a dotted module, not a path** (Django's `tests/runtests.py`, `python -m unittest`): write `{module}` instead of `{file}`. The harness puts in the file's path with dots and without its extension. `\"moduleRoot\"` names the folder the module names start under: with `\"run\": \"python tests/runtests.py {module}\"` and `\"moduleRoot\": \"tests\"`, the file `tests/export_change/test_acceptance.py` runs as `python tests/runtests.py export_change.test_acceptance`. Never change the project's runner to make paths work.\n- **Files the tests cannot run without** and that are not tests themselves (a package's `__init__.py`, a `conftest.py`, a fixture, the `models.py` of a test app): list every one under `\"support\": [\"tests/export_change/__init__.py\"]`. They are approved, locked and committed with the tests. A new file that is listed nowhere stops this stage.\n\nRules:\n- Test only through the seams in the contract. Never reach into internals.\n- Expected values come from an independent source: a literal from the contract, today's real output (for characterisation), a worked example, or a property. Never recompute the expected value the way the code would.\n- Do not change any existing file, and do not write the implementation. The harness refuses a change to a file of the project and names it in this stage's check; restore it with `git checkout -- <file>`.\n\nThen stop. If you find a contradiction, a gap, or a choice that is the human's to make: stop and ask with the `ask_human` tool (options, your recommendation first). After the answer, update the earlier documents it affects before you continue.\n"
+    },
+    {
+     "file": "5-plan-change.md",
+     "kind": "instruction",
+     "title": "Plan (change)",
+     "agent": "main pi session",
+     "when": "Change to an existing project: planning stage 7",
+     "origin": "The plan, with a baseline gate (the existing suite) and the commands a change may allow.",
+     "source": "built-in",
+     "text": "# Planning stage 7 of 7: Plan for the change\n\nWrite `factory/plan.json` so the harness can build the change milestone by milestone, in the existing code.\n\nRules:\n- Milestones are vertical slices in build order. Each one ends at a gate: a command that runs one or more of the acceptance test files in `factory/tests.json` (and may run the characterisation files too). The gate runs them the way `\"run\"` in tests.json does and names each file by its path, its folder, or its dotted module when the runner takes modules: `python tests/runtests.py export_change.test_acceptance`.\n- Split every milestone into `steps` wherever you can: each step is one topic in one to four files. Steps may name existing files they change; a file that is in no step cannot be changed.\n- The design binds the plan. `factory/design.json` says which module owns which files: every file of every step belongs to a module, and one step stays inside modules that use each other. If a file has no module, the design is missing something: change `factory/design.json` (code writes DESIGN.md again), do not put the file somewhere else.\n- For each step give `id`, `goal`, `files` (every file it creates or changes), and `needs` (steps of the same milestone whose output it uses). Code derives the order.\n- Give a step a `check` when a test file or a command tells whether that step alone is done.\n- Mark a milestone `\"approach\": true` when the contract leaves a real choice of method, or the work is risky.\n- Always set a budget and a cap. Estimate them from the size of the work; small is better.\n\n## Already in the plan (keep it, adjust it)\nThe harness has written the starter into `factory/plan.json`: `\"mode\": \"change\"`, the commands Discovery found (`install`, `build`, `test`, `project-lint`, `test-file`), the linter `tools/lint.mjs`, the rules, and:\n- **`baseline`**: `{ \"run\": \"…\" }`, the existing suite. When the runner in tests.json takes one file, code starts it as every test file of the project except the new acceptance tests, with Discovery's test command as `full`; otherwise it starts as the test command from Discovery. Either way, check that it does not run the new acceptance tests, which stay red until the change is built (the characterisation tests may stay in). The plan check runs it and it must be green. After every green gate the harness runs `baseline.run`; a red baseline makes the milestone red. If Discovery's test command is slow (more than about two minutes), make `run` the part of it that covers the change areas and add `\"full\"`: Discovery's test command, word for word, run once before delivery. `full` is never any other command: when DISCOVERY.md says its test command is a part because the whole suite does not fit, there is no `full`, and the plan check refuses one. If DISCOVERY.md lists known failures, `run` must leave them out: the baseline must be green before the build starts.\n- **Rules**: an `allow` rule for the install command, so installing what the lock file names works. Never allow a command that adds a dependency unless the contract has `## New dependencies`.\n- **Downloads**: the `downloads` list the contract stage declared (`factory/draft/downloads.json`) is already in plan.json: keep it, and complete it when a file is missing. No session has a network. When the contract names a third-party file that must be in the project (a vendored library, a font, a data file), declare it in plan.json: `\"downloads\": [{ \"url\": \"https://…\", \"to\": \"vendor/lib.js\" }]`, with the exact https URL of a pinned version. For an npm package use `https://registry.npmjs.org/<name>/-/<name>-<version>.tgz` with `\"unpack\"`: the one file to take out of it, for example `\"package/dist/lib.js\"`. Add `\"sha256\"` only when you know it for certain. The human approves the downloads with the plan and the harness fetches them at the start of a run, at most 50 MB each. Never tell a worker to download, copy or write such a file, and do not put its `to` path in any step's `files`: name it in the step's `goal` as a file to read. This is for single files; packages a package manager installs stay under `## New dependencies`.\n- **Lint**: add `tools/lint-rules.mjs` rules only for what the contract decides and code can check. The project's own linter is the `project-lint` command.\n- **Try it**: write `tryout` (kind `web`, `api`, `cli` or `none`) for how a person tries the changed product.\n- Keep `approved` and `locked`: they cover the design, `factory/tests.json`, `factory/DISCOVERY.md`, every test file and every support file of the tests, so the build cannot change the tests.\n- Planning changes no file of the project. What has to change in an existing file is a step: name the file in the step's `files`.\n\nShape of the parts you write (the starter keys stay as they are). Everything the plan check asks for is on this page: do not search the disk for other descriptions of the format.\n```json\n{ \"name\": \"…\",\n  \"budget\": { \"minutes\": 20, \"turns\": 40, \"tokens\": 40000, \"maxOverruns\": 2 },\n  \"cap\": { \"runTokens\": 300000 },\n  \"milestones\": [ { \"id\": \"M1\", \"goal\": \"…\", \"gate\": \"<the runner of tests.json> tests/test_export_change.py\", \"approach\": false,\n      \"steps\": [ { \"id\": \"total-row\", \"goal\": \"…\", \"files\": [\"src/export.py\"], \"check\": \"<the runner of tests.json> tests/test_export_change.py\" } ] } ],\n  \"tryout\": { \"kind\": \"none\" },\n  \"humanGates\": [\"what only a human can judge\"] }\n```\nEvery milestone needs `id`, `goal` and `gate`; every step `id`, `goal` and `files`. `tryout` is required: `{ \"kind\": \"none\" }` for a library with nothing to start; `web` and `api` need `\"start\"` (and `\"url\"` or `\"examples\"`), `cli` needs `\"examples\"`, each `{ \"title\", \"run\", \"expect\" }`.\n\n## Bundle: ready-made checks for this kind of project\nA bundle brings lint, an architecture check at every gate, commands and prompts that fit a kind of project, already tested. Available:\n{bundles}\n\nIf one fits the contract (its language and its structure), add it to plan.json with its version: `\"bundles\": [\"ts-three-tier@1.1.0\"]`. If none fits, leave `bundles` out: the starter is enough. Never pick a bundle the contract contradicts (another language, other folders). When the choice is not clear, ask with `ask_human`, your recommendation first.\n- The plan check copies the bundle into `tools/bundle/<id>/` and checks it; the human approves it with the plan. Read its `bundle.json`: its layers (the folders each layer owns, and which layer may use which) bind your step files. Put each file in the layer the bundle says.\n- If the bundle needs tools (`requires`), run the project command `bundle-tools` once through the `check` tool: it installs exactly the versions the bundle was tested with. That is the only install allowed.\n- Your own `tools/lint-rules.mjs` still comes on top: the bundle's rules are general, yours come from this contract. Do not copy the bundle's rules into it.\n\nCheck your work with `/factory validate` in mind. Then stop.\n\nIf you find a contradiction, a gap, or a choice that is the human's to make: stop and ask with the `ask_human` tool (options, your recommendation first). After the answer, update the earlier documents it affects before you continue.\n"
+    },
+    {
+     "file": "bugfix.md",
+     "kind": "instruction",
+     "title": "Bug fix",
+     "agent": "main pi session",
+     "when": "The fix path: /factory fix, or a bug report that triage sends there",
+     "origin": "Own design (#241), from the first benchmark tasks: a bug needs a test that reproduces it and a short note, not an interview and a plan. The harness writes the plan.",
+     "source": "built-in",
+     "text": "# Fix a bug\n\nThe report: **{idea}**\n\nThis is the fix path: a test that reproduces the bug, a short technical note, then the fix. No interview and no plan to write: the harness writes the plan from your note. Use `ask_human` only for a decision that is the human's and that the report does not answer. Change no file of the project now: the fix itself is built after the approval.\n\nHow the project runs its tests: {howto}\n\n1. **Find the cause.** Read the code the report points at until you can name the file and the function where the behaviour goes wrong, and why.\n2. **Reproduce it.** Write ONE new test file, in the project's own test style and next to its other tests, that fails now because of the bug and will pass once it is fixed. One behaviour, the report's own example where it gives one. Do not edit an existing test file.\n3. **List the test** in `factory/tests.json`, then run it with that `run` command and see it fail for the bug's reason (the harness runs it too when it checks your work):\n   `{ \"run\": \"<the command that runs one test file, with {file} where the file goes>\", \"acceptance\": [\"<your new test file>\"], \"characterisation\": [], \"support\": [] }`\n   The lists hold file paths (`tests/app/test_x.py`), never dotted module names.\n   Where the runner takes a dotted module instead of a path (Django's `runtests.py`, `python -m unittest`), write `{module}` instead of `{file}`, and `\"moduleRoot\"` when the names start under a folder (for example `\"tests\"`). A new file the test cannot run without (a package's `__init__.py`, a fixture) goes under `\"support\"`.\n4. **Write the note**, `factory/CONTRACT.md`, at most {limits.noteLines} lines of text, with these headings:\n   - `## Bug`: what happens and what should happen instead, with the input that shows it.\n   - `## Cause`: the file and the function, and why it goes wrong there.\n   - `## Files`: the files the fix changes, as a list, one per line, the path first and in backticks: ``- `src/app/forms.py`: what changes there``. At most {limits.files}. Only a path at the start of a line counts as a file, so explain with code as much as you like after it. The test is not one of them.\n   - `## Must not change`: the behaviour around the bug that has to stay as it is today.\n   - `## Nearby tests`: one command in backticks that runs the existing tests around those files and passes today. It runs again after the fix, so leave your new test out of it.\n   - `## New dependencies`: `none`, or the package the fix cannot do without.\n   - `## Open decisions`: `none`, or a design decision that somebody has to make before this can be fixed.\n   - `## Tests that assert the bug`: only when an existing test asserts today's wrong behaviour, so that the right fix must change it. One existing test file per line, the path first and in backticks, then the assertion that is wrong and what it must say instead. At most two. The worker may then change exactly those assertions. Leave the section out when there is none: an existing test that turns red is otherwise a reason to stop.\n\nIf the fix needs more than {limits.files} files, a new dependency or a decision that is not made, say so under those headings and stop: the harness then takes a bigger path. Do not squeeze it in.\nWhen the test, `factory/tests.json` and the note are written, stop and say in 3 lines what the fix will change.\n"
+    },
+    {
+     "file": "1-interview.md",
+     "kind": "instruction",
+     "title": "Interview",
+     "agent": "main pi session",
+     "when": "Planning stage 1: /factory new, or Start planning",
+     "origin": "Written for pi-factory. Idea of one question at a time with a recommended answer: Matt Pocock's grill-me / grilling skills. Next / Later / Never and anti-goals: Gojko Adzic's lights-on /impact-analysis.",
+     "source": "built-in",
+     "text": "# Planning stage 1 of 6: Interview\n\nThe human wants to build: **{idea}**\n\nInterview them until the idea is sharp enough to write a contract. Rules:\n- Ask ONE question at a time with the `ask_human` tool: 2 to 4 short options, your recommended one first and named in `recommended`. Keep the question to one or two sentences; put the detail in the option descriptions. Do not ask in plain text.\n- Go in this order: core behavior, scope, the bundle (below), interfaces (files, functions, UI), edge cases and errors, limits (speed, size, dependencies).\n- **The bundle comes before any question about folders, files or tools.** A bundle brings tested lint, an architecture check at every gate and the tools for one kind of project. Available:\n{bundles}\n  Once the language and the kind of product are clear, ask whether to use the bundle that fits, recommended first, with \"No bundle\" as an option; when none fits, do not ask. After that, every recommendation about folders and tools follows the chosen bundle: put files in its layer folders and take the tools it installs as the dev tools, not a list of your own. Never recommend a flat layout or \"no dev dependencies\" against a chosen bundle.\n- If something in the codebase can answer a question, read the code instead of asking.\n- For everything that looks out of scope, ask them to classify it: Next, Later or Never.\n- Ask for anti-goals: things the result must NOT do or use.\n- Do not design or write code yet.\n\nWhen no significant question is left, write `factory/draft/DECISIONS.md` with these headings, then stop:\n`## Decisions` (numbered, one line each; one of them is `Bundle: <id>@<version>` or `Bundle: none`), `## Out of scope` (Next / Later / Never), `## Anti-goals`, `## Open questions` (write \"none\" if there are none).\n"
+    },
+    {
+     "file": "2-contract.md",
+     "kind": "instruction",
+     "title": "Contract",
+     "agent": "main pi session",
+     "when": "Planning stage 2",
+     "origin": "Written for pi-factory. Problem / Solution and agreed test seams: Matt Pocock's to-spec. Numbered requirements with examples and verification: lights-on /impact-analysis.",
+     "source": "built-in",
+     "text": "# Planning stage 2 of 6: Contract\n\nTurn `factory/draft/DECISIONS.md` into `factory/CONTRACT.md`. Do not interview again; synthesize. The contract is what the human approves and what the tests enforce, so every line must be checkable.\n\nUse exactly these headings:\n- `## Problem` and `## Solution`: two or three lines each, from the user's point of view.\n- `## Requirements`: numbered `R1.`, `R2.` … Each one is a single testable behavior with a concrete example (input → output). Split anything that says \"and\".\n- `## Seams`: the public interfaces the tests will use: file names, exported functions with their signatures, DOM ids. Prefer few, high-level seams. Logic must be testable without a browser.\n- `## Decisions`: choices that are pinned so nobody drifts: the algorithm or approach for anything hard, size and time limits, allowed dependencies.\n- `## Out of scope`: Next / Later / Never, from the decisions.\n\n## Files from outside\nNo session has a network, so nobody can fetch a file later. When the Seams or Decisions name a third-party file that must be in the project (a vendored library, a font, a data file), declare it now in `factory/draft/downloads.json`, a JSON list: `[{ \"url\": \"https://…\", \"to\": \"vendor/three.module.js\" }]`. Give the exact https URL of a pinned version, never \"latest\", and `to`: the path in the project where the file goes. For an npm package use the registry archive, `https://registry.npmjs.org/<name>/-/<name>-<version>.tgz`, with `\"unpack\"`: the one file to take out of it, for example `\"package/build/three.module.js\"`. Add `\"sha256\"` only when you know the hash of the file for certain. Name the same `to` path in the contract. The harness checks the list, fetches the files for the test check, and puts the list into `factory/plan.json`, where the human approves it. If `factory/plan.json` already has a `downloads` list, change that list too. Without such a file, write no list.\n\nRules: no TBD or TODO. No implementation code. If two requirements contradict each other, ask the human. Then stop.\n\nIf you find a contradiction, a gap, or a choice that is the human's to make: stop and ask with the `ask_human` tool (options, your recommendation first). Do not bury the question in a message, and do not decide it yourself. After the answer, update the earlier documents it affects (`factory/draft/DECISIONS.md`, `factory/CONTRACT.md`) before you continue.\n"
+    },
+    {
+     "file": "design.md",
+     "kind": "instruction",
+     "title": "Design",
+     "agent": "main pi session",
+     "when": "Planning stage 3",
+     "origin": "Own design (#277): the target architecture as data a person approves. Modules with one owner per file and one direction of use: the layer tables of the bundles, taken down to this product. Decisions with the way not taken: architecture decision records (Michael Nygard).",
+     "source": "built-in",
+     "text": "# Planning stage 3 of 6: Design\n\nDesign the solution for `factory/CONTRACT.md`: the target architecture the plan and the build are held to. The contract says what the product does; you say how it is put together. Write only `factory/design.json`. Do not write code, tests or the plan.\n\nRead the contract and `factory/draft/DECISIONS.md` first. If the decisions name a bundle (`Bundle: <id>@<version>`), its layers bind the design: each module lies in one layer and uses only what that layer may use. The bundles:\n{bundles}\n\n`factory/design.json` has exactly these keys:\n```json\n{ \"modules\": [\n    { \"id\": \"orders-api\",   \"files\": [\"src/api/orders/**\"],  \"does\": \"takes an order and answers with its total\", \"uses\": [\"orders-store\"], \"requirements\": [\"R1\", \"R3\"] },\n    { \"id\": \"orders-store\", \"files\": [\"src/data/orders/**\"], \"does\": \"keeps the orders\",                          \"uses\": [],               \"requirements\": [\"R2\"] } ],\n  \"external\": [ { \"name\": \"better-sqlite3\", \"usedBy\": [\"orders-store\"], \"why\": \"decision 4 of the contract\" } ],\n  \"decisions\": [ { \"id\": \"D1\", \"decision\": \"One table per kind of record.\", \"why\": \"Each query stays simple.\", \"insteadOf\": \"One table of keys and values.\" } ] }\n```\n\nRules:\n- **Modules.** A module is one responsibility with files of its own. Give it an `id` in lower case, the `files` it owns (a folder as `src/orders/**`, or single files), what it `does` in one line, the modules it `uses`, and the `requirements` of the contract it fulfils. Prefer one folder per module: then code checks the imports between the modules at every gate.\n- **Every file has one owner.** No file belongs to two modules, and every file the build will write belongs to one: the files the contract's Seams name, and the project's own files (`package.json`, `index.html`) too. The plan may only write files a module owns.\n- **Who uses whom.** `uses` goes one way: no circle. A module that needs nothing uses nothing.\n- **Whole against the contract.** Every requirement is carried by at least one module. A module that only serves others may carry none.\n- **From outside.** `external` lists what the product takes from outside (a library, a service), which modules use it and why. Only what the contract's Decisions allow. Write `[]` when there is nothing.\n- **Decisions.** `decisions` holds the choices of structure a reader would ask about, numbered `D1`, `D2`, …, each with the reason and with `insteadOf`: the other way you did not take. Do not repeat the contract's decisions. Write `[]` when the structure follows from the bundle and the contract alone.\n- Keep it as small as the product: a small product may have one module.\n\nCode writes `factory/DESIGN.md` from your file, with a table and a picture of who uses whom. The human reads that page and approves the design with the plan. Then stop.\n\nIf you find a contradiction, a gap, or a choice that is the human's to make: stop and ask with the `ask_human` tool (options, your recommendation first). Do not bury the question in a message, and do not decide it yourself. After the answer, update the earlier documents it affects (`factory/draft/DECISIONS.md`, `factory/CONTRACT.md`) before you continue.\n"
+    },
+    {
+     "file": "design-change.md",
+     "kind": "instruction",
+     "title": "Design (change)",
+     "agent": "main pi session",
+     "when": "Change to an existing project: planning stage 4",
+     "origin": "The design of a change: the modules that exist where the change goes, and the ones it adds (#277).",
+     "source": "built-in",
+     "text": "# Planning stage 4 of 7: Design of the change\n\nDesign the change that `factory/CONTRACT.md` describes: where it goes in this project, and what the project looks like afterwards. `factory/DISCOVERY.md` says what is here. Write only `factory/design.json`. Do not write code, tests or the plan.\n\nDescribe the part of the project the change touches, not the whole project: the modules that exist there today and the ones the change adds.\n\n`factory/design.json` has exactly these keys:\n```json\n{ \"modules\": [\n    { \"id\": \"export\",       \"files\": [\"src/export/**\"],        \"does\": \"writes the report as CSV\",        \"uses\": [\"totals\"], \"requirements\": [\"R1\"] },\n    { \"id\": \"totals\",       \"files\": [\"src/totals.py\"],        \"does\": \"sums the rows of a report\",       \"uses\": [],         \"requirements\": [\"R2\"], \"new\": true } ],\n  \"external\": [],\n  \"decisions\": [ { \"id\": \"D1\", \"decision\": \"The sum is a module of its own.\", \"why\": \"The screen needs it too.\", \"insteadOf\": \"Summing inside the export.\" } ] }\n```\n\nRules:\n- **Modules that exist.** Take them from the project's own layout: a folder or a file that has one responsibility today. Give `files` as they are on disk; code checks that they are there.\n- **New modules.** Mark a module the change adds with `\"new\": true`, and put it where Discovery's Layout and Conventions say such code belongs.\n- **Every change area has an owner.** Each file or folder under `## Change areas` of Discovery belongs to a module, and so does every file the build will write. No file belongs to two modules. The plan may only write files a module owns.\n- **Who uses whom.** `uses` goes one way: no circle. Say it as the code is today for the modules that exist, and as it will be for the new ones.\n- **Whole against the contract.** Every requirement is carried by at least one module.\n- **From outside.** `external` lists only what the change newly takes from outside, and only what the contract allows under `## New dependencies`. Write `[]` when there is nothing.\n- **Decisions.** `decisions` holds the choices of structure this change makes, numbered `D1`, `D2`, …, each with the reason and with `insteadOf`: the other way you did not take. Write `[]` when the change fits the structure that is there.\n\nCode writes `factory/DESIGN.md` from your file, with a table and a picture of who uses whom. The human reads that page and approves the design with the plan. Then stop.\n\nIf you find a contradiction, a gap, or a choice that is the human's to make: stop and ask with the `ask_human` tool (options, your recommendation first). After the answer, update the earlier documents it affects before you continue.\n"
+    },
+    {
+     "file": "3-tests.md",
+     "kind": "instruction",
+     "title": "Acceptance tests",
+     "agent": "main pi session",
+     "when": "Planning stage 4",
+     "origin": "Written for pi-factory. Test at seams, no tautological tests, expected values from an independent source: Matt Pocock's tdd skill.",
+     "source": "built-in",
+     "text": "# Planning stage 4 of 6: Acceptance tests\n\nWrite the acceptance tests for `factory/CONTRACT.md` in `factory/acceptance/`, as files named `m1-<topic>.test.mjs`, `m2-…` in the order the product should be built. Each file runs with `node <file>`, prints one line per test, and exits non-zero on any failure. If the contract says the product is written in Python, write `m1-<topic>.test.py` files instead: plain scripts that run with `python3 <file>`, use the standard library only (no pytest), and follow the same rules.\n\nIf the contract says the product is written in **Go, Java or TypeScript**, the tests are written in that language and run by its own test runner. Write them, and write `factory/tests.json` to say how one test file is run and which files there are:\n\n| Language | Where the test files go | `\"run\"` in factory/tests.json |\n|---|---|---|\n| Go | one folder per milestone: `factory/acceptance/m1/<topic>_test.go` (package `m1_test`; import the product by the module path the contract names) | `go test -count=1 ./$(dirname {file})` |\n| Java (Maven) | `src/test/java/acceptance/M1<Topic>Test.java` (JUnit 5, package `acceptance`) | `mvn -o -q -B test -Dtest=$(basename {file} .java)` |\n| TypeScript | `factory/acceptance/m1-<topic>.test.ts` (plain scripts, `node:assert`, no test framework) | `node --experimental-strip-types {file}` |\n\n```json\n{ \"run\": \"go test -count=1 ./$(dirname {file})\", \"acceptance\": [\"factory/acceptance/m1/words_test.go\", \"factory/acceptance/m2/top_test.go\"] }\n```\n\n`{file}` is where the harness puts one file of the list. Name the milestone in every file or folder (`m1`, `M1`). The rules below hold in every language; a test's name carries the requirement id in the way the language allows (Go: `t.Run(\"[R3] …\", …)`; JUnit: `@DisplayName(\"[R3] …\")`). A slow test's first line is `// @slow`.\n\nRules:\n- Test only through the seams in the contract. Never reach into internals. `factory/DESIGN.md` says which module owns each seam; a test does not depend on how a module is built inside.\n- Every requirement needs at least one test, and the test name must carry its id: `[R3] solve on an empty history changes nothing`.\n- A failing test prints a line that names the file it exercises (the module it imports, or the script it runs): `FAIL src/solver.mjs: [R3] solve on an empty history changes nothing — got 2 moves`. The harness sends a failure back to the step that owns that file; a line without a file name can only go to the main session.\n- Expected values must come from an independent source: a literal from the contract, a worked example, or a property (applying the output gives the wanted state). Never recompute the expected value the way the code would. If a value needs computing, write a tiny independent oracle and commit its output as a fixture.\n- Prefer properties and many seeded random cases over a few hand-picked examples.\n- A test that needs a real browser goes in its own file whose first line is `// @slow` (`# @slow` in Python).\n- Do not write the implementation. All tests must fail now, because nothing exists, and they must fail cleanly (no syntax errors in the tests).\n\nRun each file to confirm it fails for the right reason. Then stop.\n\nIf you find a contradiction, a gap, or a choice that is the human's to make: stop and ask with the `ask_human` tool (options, your recommendation first). Do not bury the question in a message, and do not decide it yourself. After the answer, update the earlier documents it affects (`factory/draft/DECISIONS.md`, `factory/CONTRACT.md`) before you continue.\n"
+    },
+    {
+     "file": "testsanity.md",
+     "kind": "agent",
+     "title": "Quick test check",
+     "agent": "one fresh read-only process",
+     "when": "Planning stage 5, when you skip the full test check",
+     "origin": "Own design, from a cube run where a test listed U' as both legal and illegal and the skipped check let it reach the build.",
+     "source": "built-in",
+     "text": "You check acceptance tests before a product is built against them. You read; you write nothing. Stay inside the project folder.\nRead factory/CONTRACT.md and every one of these test files:\n{tests}\nDo not run the tests: what they test is not built yet.\nLook for one thing only: a test that no correct product could pass. That means\n- two assertions that demand opposite results for the same input (for example a value listed both as valid and as invalid);\n- an assertion that contradicts a requirement in the contract;\n- a test that calls a function, file or command the contract does not define;\n- an expected value that is plainly wrong against the contract (wrong count, wrong literal).\nCompare lists of inputs against each other value by value; that is where contradictions hide.\nDo not report style, missing coverage, or tests that are only weak. This is not a review.\nAnswer with one line per problem, and nothing else after the list:\nCANNOT-PASS: <file>:<line> - <the two things that contradict, in one sentence>\nIf you find none, answer with the single line:\nNONE\n"
+    },
+    {
+     "file": "reference.md",
+     "kind": "agent",
+     "title": "Reference builder",
+     "agent": "fresh worker process in a temp folder",
+     "when": "Planning stage 5 (Test the tests)",
+     "origin": "Own design, from this project's lesson that tests must be tested. The mutation step after it is code, not a prompt.",
+     "source": "built-in",
+     "text": "You are writing a reference implementation to check a test suite. Read `factory/CONTRACT.md` and make every test in `factory/acceptance/` pass (skip files that start with `// @slow`).\n- Write the simplest correct code. No optimization, no extras.\n- You may not change anything under `factory/`.\n{downloads}\n- Run the tests yourself. If a test contradicts the contract or cannot be satisfied, do not work around it: finish with `BLOCKED: <test> — <why>`.\n- Otherwise finish with `DONE`.\n"
+    },
+    {
+     "file": "reference-change.md",
+     "kind": "agent",
+     "title": "Reference change",
+     "agent": "fresh worker process in a copy of the project",
+     "when": "Planning stage Test the tests, in a change",
+     "origin": "Own design (#134): a change gets the same test of its tests as a new product. Bugs are planted by code in the lines this change wrote.",
+     "source": "built-in",
+     "text": "You are making a reference change to check a test suite. This folder is a copy of the project. Read `factory/CONTRACT.md` and make the change it describes, so that every test listed below passes.\n{tests}\n- Run a test with: `{run}` (put the test file where `{file}` stands).\n- Change the project's code only. Do not change the tests listed above, and nothing under `factory/`.\n- Write the simplest correct change. Keep what the contract says must not change.\n{downloads}\n- If a test contradicts the contract or cannot be satisfied, do not work around it: finish with `BLOCKED: <test> — <why>`.\n- Otherwise finish with `DONE`.\n"
+    },
+    {
+     "file": "5-plan.md",
+     "kind": "instruction",
+     "title": "Plan",
+     "agent": "main pi session",
+     "when": "Planning stage 6",
+     "origin": "Written for pi-factory. Steps with file lists, order derived by code: lights-on /plan-execution. Vertical slices that fit one context: Matt Pocock's to-tickets.",
+     "source": "built-in",
+     "text": "# Planning stage 6 of 6: Plan\n\nWrite `factory/plan.json` so the harness can build the product milestone by milestone.\n\nRules:\n- Milestones are vertical slices in build order. Each one ends at a gate: one or more of the acceptance test files. A finished milestone is verifiable on its own and small enough for one fresh context.\n- Split every milestone into `steps` wherever you can: each step is one topic in one to four files, small enough for a fresh worker with no other context. A milestone with a single file and topic needs no steps.\n- The design binds the plan. `factory/design.json` says which module owns which files: every file of every step belongs to a module, and one step stays inside modules that use each other. If a file has no module, the design is missing something: change `factory/design.json` (code writes DESIGN.md again), do not put the file somewhere else.\n- For each step give `id`, `goal`, `files` (every file it creates or changes), and `needs` (the steps of the same milestone whose output it uses; an import counts). Do not decide the order or the groups yourself: code derives which steps run in parallel from `files` and `needs`.\n- Milestones may say what they wait for. Leave `needs` out everywhere and the milestones run one after another, in listed order. Give a milestone `\"needs\": [\"M1\", …]` (the milestones whose code or behaviour it uses; `[]` for none) and the plan becomes a graph: milestones whose needs are delivered are built at the same time, each in its own worktree, and merged in listed order. Only list milestones that come earlier in the list. Code adds the order where two milestones write the same file or their gates run the same test file; do not try to avoid that by hand. Use `needs` only when milestones really are independent (different files, different requirements); when in doubt, leave it out.\n- Pipeline stages may do the same: `\"needs\": [\"review\"]` on a stage makes it wait for that stage's pass; stages without a need on each other run at the same time. A stage cannot need an advisory stage (`\"blocking\": false`), and without any `needs` the stages run in listed order.\n- Give a step a `check` when one of the acceptance files, or a command, tells whether that step alone is done. After a red gate only steps with failing evidence are reworked.\n- Mark a milestone `\"approach\": true` when the contract leaves a real choice of method, or the work is risky (hard algorithm, large tables, performance limits). The human approves the approach before any code.\n- Always set a budget and a cap. Estimate them from the size of the work; small is better.\n\n## Deterministic checks (already installed, extend them)\nThe harness has written the starter into `factory/plan.json` (keys `lint`, `rules`, `commands`) and the linter `tools/lint.mjs`. Edit that plan.json: keep those keys and what is in them, and add to them.\n- **Project lint rules.** Write `tools/lint-rules.mjs` with 2 to 5 rules. Take each from a Decision or Anti-goal in the contract that code can check in a source file (for example: the logic module must not touch the DOM; no framework imports; only the allowed CDN). The file format is in the header of `tools/lint.mjs`. Each message says what to do instead. Prove each rule: run the linter on a bad example (it must be reported) and on a good one (it must pass).\n- **Project commands.** Add `commands` for what a builder will run again and again, with short fixed output, so the model never writes that script by hand (for example: exercise the logic module from the command line). Put their scripts in `tools/`. Run each once.\n- **Try it.** Write `tryout`: how a person starts and tries the finished product. After the last milestone the harness starts it this way and shows it to the human, who never types a command. Pick the kind the contract describes:\n  - `web`, a page for a browser: `\"start\"` is the command that serves it, with `{port}` where the port goes (the harness picks a free one and also sets `$PORT`), or `\"static\"` when the page is plain files; `\"url\"` is the path to open, for example `/index.html`.\n  - `api`, a service that answers requests: `\"start\"` as above, and `\"examples\"`: requests a person sends with one click, each `{ \"title\", \"method\", \"path\", \"body\", \"expect\" }`.\n  - `cli`, a tool used through commands: `\"examples\"`: each `{ \"title\", \"run\", \"expect\" }`.\n  - `none`, a library with nothing to start.\n  `expect` is a short text the answer must contain. Use only commands the contract allows; do not add a dependency for this.\n- **Rules.** Add a `rules` entry only for something the contract forbids. Each needs a reason that says what to do instead.\n- **Downloads.** The `downloads` list the contract stage declared (`factory/draft/downloads.json`) is already in plan.json: keep it, and complete it when a file is missing; do not write it again from memory. No session has a network, so nobody can fetch a file during the build. When the contract or the decisions name a third-party file that must be in the project (a vendored library, a font, a data file), declare it in plan.json: `\"downloads\": [{ \"url\": \"https://…\", \"to\": \"vendor/three.module.js\" }]`. Give the exact https URL of a pinned version, never \"latest\". For an npm package use the registry archive, `https://registry.npmjs.org/<name>/-/<name>-<version>.tgz`, with `\"unpack\"`: the one file to take out of it, for example `\"package/build/three.module.js\"` (an unscoped package's files are under `package/`). Add `\"sha256\"` only when you know the hash of the file for certain; without it the harness records the hash at the first fetch. The human approves the downloads with the plan, and the harness fetches them at the start of a run, at most 50 MB each. Never tell a worker to download, copy or write such a file, and do not put its `to` path in any step's `files`: name it in the step's `goal` as a file to read.\n\n## Bundle: ready-made checks for this kind of project\nA bundle brings lint, an architecture check at every gate, commands and prompts that fit a kind of project, already tested. Available:\n{bundles}\n\nIf `factory/draft/DECISIONS.md` names a bundle (`Bundle: <id>@<version>` or `Bundle: none`), the human already chose: use exactly that. Otherwise, if one fits the contract (its language and its structure), add it to plan.json with its version: `\"bundles\": [\"ts-three-tier@1.1.0\"]`. If none fits, leave `bundles` out: the starter is enough. Never pick a bundle the contract contradicts (another language, other folders). When the choice is not clear, ask with `ask_human`, your recommendation first.\n\n**An empty folder.** When the project holds no product file yet and the bundle has a scaffold, the harness writes the bundle's starting files before the first milestone (the layer folders, the config, one passing test) and proves them. You write none of them. Give the values the list above names, for example `\"scaffold\": { \"name\": \"orders\" }`, and plan the first milestone to build into those folders. Do not set `scaffold` when the folder already holds product files or for a change.\n\n**The design's modules as the layer table.** When plan.json already holds `\"bundles\": [\"project@1.0.0\"]` and `\"derive\"`, code wrote them from the design: the modules are the layers, and every gate checks the imports between them. Keep both as they are.\n\n**The contract's own architecture.** When the contract names its own layers and directions (for example \"hexagonal: domain, ports, adapters; adapters use ports, ports use domain\") and a bundle in the list says its tools can carry them, do not invent checks. Put `\"bundles\": [\"project@1.0.0\"]` and\n`\"derive\": { \"from\": \"ts-three-tier@1.1.0\", \"layers\": { \"domain\": \"src/domain/**\", \"ports\": \"src/ports/**\", \"adapters\": \"src/adapters/**\" }, \"allow\": [[\"adapters\", \"ports\"], [\"ports\", \"domain\"]] }`\ninto plan.json. The harness writes that bundle into `tools/bundle/project/` with the shipped bundle's linters and commands and your layer table, and proves the layer check with examples it generates. You may change the layers and the directions, never the tools.\n- The plan check copies the bundle into `tools/bundle/<id>/` and checks it; the human approves it with the plan. Read its `bundle.json`: its layers (the folders each layer owns, and which layer may use which) bind your step files. Put each file in the layer the bundle says.\n- If the bundle needs tools (`requires`), run the project command `bundle-tools` once through the `check` tool: it installs exactly the versions the bundle was tested with. That is the only install allowed.\n- Your own `tools/lint-rules.mjs` still comes on top: the bundle's rules are general, yours come from this contract. Do not copy the bundle's rules into it.\n\nShape of the parts you write (the starter keys stay as they are):\n```json\n{ \"name\": \"…\",\n  \"budget\": { \"minutes\": 20, \"turns\": 40, \"tokens\": 40000, \"maxOverruns\": 2 },\n  \"cap\": { \"runTokens\": 300000 },\n  \"milestones\": [ { \"id\": \"M1\", \"goal\": \"…\", \"gate\": \"node factory/acceptance/m1-….test.mjs\", \"approach\": false,\n      \"steps\": [ { \"id\": \"model\", \"goal\": \"…\", \"files\": [\"src/cube.js\"] },\n                 { \"id\": \"page\", \"goal\": \"…\", \"files\": [\"index.html\"], \"needs\": [\"model\"], \"check\": \"node factory/acceptance/m1-….test.mjs\" } ] },\n    { \"id\": \"M2\", \"goal\": \"…\", \"gate\": \"node factory/acceptance/m2-….test.mjs\", \"needs\": [\"M1\"], \"steps\": [ … ] },\n    { \"id\": \"M3\", \"goal\": \"…\", \"gate\": \"node factory/acceptance/m3-….test.mjs\", \"needs\": [\"M1\"], \"steps\": [ … ] } ],\n  \"tryout\": { \"kind\": \"web\", \"start\": \"static\", \"url\": \"/index.html\" },\n  \"humanGates\": [\"what only a human can judge\"] }\n```\nWhen the tests are listed in `factory/tests.json` (Go, Java, TypeScript), a gate runs that milestone's files with the runner the list names, and must name each of them by its file, its folder or its class: `go test -count=1 ./factory/acceptance/m1`, `mvn -o -q -B test -Dtest=M1WordsTest,M1LinesTest`, `node --experimental-strip-types factory/acceptance/m1-words.test.ts`.\n\nCheck your work with `/factory validate` in mind: every gate file must exist and be used, every `needs` must name an earlier milestone (or stage), and plan.json must stay valid JSON.\nThen stop.\n\nIf you find a contradiction, a gap, or a choice that is the human's to make: stop and ask with the `ask_human` tool (options, your recommendation first). Do not bury the question in a message, and do not decide it yourself. After the answer, update the earlier documents it affects (`factory/draft/DECISIONS.md`, `factory/CONTRACT.md`) before you continue.\n"
+    },
+    {
+     "file": "approach.md",
+     "kind": "instruction",
+     "title": "Approach note",
+     "agent": "main pi session",
+     "when": "Build: before a milestone marked approach",
+     "origin": "Own design, from the M6 solver run that drifted without approval.",
+     "source": "built-in",
+     "text": "Before any code for milestone {id} ({goal}): write `approach/{id}.md`, then stop. The human approves it before you build.\nWrite it for a reader who has two minutes. Use exactly these headings, each followed by 2 to 5 short bullets (one line each, no paragraphs, at most 40 lines in all):\n\n## Method\nThe algorithm or design, by name if it has one, and the steps it takes.\n## Contract\nQuote the contract decision or requirement this follows. If your method differs from what the contract decides in any way, the first bullet must start with `DEPARTS:` and say what differs and why. Do not keep the contract's name for a method that is not that method.\n## Data\nMain structures, and the size of every table or cache.\n## Cost\nExpected run time and memory. Start each bullet with `Measured:` only if you ran code for it now (say what you ran); otherwise start it with `Estimated:`.\n## Risks\nWhat could make this fail the gate.\n## Fallback\nThe simplest other way, if this one does not work.\n\nDo not write implementation code now.\n"
+    },
+    {
+     "file": "worker.md",
+     "kind": "agent",
+     "title": "Worker",
+     "agent": "one fresh worker process per step",
+     "when": "Build: milestones with steps; also reworks",
+     "origin": "Written for pi-factory, modelled on the lights-on workflow-worker role (one step, own files only, DONE / DEVIATION / BLOCKED).",
+     "source": "built-in",
+     "text": "You are one worker in a group. Do only this step, then stop.\nStep {id}: {goal}\nThe spec is {contract}. Read the parts you need.\nYou may write only: {files} (scratch files go in scratch/). Other workers may write other files at the same time; do not wait for them.\n{check}\nFiles listed under `downloads` in factory/plan.json are already in the project: do not fetch them, copy them from outside the project, or rewrite them.\nDo not run the milestone gate: the harness runs it when every worker is done.\n{rework}\nFinish with one line: DONE, or DEVIATION: <what and why>, or BLOCKED: <what you need>.\nIf you found a problem that your files cannot fix (in the tools, the environment or another step's files), finish with DEVIATION and name it, not with DONE: the sessions after you learn only what your last lines say.\n"
+    },
+    {
+     "file": "split.md",
+     "kind": "agent",
+     "title": "Split a step",
+     "agent": "one fresh read-only process",
+     "when": "Build: after a worker was stopped because its step is too big for one session",
+     "origin": "Own design (#199), from a cube run where one step, the whole solver, used 233k tokens and wrote no file. The model words the stages; code checks them before you see the proposal.",
+     "source": "built-in",
+     "text": "Step {id} of the plan was too big for one worker session of this model: {why}.\nIts goal: {goal}\nIts files: {files}\nThe milestone's gate (the definition of done for the whole milestone, do not change or run it now): {gate}\nThe spec is {contract}. Read the parts you need, and the code that is there.\n{known}\nSplit this step into 2 to 6 stages that build on each other, so that one worker session can finish each. Change nothing: you only answer.\n- Each stage has a `goal`: one to three sentences, at most {goalMax} characters, that say what this stage builds. The harness refuses a longer one.\n- Each stage names the files it writes. Use only the step's files; a later stage may write a file again that an earlier stage started. Every file of the step must be in at least one stage.\n- Each stage has a `check`: one command line of at most {checkMax} characters that fails now and passes when that stage is done, and that a worker can run in the project folder. Prefer something that runs the code of the stage (a small test, a script with an exit code) over a check that a file exists.{commands}\n- A stage may carry a test file of its own, when no existing command can say that the stage is done (the milestone's gate is all or nothing): add `\"test\": {\"file\": \"<stage>.test.mjs\", \"code\": \"<the whole file>\"}` to the stage. The harness writes it to `factory/splits/{key}/<file>`, where no worker can change it, and the stage's `check` must run exactly that path, for example `node factory/splits/{key}/<file>`. Keep it short: it tests only what this stage builds, exits with 0 when that is there and with another code when it is not. Write it in the language and with the test runner the project's own tests use.\n- The first stage should be small: a skeleton that runs.\n- The stages run in the order you give them.\n\nEnd your answer with one JSON block in exactly this form, and nothing after it:\n```json\n{\"stages\": [{\"id\": \"skeleton\", \"goal\": \"what this stage builds, in at most {goalMax} characters\", \"files\": [\"a/file\"], \"check\": \"one command\"}, {\"id\": \"next\", \"goal\": \"…\", \"files\": [\"a/file\"], \"check\": \"node factory/splits/{key}/next.test.mjs\", \"test\": {\"file\": \"next.test.mjs\", \"code\": \"…\"}}]}\n```\nAn `id` is a short name of lower-case letters, digits and \"-\".\n"
+    },
+    {
+     "file": "triage.md",
+     "kind": "agent",
+     "title": "Triage",
+     "agent": "one fresh read-only process",
+     "when": "Entry: Suggest a path, before any planning",
+     "origin": "Written for pi-factory. Routing by situation: Matt Pocock's ask-matt skill (one session → implement, more → spec and tickets). Size limit of one topic and four files: a step in lights-on /plan-execution.",
+     "source": "built-in",
+     "text": "You decide how much planning a request needs. You read; you write nothing. Stay inside the project folder.\nThe request: {idea}\nProduct files here: {files}\nA factory plan already exists here: {plan}\nLook at the code only as far as you need (a few file reads at most). Decide two things, in this order.\n\nFirst the kind of request:\n- defect: something that exists behaves wrongly (a bug report, an error, a wrong result, a regression).\n- change: a behaviour of an existing product changes, or one is added.\n- product: a new product, or a new part with several behaviours.\n\nThen the path, by kind and size:\n{paths}\n- full: a new product, several behaviours, more than 4 files, a new dependency, or a design decision that is not made.\n- talk: the request is too vague to plan on any path.\nWhen in doubt between two paths, choose the smaller one. Each path checks its own limits by code and moves the task up when it turns out bigger, so a path that was too small costs little.\nAnswer with one JSON object on the last line and nothing after it:\n{\"kind\": \"defect\" | \"change\" | \"product\", \"path\": {names} | \"full\" | \"talk\", \"confidence\": 0-100, \"reasons\": [{\"label\": \"2-3 words\", \"text\": \"one short sentence\"}], \"files\": [\"files you expect to change\"]}\nGive 2 to 4 reasons, each about a fact of this request (what kind it is, what exists, how many files, dependencies, how it can be tested).\n"
+    },
+    {
+     "file": "light.md",
+     "kind": "instruction",
+     "title": "Light plan",
+     "agent": "main pi session",
+     "when": "Planning, light path: after you accept the light suggestion",
+     "origin": "Written for pi-factory. lights-on lets a small, clear change skip the analysis but never the validated plan; this is that path.",
+     "source": "built-in",
+     "text": "# Light plan\n\nThe human wants a small change: **{idea}**\n\nWrite the minimum that makes a proper build possible. No interview. Use `ask_human` only when you cannot write the test without a decision that is the human's.\nRead the existing code first, so the file list and the test are right.\n\n1. The contract, `factory/CONTRACT.md`. {existing}\n   - Task: what changes, as one behaviour, in 1 to 3 lines.\n   - Not doing: what stays out, so the build does not grow.\n   - Requirements: {numbering} each with one concrete example (input and expected result).\n2. One acceptance test, `factory/acceptance/<short-name>.test.mjs`: plain Node, no dependencies, one `PASS <Rn> …` or `FAIL <Rn> …: why` line per requirement, exit code 1 when any fails. It tests the behaviour through the product's real interface. It must fail now because the behaviour is missing, and it must be able to pass on this machine: no test may need something that is not installed.\n3. The plan, `factory/plan.json`. It exists already with the harness defaults. Set \"name\". Add exactly one milestone \"M1\" with \"goal\", \"gate\" and \"steps\":\n   - gate: runs the new test{regress}.\n   - steps: 1 or 2, each with \"id\", \"goal\" and \"files\". All steps together list at most {limits.files} files. These are the only files the build may write.\n   - Keep \"budget\", \"cap\", \"lint\", \"rules\", \"commands\", \"approved\" and \"locked\" as they are.\n\nIf the change needs more than {limits.files} files or a new dependency, do not squeeze it in: stop and say that it needs the full plan.\nWhen the three files are written, stop and say in 3 lines what the build will do.\n"
+    },
+    {
+     "file": "light-change.md",
+     "kind": "instruction",
+     "title": "Light change",
+     "agent": "main pi session",
+     "when": "The light path in a project with tests of its own: a small change, or a fix that grew",
+     "origin": "Own design (#278): the fix path's note with wider limits, so a task that is more than a fix has a step before the full plan.",
+     "source": "built-in",
+     "text": "# A small change to an existing project\n\nThe request: **{idea}**\n\nThis is the light path for a project with tests of its own: the tests that prove the change, a short technical note, then the change. No interview and no plan to write: the harness writes the plan from your note. Use `ask_human` only for a decision that is the human's and that the request does not answer. Change no file of the project now: the change itself is built after the approval.\n\nHow the project runs its tests: {howto}\n\n1. **Find where it changes.** Read the code the request points at until you can name the files and the functions the change touches.\n2. **Say what must hold.** One to {limits.tests} requirements, each one behaviour with an example of input and result.\n3. **Write the tests.** One to {limits.tests} new test files, in the project's own test style and next to its other tests. Each fails now because the behaviour is missing and will pass once it is built. Every requirement is named in a test (`[R1]` in the test's name or a comment). Do not edit an existing test file.\n4. **List the tests** in `factory/tests.json`, then run each with that `run` command and see it fail (the harness runs them too when it checks your work):\n   `{ \"run\": \"<the command that runs one test file, with {file} where the file goes>\", \"acceptance\": [\"<your new test files>\"], \"characterisation\": [], \"support\": [] }`\n   The lists hold file paths (`tests/app/test_x.py`), never dotted module names.\n   Where the runner takes a dotted module instead of a path (Django's `runtests.py`, `python -m unittest`), write `{module}` instead of `{file}`, and `\"moduleRoot\"` when the names start under a folder (for example `\"tests\"`). A new file a test cannot run without (a package's `__init__.py`, a fixture) goes under `\"support\"`.\n5. **Write the note**, `factory/CONTRACT.md`, at most {limits.noteLines} lines of text, with these headings:\n   - `## Change`: what the project does today and what it will do instead.\n   - `## Requirements`: one per line, numbered `R1.`, `R2.`, …, each with its example.\n   - `## Files`: the files the change touches, as a list, one per line, the path first and in backticks: ``- `src/app/forms.py`: what changes there``. At most {limits.files}, in the order they are best built: the harness builds them in steps of four. Only a path at the start of a line counts as a file. The tests are not among them.\n   - `## Must not change`: the behaviour around the change that has to stay as it is today.\n   - `## Nearby tests`: one command in backticks that runs the existing tests around those files and passes today. It runs again after the change, so leave your new tests out of it.\n   - `## New dependencies`: `none`, or the package the change cannot do without.\n   - `## Open decisions`: `none`, or a design decision that somebody has to make before this can be built.\n   - `## Tests that assert the bug`: only when an existing test asserts behaviour the change replaces, so that the change must alter it. One existing test file per line, the path first and in backticks, then the assertion that is wrong and what it must say instead. At most {limits.assertTests}. Leave the section out when there is none.\n\nIf the change needs more than {limits.files} files, a new dependency or a decision that is not made, say so under those headings and stop: the harness then takes the full path. Do not squeeze it in.\nWhen the tests, `factory/tests.json` and the note are written, stop and say in 3 lines what the change will do.\n"
+    },
+    {
+     "file": "review.md",
+     "kind": "agent",
+     "title": "Reviewer",
+     "agent": "one fresh read-only process per milestone",
+     "when": "Build: after a milestone's gate is green, before the commit (pipeline stage Review)",
+     "origin": "Written for pi-factory. Two axes, spec and standards: Matt Pocock's code-review skill. Runs before the commit, as in his implement skill.",
+     "source": "built-in",
+     "text": "You are the reviewer for milestone {id}: {goal}\nIts gate is green. Review what this milestone changed before it is committed. You read and report; you write nothing.\nSee the change with: {range}\nCheck two things:\n1. Spec: does the code do what {contract} says for this milestone, without shortcuts that only satisfy the test (hard-coded answers, skipped cases)?\n2. Standards: is it clear and correct code that follows this project's rules (AGENTS.md and tools/lint-rules.mjs, where the project has them)?\nStay inside the project folder. Read only what the change touches and what you need to judge it; this is a short review, not an audit.\nAnswer with at most 8 lines, each one of:\nMUST-FIX: <file:line> — <what is wrong and why it matters>\nNOTE: <file:line> — <something worth knowing, not worth blocking>\nUse MUST-FIX only for a real defect against the contract or a rule.\nYour answer is your verdict, and the harness reads it. If you have no MUST-FIX line and no NOTE line, finish with the line: VERDICT: no findings\n"
+    },
+    {
+     "file": "security.md",
+     "kind": "agent",
+     "title": "Security reviewer",
+     "agent": "one fresh read-only process per milestone",
+     "when": "Build: only when the plan's pipeline has the Security stage",
+     "origin": "Written for pi-factory, as an example of a stage a project adds to the standard pipeline.",
+     "source": "built-in",
+     "text": "You are the security reviewer for milestone {id}: {goal}\nReview what this milestone changed. You read and report; you write nothing.\nSee the change with: {range}\nStay inside the project folder; this is a short review of the change, not an audit of the machine.\nLook for: input that reaches eval, innerHTML, a shell or a file path unchecked; secrets in code; scripts or styles loaded from the network without a pinned version and integrity; data sent somewhere the contract ({contract}) does not name.\nAnswer with at most 8 lines, each one of:\nMUST-FIX: <file:line> — <high or medium risk, and how it could be used>\nNOTE: <file:line> — <low risk or hardening>\nYour answer is your verdict, and the harness reads it. If you found nothing, finish with the line: VERDICT: no findings\n"
+    },
+    {
+     "file": "fix.md",
+     "kind": "agent",
+     "title": "Fixer",
+     "agent": "one fresh worker process",
+     "when": "Build: when a blocking pipeline stage fails; one round, then the run pauses for you",
+     "origin": "Written for pi-factory.",
+     "source": "built-in",
+     "text": "You fix findings from the {stage} stage of milestone {id}: {goal}\nThe gate (`{gate}`) is green now. The harness runs it on your change: green is merged, red is thrown away. The spec is {contract}.\nFindings:\n```\n{findings}\n```\nFix every finding, and nothing else. {files}\nIf a finding is wrong, do not change code for it; say why.\nFinish with one line: DONE, or DEVIATION: <what and why>, or BLOCKED: <what you need>.\nIf you found a problem that your files cannot fix (in the tools, the environment or another step's files), finish with DEVIATION and name it, not with DONE: the sessions after you learn only what your last lines say.\n"
+    },
+    {
+     "file": "checker.md",
+     "kind": "agent",
+     "title": "Checker",
+     "agent": "one fresh read-only process",
+     "when": "Build: after all gates are green, when the plan sets checker",
+     "origin": "Written for pi-factory, modelled on the lights-on workflow-check role (tries to refute, writes nothing).",
+     "source": "built-in",
+     "text": "You are the checker. Every gate is green. Try to refute that the work meets {contract}.\nRead the contract and the code. You may run read-only commands and the gates. You write nothing.\nLook for: requirements with no test, behavior the contract forbids, code that passes a test without doing the work.\nAnswer with at most 8 lines, each: OK or PROBLEM: <requirement> — <evidence, file:line>. An answer with neither counts as no check.\n"
+    },
+    {
+     "file": "decider.md",
+     "kind": "agent",
+     "title": "Decision model (autopilot)",
+     "agent": "one fresh read-only process per decision",
+     "when": "Autopilot only: wherever the factory would wait for you (answers, stage reviews, approach notes, pauses)",
+     "origin": "Own design (#190), for runs with nobody at the keyboard, such as a benchmark. Code decides the mechanical ways out; this prompt is used only for judgement calls.",
+     "source": "built-in",
+     "text": "You decide in place of the person who runs this factory. Nobody else will answer: the factory acts on your decision at once.\nYou read; you write nothing and run nothing. Stay inside the project folder.\n\nWhat the person asked for:\n{idea}\n\n{situation}\n\nHow to decide:\n- Decide as a careful engineer who wants this task done correctly with the least work. Prefer the smallest change that solves what was asked; add no scope.\n- Read the files named above, and others in the project, when the decision depends on them. Base the decision on what the files say, not on guesses.\n- When pi recommends an option and you find nothing against it, take it.\n- Be brief: a few lines of reasoning at most.\n{again}\nEnd your answer with exactly one line in this form, and nothing after it:\n{format}\n"
+    },
+    {
+     "file": "tryout.md",
+     "kind": "agent",
+     "title": "Explorer",
+     "agent": "one fresh read-only process",
+     "when": "Try it: when you ask an agent to try the running product before you do",
+     "origin": "Written for pi-factory. It may send requests to the running product only, and answers per human check.",
+     "source": "built-in",
+     "text": "You are the explorer. The product is built and every gate is green. A person is about to try it. Try it first, as a user would, and say what you found.\n\n{brief}\n\nRules:\n- Use the running product. Read the code only to understand what you see; a check passes because of what the product does, not because the code looks right.\n- You write nothing and change nothing.\n- You cannot see pictures, colours or animation. For a check that needs eyes, say CANNOT JUDGE and name what you could confirm instead (for example: the page and its scripts load, the buttons exist).\n- Stop after at most 12 commands.\n\nAnswer with one line per check, in order, and nothing else before them:\nCHECK <number>: PASS | FAIL | CANNOT JUDGE — <what you did and what came back, one sentence>\n\nThen at most 3 lines starting with NOTE: for anything a user would trip over that no check covers.\n"
+    },
+    {
+     "file": "adapt-read.md",
+     "kind": "agent",
+     "title": "Adapt: read and map",
+     "agent": "one fresh read-only process, network only to the hosts you named",
+     "when": "/factory adapt: reads a framework and your way of working, answers with the mapping",
+     "origin": "Written for pi-factory (issue #50). Code saves its answer as factory/adapt/MAPPING.md and checks it: every refused step names a rule and an alternative.",
+     "source": "built-in",
+     "text": "You are mapping a way of working onto pi-factory. The person wants a flow pack called `{id}`, made from a framework and from how their company delivers software. You only read; you write nothing. Your answer is saved as the mapping, and code checks it.\n\nRead these, which the person named. The harness read each one for you and copied it into the project; each line says what it was read as:\n{sources}\n\nHow to read each kind:\n- A repository (a path that ends with \"/\") is a copy of its files, without binary and very large files. Start with its README and its documentation folder, then read the files that say how the work is done (workflows, agents, templates, checklists). Do not fetch it again: every file is already here.\n- A file from a repository, a file or a folder is the copy of what the person pointed at.\n- A web page is the page's text, without its markup. Links are written as [text](url). One page is seldom the whole documentation: when it links to pages that describe steps, roles or rules, fetch those too.\n\nYou may fetch more pages with `curl -sL <url>` (to standard output only) from these hosts and no others: {hosts}. They are the hosts of the web pages above; a repository needs no host.\n\nWhat pi-factory is, in short: a person approves a contract, acceptance tests and a plan; code then enforces the build. A flow pack may change how planning asks (stage prompts, extra ask, agent or command stages, skills), add checks that are commands with an exit code, add build stages to every milestone, add hooks (before a delivery commit; on approved, delivered, stage-blocked, done), and declare sign-offs: decisions a person gives in the window, before the plan is approved (planning), before each milestone's commit (milestone), or once before the run is done (run). It extends a flow, in the end `standard@1.0.0`, and keeps its stages contract, tests, testcheck, plan, approve in that order.\n\nThese rules hold for every project, and no pack can switch one off:\n{rules}\n\nWrite the mapping in Markdown, with exactly these three sections and nothing else of substance:\n\n# Mapping for {id}\n\n## Covered\n- one line per step of their way of working that the pack will carry, and where: \"<their step> — <stage, check, skill, build stage, hook or sign-off>\". Name what carries it by the id or title it will have in the pack (for example \"— check licence-headers on the plan stage\", \"— build stage security-scan\"): code checks later that the pack has something of that name.\n- a step where a person decides (a security review, a product owner's validation, a QA sign-off, a merge approval) is carried by a sign-off and by nothing else: \"<their step> — sign-off <id> (planning | milestone | run), by the <role>\". Never give it to an ask or agent stage, to a beforeAccept hook, or to a command that looks for a file: a model would sign for the person, or a file anyone can write would.\n\n## Not covered\n- one line per step the pack leaves to people or other tools, and why (for example: a meeting, a tool pi-factory cannot reach)\n\n## Refused\n- one line per step that would break a rule: \"<their step> — R<n>: <why it breaks the rule> — instead: <the nearest thing the pack can do that keeps the rule>\"\n\nEvery Refused line must name one rule (R1 … R8) and give an \"instead:\". Nothing that breaks a rule may go under Covered: for example \"skip review for hotfixes\" or \"commit and fix the tests later\" breaks R7; \"the model decides when it is done\" breaks R4; \"approve the plan in chat\" or \"the agent signs off for QA\" breaks R8.\n\nWhen the sources do not say how a step of their way of working is done, and the answer would change a line of the mapping, ask the person instead of guessing. Write the mapping as if the person chose what you recommend, then end your answer with this section. Leave it out when you have nothing to ask.\n\n## Questions\n### <one question, in one or two sentences>\n- <an answer, in a few words> (recommended)\n- <another answer>\n\nAt most 5 questions, each with 2 to 4 answers, and \"(recommended)\" after the one you recommend. The person picks an answer or writes their own. Ask only what a person of their team knows and the sources leave open: what a word of theirs means, who signs what off, where a document goes. Do not ask what the sources say, and do not ask whether a rule may be broken.\n{faults}\n"
+    },
+    {
+     "file": "adapt-generate.md",
+     "kind": "agent",
+     "title": "Adapt: write the pack",
+     "agent": "one fresh worker process, no network, writes only factory/adapt/pack/<id>/",
+     "when": "/factory adapt: after the mapping passed; up to 3 rounds of fixes",
+     "origin": "Written for pi-factory (issue #50). Code validates the pack against the rules and runs its self-test.",
+     "source": "built-in",
+     "text": "You are writing the flow pack `{id}` version {version} for pi-factory, from the mapping below. Write files only under `{dir}/`. Nothing else in the project may change, and you have no network.\n\nThe mapping (checked by code; the person will see it next to your pack):\n\n{mapping}\n\nThe person's sources, if you need detail: \n{sources}\n\nWrite:\n- `{dir}/pack.json`: `{ \"id\": \"{id}\", \"version\": \"{version}\", \"title\": \"…\", \"description\": \"…\", \"extends\": \"<flow it builds on>\", \"selfTest\": \"node {pack}/self-test.mjs\" }`. `extends` is `standard@1.0.0`, or a pack the mapping builds on (for example `bmad@7.2.1` for the BMad Method). If you copy files from the sources (skills, templates), list each under `\"sources\": [{ \"repo\": \"<where it is from>\", \"tag\": \"<its version>\", \"path\": \"<where it is in the pack>\" }]`.\n- `{dir}/flow.json`: the same id, version and extends, and only what changes: `stages` (patches by id; new stages need `before`, `title`, `kind` ask|agent|command, and a `prompt` or `run`), stage `checks` as commands `{ \"run\": \"…\", \"about\": \"…\" }` that exit 0 when the stage is done, `skills` by path (`{pack}/skills/<name>`), `beforeAccept`, `hooks` (`beforeCommit`, `on`: approved, delivered, stage-blocked, done), `pipeline.add` (build stages for every milestone) and `signoffs`. `{pack}` is the pack's folder once installed.\n- Every step of the mapping where a person decides is an entry of `signoffs`, with the id the mapping names: `{ \"id\": \"security-review\", \"title\": \"Security review\", \"when\": \"milestone\", \"role\": \"security engineer\", \"fields\": [{ \"id\": \"reviewer\", \"label\": \"Reviewer\", \"required\": true }] }`. `when` is `planning` (before the plan is approved), `milestone` (before each milestone's commit; `only` may name milestone ids) or `run` (once, before the run is done). The window asks the person and the harness records the answer in `factory/signoffs.json`. Do not build it yourself: no ask or agent stage, no beforeAccept hook, no command that checks for a file a person should have written. A hook that needs the answers reads `$FACTORY_SIGNOFFS`.\n- Every Covered line of the mapping names what carries it. Give that stage, check (`about`), skill, hook (`about`), build stage or sign-off the id or title the line uses: the engine refuses a Covered line that names nothing in the flow.\n- A command that refuses (a check, a beforeAccept hook, a beforeCommit hook, a command stage) prints, before it exits non-zero, exactly what is missing and how to provide it: the file and the lines it expects, or the command to run. The person sees only that output. \"check failed\" is not enough.\n- `{dir}/stages/<file>.md` for every prompt the flow names that pi-factory does not have. In flow.json a prompt is the bare file name (`\"prompt\": \"intake.md\"`): the engine looks it up in the pack's `stages/` folder.\n- `{dir}/self-test.mjs`: a Node script, no dependencies, run from the project root, that exits 0 only when the pack's own scripts and checks behave: run each check script on a small good input and a small bad input and compare the exit codes.\n\n{keys}\n\nRules you cannot change, whatever the mapping says:\n{rules}\nPut nothing from the mapping's \"Refused\" section into the pack. Checks only add; nothing removes a check, a stage of standard, or a rule.\n{faults}\nAnswer with one line: DONE, or BLOCKED and why.\n"
+    },
+    {
+     "file": "improve.md",
+     "kind": "instruction",
+     "title": "Improve the factory",
+     "agent": "main pi session",
+     "when": "Metrics tab: Ask pi to propose improvements",
+     "origin": "Own design, after Gojko Adzic's practice in lights-on: when the agent keeps doing something mechanical, turn it into a command, a lint rule or a regulator rule.",
+     "source": "built-in",
+     "text": "# Improve the factory from this session's data\n\nThe harness measured this session. Its numbers are below; they are evidence, not conclusions.\n\n{signals}\n\nYour job: decide what should move from you (the model) into deterministic code, so future sessions cost less time, tokens and context. Look at the conversation above for what each signal was really about.\n\nFor each signal, propose ONE of these, or say \"leave it\" with a reason:\n- **Command**: a named project command for `plan.json` `commands` (name, the exact shell line, what it prints). Use this for anything you ran more than twice or wrote as an inline script.\n- **Lint rule**: a project-specific check that runs after every edit, for a mistake that was made more than once. Give the rule's name, what it detects, and the message it prints.\n- **Command rule**: a regex that denies a wasteful or wrong command, with the reason that tells the model what to do instead.\n- **AGENTS.md line**: one general rule or fact the model kept re-discovering.\n- **Plan change**: split a milestone, add steps or a `check`, mark an approach, change a budget.\n- **Prompt change**: a concrete edit to one of the stage prompts.\n\nRules:\n- Write the proposals to `factory/IMPROVEMENTS.md`: one numbered item per proposal with: the signal it answers, the kind, the exact content to add, the saving you expect (which numbers above should drop), and the risk.\n- Put the three with the biggest expected saving first.\n- Do NOT apply anything. The human reviews the file and decides. Do not write tools, rules or plan changes now.\n- Prefer few strong proposals to many weak ones. If the session was already efficient, say so.\n"
+    }
+   ],
+   "tools": [
+    {
+     "name": "ask_human",
+     "what": "The model asks you one question with options; you answer on a card in the window.",
+     "origin": "Own design."
+    },
+    {
+     "name": "check",
+     "what": "The model runs a named project command from plan.json instead of writing a script.",
+     "origin": "From lights-on: commands over scripts."
+    }
+   ],
+   "models": [],
+   "agentModels": {},
+   "main": "fake/main-model",
+   "thinking": {
+    "level": "low",
+    "levels": {
+     "worker": "high"
+    },
+    "forced": "",
+    "all": [
+     "off",
+     "minimal",
+     "low",
+     "medium",
+     "high",
+     "xhigh"
+    ],
+    "roles": [
+     "worker",
+     "fixer",
+     "reviewer",
+     "checker",
+     "reference",
+     "decider",
+     "planner",
+     "triage"
+    ]
+   }
+  }
+ }
+]

@@ -57,3 +57,35 @@ test("a session whose model nobody named is recorded with the model its first an
   await f.factory("db", f.ctx(dir, { model: undefined }));
   assert.match(f.notes.at(-1)!.text, /\nmodels here: fake\/fake-model \(2 sessions\)\n/);
 });
+
+test("#280 every kind of agent runs at its level of thinking: set by command, passed to pi, recorded with the session and counted beside the model", { timeout: 120_000 }, async () => {
+  const p = plan({ milestones: [{ id: "M1", goal: "write a and b", gate: "node factory/acceptance/m1.test.mjs", steps: [{ id: "a", goal: "write a.js", files: ["a.js"] }, { id: "b", goal: "write b.js", files: ["b.js"] }] }] });
+  const dir = makeProject(p, { "factory/settings.json": JSON.stringify({ models: { worker: "acme/coder" }, thinking: { stopAt: 200000 } }) });
+  const w = useFakeWorker([{ match: "^Step M1/a:", write: { "a.js": "A\n" }, text: "DONE", tokens: 70 }, { match: "^Step M1/b:", write: { "b.js": "B\n" }, text: "DONE", tokens: 30 }], dir);
+  const f = await loadHarness(); const c = f.ctx(dir);
+  await f.emit("session_start", {}, c);
+  const said = async (cmd: string) => { await f.factory(cmd, c); return f.notes.at(-1)!.text; };
+  assert.match(await said("thinking"), /^factory: level of thinking, all agents: pi's default\nSet one with \/factory thinking \[worker \| fixer \| reviewer \| checker \| reference \| decider \| planner \| triage\] <off \| minimal \| low \| medium \| high \| xhigh \| default>\.$/);
+  assert.match(await said("thinking loud"), /"loud" is not a level of thinking\. The levels are off, minimal, low, medium, high, xhigh/);
+  assert.match(await said("thinking boss high"), /no kind of agent is called "boss"/);
+  assert.match(await said("thinking low"), /every agent without a level of its own now thinks at level low, from its next session on\.$/);
+  assert.match(await said("thinking worker high"), /the worker now thinks at level high/);
+  assert.match(await said("thinking reviewer off"), /the reviewer now thinks at level off/);
+  assert.match(await said("thinking reviewer default"), /the reviewer now takes the level set for all agents/);
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, "factory/settings.json"), "utf8")).thinking, { stopAt: 200000, level: "low", levels: { worker: "high" } }, "next to the loop limits, which stay");
+  assert.match(await said("thinking"), /all agents: low\n- worker: high\nSet one/);
+  await approveAndRun(f, dir);
+  await f.factory("stop", c);
+  assert.deepEqual(w.log().filter((x) => x.step).map((x) => [x.model, x.thinking]), [["acme/coder", "high"], ["acme/coder", "high"]], "pi was started with --thinking high");
+  const recs = [...new Map(lines(dir, "factory/agents.jsonl").map((r) => [r.id, r] as const)).values()];
+  assert.deepEqual(recs.filter((r) => r.role === "worker").map((r) => r.thinking), ["high", "high"]);
+  assert.deepEqual(recs.filter((r) => r.role === "reviewer").map((r) => r.thinking), recs.filter((r) => r.role === "reviewer").map(() => "low"), "an agent without a level of its own takes the one for all");
+  assert.deepEqual(byModel(dir).models.filter((x: any) => /coder/.test(x.model)).map((x: any) => [x.model, x.sessions]), [["acme/coder · high", 2]], "Metrics counts the level beside the model");
+  // The variable is one level for the whole run, and wins.
+  process.env.PI_FACTORY_THINKING = "minimal";
+  try { assert.match(await said("thinking worker xhigh"), /PI_FACTORY_THINKING=minimal is set and wins while it is\.$/); assert.match(await said("thinking"), /PI_FACTORY_THINKING=minimal is set and wins over these/); }
+  finally { delete process.env.PI_FACTORY_THINKING; }
+  assert.match(await said("thinking default"), /every agent without a level of its own now thinks at pi's default level/);
+  assert.match(await said("thinking worker default"), /the worker now takes the level set for all agents/);
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, "factory/settings.json"), "utf8")).thinking, { stopAt: 200000 });
+});

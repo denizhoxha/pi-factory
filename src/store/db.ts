@@ -60,6 +60,8 @@ function open(): any {
 export const dbAvailable = () => !!open();
 /** A session's model, in SQL: a row without one (recorded before the model was kept, or a session that never answered) reads as "unknown". */
 const MODEL = (col = "model") => `CASE WHEN COALESCE(${col}, '') = '' THEN 'unknown' ELSE ${col} END`;
+/** What a session is counted under: its model, and the level of thinking it was started with when one was set (#280), so two levels of one model can be compared. */
+export const modelLabel = (r: { model?: string; thinking?: string }): string => (r.model && r.thinking ? `${r.model} · ${r.thinking}` : r.model || "");
 const J = (s: string) => { try { return JSON.parse(s || "{}"); } catch { return {}; } };
 
 /** Bring the store up to date with one project's logs. Idempotent: rows are replaced, never duplicated; a log that was started over is read again. */
@@ -76,7 +78,7 @@ export function syncDb(root: string, name: string, recs: any[], events: any[], l
     const insF = d.prepare("INSERT OR REPLACE INTO session_files (root, session_id, path, off_plan) VALUES (?, ?, ?, ?)");
     for (const r of recs) {
       const id = String(r.id);
-      s.run(root, id, approved.filter((t) => t <= r.started).length, r.run || 0, r.role || "", r.milestone || "", r.stage || "", r.step || "", r.rework || 0, r.model || "",
+      s.run(root, id, approved.filter((t) => t <= r.started).length, r.run || 0, r.role || "", r.milestone || "", r.stage || "", r.step || "", r.rework || 0, modelLabel(r),
         r.started || 0, r.ended || null, r.turns || 0, r.tokensIn || 0, r.tokensOut || 0, r.cost || 0, r.verdict || "",
         r.piSession || (r.role === "main" ? "" : id), r.logFile || logs[id] || logs[r.piSession || ""] || "", r.cwd || (r.worktree ? r.worktree : "."), r.worktree || "", r.branch || "", r.commit || "",
         String(r.summary || "").slice(0, 600), r.role === "main" ? "" : r.parent || "");

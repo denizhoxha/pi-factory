@@ -1,0 +1,4 @@
+{
+ "about": "Flow packs pi-factory shipped once and no longer ships, by id: the source to name in \"flowSources\". A project that asks for one is told this address.",
+ "bmad": "git:github.com/denizhoxha/pi-factory#bmad-v7.2.1"
+}

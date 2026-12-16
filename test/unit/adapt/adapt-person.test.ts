@@ -29,10 +29,10 @@ const Q2 = `\n## Questions\n1. Where do the **release notes** go?\n- CHANGELOG.m
 
 test("adaptForm and idFault: the window's form is checked as the terminal command is", () => {
   assert.deepEqual(adaptForm(" acme-bmad ", [" docs/how.md", "", "https://docs.example/ ", "docs/how.md"]), { id: "acme-bmad", links: ["docs/how.md", "https://docs.example/"], faults: {} });
-  assert.deepEqual(adaptForm("", []).faults, { id: "Give the pack an id: lower-case letters, digits and dashes, for example acme-bmad.",
+  assert.deepEqual(adaptForm("", []).faults, { id: "Give the pack an id: lower-case letters, digits and dashes, for example acme-way.",
     links: "Name at least one source: a link to a git repository (GitHub, GitLab, Bitbucket or any link that ends with .git; also a branch, folder or file in it), a link to a web page, or a file or folder of this project." });
   assert.deepEqual(adaptForm("Acme", ["x"]).faults, { id: '"Acme" is not a pack id: lower-case letters, digits and dashes.' });
-  assert.deepEqual(adaptForm("bmad", ["  "]).faults.id, '"bmad" is a flow pi-factory ships. Give the adapted pack an id of its own, for example acme-bmad');
+  assert.deepEqual(adaptForm("standard", ["  "]).faults.id, '"standard" is a flow pi-factory ships. Give the adapted pack an id of its own, for example acme-standard');
   assert.deepEqual([idFault("acme"), idFault("a.b"), idFault("a/b")], ["", '"a.b" is not a pack id: lower-case letters, digits and dashes.', '"a/b" is not a pack id: lower-case letters, digits and dashes.']);
   // The terminal's errors are the ones it had: the same check, with how to use the command after it.
   assert.match((parseAdapt("Acme x") as any).error, /^"Acme" is not a pack id: lower-case letters, digits and dashes\. use \/factory adapt <pack id>/);

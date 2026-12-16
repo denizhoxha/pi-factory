@@ -6,10 +6,10 @@ import assert from "node:assert/strict";
 import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import "./setup.ts";
-import { project, write } from "../helpers.ts";
+import { BMAD, bmadSource, project, write } from "../helpers.ts";
 import { events, loadHarness, useFakeWorker } from "./fake-pi.ts";
 
-const PACK = join(import.meta.dirname, "../../flows/bmad");
+const PACK = BMAD;
 const SAMPLE = join(PACK, "examples/shop/in/_bmad-output");
 const DECISIONS = "## Decisions\n1. a cart tool\n2. cents only\n3. codes SAVE1 to SAVE90\n## Out of scope\nNever: payment\n## Anti-goals\nno dependencies\n## Open questions\nNone\n";
 const lastNote = (f: any) => f.notes.at(-1)!.text;
@@ -22,7 +22,14 @@ test("J3: planning with bmad@7.2.1, from BMad's questions to an approved plan th
   const dir = project();
   const w = useFakeWorker([{ match: "^You check acceptance tests|testsanity|CANNOT-PASS", text: "NONE" }], dir);
   const f = await loadHarness(); const c = f.ctx(dir);
+  // #279: BMad is an example pack outside the factory. Asked for without a source, the factory says where it is now.
   await f.factory("new --product --flow bmad@7.2.1 a cart pricing tool", c);
+  assert.match(lastNote(f), /flow "bmad" is no longer shipped with pi-factory: it is an example pack now\. Name where to fetch it, in factory\/flow\.json or in your settings: "flowSources": \{ "bmad": "git:github\.com\/denizhoxha\/pi-factory#bmad-v7.2.1" \}/);
+  assert.ok(!existsSync(join(dir, "tools/flow/bmad")) && !existsSync(join(dir, "factory/planning.json")), "nothing started");
+  // Named as a source in the person's settings, it is fetched from git at its tag, tested and pinned like any outside pack.
+  writeFileSync(join(process.env.PI_FACTORY_HOME!, "config.json"), JSON.stringify({ flowSources: { bmad: bmadSource() } }));
+  await f.factory("new --product --flow bmad@7.2.1 a cart pricing tool", c);
+  assert.deepEqual([json(dir, "tools/flow/bmad/.origin.json").source, json(dir, "tools/flow/bmad/.origin.json").from, Object.keys(json(dir, "factory/pack-tests.json"))], ["git", bmadSource(), ["bmad@7.2.1"]], "found in examples/bmad/ of the repository, and its self-test is on record");
 
   // The pack is copied into the project and locked; the resolved flow is BMad's stages, then the factory's.
   assert.ok(existsSync(join(dir, "tools/flow/bmad/import.mjs")) && existsSync(join(dir, "tools/flow/bmad/skills/bmad-agent-po/SKILL.md")));

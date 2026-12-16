@@ -130,6 +130,9 @@ describe("the store", () => {
     assert.equal(f.find((x: any) => x.mother === "plan-pi").models, "unknown");
   });
 
+  test("#280 a session is counted under its model and the level of thinking it was started with", () => {
+    assert.deepEqual([db.modelLabel({ model: "a/b", thinking: "high" }), db.modelLabel({ model: "a/b" }), db.modelLabel({ thinking: "high" }), db.modelLabel({})], ["a/b · high", "a/b", "", ""]);
+  });
   test("byModel: sessions, tokens, cost and time per model and per role, with rework and red gates (#105)", () => {
     const m = db.byModel(root);
     assert.deepEqual(m.models.map((x: any) => [x.model, x.sessions, x.tokens_out, x.reworks, x.not_clean, x.red_gates]),

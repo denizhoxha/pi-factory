@@ -1,2 +1,6 @@
-{"at":"2026-12-09T19:56:38.225Z","event":"pack-installed","packs":["acme-bmad","bmad"]}
-{"at":"2026-12-09T19:56:38.335Z","event":"planning","stage":"interview","mode":"new","flow":"factory/flow.json","session":"main-session"}
+{"at":"2026-12-15T21:11:07.390Z","event":"pack-installed","packs":["acme-bmad","bmad"]}
+{"at":"2026-12-15T21:11:07.391Z","event":"command","what":"a check","cmd":"node tools/flow/acme-bmad/self-test.mjs","limitMs":300000}
+{"at":"2026-12-15T21:11:07.414Z","event":"command-done","what":"a check","cmd":"node tools/flow/acme-bmad/self-test.mjs","code":0,"ms":23}
+{"at":"2026-12-15T21:11:07.416Z","event":"command","what":"a check","cmd":"node tools/flow/bmad/self-test.mjs","limitMs":300000}
+{"at":"2026-12-15T21:11:07.454Z","event":"command-done","what":"a check","cmd":"node tools/flow/bmad/self-test.mjs","code":0,"ms":38}
+{"at":"2026-12-15T21:11:07.495Z","event":"planning","stage":"interview","mode":"new","flow":"factory/flow.json","session":"main-session"}

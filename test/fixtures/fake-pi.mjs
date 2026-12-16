@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Fake `pi --mode json -p` for tests: speaks pi's JSON event stream and makes scripted file edits. No model is called.
-// The harness starts it the way it starts pi: [--mode json -p --session-dir D --session-id ID -e EXT [--model M] PROMPT].
+// The harness starts it the way it starts pi: [--mode json -p --session-dir D --session-id ID -e EXT [--thinking L] [--model M] PROMPT].
 // What it does comes from the script in FAKE_PI_SCRIPT, a JSON list of rules; the first rule whose `match` (a regex)
 // is found in the prompt and that still has uses left decides:
 //   { "match": "Step M1/a", "times": 1, "write": { "a.js": "…" }, "text": "DONE", "tokens": 100, "exit": 0, "sleepMs": 0,
@@ -38,7 +38,7 @@ if (process.env.FAKE_PI_HOLD_LOCK_MS) Atomics.wait(new Int32Array(new SharedArra
 if (i >= 0) { uses[i] = (uses[i] || 0) + 1; writeFileSync(`${usesFile}.${process.pid}`, JSON.stringify(uses)); renameSync(`${usesFile}.${process.pid}`, usesFile); }
 if (scriptFile) rmdirSync(lock);
 if (scriptFile) appendFileSync(`${scriptFile}.log`, JSON.stringify({ rule: i, step: (/^Step (\S+):/m.exec(prompt) || [])[1] || "", first: prompt.split("\n")[0].slice(0, 120), cwd: process.cwd(),
-  files: process.env.PI_FACTORY_WORKER_FILES || "", readonly: process.env.PI_FACTORY_READONLY === "1", model: opt("--model"),
+  files: process.env.PI_FACTORY_WORKER_FILES || "", readonly: process.env.PI_FACTORY_READONLY === "1", model: opt("--model"), thinking: opt("--thinking"),
   // What pi would load: the discovery switches and every -e, --skill and --prompt-template, and what the harness says it gave.
   off: args.filter((a) => /^--no-/.test(a)), load: args.flatMap((a, n) => (["-e", "--skill", "--prompt-template"].includes(a) ? [`${a} ${args[n + 1]}`] : [])),
   hidden: args.includes("--exclude-tools") ? args[args.indexOf("--exclude-tools") + 1] : "",

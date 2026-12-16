@@ -5,7 +5,7 @@
   "description": "Plan the BMad Method way (analyst and PM, architect, product owner), then a script imports the stories into the factory's contract and plan; tests, test check, approval and the build are the factory's own. Compatible with BMad Method 7.2.1; not an official BMad product.",
   "extends": "standard@1.0.0",
   "stages": [
-    { "id": "interview", "title": "Clarify (analyst, PM)", "prompt": "bmad-clarify.md",
+    { "id": "interview", "title": "Clarify (analyst, PM)", "prompt": "bmad-clarify.md", "produces": "_bmad-output/",
       "skills": ["{pack}/skills/bmad-agent-analyst", "{pack}/skills/bmad-agent-pm"] },
     { "id": "architecture", "before": "contract", "title": "Architecture (architect)", "kind": "ask", "prompt": "bmad-architecture.md", "produces": "_bmad-output/",
       "skills": ["{pack}/skills/bmad-agent-architect"],

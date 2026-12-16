@@ -1,4 +1,5 @@
 {
- "source": "built-in",
- "from": "pi-factory/flows/bmad"
+ "source": "git",
+ "from": "git:github.com/denizhoxha/pi-factory#bmad-v7.2.1",
+ "commit": "afe2a9c42ed31742aa5821d9d6a11dbd47680ee2"
 }

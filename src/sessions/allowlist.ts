@@ -49,7 +49,7 @@ export function allowedFor(plan: any, role: string, stage = ""): Allowed {
  * `directOnly`: every server the session gets declares its tools to the model ("exposure": "direct"), so it needs neither codemode
  * nor tool search (#185). Codemode would only give it a way to run scripts that the plan's rules refuse in bash.
  */
-export function piArgs(a: Allowed, root: string, user: string[] = [], directOnly = false): string[] {
+export function piArgs(a: Allowed, root: string, user: string[] = [], directOnly = false, thinking = ""): string[] {
   const at = (p: string) => resolve(root, p);
   const hide = a.mcp.length ? user.filter((u) => !a.mcp.some((m) => norm(m) === norm(u))) : [];
   return [...LOCKED_DOWN,
@@ -57,7 +57,8 @@ export function piArgs(a: Allowed, root: string, user: string[] = [], directOnly
     ...a.skills.flatMap((s) => ["--skill", at(s)]),
     ...a.prompts.flatMap((p) => ["--prompt-template", at(p)]),
     ...(a.mcp.length ? (directOnly ? MCP_BUILTINS.slice(0, 1) : MCP_BUILTINS).flatMap((b) => ["-e", b]) : []),
-    ...(hide.length ? ["--exclude-tools", hide.map((u) => `mcp__${norm(u)}__*`).join(",")] : [])];
+    ...(hide.length ? ["--exclude-tools", hide.map((u) => `mcp__${norm(u)}__*`).join(",")] : []),
+    ...(thinking ? ["--thinking", thinking] : [])];   // how hard this kind of agent thinks (#280); none: pi's default
 }
 
 /** The server names in the user's own pi config (PI_CODING_AGENT_DIR, else ~/.pi/agent), none when it has no valid mcp.json. */
